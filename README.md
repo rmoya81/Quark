@@ -54,6 +54,9 @@ quark --workspace ./my-project chat "list the files here"
 # Opt in to the run_shell tool (off by default)
 quark --allow-shell chat "run the test suite"
 
+# Read-only mode: only read_file + list_dir, smallest tool-schema footprint
+quark --minimal-tools chat "what does this project do?"
+
 # Manage sessions
 quark sessions list
 quark sessions clear project-a
@@ -64,6 +67,18 @@ Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
 ### Project context
 
 If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
+
+### Token overhead
+
+On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
+
+| Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
+|---|---|---|---|
+| default | `read_file`, `write_file`, `edit_file`, `delete_file`, `list_dir` | ~380 | ~415 |
+| `--minimal-tools` | `read_file`, `list_dir` | ~120 | ~155 |
+| default + `--allow-shell` | + `run_shell` | ~380 + ~65 | ~480 |
+
+Use `--minimal-tools` for read-only/Q&A tasks (explaining code, answering questions about a repo) where the model never needs to write, edit, delete, or run anything — it more than halves the fixed per-turn overhead. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 ## Architecture
 

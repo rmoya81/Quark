@@ -34,3 +34,21 @@ def test_load_project_context_falls_back_to_agents_md(tmp_path):
 
 def test_load_project_context_none_when_absent(tmp_path):
     assert config.load_project_context(tmp_path) is None
+
+
+def test_resolve_minimal_tools_defaults_false(monkeypatch):
+    monkeypatch.delenv("QUARK_MINIMAL_TOOLS", raising=False)
+    assert config.resolve_minimal_tools() is False
+
+
+def test_resolve_minimal_tools_override_true_wins(monkeypatch):
+    monkeypatch.delenv("QUARK_MINIMAL_TOOLS", raising=False)
+    assert config.resolve_minimal_tools(override=True) is True
+
+
+def test_resolve_minimal_tools_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_MINIMAL_TOOLS", "1")
+    assert config.resolve_minimal_tools() is True
+
+    monkeypatch.setenv("QUARK_MINIMAL_TOOLS", "false")
+    assert config.resolve_minimal_tools() is False

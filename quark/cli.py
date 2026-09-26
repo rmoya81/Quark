@@ -36,6 +36,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Enable the run_shell tool (also enabled by QUARK_ALLOW_SHELL=1).",
     )
+    parser.add_argument(
+        "--minimal-tools",
+        action="store_true",
+        help=(
+            "Register only read_file and list_dir (read-only), for the smallest tool-schema "
+            "footprint (also enabled by QUARK_MINIMAL_TOOLS=1)."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command")
 
@@ -60,7 +68,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
 
     workspace = Path(args.workspace).expanduser().resolve()
     allow_shell = config.resolve_allow_shell(args.allow_shell)
-    tools = default_registry(workspace=workspace, allow_shell=allow_shell)
+    minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
+    tools = default_registry(workspace=workspace, allow_shell=allow_shell, minimal=minimal_tools)
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
     project_context = config.load_project_context(workspace)

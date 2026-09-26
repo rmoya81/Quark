@@ -141,3 +141,13 @@ def test_default_registry_excludes_shell_by_default(tmp_path):
 def test_default_registry_includes_shell_when_allowed(tmp_path):
     registry = default_registry(workspace=tmp_path, allow_shell=True)
     assert registry.get("run_shell") is not None
+
+
+def test_minimal_registry_is_read_only(tmp_path):
+    registry = default_registry(workspace=tmp_path, minimal=True)
+    assert set(registry._tools.keys()) == {"read_file", "list_dir"}
+
+
+def test_minimal_registry_can_still_include_shell(tmp_path):
+    registry = default_registry(workspace=tmp_path, minimal=True, allow_shell=True)
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "run_shell"}

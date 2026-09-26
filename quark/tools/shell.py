@@ -7,11 +7,11 @@ from .base import Tool
 
 class RunShellTool(Tool):
     name = "run_shell"
-    description = "Run a shell command and return its combined stdout/stderr output."
+    description = "Run a shell command in the workspace and return its output."
     parameters = {
         "type": "object",
         "properties": {
-            "command": {"type": "string", "description": "The shell command to execute."},
+            "command": {"type": "string", "description": "Shell command."},
             "timeout": {"type": "integer", "description": "Timeout in seconds (default 30)."},
         },
         "required": ["command"],

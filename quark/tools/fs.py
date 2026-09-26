@@ -12,10 +12,10 @@ MAX_LIST_ENTRIES = 200
 
 class ReadFileTool(Tool):
     name = "read_file"
-    description = "Read a text file within the workspace (truncated if very large)."
+    description = "Read a file in the workspace. Truncates large files."
     parameters = {
         "type": "object",
-        "properties": {"path": {"type": "string", "description": "Path to the file to read."}},
+        "properties": {"path": {"type": "string", "description": "File path."}},
         "required": ["path"],
     }
 
@@ -43,15 +43,12 @@ class ReadFileTool(Tool):
 
 class WriteFileTool(Tool):
     name = "write_file"
-    description = (
-        "Write text content to a file within the workspace, creating parent directories if needed. "
-        "Overwrites the whole file — prefer edit_file for small changes to existing files."
-    )
+    description = "Overwrite a file in the workspace, creating dirs as needed. Use edit_file for small changes."
     parameters = {
         "type": "object",
         "properties": {
-            "path": {"type": "string", "description": "Path to the file to write."},
-            "content": {"type": "string", "description": "Text content to write."},
+            "path": {"type": "string", "description": "File path."},
+            "content": {"type": "string", "description": "New file content."},
         },
         "required": ["path", "content"],
     }
@@ -68,16 +65,13 @@ class WriteFileTool(Tool):
 
 class EditFileTool(Tool):
     name = "edit_file"
-    description = (
-        "Replace an exact, unique occurrence of old_text with new_text in an existing file "
-        "within the workspace. Cheaper than write_file for small, targeted changes."
-    )
+    description = "Replace one exact, unique text match in a file. For small targeted changes."
     parameters = {
         "type": "object",
         "properties": {
-            "path": {"type": "string", "description": "Path to the file to edit."},
-            "old_text": {"type": "string", "description": "Exact text to find; must be unique in the file."},
-            "new_text": {"type": "string", "description": "Text to replace it with."},
+            "path": {"type": "string", "description": "File path."},
+            "old_text": {"type": "string", "description": "Exact text to find (must be unique)."},
+            "new_text": {"type": "string", "description": "Replacement text."},
         },
         "required": ["path", "old_text", "new_text"],
     }
@@ -103,10 +97,10 @@ class EditFileTool(Tool):
 
 class DeleteFileTool(Tool):
     name = "delete_file"
-    description = "Delete a file within the workspace."
+    description = "Delete a file in the workspace."
     parameters = {
         "type": "object",
-        "properties": {"path": {"type": "string", "description": "Path to the file to delete."}},
+        "properties": {"path": {"type": "string", "description": "File path."}},
         "required": ["path"],
     }
 
@@ -123,10 +117,10 @@ class DeleteFileTool(Tool):
 
 class ListDirTool(Tool):
     name = "list_dir"
-    description = "List files and directories at the given path within the workspace."
+    description = "List a directory's contents (non-recursive)."
     parameters = {
         "type": "object",
-        "properties": {"path": {"type": "string", "description": "Directory path to list."}},
+        "properties": {"path": {"type": "string", "description": "Directory path."}},
         "required": [],
     }
 

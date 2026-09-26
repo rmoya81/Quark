@@ -8,16 +8,23 @@ from .shell import RunShellTool
 from .workspace import WorkspaceError
 
 
-def default_registry(workspace: Path | None = None, allow_shell: bool = False) -> ToolRegistry:
+def default_registry(
+    workspace: Path | None = None, allow_shell: bool = False, minimal: bool = False
+) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
 
-    tools: list[Tool] = [
-        ReadFileTool(workspace),
-        WriteFileTool(workspace),
-        EditFileTool(workspace),
-        DeleteFileTool(workspace),
-        ListDirTool(workspace),
-    ]
+    if minimal:
+        # Read-only subset: cheapest tool-schema footprint, no mutation risk.
+        tools: list[Tool] = [ReadFileTool(workspace), ListDirTool(workspace)]
+    else:
+        tools = [
+            ReadFileTool(workspace),
+            WriteFileTool(workspace),
+            EditFileTool(workspace),
+            DeleteFileTool(workspace),
+            ListDirTool(workspace),
+        ]
+
     if allow_shell:
         tools.append(RunShellTool())
     return ToolRegistry(tools)
