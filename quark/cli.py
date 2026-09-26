@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 import httpx
 
@@ -25,6 +26,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--api-key", default=None, help="API key override.")
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
+    parser.add_argument(
+        "--workspace",
+        default=".",
+        help="Directory the file tools are confined to (default: current directory).",
+    )
+    parser.add_argument(
+        "--allow-shell",
+        action="store_true",
+        help="Enable the run_shell tool (also enabled by QUARK_ALLOW_SHELL=1).",
+    )
 
     subparsers = parser.add_subparsers(dest="command")
 
@@ -46,8 +57,16 @@ def build_agent(args: argparse.Namespace) -> Agent:
     api_key = config.resolve_api_key(args.provider, args.api_key)
     provider = get_provider(args.provider, api_key=api_key, model=model)
     session = Session(args.session)
-    tools = default_registry()
+
+    workspace = Path(args.workspace).expanduser().resolve()
+    allow_shell = config.resolve_allow_shell(args.allow_shell)
+    tools = default_registry(workspace=workspace, allow_shell=allow_shell)
+
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+    project_context = config.load_project_context(workspace)
+    if project_context:
+        system_prompt = f"{system_prompt}\n\nProject context ({workspace}):\n{project_context}"
+
     return Agent(provider=provider, tools=tools, session=session, system_prompt=system_prompt)
 
 

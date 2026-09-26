@@ -2,7 +2,11 @@
 
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
-Quark is a minimal CLI agent loop: send a message, let the model call tools (read/write files, list directories, run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic and OpenAI included) instead of depending on a heavy vendor SDK.
+Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic and OpenAI included) instead of depending on a heavy vendor SDK.
+
+Two things it optimizes for on purpose:
+- **Liviano**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
+- **Productivo por defecto, seguro por defecto**: file tools are confined to a workspace directory (symlink escapes included), `run_shell` is off unless you opt in, and if a `QUARK.md`/`AGENTS.md` file exists it's folded into the system prompt automatically so the agent already knows about your project.
 
 ## Install
 
@@ -44,12 +48,22 @@ quark --provider openai --model gpt-4o chat "what's in README.md?"
 quark --session project-a chat "remember that we're using Postgres"
 quark --session project-a chat "what database are we using?"
 
+# Confine file tools to a specific directory (default: cwd)
+quark --workspace ./my-project chat "list the files here"
+
+# Opt in to the run_shell tool (off by default)
+quark --allow-shell chat "run the test suite"
+
 # Manage sessions
 quark sessions list
 quark sessions clear project-a
 ```
 
 Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
+
+### Project context
+
+If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
 
 ## Architecture
 
@@ -64,8 +78,9 @@ quark/
     openai.py           OpenAI Chat Completions API
   tools/               Built-in tools the agent can call
     base.py             Tool + ToolRegistry
-    fs.py                read_file / write_file / list_dir
-    shell.py             run_shell
+    workspace.py         Path confinement (resolve_within)
+    fs.py                read_file / write_file / edit_file / delete_file / list_dir
+    shell.py             run_shell (opt-in)
   cli.py               argparse-based entry point
 ```
 
@@ -73,7 +88,14 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 
 ## Security note
 
-The built-in `run_shell` tool executes arbitrary shell commands the model asks for, and `write_file` will overwrite files on disk. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+- `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
+- `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
+- `write_file` and `delete_file` still mutate the filesystem inside the workspace without asking for confirmation. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+
+## Roadmap / not yet implemented
+
+- Streaming responses (print tokens as they arrive instead of waiting for the full reply).
+- Automatic context compaction for long-running sessions that approach the model's context window.
 
 ## Development
 

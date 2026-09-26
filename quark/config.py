@@ -13,6 +13,10 @@ API_KEY_ENV_VARS = {
     "openai": "OPENAI_API_KEY",
 }
 
+CONTEXT_FILENAMES = ("QUARK.md", "AGENTS.md")
+
+TRUTHY = {"1", "true", "yes", "on"}
+
 
 def load_dotenv(path: Path = Path(".env")) -> None:
     if not path.is_file():
@@ -39,3 +43,17 @@ def resolve_api_key(provider: str, override: str | None = None) -> str:
 
 def resolve_model(provider: str, override: str | None = None) -> str:
     return override or DEFAULT_MODELS.get(provider, "")
+
+
+def resolve_allow_shell(override: bool = False) -> bool:
+    if override:
+        return True
+    return os.environ.get("QUARK_ALLOW_SHELL", "").strip().lower() in TRUTHY
+
+
+def load_project_context(workspace: Path) -> str | None:
+    for filename in CONTEXT_FILENAMES:
+        candidate = workspace / filename
+        if candidate.is_file():
+            return candidate.read_text().strip()
+    return None

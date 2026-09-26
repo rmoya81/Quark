@@ -1,36 +1,9 @@
+import pytest
+
 from quark.tools import default_registry
-from quark.tools.fs import ListDirTool, ReadFileTool, WriteFileTool
+from quark.tools.fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from quark.tools.shell import RunShellTool
-
-
-def test_write_then_read_file(tmp_path):
-    target = tmp_path / "hello.txt"
-
-    write_result = WriteFileTool().run(path=str(target), content="hi there")
-    assert "Wrote" in write_result
-    assert target.read_text() == "hi there"
-
-    read_result = ReadFileTool().run(path=str(target))
-    assert read_result == "hi there"
-
-
-def test_read_file_missing_path_returns_error():
-    result = ReadFileTool().run(path="/nonexistent/path/for/quark")
-    assert result.startswith("Error")
-
-
-def test_list_dir(tmp_path):
-    (tmp_path / "a.txt").write_text("x")
-    (tmp_path / "sub").mkdir()
-
-    output = ListDirTool().run(path=str(tmp_path))
-
-    assert "f a.txt" in output
-    assert "d sub" in output
-
-
-def test_list_dir_empty(tmp_path):
-    assert ListDirTool().run(path=str(tmp_path)) == "(empty)"
+from quark.tools.workspace import WorkspaceError, resolve_within
 
 
 def test_shell_tool_runs_command():
@@ -39,13 +12,132 @@ def test_shell_tool_runs_command():
     assert "[exit code 0]" in output
 
 
-def test_registry_executes_by_name():
-    registry = default_registry()
-    result = registry.execute("read_file", {"path": "/nonexistent/path"})
+def test_write_then_read_file(tmp_path):
+    write_result = WriteFileTool(tmp_path).run(path="hello.txt", content="hi there")
+    assert "Wrote" in write_result
+    assert (tmp_path / "hello.txt").read_text() == "hi there"
+
+    read_result = ReadFileTool(tmp_path).run(path="hello.txt")
+    assert read_result == "hi there"
+
+
+def test_read_file_missing_path_returns_error(tmp_path):
+    result = ReadFileTool(tmp_path).run(path="nonexistent.txt")
     assert result.startswith("Error")
 
 
-def test_registry_unknown_tool():
-    registry = default_registry()
+def test_read_file_truncates_long_content(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.tools.fs.MAX_READ_LINES", 3)
+    target = tmp_path / "big.txt"
+    target.write_text("\n".join(f"line {i}" for i in range(10)))
+
+    result = ReadFileTool(tmp_path).run(path="big.txt")
+
+    assert "line 0" in result
+    assert "line 9" not in result
+    assert "truncated" in result
+
+
+def test_edit_file_replaces_unique_text(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\ny = 2\n")
+
+    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 42")
+
+    assert "Edited" in result
+    assert target.read_text() == "x = 42\ny = 2\n"
+
+
+def test_edit_file_requires_unique_match(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\nx = 1\n")
+
+    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 2")
+
+    assert "Error" in result
+    assert target.read_text() == "x = 1\nx = 1\n"
+
+
+def test_edit_file_missing_old_text(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\n")
+
+    result = EditFileTool(tmp_path).run(path="code.py", old_text="nope", new_text="x = 2")
+
+    assert "not found" in result
+
+
+def test_delete_file(tmp_path):
+    target = tmp_path / "gone.txt"
+    target.write_text("bye")
+
+    result = DeleteFileTool(tmp_path).run(path="gone.txt")
+
+    assert "Deleted" in result
+    assert not target.exists()
+
+
+def test_list_dir(tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "sub").mkdir()
+
+    output = ListDirTool(tmp_path).run(path=".")
+
+    assert "f a.txt" in output
+    assert "d sub" in output
+
+
+def test_list_dir_empty(tmp_path):
+    assert ListDirTool(tmp_path).run(path=".") == "(empty)"
+
+
+def test_fs_tools_reject_paths_outside_workspace(tmp_path):
+    outside = tmp_path.parent / "outside.txt"
+    outside.write_text("secret")
+    try:
+        with pytest.raises(WorkspaceError):
+            ReadFileTool(tmp_path).run(path=str(outside))
+        with pytest.raises(WorkspaceError):
+            ReadFileTool(tmp_path).run(path="../outside.txt")
+    finally:
+        outside.unlink(missing_ok=True)
+
+
+def test_resolve_within_follows_symlink_escape(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    link = workspace / "escape"
+    link.symlink_to(outside)
+
+    with pytest.raises(WorkspaceError):
+        resolve_within(workspace, "escape/anything.txt")
+
+
+def test_registry_executes_by_name(tmp_path):
+    registry = default_registry(workspace=tmp_path)
+    result = registry.execute("read_file", {"path": "nonexistent"})
+    assert result.startswith("Error")
+
+
+def test_registry_unknown_tool(tmp_path):
+    registry = default_registry(workspace=tmp_path)
     result = registry.execute("nope", {})
     assert "unknown tool" in result
+
+
+def test_registry_reports_workspace_escape_as_tool_error(tmp_path):
+    registry = default_registry(workspace=tmp_path)
+    result = registry.execute("read_file", {"path": "../outside.txt"})
+    assert "escapes the workspace" in result
+
+
+def test_default_registry_excludes_shell_by_default(tmp_path):
+    registry = default_registry(workspace=tmp_path)
+    assert registry.get("run_shell") is None
+
+
+def test_default_registry_includes_shell_when_allowed(tmp_path):
+    registry = default_registry(workspace=tmp_path, allow_shell=True)
+    assert registry.get("run_shell") is not None
