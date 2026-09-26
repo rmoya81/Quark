@@ -1,0 +1,41 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+DEFAULT_MODELS = {
+    "anthropic": "claude-sonnet-5",
+    "openai": "gpt-4o",
+}
+
+API_KEY_ENV_VARS = {
+    "anthropic": "ANTHROPIC_API_KEY",
+    "openai": "OPENAI_API_KEY",
+}
+
+
+def load_dotenv(path: Path = Path(".env")) -> None:
+    if not path.is_file():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        os.environ.setdefault(key, value)
+
+
+def resolve_api_key(provider: str, override: str | None = None) -> str:
+    if override:
+        return override
+    env_var = API_KEY_ENV_VARS.get(provider)
+    key = os.environ.get(env_var) if env_var else None
+    if not key:
+        raise RuntimeError(f"Missing API key for provider '{provider}'. Set {env_var} or pass --api-key.")
+    return key
+
+
+def resolve_model(provider: str, override: str | None = None) -> str:
+    return override or DEFAULT_MODELS.get(provider, "")
