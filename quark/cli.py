@@ -41,7 +41,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Register only read_file and list_dir (read-only), for the smallest tool-schema "
-            "footprint (also enabled by QUARK_MINIMAL_TOOLS=1)."
+            "footprint (also enabled by QUARK_MINIMAL_TOOLS=1). Takes precedence over "
+            "--progressive-tools."
+        ),
+    )
+    parser.add_argument(
+        "--progressive-tools",
+        action="store_true",
+        help=(
+            "Start with read_file/list_dir plus a cheap request_more_tools tool; the model "
+            "unlocks write_file/edit_file/delete_file itself if it needs them (also enabled "
+            "by QUARK_PROGRESSIVE_TOOLS=1)."
         ),
     )
 
@@ -69,7 +79,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
     workspace = Path(args.workspace).expanduser().resolve()
     allow_shell = config.resolve_allow_shell(args.allow_shell)
     minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
-    tools = default_registry(workspace=workspace, allow_shell=allow_shell, minimal=minimal_tools)
+    progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
+    tools = default_registry(
+        workspace=workspace,
+        allow_shell=allow_shell,
+        minimal=minimal_tools,
+        progressive=progressive_tools,
+    )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
     project_context = config.load_project_context(workspace)

@@ -2,6 +2,7 @@ from quark.agent import Agent
 from quark.message import ToolCall
 from quark.providers.base import CompletionResult, Provider
 from quark.session import Session
+from quark.tools import default_registry
 from quark.tools.base import Tool, ToolRegistry
 
 
@@ -74,3 +75,41 @@ def test_agent_persists_session(tmp_path, monkeypatch):
 
     reloaded = Session("persisted")
     assert [m.content for m in reloaded.messages] == ["hi", "ok"]
+
+
+class RecordingProvider(Provider):
+    name = "fake"
+
+    def __init__(self, responses: list[CompletionResult]):
+        super().__init__(api_key="fake", model="fake")
+        self._responses = list(responses)
+        self.seen_tool_names: list[set[str]] = []
+
+    def complete(self, messages, tools, system) -> CompletionResult:
+        self.seen_tool_names.append({t.name for t in tools})
+        return self._responses.pop(0)
+
+
+def test_agent_unlocks_tools_progressively(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch, name="progressive")
+    registry = default_registry(workspace=tmp_path, progressive=True)
+
+    unlock_call = ToolCall(id="call-1", name="request_more_tools", arguments={})
+    write_call = ToolCall(
+        id="call-2", name="write_file", arguments={"path": "note.txt", "content": "hi"}
+    )
+    provider = RecordingProvider(
+        [
+            CompletionResult(content="", tool_calls=[unlock_call]),
+            CompletionResult(content="", tool_calls=[write_call]),
+            CompletionResult(content="done"),
+        ]
+    )
+    agent = Agent(provider=provider, tools=registry, session=session)
+
+    reply = agent.step("create note.txt with 'hi'")
+
+    assert reply == "done"
+    assert provider.seen_tool_names[0] == {"read_file", "list_dir", "request_more_tools"}
+    assert provider.seen_tool_names[1] == {"read_file", "list_dir", "write_file", "edit_file", "delete_file"}
+    assert (tmp_path / "note.txt").read_text() == "hi"

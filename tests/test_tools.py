@@ -151,3 +151,38 @@ def test_minimal_registry_is_read_only(tmp_path):
 def test_minimal_registry_can_still_include_shell(tmp_path):
     registry = default_registry(workspace=tmp_path, minimal=True, allow_shell=True)
     assert set(registry._tools.keys()) == {"read_file", "list_dir", "run_shell"}
+
+
+def test_progressive_registry_starts_minimal_with_unlock_tool(tmp_path):
+    registry = default_registry(workspace=tmp_path, progressive=True)
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "request_more_tools"}
+
+
+def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
+    registry = default_registry(workspace=tmp_path, progressive=True)
+
+    result = registry.execute("request_more_tools", {})
+
+    assert "Unlocked" in result
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "write_file", "edit_file", "delete_file"}
+
+
+def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
+    registry = default_registry(workspace=tmp_path, progressive=True, allow_shell=True)
+    assert {"run_shell", "request_more_tools"} <= registry._tools.keys()
+
+    registry.execute("request_more_tools", {})
+
+    assert set(registry._tools.keys()) == {
+        "read_file",
+        "list_dir",
+        "write_file",
+        "edit_file",
+        "delete_file",
+        "run_shell",
+    }
+
+
+def test_minimal_takes_precedence_over_progressive(tmp_path):
+    registry = default_registry(workspace=tmp_path, minimal=True, progressive=True)
+    assert set(registry._tools.keys()) == {"read_file", "list_dir"}

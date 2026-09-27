@@ -57,6 +57,12 @@ def resolve_minimal_tools(override: bool = False) -> bool:
     return os.environ.get("QUARK_MINIMAL_TOOLS", "").strip().lower() in TRUTHY
 
 
+def resolve_progressive_tools(override: bool = False) -> bool:
+    if override:
+        return True
+    return os.environ.get("QUARK_PROGRESSIVE_TOOLS", "").strip().lower() in TRUTHY
+
+
 def load_project_context(workspace: Path) -> str | None:
     for filename in CONTEXT_FILENAMES:
         candidate = workspace / filename

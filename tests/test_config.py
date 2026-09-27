@@ -52,3 +52,21 @@ def test_resolve_minimal_tools_from_env(monkeypatch):
 
     monkeypatch.setenv("QUARK_MINIMAL_TOOLS", "false")
     assert config.resolve_minimal_tools() is False
+
+
+def test_resolve_progressive_tools_defaults_false(monkeypatch):
+    monkeypatch.delenv("QUARK_PROGRESSIVE_TOOLS", raising=False)
+    assert config.resolve_progressive_tools() is False
+
+
+def test_resolve_progressive_tools_override_true_wins(monkeypatch):
+    monkeypatch.delenv("QUARK_PROGRESSIVE_TOOLS", raising=False)
+    assert config.resolve_progressive_tools(override=True) is True
+
+
+def test_resolve_progressive_tools_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_PROGRESSIVE_TOOLS", "1")
+    assert config.resolve_progressive_tools() is True
+
+    monkeypatch.setenv("QUARK_PROGRESSIVE_TOOLS", "false")
+    assert config.resolve_progressive_tools() is False
