@@ -145,3 +145,18 @@ pytest
 ```
 
 Tests mock the HTTP layer (`httpx.post`), so the suite runs offline with no API keys required.
+
+## Publishing to PyPI
+
+The project builds as `quark-ai` (the CLI command stays `quark` either way — the package name on PyPI doesn't have to match the command it installs). `.github/workflows/publish.yml` publishes to PyPI via [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC) whenever a GitHub Release is published — no API token stored in the repo.
+
+One-time setup (done from your own PyPI account, not from CI):
+
+1. Create a PyPI account at [pypi.org](https://pypi.org) if you don't have one, and enable 2FA (PyPI requires it).
+2. Go to [pypi.org/manage/account/publishing](https://pypi.org/manage/account/publishing/) and add a **pending publisher**:
+   PyPI project name `quark-ai`, owner `rmoya81`, repository `Quark`, workflow `publish.yml`, environment `pypi`.
+   This reserves the name immediately — the project is created the moment the first publish succeeds, and only this repo's workflow can publish to it.
+3. In the GitHub repo, create an environment named `pypi` (Settings → Environments), matching the one in the workflow and in the pending publisher config.
+4. Cut a GitHub Release (tag `v0.1.0` or similar) — the workflow builds the sdist/wheel and publishes them automatically.
+
+To claim the name immediately instead of waiting on that setup (e.g. to block squatting right now), a one-off manual publish works too: `pip install build twine && python -m build && twine upload dist/*` with a PyPI API token — `quark-ai`/`quark-cli`/`quarkagent`/`quark-micro-agent`/`quark-llm-agent` are all currently unregistered as of this writing; `quark` and `quark-agent` are already taken by unrelated projects.
