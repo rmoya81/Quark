@@ -63,6 +63,17 @@ def resolve_progressive_tools(override: bool = False) -> bool:
     return _resolve_bool_flag("QUARK_PROGRESSIVE_TOOLS", override)
 
 
+def resolve_compact_threshold(override: int | None = None) -> int:
+    from .compact import DEFAULT_COMPACT_THRESHOLD
+
+    if override is not None:
+        return override
+    env_value = os.environ.get("QUARK_COMPACT_THRESHOLD")
+    if env_value is not None and env_value.strip():
+        return int(env_value)
+    return DEFAULT_COMPACT_THRESHOLD
+
+
 def load_project_context(workspace: Path) -> str | None:
     for filename in CONTEXT_FILENAMES:
         candidate = workspace / filename

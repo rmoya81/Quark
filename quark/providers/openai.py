@@ -6,7 +6,7 @@ import httpx
 
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
-from .base import CompletionResult, Provider
+from .base import CompletionResult, OnDelta, Provider
 
 API_URL = "https://api.openai.com/v1/chat/completions"
 
@@ -38,10 +38,17 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
 class OpenAIProvider(Provider):
     name = "openai"
 
-    def complete(self, messages: list[Message], tools: list[ToolSpec], system: str) -> CompletionResult:
+    def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        system: str,
+        on_delta: OnDelta | None = None,
+    ) -> CompletionResult:
         payload: dict = {
             "model": self.model,
             "messages": _to_openai_messages(messages, system),
+            "stream": True,
         }
         if tools:
             payload["tools"] = [
@@ -52,7 +59,12 @@ class OpenAIProvider(Provider):
                 for t in tools
             ]
 
-        response = httpx.post(
+        text_parts: list[str] = []
+        tool_calls_acc: dict[int, dict] = {}
+        finish_reason = "stop"
+
+        with httpx.stream(
+            "POST",
             API_URL,
             headers={
                 "Authorization": f"Bearer {self.api_key}",
@@ -60,22 +72,45 @@ class OpenAIProvider(Provider):
             },
             json=payload,
             timeout=120,
-        )
-        response.raise_for_status()
-        data = response.json()
-        message = data["choices"][0]["message"]
+        ) as response:
+            if response.is_error:
+                response.read()  # surface the error body (e.g. JSON message) to callers
+            response.raise_for_status()
+            for line in response.iter_lines():
+                if not line or not line.startswith("data:"):
+                    continue
+                chunk = line[len("data:") :].strip()
+                if chunk == "[DONE]":
+                    break
+                data = json.loads(chunk)
+                choice = data["choices"][0]
+                delta = choice.get("delta", {})
+
+                if delta.get("content"):
+                    text_parts.append(delta["content"])
+                    if on_delta:
+                        on_delta(delta["content"])
+
+                for tc_delta in delta.get("tool_calls") or []:
+                    acc = tool_calls_acc.setdefault(tc_delta["index"], {"id": None, "name": None, "arguments": ""})
+                    if tc_delta.get("id"):
+                        acc["id"] = tc_delta["id"]
+                    func = tc_delta.get("function") or {}
+                    if func.get("name"):
+                        acc["name"] = func["name"]
+                    if func.get("arguments"):
+                        acc["arguments"] += func["arguments"]
+
+                if choice.get("finish_reason"):
+                    finish_reason = choice["finish_reason"]
 
         tool_calls = [
-            ToolCall(
-                id=tc["id"],
-                name=tc["function"]["name"],
-                arguments=json.loads(tc["function"]["arguments"] or "{}"),
-            )
-            for tc in message.get("tool_calls") or []
+            ToolCall(id=tc["id"], name=tc["name"], arguments=json.loads(tc["arguments"] or "{}"))
+            for tc in tool_calls_acc.values()
         ]
 
         return CompletionResult(
-            content=message.get("content") or "",
+            content="".join(text_parts),
             tool_calls=tool_calls,
-            stop_reason=data["choices"][0].get("finish_reason", "stop"),
+            stop_reason=finish_reason,
         )
