@@ -45,22 +45,22 @@ def resolve_model(provider: str, override: str | None = None) -> str:
     return override or DEFAULT_MODELS.get(provider, "")
 
 
-def resolve_allow_shell(override: bool = False) -> bool:
+def _resolve_bool_flag(env_var: str, override: bool = False) -> bool:
     if override:
         return True
-    return os.environ.get("QUARK_ALLOW_SHELL", "").strip().lower() in TRUTHY
+    return os.environ.get(env_var, "").strip().lower() in TRUTHY
+
+
+def resolve_allow_shell(override: bool = False) -> bool:
+    return _resolve_bool_flag("QUARK_ALLOW_SHELL", override)
 
 
 def resolve_minimal_tools(override: bool = False) -> bool:
-    if override:
-        return True
-    return os.environ.get("QUARK_MINIMAL_TOOLS", "").strip().lower() in TRUTHY
+    return _resolve_bool_flag("QUARK_MINIMAL_TOOLS", override)
 
 
 def resolve_progressive_tools(override: bool = False) -> bool:
-    if override:
-        return True
-    return os.environ.get("QUARK_PROGRESSIVE_TOOLS", "").strip().lower() in TRUTHY
+    return _resolve_bool_flag("QUARK_PROGRESSIVE_TOOLS", override)
 
 
 def load_project_context(workspace: Path) -> str | None:

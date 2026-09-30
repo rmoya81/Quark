@@ -6,10 +6,18 @@ from quark.tools.shell import RunShellTool
 from quark.tools.workspace import WorkspaceError, resolve_within
 
 
-def test_shell_tool_runs_command():
-    output = RunShellTool().run(command="echo hello")
+def test_shell_tool_runs_command(tmp_path):
+    output = RunShellTool(tmp_path).run(command="echo hello")
     assert "hello" in output
     assert "[exit code 0]" in output
+
+
+def test_shell_tool_runs_in_workspace_cwd(tmp_path):
+    (tmp_path / "marker.txt").write_text("here")
+
+    output = RunShellTool(tmp_path).run(command="ls")
+
+    assert "marker.txt" in output
 
 
 def test_write_then_read_file(tmp_path):

@@ -1,7 +1,7 @@
 import httpx
 
-from quark.message import Message
-from quark.providers.anthropic import AnthropicProvider
+from quark.message import Message, ToolCall
+from quark.providers.anthropic import AnthropicProvider, _to_anthropic_messages
 from quark.providers.openai import OpenAIProvider
 from quark.tools.base import ToolSpec
 
@@ -46,6 +46,36 @@ def test_anthropic_complete_parses_text_and_tool_use(monkeypatch):
     assert result.tool_calls[0].arguments == {"path": "a.txt"}
     assert captured["json"]["system"] == "sys"
     assert captured["json"]["tools"][0]["name"] == "read_file"
+
+
+def test_anthropic_batches_multiple_tool_results_into_one_user_message():
+    # A single assistant turn that calls two tools produces two consecutive
+    # role="tool" Messages in the session (see agent.py's tool-call loop).
+    # Anthropic requires strict user/assistant alternation, so both results
+    # must land in one user message, not two back-to-back user messages.
+    messages = [
+        Message(role="user", content="list then read"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[
+                ToolCall(id="call-1", name="list_dir", arguments={}),
+                ToolCall(id="call-2", name="read_file", arguments={"path": "a.txt"}),
+            ],
+        ),
+        Message(role="tool", content="a.txt", tool_call_id="call-1", name="list_dir"),
+        Message(role="tool", content="hello", tool_call_id="call-2", name="read_file"),
+    ]
+
+    result = _to_anthropic_messages(messages)
+
+    roles = [m["role"] for m in result]
+    assert roles == ["user", "assistant", "user"], "roles must strictly alternate"
+
+    tool_result_message = result[-1]
+    assert len(tool_result_message["content"]) == 2
+    assert tool_result_message["content"][0]["tool_use_id"] == "call-1"
+    assert tool_result_message["content"][1]["tool_use_id"] == "call-2"
 
 
 def test_openai_complete_parses_text_and_tool_calls(monkeypatch):

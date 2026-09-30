@@ -32,7 +32,7 @@ def default_registry(
             RequestMoreToolsTool(registry, build_extra_tools=lambda: _mutating_tools(workspace))
         )
         if allow_shell:
-            registry.register(RunShellTool())
+            registry.register(RunShellTool(workspace))
         return registry
     else:
         tools = [
@@ -42,7 +42,7 @@ def default_registry(
         ]
 
     if allow_shell:
-        tools.append(RunShellTool())
+        tools.append(RunShellTool(workspace))
     return ToolRegistry(tools)
 
 

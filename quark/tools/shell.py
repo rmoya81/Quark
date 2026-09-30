@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+from pathlib import Path
 
 from .base import Tool
 
@@ -17,11 +18,15 @@ class RunShellTool(Tool):
         "required": ["command"],
     }
 
+    def __init__(self, workspace: Path):
+        self.workspace = workspace
+
     def run(self, command: str, timeout: int = 30) -> str:
         try:
             result = subprocess.run(
                 command,
                 shell=True,
+                cwd=self.workspace,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
