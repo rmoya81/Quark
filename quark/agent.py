@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from .compact import DEFAULT_COMPACT_THRESHOLD, maybe_compact
 from .message import Message
-from .providers.base import Provider
+from .providers.base import OnDelta, Provider
 from .session import Session
 from .tools.base import ToolRegistry
 
@@ -20,13 +21,20 @@ class Agent:
         tools: ToolRegistry,
         session: Session,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
+        compact_threshold: int = DEFAULT_COMPACT_THRESHOLD,
     ):
         self.provider = provider
         self.tools = tools
         self.session = session
         self.system_prompt = system_prompt
+        self.compact_threshold = compact_threshold
 
-    def step(self, user_input: str) -> str:
+    def step(self, user_input: str, on_delta: OnDelta | None = None) -> str:
+        if self.compact_threshold > 0:
+            self.session.messages = maybe_compact(
+                self.session.messages, self.provider, self.compact_threshold
+            )
+
         self.session.append(Message(role="user", content=user_input))
 
         for _ in range(MAX_TOOL_ITERATIONS):
@@ -34,6 +42,7 @@ class Agent:
                 messages=self.session.messages,
                 tools=self.tools.specs(),
                 system=self.system_prompt,
+                on_delta=on_delta,
             )
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)

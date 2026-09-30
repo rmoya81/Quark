@@ -1,0 +1,144 @@
+from quark.agent import Agent
+from quark.compact import estimate_tokens, maybe_compact
+from quark.message import Message, ToolCall
+from quark.providers.base import CompletionResult, Provider
+from quark.session import Session
+from quark.tools.base import ToolRegistry
+
+
+class FakeProvider(Provider):
+    name = "fake"
+
+    def __init__(self, responses: list[CompletionResult]):
+        super().__init__(api_key="fake", model="fake")
+        self._responses = list(responses)
+        self.calls: list[list[Message]] = []
+
+    def complete(self, messages, tools, system, on_delta=None) -> CompletionResult:
+        self.calls.append(messages)
+        return self._responses.pop(0)
+
+
+def make_session(tmp_path, monkeypatch, name="compact-test") -> Session:
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+    return Session(name)
+
+
+def complete_turn(user_text: str, assistant_text: str) -> list[Message]:
+    return [
+        Message(role="user", content=user_text),
+        Message(role="assistant", content=assistant_text),
+    ]
+
+
+def test_estimate_tokens_grows_with_content():
+    short = [Message(role="user", content="hi")]
+    long = [Message(role="user", content="x" * 4000)]
+    assert estimate_tokens(long) > estimate_tokens(short)
+
+
+def test_maybe_compact_noop_under_threshold():
+    messages = complete_turn("hi", "hello") * 5
+    provider = FakeProvider([])
+
+    result = maybe_compact(messages, provider, threshold=1_000_000)
+
+    assert result == messages
+    assert provider.calls == []
+
+
+def test_maybe_compact_noop_without_enough_turns():
+    # Only 2 complete turns; keep_recent_turns=3 means nothing safe to cut yet.
+    messages = complete_turn("hi", "hello") + complete_turn("again", "hi again")
+    provider = FakeProvider([])
+
+    result = maybe_compact(messages, provider, threshold=0, keep_recent_turns=3)
+
+    assert result == messages
+    assert provider.calls == []
+
+
+def test_maybe_compact_merges_summary_into_first_kept_message():
+    turns = [complete_turn(f"msg {i}", f"reply {i}") for i in range(5)]
+    messages = [m for turn in turns for m in turn]
+    provider = FakeProvider([CompletionResult(content="summary of earlier turns")])
+
+    result = maybe_compact(messages, provider, threshold=0, keep_recent_turns=2)
+
+    # 5 turns, keep 2 -> the last 2 turns (4 messages) are kept as-is except the
+    # first of them gets the summary folded into its content.
+    assert len(result) == 4
+    assert result[0].role == "user"
+    assert "summary of earlier turns" in result[0].content
+    assert "msg 3" in result[0].content  # original content preserved
+    assert [m.content for m in result[1:]] == ["reply 3", "msg 4", "reply 4"]
+    # exactly one summarization call was made, with no tools
+    assert len(provider.calls) == 1
+
+
+def test_maybe_compact_keeps_role_sequence_alternation_safe():
+    # Build a session including a tool-calling turn, to make sure compaction
+    # never cuts mid-tool-call.
+    messages = [
+        *complete_turn("turn 1", "reply 1"),
+        Message(role="user", content="turn 2"),
+        Message(
+            role="assistant",
+            content="",
+            tool_calls=[ToolCall(id="call-1", name="read_file", arguments={"path": "a.txt"})],
+        ),
+        Message(role="tool", content="file contents", tool_call_id="call-1", name="read_file"),
+        Message(role="assistant", content="reply 2"),
+        *complete_turn("turn 3", "reply 3"),
+        *complete_turn("turn 4", "reply 4"),
+    ]
+    provider = FakeProvider([CompletionResult(content="summary")])
+
+    result = maybe_compact(messages, provider, threshold=0, keep_recent_turns=2)
+
+    # Kept tail must start with a role="user" message (never mid-tool-call).
+    assert result[0].role == "user"
+    assert "summary" in result[0].content
+
+
+def test_agent_compacts_automatically_when_threshold_exceeded(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    # Pre-seed a long history: 5 complete turns of long-ish messages.
+    for i in range(5):
+        session.append(Message(role="user", content=f"question {i} " + "x" * 200))
+        session.append(Message(role="assistant", content=f"answer {i} " + "y" * 200))
+
+    provider = FakeProvider(
+        [
+            CompletionResult(content="summary of the earlier questions"),  # compaction call
+            CompletionResult(content="final answer"),  # the actual step() call
+        ]
+    )
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        session=session,
+        compact_threshold=50,  # tiny threshold, guaranteed to trigger
+    )
+
+    reply = agent.step("one more question")
+
+    assert reply == "final answer"
+    # session should now be much shorter: compacted tail + the new turn
+    assert len(session.messages) < 12
+    assert any("summary of the earlier questions" in m.content for m in session.messages)
+
+
+def test_agent_compact_threshold_zero_disables_compaction(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch, name="no-compact")
+    for i in range(5):
+        session.append(Message(role="user", content=f"question {i} " + "x" * 200))
+        session.append(Message(role="assistant", content=f"answer {i} " + "y" * 200))
+
+    provider = FakeProvider([CompletionResult(content="final answer")])
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session, compact_threshold=0)
+
+    agent.step("one more question")
+
+    # No compaction call was made — only the real step() call.
+    assert len(provider.calls) == 1

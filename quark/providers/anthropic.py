@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
-from .base import CompletionResult, Provider
+from .base import CompletionResult, OnDelta, Provider
 
 API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
@@ -51,19 +53,31 @@ def _to_anthropic_messages(messages: list[Message]) -> list[dict]:
 class AnthropicProvider(Provider):
     name = "anthropic"
 
-    def complete(self, messages: list[Message], tools: list[ToolSpec], system: str) -> CompletionResult:
+    def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        system: str,
+        on_delta: OnDelta | None = None,
+    ) -> CompletionResult:
         payload: dict = {
             "model": self.model,
             "max_tokens": MAX_TOKENS,
             "system": system,
             "messages": _to_anthropic_messages(messages),
+            "stream": True,
         }
         if tools:
             payload["tools"] = [
                 {"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools
             ]
 
-        response = httpx.post(
+        text_parts: list[str] = []
+        tool_blocks: dict[int, dict] = {}
+        stop_reason = "end_turn"
+
+        with httpx.stream(
+            "POST",
             API_URL,
             headers={
                 "x-api-key": self.api_key,
@@ -72,20 +86,44 @@ class AnthropicProvider(Provider):
             },
             json=payload,
             timeout=120,
-        )
-        response.raise_for_status()
-        data = response.json()
+        ) as response:
+            if response.is_error:
+                response.read()  # surface the error body (e.g. JSON message) to callers
+            response.raise_for_status()
+            event_name = None
+            for line in response.iter_lines():
+                if not line:
+                    event_name = None
+                    continue
+                if line.startswith("event:"):
+                    event_name = line[len("event:") :].strip()
+                    continue
+                if not line.startswith("data:"):
+                    continue
+                data = json.loads(line[len("data:") :].strip())
 
-        text_parts: list[str] = []
-        tool_calls: list[ToolCall] = []
-        for block in data.get("content", []):
-            if block["type"] == "text":
-                text_parts.append(block["text"])
-            elif block["type"] == "tool_use":
-                tool_calls.append(ToolCall(id=block["id"], name=block["name"], arguments=block.get("input", {})))
+                if event_name == "content_block_start":
+                    block = data["content_block"]
+                    if block["type"] == "tool_use":
+                        tool_blocks[data["index"]] = {"id": block["id"], "name": block["name"], "json": ""}
+                elif event_name == "content_block_delta":
+                    delta = data["delta"]
+                    if delta["type"] == "text_delta":
+                        text_parts.append(delta["text"])
+                        if on_delta:
+                            on_delta(delta["text"])
+                    elif delta["type"] == "input_json_delta":
+                        tool_blocks[data["index"]]["json"] += delta.get("partial_json", "")
+                elif event_name == "message_delta":
+                    stop_reason = data["delta"].get("stop_reason") or stop_reason
+
+        tool_calls = [
+            ToolCall(id=tb["id"], name=tb["name"], arguments=json.loads(tb["json"] or "{}"))
+            for tb in tool_blocks.values()
+        ]
 
         return CompletionResult(
             content="".join(text_parts),
             tool_calls=tool_calls,
-            stop_reason=data.get("stop_reason", "end_turn"),
+            stop_reason=stop_reason,
         )

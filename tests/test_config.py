@@ -70,3 +70,21 @@ def test_resolve_progressive_tools_from_env(monkeypatch):
 
     monkeypatch.setenv("QUARK_PROGRESSIVE_TOOLS", "false")
     assert config.resolve_progressive_tools() is False
+
+
+def test_resolve_compact_threshold_defaults(monkeypatch):
+    from quark.compact import DEFAULT_COMPACT_THRESHOLD
+
+    monkeypatch.delenv("QUARK_COMPACT_THRESHOLD", raising=False)
+    assert config.resolve_compact_threshold() == DEFAULT_COMPACT_THRESHOLD
+
+
+def test_resolve_compact_threshold_override_wins(monkeypatch):
+    monkeypatch.setenv("QUARK_COMPACT_THRESHOLD", "999")
+    assert config.resolve_compact_threshold(override=0) == 0
+    assert config.resolve_compact_threshold(override=500) == 500
+
+
+def test_resolve_compact_threshold_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_COMPACT_THRESHOLD", "1234")
+    assert config.resolve_compact_threshold() == 1234

@@ -26,8 +26,11 @@ class FakeProvider(Provider):
         super().__init__(api_key="fake", model="fake")
         self._responses = list(responses)
 
-    def complete(self, messages, tools, system) -> CompletionResult:
-        return self._responses.pop(0)
+    def complete(self, messages, tools, system, on_delta=None) -> CompletionResult:
+        result = self._responses.pop(0)
+        if on_delta and result.content:
+            on_delta(result.content)
+        return result
 
 
 def make_session(tmp_path, monkeypatch, name="agent-test") -> Session:
@@ -66,6 +69,18 @@ def test_agent_executes_tool_then_answers(tmp_path, monkeypatch):
     assert tool_messages[0].content == "echoed: ping"
 
 
+def test_agent_step_forwards_on_delta_to_provider(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch, name="stream-test")
+    provider = FakeProvider([CompletionResult(content="streamed reply")])
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+
+    seen = []
+    reply = agent.step("hi", on_delta=seen.append)
+
+    assert reply == "streamed reply"
+    assert seen == ["streamed reply"]
+
+
 def test_agent_persists_session(tmp_path, monkeypatch):
     session = make_session(tmp_path, monkeypatch, name="persisted")
     provider = FakeProvider([CompletionResult(content="ok")])
@@ -85,7 +100,7 @@ class RecordingProvider(Provider):
         self._responses = list(responses)
         self.seen_tool_names: list[set[str]] = []
 
-    def complete(self, messages, tools, system) -> CompletionResult:
+    def complete(self, messages, tools, system, on_delta=None) -> CompletionResult:
         self.seen_tool_names.append({t.name for t in tools})
         return self._responses.pop(0)
 

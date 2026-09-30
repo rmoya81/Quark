@@ -54,6 +54,20 @@ def build_parser() -> argparse.ArgumentParser:
             "by QUARK_PROGRESSIVE_TOOLS=1)."
         ),
     )
+    parser.add_argument(
+        "--no-stream",
+        action="store_true",
+        help="Disable streaming output; print the full reply once it's ready.",
+    )
+    parser.add_argument(
+        "--compact-threshold",
+        type=int,
+        default=None,
+        help=(
+            "Estimated token count that triggers summarizing older turns (default 20000, "
+            "also QUARK_COMPACT_THRESHOLD). 0 disables compaction."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command")
 
@@ -92,15 +106,28 @@ def build_agent(args: argparse.Namespace) -> Agent:
     if project_context:
         system_prompt = f"{system_prompt}\n\nProject context ({workspace}):\n{project_context}"
 
-    return Agent(provider=provider, tools=tools, session=session, system_prompt=system_prompt)
+    compact_threshold = config.resolve_compact_threshold(args.compact_threshold)
+
+    return Agent(
+        provider=provider,
+        tools=tools,
+        session=session,
+        system_prompt=system_prompt,
+        compact_threshold=compact_threshold,
+    )
+
+
+def _print_delta(text: str) -> None:
+    print(text, end="", flush=True)
 
 
 def run_chat(args: argparse.Namespace) -> int:
     agent = build_agent(args)
+    on_delta = None if args.no_stream else _print_delta
 
     if args.message:
-        reply = agent.step(" ".join(args.message))
-        print(reply)
+        reply = agent.step(" ".join(args.message), on_delta=on_delta)
+        print(reply if args.no_stream else "")
         return 0
 
     print(f"Quark chat — session '{args.session}' ({args.provider}). Ctrl+D or 'exit' to quit.")
@@ -114,8 +141,8 @@ def run_chat(args: argparse.Namespace) -> int:
             return 0
         if not user_input.strip():
             continue
-        reply = agent.step(user_input)
-        print(reply)
+        reply = agent.step(user_input, on_delta=on_delta)
+        print(reply if args.no_stream else "")
 
 
 def run_sessions(args: argparse.Namespace) -> int:

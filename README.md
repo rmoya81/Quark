@@ -71,6 +71,12 @@ quark --minimal-tools chat "what does this project do?"
 # write_file/edit_file/delete_file itself the moment it actually needs them
 quark --progressive-tools chat "fix the typo in README.md"
 
+# Print the full reply at once instead of streaming it token by token
+quark --no-stream chat "what's in README.md?"
+
+# Lower the threshold for auto-summarizing older turns (in estimated tokens)
+quark --compact-threshold 4000 chat "..."
+
 # Manage sessions
 quark sessions list
 quark sessions clear project-a
@@ -89,6 +95,14 @@ If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents a
 This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--allow-shell`; progressive mode never unlocks it.
 
 `--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+
+### Streaming
+
+Replies print as the model generates them — both providers use `stream: true` and parse server-sent events, calling back into the CLI for each text chunk. Tool calls are accumulated silently (their JSON arguments arrive fragmented) and only run once complete; nothing changes about tool behavior, just how text reaches your terminal. Pass `--no-stream` to wait for the full reply and print it in one shot instead (e.g. for piping output into another program).
+
+### Context compaction
+
+Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) before each turn. Once it's over `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), it asks the model for a short summary of the older turns and folds that summary into the oldest turn it keeps, dropping everything before it. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. Pass `--compact-threshold 0` to disable it.
 
 ### Token overhead
 
@@ -111,10 +125,11 @@ quark/
   message.py       Internal Message/ToolCall representation
   session.py        Persistent, named conversation history
   agent.py           The chat + tool-calling loop
+  compact.py          Token-threshold-based history summarization
   providers/          Provider abstraction (unified request/response shape)
     base.py
-    anthropic.py       Anthropic Messages API
-    openai.py           OpenAI Chat Completions API
+    anthropic.py       Anthropic Messages API, streamed (SSE)
+    openai.py           OpenAI Chat Completions API, streamed (SSE)
   tools/               Built-in tools the agent can call
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)
@@ -132,11 +147,6 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 - `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
 - `write_file` and `delete_file` still mutate the filesystem inside the workspace without asking for confirmation. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 
-## Roadmap / not yet implemented
-
-- Streaming responses (print tokens as they arrive instead of waiting for the full reply).
-- Automatic context compaction for long-running sessions that approach the model's context window.
-
 ## Development
 
 ```bash
@@ -144,7 +154,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Tests mock the HTTP layer (`httpx.post`), so the suite runs offline with no API keys required.
+Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required.
 
 ## Publishing to PyPI
 
