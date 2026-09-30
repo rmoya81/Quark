@@ -10,15 +10,25 @@ Two things it optimizes for on purpose:
 
 ## Install
 
+Requires Python 3.10+. Works anywhere Python does, including WSL2 — nothing platform-specific.
+
 ```bash
+./install.sh
+```
+
+Creates `.venv`, installs Quark editable with dev deps, and copies `.env.example` to `.env` if you don't already have one. Safe to re-run (reuses the venv, never overwrites an existing `.env`).
+
+Or by hand:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-Requires Python 3.10+.
-
 ## Configure
 
-Copy `.env.example` to `.env` and fill in the key(s) for the provider(s) you want to use:
+Copy `.env.example` to `.env` (done automatically by `install.sh`) and fill in the key(s) for the provider(s) you want to use:
 
 ```bash
 cp .env.example .env
