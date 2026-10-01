@@ -1,5 +1,7 @@
 # Quark
 
+[![PyPI](https://img.shields.io/pypi/v/quark-ai)](https://pypi.org/project/quark-ai/)
+
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
 Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic and OpenAI included) instead of depending on a heavy vendor SDK.
@@ -11,6 +13,16 @@ Two things it optimizes for on purpose:
 ## Install
 
 Requires Python 3.10+. Works anywhere Python does, including WSL2 — nothing platform-specific.
+
+From [PyPI](https://pypi.org/project/quark-ai/):
+
+```bash
+pip install quark-ai
+```
+
+This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs).
+
+For local development, clone the repo instead:
 
 ```bash
 ./install.sh
@@ -158,15 +170,9 @@ Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no AP
 
 ## Publishing to PyPI
 
-The project builds as `quark-ai` (the CLI command stays `quark` either way — the package name on PyPI doesn't have to match the command it installs). `.github/workflows/publish.yml` publishes to PyPI via [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC) whenever a GitHub Release is published — no API token stored in the repo.
+Published as [`quark-ai`](https://pypi.org/project/quark-ai/). `.github/workflows/publish.yml` publishes to PyPI via [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC) whenever a GitHub Release is published — no API token stored in the repo. The pending-publisher setup (PyPI project `quark-ai`, owner `rmoya81`, repository `Quark`, workflow `publish.yml`, environment `pypi`) is already done; a new release is just:
 
-One-time setup (done from your own PyPI account, not from CI):
+1. Bump `version` in `pyproject.toml` and merge that to `main`.
+2. Cut a GitHub Release with a matching tag (e.g. `v0.2.0`) — the workflow builds the sdist/wheel and publishes them automatically.
 
-1. Create a PyPI account at [pypi.org](https://pypi.org) if you don't have one, and enable 2FA (PyPI requires it).
-2. Go to [pypi.org/manage/account/publishing](https://pypi.org/manage/account/publishing/) and add a **pending publisher**:
-   PyPI project name `quark-ai`, owner `rmoya81`, repository `Quark`, workflow `publish.yml`, environment `pypi`.
-   This reserves the name immediately — the project is created the moment the first publish succeeds, and only this repo's workflow can publish to it.
-3. In the GitHub repo, create an environment named `pypi` (Settings → Environments), matching the one in the workflow and in the pending publisher config.
-4. Cut a GitHub Release (tag `v0.1.0` or similar) — the workflow builds the sdist/wheel and publishes them automatically.
-
-To claim the name immediately instead of waiting on that setup (e.g. to block squatting right now), a one-off manual publish works too: `pip install build twine && python -m build && twine upload dist/*` with a PyPI API token — `quark-ai`/`quark-cli`/`quarkagent`/`quark-micro-agent`/`quark-llm-agent` are all currently unregistered as of this writing; `quark` and `quark-agent` are already taken by unrelated projects.
+(`quark` and `quark-agent` were already taken by unrelated projects on PyPI, which is why the distribution name is `quark-ai` instead — the installed command is still `quark`.)
