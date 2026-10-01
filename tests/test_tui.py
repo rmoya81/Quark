@@ -27,11 +27,11 @@ def make_session(tmp_path, monkeypatch, name="tui-test") -> Session:
     return Session(name)
 
 
-def make_app(tmp_path, monkeypatch):
+def make_app(tmp_path, monkeypatch, responses=None):
     from quark.tui import QuarkTUI
 
     session = make_session(tmp_path, monkeypatch)
-    provider = FakeProvider([CompletionResult(content="hello from quark")])
+    provider = FakeProvider(responses if responses is not None else [CompletionResult(content="hello from quark")])
     agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
     return QuarkTUI(agent=agent, provider_label="fake/fake-model")
 
@@ -63,6 +63,125 @@ async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
         assert len(user_bubbles) == 1
         user_content = app.query_one(".bubble.user .content")
         assert "hola" in str(user_content.render())
+
+
+async def test_tui_model_command_shows_current_model_with_no_argument(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/model")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert prompt.value == ""
+        assert len(app.query(".bubble.user")) == 0
+        system_content = app.query_one(".bubble.system .content")
+        assert "fake-model" in system_content.source
+
+
+async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/model gpt-5")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert prompt.value == ""
+        assert app.agent.provider.model == "gpt-5"
+        assert app.provider_label == "fake/gpt-5"
+        assert app.sub_title == "fake/gpt-5"
+        system_content = app.query_one(".bubble.system .content")
+        assert "gpt-5" in system_content.source
+
+
+async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert len(app.query(".bubble.user")) == 1
+        assert len(app.agent.session.messages) > 0
+
+        await pilot.press(*"/new")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.messages == []
+        assert len(app.query(".bubble.user")) == 0
+        assert len(app.query(".bubble.system")) == 1
+
+
+async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(
+        tmp_path,
+        monkeypatch,
+        responses=[CompletionResult(content="hello from quark"), CompletionResult(content="summary of it all")],
+    )
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert len(app.agent.session.messages) == 2  # user turn + assistant reply
+
+        await pilot.press(*"/compact")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        assert len(app.agent.session.messages) == 1
+        assert "summary of it all" in app.agent.session.messages[0].content
+        system_bubbles = app.query(".bubble.system")
+        assert len(system_bubbles) == 1
+        system_content = app.query_one(".bubble.system .content")
+        assert "2 messages" in system_content.source
+        assert "1" in system_content.source
+
+
+async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(tmp_path, monkeypatch, responses=[])
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/compact")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        assert app.agent.session.messages == []
+        system_content = app.query_one(".bubble.system .content")
+        assert "Nothing to compact" in system_content.source
+
+
+async def test_tui_unknown_command_shows_help(tmp_path, monkeypatch):
+    from textual.widgets import Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/bogus")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert prompt.value == ""
+        system_content = app.query_one(".bubble.system .content")
+        assert "Unknown command" in system_content.source
 
 
 def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):

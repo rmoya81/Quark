@@ -7,11 +7,13 @@ from textual.widget import Widget
 from textual.widgets import Footer, Header, Input, Markdown, Static
 
 from .agent import Agent
+from .compact import compact_now
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
-WELCOME_TEXT = "Ask Quark anything. Ctrl+C to quit."
-ROLE_LABELS = {"user": "You", "assistant": "Quark"}
+WELCOME_TEXT = "Ask Quark anything. Ctrl+C to quit. Commands: /model, /compact, /new."
+ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
+SLASH_COMMANDS = ("/model", "/compact", "/new")
 
 
 class QuarkTUI(App):
@@ -44,6 +46,10 @@ class QuarkTUI(App):
     .bubble.error {
         border: round $error;
         background: $error 20%;
+    }
+    .bubble.system {
+        border: round $warning;
+        background: $surface;
     }
     .label {
         color: $text-muted;
@@ -79,9 +85,64 @@ class QuarkTUI(App):
             return
         prompt = self.query_one("#prompt", Input)
         prompt.value = ""
+
+        if text.startswith("/"):
+            self._handle_command(text)
+            return
+
         prompt.disabled = True
         self._add_message("user", text)
         self._run_step(text)
+
+    def _handle_command(self, text: str) -> None:
+        command, _, argument = text.partition(" ")
+        command = command.lower()
+        argument = argument.strip()
+
+        if command == "/model":
+            self._cmd_model(argument)
+        elif command == "/compact":
+            self._cmd_compact()
+        elif command == "/new":
+            self._cmd_new()
+        else:
+            self._add_message(
+                "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
+            )
+
+    def _cmd_model(self, argument: str) -> None:
+        if not argument:
+            self._add_message("system", f"Current model: `{self.agent.provider.model}`")
+            return
+        old_model = self.agent.provider.model
+        self.agent.provider.model = argument
+        provider_prefix = self.provider_label.split("/", 1)[0]
+        self.provider_label = f"{provider_prefix}/{argument}"
+        self.sub_title = self.provider_label
+        self._add_message("system", f"Model changed: `{old_model}` → `{argument}`")
+
+    def _cmd_new(self) -> None:
+        self.agent.session.clear()
+        log = self.query_one("#log", VerticalScroll)
+        log.remove_children()
+        log.mount(Static(WELCOME_TEXT, classes="welcome"))
+        self._add_message("system", "Started a new session. Previous history cleared.")
+
+    @work(thread=True)
+    def _cmd_compact(self) -> None:
+        _, content = self.call_from_thread(self._add_message, "system", "_Compacting conversation…_")
+        messages = self.agent.session.messages
+        if not messages:
+            self.call_from_thread(content.update, "Nothing to compact — the conversation is empty.")
+            return
+        try:
+            before = len(messages)
+            self.agent.session.messages = compact_now(messages, self.agent.provider)
+            self.agent.session.save()
+            after = len(self.agent.session.messages)
+            self.call_from_thread(content.update, f"Compacted conversation: {before} messages → {after}.")
+        except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
+            self.call_from_thread(content.update, f"Error compacting: {exc}")
 
     def _add_message(self, role: str, text: str) -> tuple[Widget, Widget]:
         """Mounts a chat bubble (label + content) and returns (bubble, content)

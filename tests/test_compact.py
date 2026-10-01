@@ -1,5 +1,5 @@
 from quark.agent import Agent
-from quark.compact import estimate_tokens, maybe_compact
+from quark.compact import compact_now, estimate_tokens, maybe_compact
 from quark.message import Message, ToolCall
 from quark.providers.base import CompletionResult, Provider
 from quark.session import Session
@@ -142,3 +142,44 @@ def test_agent_compact_threshold_zero_disables_compaction(tmp_path, monkeypatch)
 
     # No compaction call was made — only the real step() call.
     assert len(provider.calls) == 1
+
+
+def test_compact_now_noop_on_empty_history():
+    provider = FakeProvider([])
+
+    result = compact_now([], provider)
+
+    assert result == []
+    assert provider.calls == []
+
+
+def test_compact_now_collapses_everything_into_one_summary_message():
+    turns = [complete_turn(f"msg {i}", f"reply {i}") for i in range(3)]
+    messages = [m for turn in turns for m in turn]
+    provider = FakeProvider([CompletionResult(content="the whole conversation, summarized")])
+
+    result = compact_now(messages, provider)
+
+    assert len(result) == 1
+    assert result[0].role == "assistant"
+    assert "the whole conversation, summarized" in result[0].content
+    assert len(provider.calls) == 1
+    # No tools were passed to the summarization call.
+    assert provider.calls[0] == [Message(role="user", content="\n".join(
+        [
+            "User: msg 0", "Assistant: reply 0",
+            "User: msg 1", "Assistant: reply 1",
+            "User: msg 2", "Assistant: reply 2",
+        ]
+    ))]
+
+
+def test_compact_now_result_alternates_safely_with_next_user_message():
+    # The summary message must be role="assistant" so the agent's next
+    # `session.append(Message(role="user", ...))` keeps strict alternation.
+    messages = complete_turn("hi", "hello")
+    provider = FakeProvider([CompletionResult(content="summary")])
+
+    result = compact_now(messages, provider)
+
+    assert result[-1].role == "assistant"
