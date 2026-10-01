@@ -6,7 +6,7 @@ from .base import Tool, ToolRegistry, ToolSpec
 from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
-from .shell import RunShellTool
+from .shell import ApprovalCallback, RunShellTool
 from .workspace import WorkspaceError
 
 
@@ -23,6 +23,7 @@ def default_registry(
     allow_shell: bool = False,
     minimal: bool = False,
     progressive: bool = False,
+    shell_confirm: ApprovalCallback | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
 
@@ -37,13 +38,13 @@ def default_registry(
             RequestMoreToolsTool(registry, build_extra_tools=lambda: _mutating_tools(workspace))
         )
         if allow_shell:
-            registry.register(RunShellTool(workspace))
+            registry.register(RunShellTool(workspace, confirm=shell_confirm))
         return registry
     else:
         tools = [*_read_only_tools(workspace), *_mutating_tools(workspace)]
 
     if allow_shell:
-        tools.append(RunShellTool(workspace))
+        tools.append(RunShellTool(workspace, confirm=shell_confirm))
     return ToolRegistry(tools)
 
 
@@ -52,6 +53,7 @@ __all__ = [
     "ToolRegistry",
     "ToolSpec",
     "WorkspaceError",
+    "ApprovalCallback",
     "ReadFileTool",
     "WriteFileTool",
     "EditFileTool",
