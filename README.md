@@ -4,7 +4,7 @@
 
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
-Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic and OpenAI included) instead of depending on a heavy vendor SDK.
+Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, and Ollama/any OpenAI-compatible endpoint included) instead of depending on a heavy vendor SDK.
 
 Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
@@ -75,6 +75,9 @@ quark chat
 # Choose a provider/model
 quark --provider openai --model gpt-4o chat "what's in README.md?"
 
+# Run fully locally against Ollama (ollama serve + ollama pull llama3.2 first) — no API key needed
+quark --provider ollama chat "what's in README.md?"
+
 # Named sessions keep separate histories on disk
 quark --session project-a chat "remember that we're using Postgres"
 quark --session project-a chat "what database are we using?"
@@ -104,6 +107,16 @@ quark sessions clear project-a
 ```
 
 Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
+
+### Local models (Ollama, or any OpenAI-compatible endpoint)
+
+```bash
+ollama serve                 # if not already running
+ollama pull llama3.2         # or whatever model you want
+quark --provider ollama chat "hola"
+```
+
+`--provider ollama` reuses the OpenAI provider against Ollama's OpenAI-compatible API (`http://localhost:11434/v1` by default) — no API key required, nothing to configure beyond having Ollama running. Override the endpoint with `--base-url` (also `QUARK_BASE_URL`), which works for `--provider openai` too — useful for any other OpenAI-compatible server (vLLM, LM Studio, a proxy, etc.), not just Ollama. Tool-calling quality depends entirely on the local model: not every model Ollama can run supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with Claude or GPT.
 
 ### Project context
 
@@ -150,7 +163,7 @@ quark/
   providers/          Provider abstraction (unified request/response shape)
     base.py
     anthropic.py       Anthropic Messages API, streamed (SSE)
-    openai.py           OpenAI Chat Completions API, streamed (SSE)
+    openai.py           OpenAI Chat Completions API, streamed (SSE) — also backs --provider ollama
   tools/               Built-in tools the agent can call
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)

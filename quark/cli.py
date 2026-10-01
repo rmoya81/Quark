@@ -9,7 +9,7 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
-from .providers import get_provider
+from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
 
@@ -19,11 +19,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--provider",
         default=os.environ.get("QUARK_PROVIDER", "anthropic"),
-        choices=["anthropic", "openai"],
-        help="LLM provider to use.",
+        choices=list(PROVIDER_NAMES),
+        help="LLM provider to use. 'ollama' talks to a local Ollama instance (no API key needed).",
     )
     parser.add_argument("--model", default=None, help="Model name (defaults per provider).")
-    parser.add_argument("--api-key", default=None, help="API key override.")
+    parser.add_argument(
+        "--api-key",
+        default=None,
+        help="API key override (not required for --provider ollama).",
+    )
+    parser.add_argument(
+        "--base-url",
+        default=None,
+        help=(
+            "Override the API base URL (also QUARK_BASE_URL). Useful for --provider ollama "
+            f"(default {OLLAMA_DEFAULT_BASE_URL}) or any other OpenAI-compatible endpoint."
+        ),
+    )
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
@@ -87,7 +99,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
     config.load_dotenv()
     model = config.resolve_model(args.provider, args.model)
     api_key = config.resolve_api_key(args.provider, args.api_key)
-    provider = get_provider(args.provider, api_key=api_key, model=model)
+    base_url = config.resolve_base_url(args.base_url)
+    provider = get_provider(args.provider, api_key=api_key, model=model, base_url=base_url)
     session = Session(args.session)
 
     workspace = Path(args.workspace).expanduser().resolve()

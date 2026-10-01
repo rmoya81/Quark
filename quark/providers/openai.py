@@ -8,7 +8,7 @@ from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
 from .base import CompletionResult, OnDelta, Provider
 
-API_URL = "https://api.openai.com/v1/chat/completions"
+DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 
 def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
@@ -36,7 +36,14 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
 
 
 class OpenAIProvider(Provider):
+    """Targets OpenAI's Chat Completions API by default, but works against any
+    OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, ...) via base_url."""
+
     name = "openai"
+
+    def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL):
+        super().__init__(api_key=api_key, model=model)
+        self.base_url = base_url.rstrip("/")
 
     def complete(
         self,
@@ -65,7 +72,7 @@ class OpenAIProvider(Provider):
 
         with httpx.stream(
             "POST",
-            API_URL,
+            f"{self.base_url}/chat/completions",
             headers={
                 "Authorization": f"Bearer {self.api_key}",
                 "Content-Type": "application/json",
