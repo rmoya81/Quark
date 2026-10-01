@@ -59,9 +59,10 @@ async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
         await pilot.pause()
 
         assert prompt.value == ""
-        user_messages = app.query(".user")
-        assert len(user_messages) == 1
-        assert "hola" in str(user_messages.first().render())
+        user_bubbles = app.query(".bubble.user")
+        assert len(user_bubbles) == 1
+        user_content = app.query_one(".bubble.user .content")
+        assert "hola" in str(user_content.render())
 
 
 def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):
