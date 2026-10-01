@@ -20,7 +20,7 @@ From [PyPI](https://pypi.org/project/quark-ai/):
 pip install quark-ai
 ```
 
-This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs).
+This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs). For the optional terminal UI, add the `tui` extra: `pip install "quark-ai[tui]"` — see [Terminal UI](#terminal-ui) below.
 
 On Debian/Ubuntu (including most current WSL2 distros), a bare `pip install` is blocked by default with `externally-managed-environment` (PEP 668). Use [pipx](https://pipx.pypa.io/) instead — it installs CLI tools like Quark in their own isolated environment and puts them on your `PATH`:
 
@@ -29,6 +29,7 @@ sudo apt install pipx
 pipx ensurepath
 # open a new terminal (or: source ~/.bashrc)
 pipx install quark-ai
+# with the terminal UI: pipx install "quark-ai[tui]"
 ```
 
 For local development, clone the repo instead:
@@ -108,6 +109,23 @@ quark sessions clear project-a
 
 Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
 
+### Terminal UI
+
+```bash
+pip install "quark-ai[tui]"   # one-time, adds the textual dependency
+quark tui
+```
+
+Launches a scrollable chat — rendered markdown (real tables, not raw `| pipes |`), colored bubbles per role, a fixed input box, streaming replies — instead of the plain `quark chat` REPL. All the usual flags apply (`--provider`, `--model`, `--session`, `--workspace`, etc.):
+
+```bash
+quark --provider ollama --model qwen3.5-4b-coder-128k:latest tui
+```
+
+It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in `quark tui`. It's an extra (not a core dependency) on purpose: the base install stays dependency-light (just `httpx`) for anyone who only wants the CLI or to script against Quark; `pip install quark-ai` alone does **not** pull in `textual`.
+
+Not shown yet in the TUI: individual tool calls (you'll see the final reply, not "calling read_file…" in between) and `quark sessions`/`--compact-threshold` have no visual equivalent — those still need the regular CLI.
+
 ### Local models (Ollama, or any OpenAI-compatible endpoint)
 
 ```bash
@@ -171,6 +189,7 @@ quark/
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
   cli.py               argparse-based entry point
+  tui.py               Optional Textual UI (quark tui, [tui] extra)
 ```
 
 Adding a provider means implementing `Provider.complete()` in `quark/providers/` and registering it in `quark/providers/__init__.py`. Adding a tool means subclassing `Tool` in `quark/tools/` and adding it to `default_registry()`.
@@ -188,7 +207,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required.
+Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required. The TUI test uses Textual's headless `run_test()` (via `pytest-asyncio`, a dev-only dependency) and sticks to a smoke check — mount, type, submit, see the bubble — since asserting on the agent's actual reply would mean waiting on a background worker thread from the test, which is a source of flaky CI. `Agent.step()` itself already has non-flaky coverage in `tests/test_agent.py` and `tests/test_compact.py`.
 
 ## Publishing to PyPI
 
