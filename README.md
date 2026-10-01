@@ -22,6 +22,15 @@ pip install quark-ai
 
 This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs).
 
+On Debian/Ubuntu (including most current WSL2 distros), a bare `pip install` is blocked by default with `externally-managed-environment` (PEP 668). Use [pipx](https://pipx.pypa.io/) instead — it installs CLI tools like Quark in their own isolated environment and puts them on your `PATH`:
+
+```bash
+sudo apt install pipx
+pipx ensurepath
+# open a new terminal (or: source ~/.bashrc)
+pipx install quark-ai
+```
+
 For local development, clone the repo instead:
 
 ```bash
