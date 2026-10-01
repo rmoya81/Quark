@@ -153,17 +153,17 @@ def test_default_registry_includes_shell_when_allowed(tmp_path):
 
 def test_minimal_registry_is_read_only(tmp_path):
     registry = default_registry(workspace=tmp_path, minimal=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files"}
 
 
 def test_minimal_registry_can_still_include_shell(tmp_path):
     registry = default_registry(workspace=tmp_path, minimal=True, allow_shell=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "run_shell"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "run_shell"}
 
 
 def test_progressive_registry_starts_minimal_with_unlock_tool(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "request_more_tools"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "request_more_tools"}
 
 
 def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
@@ -172,7 +172,14 @@ def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
     result = registry.execute("request_more_tools", {})
 
     assert "Unlocked" in result
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "write_file", "edit_file", "delete_file"}
+    assert set(registry._tools.keys()) == {
+        "read_file",
+        "list_dir",
+        "search_files",
+        "write_file",
+        "edit_file",
+        "delete_file",
+    }
 
 
 def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
@@ -184,6 +191,7 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
     assert set(registry._tools.keys()) == {
         "read_file",
         "list_dir",
+        "search_files",
         "write_file",
         "edit_file",
         "delete_file",
@@ -193,4 +201,4 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
 
 def test_minimal_takes_precedence_over_progressive(tmp_path):
     registry = default_registry(workspace=tmp_path, minimal=True, progressive=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files"}

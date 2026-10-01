@@ -4,7 +4,7 @@
 
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
-Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, and Ollama/any OpenAI-compatible endpoint included) instead of depending on a heavy vendor SDK.
+Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, search file names/contents, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, and Ollama/any OpenAI-compatible endpoint included) instead of depending on a heavy vendor SDK.
 
 Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
@@ -180,13 +180,13 @@ On the first turn (empty session), before the model generates anything, Quark se
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `write_file`, `edit_file`, `delete_file` | ~380 | ~415 |
-| `--minimal-tools` | `read_file`, `list_dir` | ~120 | ~155 |
-| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `request_more_tools` | ~165 | ~200 |
-| `--progressive-tools`, after unlocking | same as default | ~380 | ~415 |
-| default + `--allow-shell` | + `run_shell` | ~380 + ~65 | ~480 |
+| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file` | ~530 | ~565 |
+| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~270 | ~305 |
+| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~315 | ~350 |
+| `--progressive-tools`, after unlocking | same as default | ~530 | ~565 |
+| default + `--allow-shell` | + `run_shell` | ~530 + ~80 | ~650 |
 
-`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~200 vs ~155) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~415 on turns that mutate something. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
+`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~350 vs ~305) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~565 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 ## Architecture
 
@@ -204,6 +204,7 @@ quark/
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)
     fs.py                read_file / write_file / edit_file / delete_file / list_dir
+    search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
   cli.py               argparse-based entry point
