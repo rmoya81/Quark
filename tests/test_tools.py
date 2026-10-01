@@ -20,6 +20,57 @@ def test_shell_tool_runs_in_workspace_cwd(tmp_path):
     assert "marker.txt" in output
 
 
+def test_shell_tool_auto_approves_when_not_a_tty(tmp_path, monkeypatch):
+    # The default confirm callback only prompts on a real tty; under pytest
+    # stdin isn't one, so commands should run without blocking on input().
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+
+    output = RunShellTool(tmp_path).run(command="echo hello")
+
+    assert "hello" in output
+
+
+def test_shell_tool_runs_when_confirm_approves(tmp_path):
+    calls = []
+
+    def confirm(command: str) -> bool:
+        calls.append(command)
+        return True
+
+    output = RunShellTool(tmp_path, confirm=confirm).run(command="echo hello")
+
+    assert "hello" in output
+    assert calls == ["echo hello"]
+
+
+def test_shell_tool_rejects_when_confirm_denies(tmp_path):
+    output = RunShellTool(tmp_path, confirm=lambda command: False).run(command="echo hello")
+
+    assert output == "Error: command rejected by user: echo hello"
+
+
+def test_shell_tool_does_not_run_rejected_command(tmp_path):
+    RunShellTool(tmp_path, confirm=lambda command: False).run(
+        command="touch should_not_exist.txt"
+    )
+
+    assert not (tmp_path / "should_not_exist.txt").exists()
+
+
+def test_shell_tool_asks_before_each_command(tmp_path):
+    calls = []
+
+    def confirm(command: str) -> bool:
+        calls.append(command)
+        return True
+
+    tool = RunShellTool(tmp_path, confirm=confirm)
+    tool.run(command="echo one")
+    tool.run(command="echo two")
+
+    assert calls == ["echo one", "echo two"]
+
+
 def test_write_then_read_file(tmp_path):
     write_result = WriteFileTool(tmp_path).run(path="hello.txt", content="hi there")
     assert "Wrote" in write_result
@@ -149,6 +200,16 @@ def test_default_registry_excludes_shell_by_default(tmp_path):
 def test_default_registry_includes_shell_when_allowed(tmp_path):
     registry = default_registry(workspace=tmp_path, allow_shell=True)
     assert registry.get("run_shell") is not None
+
+
+def test_default_registry_wires_shell_confirm_through(tmp_path):
+    registry = default_registry(
+        workspace=tmp_path, allow_shell=True, shell_confirm=lambda command: False
+    )
+
+    result = registry.execute("run_shell", {"command": "echo hello"})
+
+    assert result == "Error: command rejected by user: echo hello"
 
 
 def test_minimal_registry_is_read_only(tmp_path):
