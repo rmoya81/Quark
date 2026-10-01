@@ -93,3 +93,27 @@ def maybe_compact(
         name=first.name,
     )
     return [merged_first, *recent[1:]]
+
+
+def compact_now(messages: list[Message], provider: Provider) -> list[Message]:
+    """Force-summarize the whole conversation immediately, regardless of threshold.
+
+    Used by the TUI's /compact command. Unlike `maybe_compact`, which only folds
+    older turns to keep a safe recent tail, this collapses everything into a
+    single summary message so a user can reclaim context on demand. The summary
+    is given role="assistant" (rather than "user") so the next user message
+    still alternates correctly for providers like Anthropic that enforce it.
+    """
+    if not messages:
+        return messages
+
+    transcript = _render_for_summary(messages)
+    if not transcript:
+        return messages
+
+    result = provider.complete(
+        messages=[Message(role="user", content=transcript)],
+        tools=[],
+        system=SUMMARY_SYSTEM_PROMPT,
+    )
+    return [Message(role="assistant", content=f"[Conversation summary]\n{result.content}")]
