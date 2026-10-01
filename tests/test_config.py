@@ -129,3 +129,86 @@ def test_resolve_base_url_override_wins(monkeypatch):
 def test_resolve_base_url_from_env(monkeypatch):
     monkeypatch.setenv("QUARK_BASE_URL", "http://env/v1")
     assert config.resolve_base_url() == "http://env/v1"
+
+
+# --- Saved config (~/.quark/config.json, from `quark init`) ---
+# tests/conftest.py's autouse isolate_quark_home fixture redirects
+# config.SAVED_CONFIG_PATH into tmp_path, so these never touch a real machine.
+
+
+def test_load_saved_config_missing_file_returns_empty_dict():
+    assert config.load_saved_config() == {}
+
+
+def test_save_config_then_load_round_trips():
+    config.save_config({"provider": "ollama", "model": "llama3.2"})
+    assert config.load_saved_config() == {"provider": "ollama", "model": "llama3.2"}
+
+
+def test_load_saved_config_corrupt_file_returns_empty_dict():
+    config.SAVED_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.SAVED_CONFIG_PATH.write_text("not json{{{")
+    assert config.load_saved_config() == {}
+
+
+def test_resolve_provider_precedence(monkeypatch):
+    monkeypatch.delenv("QUARK_PROVIDER", raising=False)
+    assert config.resolve_provider() == "anthropic"  # hardcoded default
+
+    config.save_config({"provider": "ollama"})
+    assert config.resolve_provider() == "ollama"  # saved config
+
+    monkeypatch.setenv("QUARK_PROVIDER", "openai")
+    assert config.resolve_provider() == "openai"  # env beats saved config
+
+    assert config.resolve_provider(override="anthropic") == "anthropic"  # CLI flag beats all
+
+
+def test_resolve_model_only_uses_saved_model_for_matching_provider():
+    config.save_config({"provider": "ollama", "model": "qwen2.5"})
+
+    assert config.resolve_model("ollama") == "qwen2.5"
+    # saved model is for ollama; a different provider must not inherit it
+    assert config.resolve_model("anthropic") == "claude-sonnet-5"
+
+
+def test_resolve_workspace_saved_config(monkeypatch):
+    assert config.resolve_workspace() == "."
+
+    config.save_config({"workspace": "/some/project"})
+    assert config.resolve_workspace() == "/some/project"
+    assert config.resolve_workspace(override="/other") == "/other"
+
+
+def test_resolve_allow_shell_saved_config():
+    assert config.resolve_allow_shell() is False
+
+    config.save_config({"allow_shell": True})
+    assert config.resolve_allow_shell() is True
+    assert config.resolve_allow_shell(override=False) is False  # explicit flag still wins
+
+
+def test_resolve_tool_mode_flags_from_saved_config():
+    config.save_config({"tool_mode": "minimal"})
+    assert config.resolve_minimal_tools() is True
+    assert config.resolve_progressive_tools() is False
+
+    config.save_config({"tool_mode": "progressive"})
+    assert config.resolve_minimal_tools() is False
+    assert config.resolve_progressive_tools() is True
+
+    config.save_config({"tool_mode": "default"})
+    assert config.resolve_minimal_tools() is False
+    assert config.resolve_progressive_tools() is False
+
+
+def test_resolve_tool_mode_explicit_override_wins_over_saved_config():
+    config.save_config({"tool_mode": "minimal"})
+    assert config.resolve_minimal_tools(override=False) is False
+    assert config.resolve_progressive_tools(override=True) is True
+
+
+def test_resolve_compact_threshold_saved_config():
+    config.save_config({"compact_threshold": 777})
+    assert config.resolve_compact_threshold() == 777
+    assert config.resolve_compact_threshold(override=0) == 0

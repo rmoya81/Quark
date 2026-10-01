@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
@@ -18,11 +17,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="quark", description="Quark: a lightning-fast micro-agent.")
     parser.add_argument(
         "--provider",
-        default=os.environ.get("QUARK_PROVIDER", "anthropic"),
+        default=None,
         choices=list(PROVIDER_NAMES),
-        help="LLM provider to use. 'ollama' talks to a local Ollama instance (no API key needed).",
+        help=(
+            "LLM provider to use (default: from `quark init`, QUARK_PROVIDER, or 'anthropic'). "
+            "'ollama' talks to a local Ollama instance (no API key needed)."
+        ),
     )
-    parser.add_argument("--model", default=None, help="Model name (defaults per provider).")
+    parser.add_argument("--model", default=None, help="Model name (defaults per provider, or from `quark init`).")
     parser.add_argument(
         "--api-key",
         default=None,
@@ -40,30 +42,33 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
         "--workspace",
-        default=".",
-        help="Directory the file tools are confined to (default: current directory).",
+        default=None,
+        help="Directory the file tools are confined to (default: from `quark init`, else current directory).",
     )
     parser.add_argument(
         "--allow-shell",
         action="store_true",
-        help="Enable the run_shell tool (also enabled by QUARK_ALLOW_SHELL=1).",
+        default=None,
+        help="Enable the run_shell tool (also QUARK_ALLOW_SHELL=1, or set in `quark init`).",
     )
     parser.add_argument(
         "--minimal-tools",
         action="store_true",
+        default=None,
         help=(
             "Register only read_file and list_dir (read-only), for the smallest tool-schema "
-            "footprint (also enabled by QUARK_MINIMAL_TOOLS=1). Takes precedence over "
-            "--progressive-tools."
+            "footprint (also QUARK_MINIMAL_TOOLS=1, or set in `quark init`). Takes precedence "
+            "over --progressive-tools."
         ),
     )
     parser.add_argument(
         "--progressive-tools",
         action="store_true",
+        default=None,
         help=(
             "Start with read_file/list_dir plus a cheap request_more_tools tool; the model "
-            "unlocks write_file/edit_file/delete_file itself if it needs them (also enabled "
-            "by QUARK_PROGRESSIVE_TOOLS=1)."
+            "unlocks write_file/edit_file/delete_file itself if it needs them (also "
+            "QUARK_PROGRESSIVE_TOOLS=1, or set in `quark init`)."
         ),
     )
     parser.add_argument(
@@ -77,7 +82,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Estimated token count that triggers summarizing older turns (default 20000, "
-            "also QUARK_COMPACT_THRESHOLD). 0 disables compaction."
+            "also QUARK_COMPACT_THRESHOLD, or set in `quark init`). 0 disables compaction."
         ),
     )
 
@@ -92,6 +97,12 @@ def build_parser() -> argparse.ArgumentParser:
         "Requires the 'tui' extra: pip install 'quark-ai[tui]'.",
     )
 
+    subparsers.add_parser(
+        "init",
+        help="Interactive first-run setup (provider, model, workspace, tool mode). "
+        "Saved to ~/.quark/config.json; re-run anytime to redo it.",
+    )
+
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
@@ -102,14 +113,17 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_agent(args: argparse.Namespace) -> Agent:
-    config.load_dotenv()
-    model = config.resolve_model(args.provider, args.model)
-    api_key = config.resolve_api_key(args.provider, args.api_key)
+    config.load_dotenv()  # project-local .env (cwd), takes priority
+    config.load_dotenv(config.GLOBAL_ENV_PATH)  # then ~/.quark/.env from `quark init`, as a fallback
+
+    provider_name = config.resolve_provider(args.provider)
+    model = config.resolve_model(provider_name, args.model)
+    api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
-    provider = get_provider(args.provider, api_key=api_key, model=model, base_url=base_url)
+    provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
     session = Session(args.session)
 
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
     allow_shell = config.resolve_allow_shell(args.allow_shell)
     minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
@@ -143,13 +157,14 @@ def _print_delta(text: str) -> None:
 def run_chat(args: argparse.Namespace) -> int:
     agent = build_agent(args)
     on_delta = None if args.no_stream else _print_delta
+    provider_name = config.resolve_provider(args.provider)
 
     if args.message:
         reply = agent.step(" ".join(args.message), on_delta=on_delta)
         print(reply if args.no_stream else "")
         return 0
 
-    print(f"Quark chat — session '{args.session}' ({args.provider}). Ctrl+D or 'exit' to quit.")
+    print(f"Quark chat — session '{args.session}' ({provider_name}). Ctrl+D or 'exit' to quit.")
     while True:
         try:
             user_input = input("> ")
@@ -173,8 +188,16 @@ def run_tui(args: argparse.Namespace) -> int:
         ) from exc
 
     agent = build_agent(args)
-    label = f"{args.provider}/{agent.provider.model}"
+    provider_name = config.resolve_provider(getattr(args, "provider", None))
+    label = f"{provider_name}/{agent.provider.model}"
     QuarkTUI(agent=agent, provider_label=label).run()
+    return 0
+
+
+def run_init() -> int:
+    from .onboarding import run_onboarding
+
+    run_onboarding()
     return 0
 
 
@@ -195,6 +218,22 @@ def run_sessions(args: argparse.Namespace) -> int:
     return 1
 
 
+def _maybe_run_onboarding(command: str | None) -> None:
+    """First-ever `chat`/`tui` run with no saved config yet triggers the
+    interactive wizard once, so the common flags don't need retyping every
+    time. Skipped for scripted/non-interactive use (no tty) so it never
+    blocks waiting on input that can't arrive."""
+    if command not in (None, "chat", "tui"):
+        return
+    if config.load_saved_config():
+        return
+    if not sys.stdin.isatty():
+        return
+    from .onboarding import run_onboarding
+
+    run_onboarding()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -202,6 +241,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "sessions":
             return run_sessions(args)
+        if args.command == "init":
+            return run_init()
+        _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)
         if args.command is None or args.command == "chat":
