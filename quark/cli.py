@@ -86,6 +86,12 @@ def build_parser() -> argparse.ArgumentParser:
     chat_parser = subparsers.add_parser("chat", help="Send a message or start an interactive chat.")
     chat_parser.add_argument("message", nargs="*", help="Message to send. Omit for interactive mode.")
 
+    subparsers.add_parser(
+        "tui",
+        help="Launch an interactive terminal UI (scrollable history, rendered markdown). "
+        "Requires the 'tui' extra: pip install 'quark-ai[tui]'.",
+    )
+
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
@@ -158,6 +164,20 @@ def run_chat(args: argparse.Namespace) -> int:
         print(reply if args.no_stream else "")
 
 
+def run_tui(args: argparse.Namespace) -> int:
+    try:
+        from .tui import QuarkTUI
+    except ImportError as exc:
+        raise RuntimeError(
+            "The TUI needs the 'textual' package. Install it with: pip install 'quark-ai[tui]'"
+        ) from exc
+
+    agent = build_agent(args)
+    label = f"{args.provider}/{agent.provider.model}"
+    QuarkTUI(agent=agent, provider_label=label).run()
+    return 0
+
+
 def run_sessions(args: argparse.Namespace) -> int:
     if args.sessions_command == "list":
         names = Session.list_sessions()
@@ -182,6 +202,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "sessions":
             return run_sessions(args)
+        if args.command == "tui":
+            return run_tui(args)
         if args.command is None or args.command == "chat":
             if args.command is None:
                 args.message = []

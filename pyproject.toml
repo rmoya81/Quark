@@ -34,9 +34,17 @@ Issues = "https://github.com/rmoya81/Quark/issues"
 quark = "quark.cli:main"
 
 [project.optional-dependencies]
+tui = [
+    "textual>=0.80",
+]
 dev = [
     "pytest>=8.0",
+    "pytest-asyncio>=0.23",
+    "textual>=0.80",
 ]
 
 [tool.hatch.build.targets.wheel]
 packages = ["quark"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
