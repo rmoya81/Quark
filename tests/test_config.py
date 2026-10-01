@@ -88,3 +88,44 @@ def test_resolve_compact_threshold_override_wins(monkeypatch):
 def test_resolve_compact_threshold_from_env(monkeypatch):
     monkeypatch.setenv("QUARK_COMPACT_THRESHOLD", "1234")
     assert config.resolve_compact_threshold() == 1234
+
+
+def test_resolve_api_key_required_providers_still_raise(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    try:
+        config.resolve_api_key("anthropic")
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        pass
+
+
+def test_resolve_api_key_ollama_does_not_require_a_key(monkeypatch):
+    monkeypatch.delenv("OLLAMA_API_KEY", raising=False)
+    assert config.resolve_api_key("ollama") == config.OPTIONAL_KEY_PLACEHOLDER
+
+
+def test_resolve_api_key_ollama_still_honors_override_and_env(monkeypatch):
+    assert config.resolve_api_key("ollama", override="custom-key") == "custom-key"
+
+    monkeypatch.setenv("OLLAMA_API_KEY", "env-key")
+    assert config.resolve_api_key("ollama") == "env-key"
+
+
+def test_resolve_model_ollama_default():
+    assert config.resolve_model("ollama") == "llama3.2"
+    assert config.resolve_model("ollama", override="qwen2.5") == "qwen2.5"
+
+
+def test_resolve_base_url_defaults_to_none(monkeypatch):
+    monkeypatch.delenv("QUARK_BASE_URL", raising=False)
+    assert config.resolve_base_url() is None
+
+
+def test_resolve_base_url_override_wins(monkeypatch):
+    monkeypatch.setenv("QUARK_BASE_URL", "http://env/v1")
+    assert config.resolve_base_url(override="http://override/v1") == "http://override/v1"
+
+
+def test_resolve_base_url_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_BASE_URL", "http://env/v1")
+    assert config.resolve_base_url() == "http://env/v1"

@@ -3,7 +3,9 @@ import json
 import httpx
 
 from quark.message import Message, ToolCall
+from quark.providers import OLLAMA_DEFAULT_BASE_URL, get_provider
 from quark.providers.anthropic import AnthropicProvider, _to_anthropic_messages
+from quark.providers.openai import DEFAULT_BASE_URL as OPENAI_DEFAULT_BASE_URL
 from quark.providers.openai import OpenAIProvider
 from quark.tools.base import ToolSpec
 
@@ -217,3 +219,70 @@ def test_openai_reads_error_body_before_raising(monkeypatch):
         raise AssertionError("expected HTTPStatusError")
     except httpx.HTTPStatusError:
         pass
+
+
+def test_openai_provider_uses_custom_base_url(monkeypatch):
+    captured = {}
+
+    def fake_stream(method, url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        return FakeStreamResponse(["data: [DONE]"])
+
+    monkeypatch.setattr(httpx, "stream", fake_stream)
+
+    provider = OpenAIProvider(api_key="unused", model="llama3.2", base_url="http://localhost:11434/v1")
+    provider.complete(messages=[Message(role="user", content="hi")], tools=[], system="sys")
+
+    assert captured["url"] == "http://localhost:11434/v1/chat/completions"
+
+
+def test_openai_provider_strips_trailing_slash_from_base_url(monkeypatch):
+    captured = {}
+
+    def fake_stream(method, url, headers=None, json=None, timeout=None):
+        captured["url"] = url
+        return FakeStreamResponse(["data: [DONE]"])
+
+    monkeypatch.setattr(httpx, "stream", fake_stream)
+
+    provider = OpenAIProvider(api_key="unused", model="llama3.2", base_url="http://localhost:11434/v1/")
+    provider.complete(messages=[Message(role="user", content="hi")], tools=[], system="sys")
+
+    assert captured["url"] == "http://localhost:11434/v1/chat/completions"
+
+
+def test_get_provider_anthropic():
+    provider = get_provider("anthropic", api_key="key", model="claude-sonnet-5")
+    assert isinstance(provider, AnthropicProvider)
+    assert provider.model == "claude-sonnet-5"
+
+
+def test_get_provider_openai_defaults_to_openai_base_url():
+    provider = get_provider("openai", api_key="key", model="gpt-4o")
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.base_url == OPENAI_DEFAULT_BASE_URL
+
+
+def test_get_provider_openai_respects_base_url_override():
+    provider = get_provider("openai", api_key="key", model="gpt-4o", base_url="https://my-proxy/v1")
+    assert provider.base_url == "https://my-proxy/v1"
+
+
+def test_get_provider_ollama_defaults():
+    provider = get_provider("ollama", api_key="", model="llama3.2")
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.base_url == OLLAMA_DEFAULT_BASE_URL.rstrip("/")
+    assert provider.api_key  # placeholder key, never empty
+
+
+def test_get_provider_ollama_respects_base_url_override():
+    provider = get_provider("ollama", api_key="", model="llama3.2", base_url="http://192.168.1.50:11434/v1")
+    assert provider.base_url == "http://192.168.1.50:11434/v1"
+
+
+def test_get_provider_unknown_raises():
+    try:
+        get_provider("bogus", api_key="key", model="m")
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "bogus" in str(exc)

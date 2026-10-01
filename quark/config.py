@@ -6,12 +6,18 @@ from pathlib import Path
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5",
     "openai": "gpt-4o",
+    "ollama": "llama3.2",
 }
 
 API_KEY_ENV_VARS = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "ollama": "OLLAMA_API_KEY",
 }
+
+# Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints).
+PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama"}
+OPTIONAL_KEY_PLACEHOLDER = "ollama"
 
 CONTEXT_FILENAMES = ("QUARK.md", "AGENTS.md")
 
@@ -36,13 +42,22 @@ def resolve_api_key(provider: str, override: str | None = None) -> str:
         return override
     env_var = API_KEY_ENV_VARS.get(provider)
     key = os.environ.get(env_var) if env_var else None
-    if not key:
-        raise RuntimeError(f"Missing API key for provider '{provider}'. Set {env_var} or pass --api-key.")
-    return key
+    if key:
+        return key
+    if provider in PROVIDERS_WITHOUT_REQUIRED_KEY:
+        return OPTIONAL_KEY_PLACEHOLDER
+    raise RuntimeError(f"Missing API key for provider '{provider}'. Set {env_var} or pass --api-key.")
 
 
 def resolve_model(provider: str, override: str | None = None) -> str:
     return override or DEFAULT_MODELS.get(provider, "")
+
+
+def resolve_base_url(override: str | None = None) -> str | None:
+    if override:
+        return override
+    env_value = os.environ.get("QUARK_BASE_URL")
+    return env_value.strip() if env_value and env_value.strip() else None
 
 
 def _resolve_bool_flag(env_var: str, override: bool = False) -> bool:
