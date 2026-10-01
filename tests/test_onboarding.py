@@ -1,0 +1,119 @@
+import httpx
+
+from quark import config, onboarding
+
+
+def _fake_input(answers: list[str]):
+    it = iter(answers)
+
+    def _input(prompt: str = "") -> str:
+        return next(it)
+
+    return _input
+
+
+def test_onboarding_anthropic_with_key(monkeypatch):
+    # provider=1 (anthropic), api key entered, model default, workspace default,
+    # tool_mode=3 (progressive), allow_shell=no
+    answers = ["1", "sk-ant-test", "", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    result = onboarding.run_onboarding()
+
+    assert result["provider"] == "anthropic"
+    assert result["model"] == "claude-sonnet-5"
+    assert result["workspace"] == "."
+    assert result["tool_mode"] == "progressive"
+    assert result["allow_shell"] is False
+    assert "api_key" not in result  # never persisted in the JSON config
+
+    saved = config.load_saved_config()
+    assert saved == result
+
+    env_content = config.GLOBAL_ENV_PATH.read_text()
+    assert "ANTHROPIC_API_KEY=sk-ant-test" in env_content
+
+
+def test_onboarding_anthropic_key_already_in_env_skips_prompt(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-already-set")
+    # provider=1, (no key prompt expected), model, workspace, tool_mode, allow_shell
+    answers = ["1", "", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+
+    onboarding.run_onboarding()
+
+    # the global .env should NOT have been created/written to
+    assert not config.GLOBAL_ENV_PATH.is_file()
+
+
+def test_onboarding_ollama_with_detected_models(monkeypatch):
+    def fake_get(url, timeout=None):
+        assert url.endswith("/api/tags")
+
+        class FakeResponse:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"models": [{"name": "llama3.2:latest"}, {"name": "qwen3.5-coder"}]}
+
+        return FakeResponse()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    # provider=3 (ollama), base url default, pick model #2, workspace, tool_mode, allow_shell
+    answers = ["3", "", "2", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+
+    result = onboarding.run_onboarding()
+
+    assert result["provider"] == "ollama"
+    assert result["model"] == "qwen3.5-coder"
+    assert result["base_url"] == "http://localhost:11434/v1"
+    assert not config.GLOBAL_ENV_PATH.is_file()  # ollama never needs a key
+
+
+def test_onboarding_ollama_no_server_falls_back_to_manual_model(monkeypatch):
+    def fake_get(url, timeout=None):
+        raise httpx.ConnectError("connection refused")
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    # provider=3, base url default, manual model name, workspace, tool_mode, allow_shell
+    answers = ["3", "", "mistral-nemo", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+
+    result = onboarding.run_onboarding()
+
+    assert result["model"] == "mistral-nemo"
+
+
+def test_detect_ollama_models_returns_empty_list_on_failure(monkeypatch):
+    def fake_get(url, timeout=None):
+        raise httpx.ConnectError("nope")
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+
+    assert onboarding.detect_ollama_models("http://localhost:11434/v1") == []
+
+
+def test_detect_ollama_models_strips_v1_suffix_for_native_api(monkeypatch):
+    captured = {}
+
+    def fake_get(url, timeout=None):
+        captured["url"] = url
+
+        class FakeResponse:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"models": []}
+
+        return FakeResponse()
+
+    monkeypatch.setattr(httpx, "get", fake_get)
+    onboarding.detect_ollama_models("http://localhost:11434/v1")
+
+    assert captured["url"] == "http://localhost:11434/api/tags"

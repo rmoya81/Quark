@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
@@ -23,6 +24,27 @@ CONTEXT_FILENAMES = ("QUARK.md", "AGENTS.md")
 
 TRUTHY = {"1", "true", "yes", "on"}
 
+# Persistent, local-only preferences from `quark init` (never sent to a model).
+# API keys are deliberately kept out of this file; they go in GLOBAL_ENV_PATH
+# instead, alongside how .env already works.
+CONFIG_DIR = Path.home() / ".quark"
+SAVED_CONFIG_PATH = CONFIG_DIR / "config.json"
+GLOBAL_ENV_PATH = CONFIG_DIR / ".env"
+
+
+def load_saved_config() -> dict:
+    if not SAVED_CONFIG_PATH.is_file():
+        return {}
+    try:
+        return json.loads(SAVED_CONFIG_PATH.read_text())
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_config(data: dict) -> None:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    SAVED_CONFIG_PATH.write_text(json.dumps(data, indent=2) + "\n")
+
 
 def load_dotenv(path: Path = Path(".env")) -> None:
     if not path.is_file():
@@ -35,6 +57,16 @@ def load_dotenv(path: Path = Path(".env")) -> None:
         key = key.strip()
         value = value.strip().strip('"').strip("'")
         os.environ.setdefault(key, value)
+
+
+def resolve_provider(override: str | None = None) -> str:
+    if override:
+        return override
+    env_value = os.environ.get("QUARK_PROVIDER")
+    if env_value:
+        return env_value
+    saved = load_saved_config().get("provider")
+    return saved or "anthropic"
 
 
 def resolve_api_key(provider: str, override: str | None = None) -> str:
@@ -50,32 +82,56 @@ def resolve_api_key(provider: str, override: str | None = None) -> str:
 
 
 def resolve_model(provider: str, override: str | None = None) -> str:
-    return override or DEFAULT_MODELS.get(provider, "")
+    if override:
+        return override
+    saved = load_saved_config()
+    if saved.get("provider") == provider and saved.get("model"):
+        return saved["model"]
+    return DEFAULT_MODELS.get(provider, "")
 
 
 def resolve_base_url(override: str | None = None) -> str | None:
     if override:
         return override
     env_value = os.environ.get("QUARK_BASE_URL")
-    return env_value.strip() if env_value and env_value.strip() else None
+    if env_value and env_value.strip():
+        return env_value.strip()
+    return load_saved_config().get("base_url")
 
 
-def _resolve_bool_flag(env_var: str, override: bool = False) -> bool:
+def resolve_workspace(override: str | None = None) -> str:
     if override:
+        return override
+    return load_saved_config().get("workspace") or "."
+
+
+def _resolve_bool_flag(env_var: str, config_key: str, override: bool | None = None) -> bool:
+    if override is not None:
+        return override
+    if os.environ.get(env_var, "").strip().lower() in TRUTHY:
         return True
-    return os.environ.get(env_var, "").strip().lower() in TRUTHY
+    value = load_saved_config().get(config_key)
+    return bool(value) if value is not None else False
 
 
-def resolve_allow_shell(override: bool = False) -> bool:
-    return _resolve_bool_flag("QUARK_ALLOW_SHELL", override)
+def resolve_allow_shell(override: bool | None = None) -> bool:
+    return _resolve_bool_flag("QUARK_ALLOW_SHELL", "allow_shell", override)
 
 
-def resolve_minimal_tools(override: bool = False) -> bool:
-    return _resolve_bool_flag("QUARK_MINIMAL_TOOLS", override)
+def resolve_minimal_tools(override: bool | None = None) -> bool:
+    if override is not None:
+        return override
+    if os.environ.get("QUARK_MINIMAL_TOOLS", "").strip().lower() in TRUTHY:
+        return True
+    return load_saved_config().get("tool_mode") == "minimal"
 
 
-def resolve_progressive_tools(override: bool = False) -> bool:
-    return _resolve_bool_flag("QUARK_PROGRESSIVE_TOOLS", override)
+def resolve_progressive_tools(override: bool | None = None) -> bool:
+    if override is not None:
+        return override
+    if os.environ.get("QUARK_PROGRESSIVE_TOOLS", "").strip().lower() in TRUTHY:
+        return True
+    return load_saved_config().get("tool_mode") == "progressive"
 
 
 def resolve_compact_threshold(override: int | None = None) -> int:
@@ -86,6 +142,9 @@ def resolve_compact_threshold(override: int | None = None) -> int:
     env_value = os.environ.get("QUARK_COMPACT_THRESHOLD")
     if env_value is not None and env_value.strip():
         return int(env_value)
+    saved = load_saved_config().get("compact_threshold")
+    if saved is not None:
+        return int(saved)
     return DEFAULT_COMPACT_THRESHOLD
 
 

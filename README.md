@@ -50,7 +50,22 @@ pip install -e ".[dev]"
 
 ## Configure
 
-Copy `.env.example` to `.env` (done automatically by `install.sh`) and fill in the key(s) for the provider(s) you want to use:
+### Interactive setup (recommended)
+
+The first time you run `quark chat` or `quark tui`, if nothing has been configured yet, Quark asks a short series of questions — provider, model (for Ollama it detects your locally pulled models and lets you pick one), workspace, tool mode, whether to allow `run_shell` — and saves your answers to `~/.quark/config.json` so you never have to repeat the same flags again. Entirely local: this wizard never contacts a model or sends any context anywhere, except one optional ping to your own Ollama server to list its models.
+
+```bash
+quark chat "hola"   # first run only: asks a few questions, then answers
+quark chat "qué hora es"   # every run after: no questions, uses what you picked
+```
+
+Re-run it anytime with `quark init`, or edit `~/.quark/config.json` directly. Any `--flag` or env var still overrides a saved value for a single run — saved config is just the fallback default. If an API key is entered during setup, it's saved to `~/.quark/.env` (`chmod 600`), never into `config.json`.
+
+Skipped automatically for non-interactive use (piped input, CI, no tty) so it can never hang waiting on a prompt that can't arrive.
+
+### Manual configuration
+
+Alternatively, copy `.env.example` to `.env` (done automatically by `install.sh`) and fill in the key(s) for the provider(s) you want to use:
 
 ```bash
 cp .env.example .env
@@ -62,7 +77,7 @@ OPENAI_API_KEY=sk-...
 QUARK_PROVIDER=anthropic
 ```
 
-`.env` is loaded automatically from the current working directory. You can also export the variables directly, or pass `--api-key` on the command line.
+`.env` is loaded automatically from the current working directory, then `~/.quark/.env` as a fallback. You can also export the variables directly, or pass `--api-key` on the command line.
 
 ## Usage
 
@@ -101,6 +116,9 @@ quark --no-stream chat "what's in README.md?"
 
 # Lower the threshold for auto-summarizing older turns (in estimated tokens)
 quark --compact-threshold 4000 chat "..."
+
+# Redo the interactive setup, or set it up for the first time without waiting for a prompt
+quark init
 
 # Manage sessions
 quark sessions list
@@ -189,6 +207,7 @@ quark/
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
   cli.py               argparse-based entry point
+  onboarding.py        Interactive first-run setup (quark init)
   tui.py               Optional Textual UI (quark tui, [tui] extra)
 ```
 
@@ -199,6 +218,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 - `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
 - `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
 - `write_file` and `delete_file` still mutate the filesystem inside the workspace without asking for confirmation. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+- If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 
 ## Development
 
