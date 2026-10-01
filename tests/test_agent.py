@@ -125,6 +125,13 @@ def test_agent_unlocks_tools_progressively(tmp_path, monkeypatch):
     reply = agent.step("create note.txt with 'hi'")
 
     assert reply == "done"
-    assert provider.seen_tool_names[0] == {"read_file", "list_dir", "request_more_tools"}
-    assert provider.seen_tool_names[1] == {"read_file", "list_dir", "write_file", "edit_file", "delete_file"}
+    assert provider.seen_tool_names[0] == {"read_file", "list_dir", "search_files", "request_more_tools"}
+    assert provider.seen_tool_names[1] == {
+        "read_file",
+        "list_dir",
+        "search_files",
+        "write_file",
+        "edit_file",
+        "delete_file",
+    }
     assert (tmp_path / "note.txt").read_text() == "hi"

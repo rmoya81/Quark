@@ -5,12 +5,17 @@ from pathlib import Path
 from .base import Tool, ToolRegistry, ToolSpec
 from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
+from .search import SearchFilesTool
 from .shell import RunShellTool
 from .workspace import WorkspaceError
 
 
 def _mutating_tools(workspace: Path) -> list[Tool]:
     return [WriteFileTool(workspace), EditFileTool(workspace), DeleteFileTool(workspace)]
+
+
+def _read_only_tools(workspace: Path) -> list[Tool]:
+    return [ReadFileTool(workspace), ListDirTool(workspace), SearchFilesTool(workspace)]
 
 
 def default_registry(
@@ -23,10 +28,10 @@ def default_registry(
 
     if minimal:
         # Read-only subset, no escape hatch: cheapest footprint, no mutation risk at all.
-        tools: list[Tool] = [ReadFileTool(workspace), ListDirTool(workspace)]
+        tools: list[Tool] = _read_only_tools(workspace)
     elif progressive:
         # Start cheap; the model can unlock write/edit/delete itself if it needs them.
-        tools = [ReadFileTool(workspace), ListDirTool(workspace)]
+        tools = _read_only_tools(workspace)
         registry = ToolRegistry(tools)
         registry.register(
             RequestMoreToolsTool(registry, build_extra_tools=lambda: _mutating_tools(workspace))
@@ -35,11 +40,7 @@ def default_registry(
             registry.register(RunShellTool(workspace))
         return registry
     else:
-        tools = [
-            ReadFileTool(workspace),
-            ListDirTool(workspace),
-            *_mutating_tools(workspace),
-        ]
+        tools = [*_read_only_tools(workspace), *_mutating_tools(workspace)]
 
     if allow_shell:
         tools.append(RunShellTool(workspace))
@@ -56,6 +57,7 @@ __all__ = [
     "EditFileTool",
     "DeleteFileTool",
     "ListDirTool",
+    "SearchFilesTool",
     "RunShellTool",
     "RequestMoreToolsTool",
     "default_registry",
