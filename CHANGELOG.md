@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Retries with backoff for overloaded, rate-limited and dropped requests (honours `retry-after`, never after output has started).
+- `--max-tokens` (also `QUARK_MAX_TOKENS`, `max_tokens` in config); Anthropic now allows 32,000 output tokens instead of 4,096.
+- Anthropic prompt caching on every request; failed tool results are flagged with `is_error`.
+- Ollama: the context size the server really loaded is detected and compaction adapts, with a hint about `OLLAMA_CONTEXT_LENGTH`.
+- `read_file` takes a `limit` on lines.
 - Tool limits closer to MinAgent: `read_file` continues very long lines with `column`, refuses files over 10 MiB and detects files changing mid-read; `list_dir` takes a `limit` and marks symlinks; `search_files` takes a `limit`, reports columns, and stops after 15 s, 64 MiB or Esc with partial results.
 - Image paths written without `@` (including absolute paths outside the workspace) are attached as images; `--no-images` / `QUARK_IMAGES=0` for text-only models.
 - TUI: model selector for `/model`, `/exit`, `/` command suggestions, and queued messages keep the mode they were sent in (`Running: Plan` in the header).
@@ -82,6 +87,10 @@ All notable changes to this project are documented here. Format loosely follows
   real environment are unaffected.
 
 ### Fixed
+- An error in the middle of a streamed reply is raised instead of being saved as the assistant's answer.
+- Truncated replies no longer run half-formed tool calls.
+- Compaction keeps images attached to the first kept message, and trimming old tool output no longer rewrites history on every request, which kept invalidating the prompt cache.
+- The `quark chat` REPL survives Ctrl+C and provider errors in a turn.
 - A `run_shell` timeout killed only the shell, leaving the processes it had
   started running. The whole process group is now killed, and Esc stops a
   running command the same way.
@@ -89,6 +98,10 @@ All notable changes to this project are documented here. Format loosely follows
   local models. The default is now one hour (`--request-timeout`).
 
 ### Changed
+- Sessions are per workspace (`~/.quark/sessions/<folder>-<hash>/`), saved atomically with `600` permissions after every round; a corrupt file is set aside instead of crashing, and session names are validated. Old global sessions are left in place but not listed.
+- `run_shell` and MCP servers no longer inherit provider API keys or `.env` values; MCP servers start in parallel; the `run_shell` default timeout is 120 s.
+- Default Anthropic model is `claude-sonnet-5-5`.
+- The TUI repaints streamed text at most every 80 ms instead of on every token.
 - `edit_file` and `write_file` read the file back after writing and only
   report success if it holds exactly the requested content. Files are
   written as UTF-8 regardless of the system locale.

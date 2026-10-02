@@ -53,7 +53,7 @@ def test_openai_reports_usage_and_reasoning(monkeypatch):
         seen["payload"] = kwargs["json"]
         return _Stream(lines)
 
-    monkeypatch.setattr("httpx.stream", fake_stream)
+    monkeypatch.setattr("httpx.Client.stream", lambda self, *a, **k: (fake_stream)(*a, **k))
     provider = OpenAIProvider("k", "m")
     thoughts = []
     provider.on_reasoning = thoughts.append
@@ -75,7 +75,7 @@ def test_anthropic_reports_usage(monkeypatch):
             yield "event: message_delta"
             yield 'data: {"delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 9}}'
 
-    monkeypatch.setattr("httpx.stream", lambda *a, **k: Anthropic([]))
+    monkeypatch.setattr("httpx.Client.stream", lambda self, *a, **k: (lambda *a, **k: Anthropic([]))(*a, **k))
     result = AnthropicProvider("k", "m").complete([Message(role="user", content="x")], [], "sys")
     assert result.usage == {"input": 50, "output": 9}
 

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Callable
 
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-5",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o",
     "ollama": "llama3.2",
 }
@@ -64,6 +64,19 @@ PROJECT_ENV_ALLOWED = frozenset(
 )
 
 
+# Names Quark set from a .env file; subprocesses (run_shell, MCP servers) don't inherit them.
+LOADED_ENV_NAMES: set[str] = set()
+
+
+def subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment for commands the model runs: without provider API keys or anything
+    Quark loaded from a .env file, so `env` or `printenv` can't hand them to the model."""
+    hidden = LOADED_ENV_NAMES | set(API_KEY_ENV_VARS.values())
+    env = {key: value for key, value in os.environ.items() if key not in hidden}
+    env.update(extra or {})
+    return env
+
+
 def _project_env_allows(key: str) -> bool:
     return key.endswith("_API_KEY") or key in PROJECT_ENV_ALLOWED
 
@@ -84,7 +97,9 @@ def load_dotenv(path: Path = Path(".env"), allowed: Callable[[str], bool] | None
         if allowed is not None and not allowed(key):
             skipped.append(key)
             continue
-        os.environ.setdefault(key, value)
+        if key not in os.environ:
+            os.environ[key] = value
+            LOADED_ENV_NAMES.add(key)
     return skipped
 
 
@@ -195,6 +210,22 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     if os.environ.get("QUARK_PROGRESSIVE_TOOLS", "").strip().lower() in TRUTHY:
         return True
     return load_saved_config().get("tool_mode") == "progressive"
+
+
+def resolve_max_tokens(override: int | None = None) -> int | None:
+    """Cap on each reply's output tokens (--max-tokens, QUARK_MAX_TOKENS, or max_tokens in the config)."""
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_MAX_TOKENS", "").strip():
+        value = int(os.environ["QUARK_MAX_TOKENS"])
+    else:
+        saved = load_saved_config().get("max_tokens")
+        if saved is None:
+            return None
+        value = int(saved)
+    if value <= 0:
+        raise ValueError("--max-tokens must be a positive number of tokens")
+    return value
 
 
 def resolve_images(override: bool | None = None) -> bool:

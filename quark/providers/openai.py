@@ -6,7 +6,7 @@ import httpx
 
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
-from .base import CompletionResult, OnDelta, Provider
+from .base import CompletionResult, OnDelta, Provider, ProviderError, check_status
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
@@ -51,6 +51,7 @@ class OpenAIProvider(Provider):
     def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL):
         super().__init__(api_key=api_key, model=model)
         self.base_url = base_url.rstrip("/")
+        self.is_ollama = False
 
     def complete(
         self,
@@ -74,24 +75,24 @@ class OpenAIProvider(Provider):
                 for t in tools
             ]
 
+        if self.max_tokens:
+            payload["max_tokens"] = self.max_tokens
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        return self.with_retries(lambda: self._stream(payload, headers, on_delta))
+
+    def _stream(self, payload: dict, headers: dict, on_delta: OnDelta | None) -> CompletionResult:
         text_parts: list[str] = []
         tool_calls_acc: dict[int, dict] = {}
         finish_reason = "stop"
         usage = None
 
-        with httpx.stream(
-            "POST",
-            f"{self.base_url}/chat/completions",
-            headers={
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-            },
-            json=payload,
-            timeout=httpx.Timeout(self.timeout, connect=30),
+        with self.http().stream(
+            "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload
         ) as response:
-            if response.is_error:
-                response.read()  # surface the error body (e.g. JSON message) to callers
-            response.raise_for_status()
+            check_status(response)
             for line in response.iter_lines():
                 if not line or not line.startswith("data:"):
                     continue
@@ -99,6 +100,10 @@ class OpenAIProvider(Provider):
                 if chunk == "[DONE]":
                     break
                 data = json.loads(chunk)
+                if data.get("error"):
+                    error = data["error"]
+                    message = error.get("message", error) if isinstance(error, dict) else error
+                    raise ProviderError(f"the server reported an error mid-response: {message}")
                 if data.get("usage"):
                     reported = data["usage"]
                     usage = {
@@ -111,13 +116,12 @@ class OpenAIProvider(Provider):
                 delta = choice.get("delta", {})
 
                 reasoning = delta.get("reasoning_content") or delta.get("reasoning")
-                if reasoning and self.on_reasoning:
-                    self.on_reasoning(reasoning)
+                if isinstance(reasoning, str):
+                    self.emit(self.on_reasoning, reasoning)
 
                 if delta.get("content"):
                     text_parts.append(delta["content"])
-                    if on_delta:
-                        on_delta(delta["content"])
+                    self.emit(on_delta, delta["content"])
 
                 for tc_delta in delta.get("tool_calls") or []:
                     acc = tool_calls_acc.setdefault(tc_delta["index"], {"id": None, "name": None, "arguments": ""})
@@ -143,6 +147,23 @@ class OpenAIProvider(Provider):
             stop_reason=finish_reason,
             usage=usage,
         )
+
+    def server_context_window(self) -> int | None:
+        """Ollama's /v1 endpoint can't set num_ctx, and Ollama silently drops what doesn't fit,
+        so ask its native API how much context the loaded model really has."""
+        if not self.is_ollama or not self.base_url.endswith("/v1"):
+            return None
+        root = self.base_url[: -len("/v1")]
+        try:
+            response = self.http().get(f"{root}/api/ps", timeout=5)
+            response.raise_for_status()
+            for model in response.json().get("models", []):
+                if model.get("name") == self.model or model.get("model") == self.model:
+                    value = model.get("context_length")
+                    return int(value) if isinstance(value, int) and value > 0 else None
+        except (httpx.HTTPError, ValueError):
+            return None
+        return None
 
     def list_models(self) -> list[dict]:
         response = httpx.get(

@@ -171,7 +171,7 @@ def test_resolve_model_only_uses_saved_model_for_matching_provider():
 
     assert config.resolve_model("ollama") == "qwen2.5"
     # saved model is for ollama; a different provider must not inherit it
-    assert config.resolve_model("anthropic") == "claude-sonnet-5"
+    assert config.resolve_model("anthropic") == "claude-sonnet-5-5"
 
 
 def test_resolve_workspace_saved_config(monkeypatch):

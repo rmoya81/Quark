@@ -7,11 +7,13 @@ import re
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import httpx
 
+from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .evidence import FileEvidence
@@ -39,7 +41,7 @@ class _StdioTransport:
         self.process = subprocess.Popen(
             [command, *args],
             cwd=cwd,
-            env={**os.environ, **(env or {})},
+            env=subprocess_env(env),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
@@ -273,16 +275,24 @@ def load_mcp(
     elif confirm is None:
         confirm = stdin_approver(MCP_QUESTION, "--mcp-mode auto")
 
-    total_chars = 0
-    for name, settings in servers.items():
+    # Servers start in parallel, so one slow server doesn't add its timeout to every other one.
+    def start(name: str, settings: dict):
         server = None
         try:
             server = McpServer(name, settings)
-            definitions = server.start()
+            return server, server.start(), None
         except Exception as exc:  # noqa: BLE001 - one broken server shouldn't stop the others
-            manager.warnings.append(f"MCP server {name} skipped: {exc}")
             if server is not None:
                 server.close()
+            return None, None, exc
+
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(servers)))) as pool:
+        started = list(pool.map(lambda item: start(*item), servers.items()))
+
+    total_chars = 0
+    for name, (server, definitions, error) in zip(servers, started):
+        if error is not None:
+            manager.warnings.append(f"MCP server {name} skipped: {error}")
             continue
         manager.servers.append(server)
         for definition in definitions:

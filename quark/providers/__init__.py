@@ -17,11 +17,13 @@ def get_provider(name: str, api_key: str, model: str, base_url: str | None = Non
     if name == "openai":
         return OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENAI_DEFAULT_BASE_URL)
     if name == "ollama":
-        return OpenAIProvider(
+        provider = OpenAIProvider(
             api_key=api_key or OLLAMA_PLACEHOLDER_API_KEY,
             model=model,
             base_url=base_url or OLLAMA_DEFAULT_BASE_URL,
         )
+        provider.is_ollama = True
+        return provider
     raise ValueError(f"Unknown provider '{name}'. Available: {', '.join(PROVIDER_NAMES)}")
 
 

@@ -125,23 +125,16 @@ def test_request_timeout_defaults_and_overrides(monkeypatch):
         config.resolve_request_timeout(0)
 
 
-def test_providers_use_the_configured_timeout(monkeypatch):
+def test_providers_use_the_configured_timeout():
     import httpx
 
     from quark.providers.openai import OpenAIProvider
 
-    seen = {}
-
-    def fake_stream(method, url, headers=None, json=None, timeout=None):
-        seen["timeout"] = timeout
-        raise RuntimeError("stop")
-
-    monkeypatch.setattr("httpx.stream", fake_stream)
     provider = OpenAIProvider(api_key="k", model="m", base_url="http://x/v1")
     provider.timeout = 1234
-
-    with pytest.raises(RuntimeError):
-        provider.complete(messages=[], tools=[], system="s")
-
-    assert isinstance(seen["timeout"], httpx.Timeout)
-    assert seen["timeout"].read == 1234 and seen["timeout"].connect == 30
+    timeout = provider.http().timeout
+    assert isinstance(timeout, httpx.Timeout)
+    assert timeout.read == 1234 and timeout.connect == 30
+    # Changing the timeout later rebuilds the shared client.
+    provider.timeout = 99
+    assert provider.http().timeout.read == 99

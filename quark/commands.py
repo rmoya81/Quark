@@ -73,6 +73,7 @@ def apply_model(agent, models: list[dict], model: str) -> str:
         if not info.get("context_window") and "images" not in info:
             notes.append("the catalog doesn't say its context window or image support, so the configured ones stay")
     agent.invalidate_usage()
+    agent._checked_server_context = False
     suffix = f" - {', '.join(notes)}" if notes else ""
     return f"Model changed: {old} -> {model}{suffix}"
 

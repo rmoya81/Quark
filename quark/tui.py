@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import threading
+import time
 
 from textual import work
 from textual.app import App, ComposeResult
@@ -33,6 +34,7 @@ WELCOME_TEXT = (
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
 SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir", "/exit")
 MAX_HISTORY = 200
+STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
 BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/exit")
@@ -573,10 +575,25 @@ class QuarkTUI(App):
         buffer: list[str] = []
         report_tool = self._tool_reporter(bubble, reply)
 
+        log = self.query_one("#log", VerticalScroll)
+        last_paint = [0.0]
+
+        def due() -> bool:
+            # Re-rendering the whole Markdown on every chunk is O(n^2) and stalls the stream.
+            now = time.monotonic()
+            if now - last_paint[0] < STREAM_REFRESH_SECONDS:
+                return False
+            last_paint[0] = now
+            return True
+
+        def paint(widget: Widget, text: str) -> None:
+            widget.update(text)
+            log.scroll_end(animate=False)
+
         def on_delta(chunk: str) -> None:
             buffer.append(chunk)
-            self.call_from_thread(reply.update, "".join(buffer))
-            self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
+            if due():
+                self.call_from_thread(paint, reply, "".join(buffer))
 
         reasoning: list[str] = []
         thought: list[Static] = []
@@ -587,12 +604,14 @@ class QuarkTUI(App):
                 widget = Static("", classes="reasoning", markup=False)
                 thought.append(widget)
                 self.call_from_thread(bubble.mount, widget, before=reply)
-            self.call_from_thread(thought[0].update, "".join(reasoning))
-            self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
+            if due():
+                self.call_from_thread(paint, thought[0], "".join(reasoning))
 
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
             # Text streamed before a tool call was a preamble; the final answer replaces it.
             buffer.clear()
+            if thought and reasoning:
+                self.call_from_thread(thought[0].update, "".join(reasoning))
             reasoning.clear()
             thought.clear()
             self.call_from_thread(reply.update, THINKING_TEXT)
@@ -604,10 +623,14 @@ class QuarkTUI(App):
                 text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
             )
             self.call_from_thread(reply.update, answer)
+            for notice in self.agent.pop_notices():
+                self.call_from_thread(self._add_message, "system", notice)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(reply.update, f"Error: {exc}")
             self.call_from_thread(bubble.add_class, "error")
         finally:
+            if thought and reasoning:
+                self.call_from_thread(thought[0].update, "".join(reasoning))
             self._cancel = None
             self.call_from_thread(self._unlock_prompt)
 

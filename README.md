@@ -132,7 +132,7 @@ quark sessions list
 quark sessions clear project-a
 ```
 
-Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
+Sessions belong to the workspace: they're stored as JSON under `~/.quark/sessions/<folder>-<hash>/<name>.json`, so `default` in one project never mixes with `default` in another. Files are written atomically and readable only by you (`600`); a damaged file is set aside as `<name>.corrupt.json` instead of crashing. Session names may use letters, digits, `.`, `_` and `-`. Sessions saved by older versions stay in `~/.quark/sessions/` and are no longer listed.
 
 ### Terminal UI
 
@@ -241,6 +241,7 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 - Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
 - An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
 - MCP servers run with your account's permissions; only configure servers you trust.
+- Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
 
 ### Progressive tool disclosure
 
@@ -262,7 +263,9 @@ A single reply may request at most 16 tool calls; a response asking for more get
 
 ### Timeouts
 
-Quark waits up to one hour for the model's next bytes (`--request-timeout`, also `QUARK_REQUEST_TIMEOUT`, or `request_timeout` in `~/.quark/config.json`; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. `run_shell` commands time out after 30 seconds by default (the model can ask for more). On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.
+Quark waits up to one hour for the model's next bytes (`--request-timeout`, also `QUARK_REQUEST_TIMEOUT`, or `request_timeout` in `~/.quark/config.json`; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. Overloaded, rate-limited and dropped requests (408, 409, 429, 5xx, connection errors) are retried up to four times with backoff, honouring `retry-after`, but only while nothing has been shown yet; an error in the middle of a reply is reported instead of being saved as the answer.
+
+Replies may use up to 32,000 output tokens on Anthropic (`--max-tokens`, also `QUARK_MAX_TOKENS` or `max_tokens` in `~/.quark/config.json`; OpenAI-compatible servers use their own default unless set). A reply cut off by that limit is marked, and tool calls it contained are not run, so a half-written file never lands on disk. With Ollama, Quark reads the context size the server actually loaded and compacts earlier if it is smaller than expected, with a hint to raise `OLLAMA_CONTEXT_LENGTH`. `run_shell` commands time out after 120 seconds by default (the model can ask for more) and don't see your provider API keys or anything loaded from a `.env` file. On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.
 
 ### Token counts
 

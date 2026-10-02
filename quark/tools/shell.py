@@ -6,12 +6,15 @@ import subprocess
 import time
 from pathlib import Path
 
+from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
 
 SHELL_QUESTION = "Run shell command?"
+# Test suites and builds often take more than half a minute.
+DEFAULT_TIMEOUT = 120
 
 # The command runs in its own process group so a timeout or Esc can stop everything it started.
 _NEW_GROUP = (
@@ -37,7 +40,7 @@ class RunShellTool(Tool):
         "type": "object",
         "properties": {
             "command": {"type": "string", "description": "Shell command."},
-            "timeout": {"type": "integer", "description": "Timeout in seconds (default 30)."},
+            "timeout": {"type": "integer", "description": f"Timeout in seconds (default {DEFAULT_TIMEOUT})."},
         },
         "required": ["command"],
     }
@@ -54,7 +57,8 @@ class RunShellTool(Tool):
             self.description = "Run a shell command in the workspace and return its output."
         self.evidence = evidence if evidence is not None else FileEvidence()
 
-    def run(self, command: str, timeout: int = 30) -> str:
+    def run(self, command: str, timeout: int | None = None) -> str:
+        timeout = int(timeout or DEFAULT_TIMEOUT)
         if not self.confirm(command):
             return f"Error: command rejected by user: {command}"
 
@@ -70,6 +74,7 @@ class RunShellTool(Tool):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            env=subprocess_env(),
             **_NEW_GROUP,
         )
 

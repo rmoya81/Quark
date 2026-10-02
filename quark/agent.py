@@ -11,6 +11,7 @@ from .compact import (
     estimate_tokens,
     head_and_tail,
     keep_recent_tokens_for,
+    threshold_for_window,
     maybe_compact,
     trim_old_tool_outputs,
 )
@@ -43,6 +44,8 @@ MAX_INVALID_ROUNDS = 2
 MAX_IDENTICAL_RESULTS = 3
 
 CANCELLED_TEXT = "[stopped by the user]"
+TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
+TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "length"})
 
 # Called before (output=None) and after each tool call runs.
 OnTool = Callable[[str, dict, "str | None"], None]
@@ -71,6 +74,9 @@ class Agent:
         self.mode = mode
         self.context_loader = context_loader
         self.running_mode: str | None = None
+        # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
+        self.notices: list[str] = []
+        self._checked_server_context = False
         # Tokens the provider reported for the last request, and how many messages it covered.
         self._reported_tokens: int | None = None
         self._reported_len = 0
@@ -108,6 +114,28 @@ class Agent:
 
     def context_is_estimated(self) -> bool:
         return self._reported_tokens is None or len(self.session.messages) < self._reported_len
+
+    def pop_notices(self) -> list[str]:
+        notices, self.notices = self.notices, []
+        return notices
+
+    def _check_server_context(self) -> None:
+        """Once per model: if the server runs it with less context than Quark plans to use,
+        compact earlier and tell the user, instead of letting the server silently drop history."""
+        if self._checked_server_context:
+            return
+        self._checked_server_context = True
+        window = getattr(self.provider, "server_context_window", lambda: None)()
+        if not window:
+            return
+        threshold = threshold_for_window(window)
+        if self.compact_threshold <= 0 or threshold < self.compact_threshold:
+            self.compact_threshold = threshold
+            self.notices.append(
+                f"The server runs {self.provider.model} with a {window:,}-token context, so Quark now "
+                f"compacts history at ~{threshold:,} tokens. For more room, start Ollama with "
+                "OLLAMA_CONTEXT_LENGTH=32768 (or larger) if your memory allows."
+            )
 
     def has_images(self) -> bool:
         return any(m.images for m in self.session.messages)
@@ -213,16 +241,42 @@ class Agent:
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
+            self._check_server_context()
             usage = getattr(result, "usage", None)
             if usage:
                 self._reported_tokens = usage["input"] + usage["output"]
                 self._reported_len = len(self.session.messages)
 
+            truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS
             if not result.tool_calls:
+                if truncated:
+                    self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
+                    self.session.save()
+                    return self.session.messages[-1].content
                 self.session.save()
                 return result.content
 
             calls = result.tool_calls
+            if truncated:
+                # The last call's arguments were cut off; running any of them could act on half a request.
+                invalid_rounds += 1
+                for tool_call in calls:
+                    self.session.append(
+                        Message(
+                            role="tool",
+                            content=(
+                                "Error: your reply hit the output token limit before this call was complete, "
+                                "so no call in it was run. Send smaller calls (e.g. write a short file, then "
+                                "add to it with edit_file)."
+                            ),
+                            tool_call_id=tool_call.id,
+                            name=tool_call.name,
+                        )
+                    )
+                self.session.save()
+                if invalid_rounds > MAX_INVALID_ROUNDS:
+                    return self._finish("Stopped: the model's replies kept hitting the output token limit.")
+                continue
             too_many = len(calls) > MAX_TOOL_CALLS_PER_RESPONSE
             if too_many or any(tc.invalid_arguments is not None for tc in calls):
                 invalid_rounds += 1
@@ -265,6 +319,8 @@ class Agent:
                     Message(role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name)
                 )
 
+            # Saved every round, so a failure later in the turn doesn't lose the record of edits made.
+            self.session.save()
             if invalid_rounds > MAX_INVALID_ROUNDS:
                 stop_reason = "Stopped: the model kept sending invalid tool calls."
             if stop_reason:

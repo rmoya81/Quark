@@ -50,16 +50,16 @@ def trim_old_tool_outputs(messages: list[Message], threshold: int, keep_last: in
         return messages
     cutoff = len(messages) - keep_last
     trimmed: list[Message] = []
+    changed = False
     for i, m in enumerate(messages):
         if i < cutoff and m.role == "tool" and len(m.content) > TRIMMED_TOOL_OUTPUT_CHARS:
-            m = Message(
-                role=m.role,
-                content=head_and_tail(m.content, TRIMMED_TOOL_OUTPUT_CHARS),
-                tool_call_id=m.tool_call_id,
-                name=m.name,
-            )
+            shorter = head_and_tail(m.content, TRIMMED_TOOL_OUTPUT_CHARS)
+            # Already-trimmed outputs stay byte-identical, which keeps the provider's prompt cache valid.
+            if len(shorter) < len(m.content) - 200:
+                m = Message(role=m.role, content=shorter, tool_call_id=m.tool_call_id, name=m.name)
+                changed = True
         trimmed.append(m)
-    return trimmed
+    return trimmed if changed else messages
 
 
 def estimate_tokens(messages: list[Message]) -> int:
@@ -153,6 +153,7 @@ def maybe_compact(
         tool_calls=first.tool_calls,
         tool_call_id=first.tool_call_id,
         name=first.name,
+        images=first.images,
     )
     return [merged_first, *recent[1:]]
 

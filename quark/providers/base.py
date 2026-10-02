@@ -1,13 +1,48 @@
 from __future__ import annotations
 
+import random
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, TypeVar
+
+import httpx
 
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
 
 OnDelta = Callable[[str], None]
+T = TypeVar("T")
+
+# Statuses worth retrying (rate limits, timeouts, overload, server errors), and how often.
+RETRY_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504, 529})
+MAX_ATTEMPTS = 4
+MAX_RETRY_DELAY = 30.0
+
+
+class ProviderError(RuntimeError):
+    """A request that failed in a way the user should see, e.g. an error event mid-stream."""
+
+
+class RetryableError(ProviderError):
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def check_status(response: httpx.Response) -> None:
+    """Raises RetryableError for transient statuses, httpx.HTTPStatusError for the rest."""
+    if not response.is_error:
+        return
+    response.read()  # surface the error body (e.g. JSON message) to callers
+    if response.status_code in RETRY_STATUSES:
+        retry_after = None
+        try:
+            retry_after = float(response.headers.get("retry-after", ""))
+        except ValueError:
+            pass
+        raise RetryableError(f"HTTP {response.status_code}: {response.text[:300]}", retry_after)
+    response.raise_for_status()
 
 
 @dataclass
@@ -26,9 +61,56 @@ class Provider(ABC):
         self.api_key = api_key
         self.model = model
         self.timeout: float = 3600
+        # None leaves the provider's default; Anthropic needs a value and uses DEFAULT_MAX_TOKENS.
+        self.max_tokens: int | None = None
+        self._client: httpx.Client | None = None
+        self._client_timeout: float | None = None
+        self._emitted = False
         self.supports_images = True
         # Set by the agent for the duration of a request to show the model's reasoning.
         self.on_reasoning: OnDelta | None = None
+
+    def http(self) -> httpx.Client:
+        """One connection pool per provider, so each request doesn't pay a new TLS handshake."""
+        if self._client is None or self._client_timeout != self.timeout:
+            if self._client is not None:
+                self._client.close()
+            self._client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=30))
+            self._client_timeout = self.timeout
+        return self._client
+
+    def with_retries(self, attempt: Callable[[], T]) -> T:
+        """Runs `attempt`, retrying transient failures with backoff, but only while nothing
+        has been streamed to the user yet (a retry would repeat text they already saw)."""
+        from ..tools.cancel import is_cancelled
+
+        for number in range(MAX_ATTEMPTS):
+            self._emitted = False
+            try:
+                return attempt()
+            except (RetryableError, httpx.TransportError) as exc:
+                if self._emitted or number == MAX_ATTEMPTS - 1 or is_cancelled():
+                    if isinstance(exc, ProviderError):
+                        raise
+                    raise ProviderError(f"connection error: {exc}") from exc
+                retry_after = getattr(exc, "retry_after", None)
+                delay = retry_after if retry_after is not None else 2**number + random.uniform(0, 1)
+                waiter = threading.Event()
+                end = min(delay, MAX_RETRY_DELAY)
+                waited = 0.0
+                while waited < end and not is_cancelled():
+                    waiter.wait(0.1)
+                    waited += 0.1
+        raise AssertionError("unreachable")
+
+    def server_context_window(self) -> int | None:
+        """The context the server actually runs the model with, when it can say (Ollama)."""
+        return None
+
+    def emit(self, callback: OnDelta | None, text: str) -> None:
+        if callback and text:
+            self._emitted = True
+            callback(text)
 
     def list_models(self) -> list[dict]:
         """Models the API offers: dicts with "id" and, when known, "context_window" and "images"."""

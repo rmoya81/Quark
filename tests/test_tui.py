@@ -196,7 +196,7 @@ def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):
     # module already cached there from other tests in this file.
     monkeypatch.setitem(sys.modules, "quark.tui", None)
 
-    with pytest.raises(RuntimeError, match=r"pip install 'quark-ai\[tui\]'"):
+    with pytest.raises(RuntimeError, match=r"pip install textual"):
         cli.run_tui(argparse.Namespace())
 
 

@@ -51,6 +51,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help=(
+            "Maximum output tokens per reply (also QUARK_MAX_TOKENS, or max_tokens in "
+            "~/.quark/config.json). Default: 32000 for Anthropic, the server's default otherwise."
+        ),
+    )
+    parser.add_argument(
         "--no-images",
         dest="images",
         action="store_const",
@@ -169,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "tui",
         help="Launch an interactive terminal UI (scrollable history, rendered markdown). "
-        "Requires the 'tui' extra: pip install 'quark-ai[tui]'.",
+        "Uses the 'textual' package, installed with Quark.",
     )
 
     subparsers.add_parser(
@@ -205,10 +214,10 @@ def build_agent(args: argparse.Namespace) -> Agent:
     base_url = config.resolve_base_url(args.base_url)
     provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
+    provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     provider.supports_images = config.resolve_images(getattr(args, "images", None))
-    session = Session(args.session)
-
     workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
+    session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
     minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
@@ -297,8 +306,17 @@ def run_chat(args: argparse.Namespace) -> int:
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())
             continue
-        reply = agent.step(user_input, on_delta=on_delta)
+        try:
+            reply = agent.step(user_input, on_delta=on_delta)
+        except KeyboardInterrupt:
+            print("\n[interrupted]")
+            continue
+        except Exception as exc:  # noqa: BLE001 - one failed request shouldn't end the session
+            print(f"\nError: {exc}", file=sys.stderr)
+            continue
         print(reply if args.no_stream else "")
+        for notice in agent.pop_notices():
+            print(f"Note: {notice}", file=sys.stderr)
 
 
 def _run_init_command(agent: Agent, focus: str) -> None:
@@ -325,7 +343,7 @@ def run_tui(args: argparse.Namespace) -> int:
         from .tui import QuarkTUI
     except ImportError as exc:
         raise RuntimeError(
-            "The TUI needs the 'textual' package. Install it with: pip install 'quark-ai[tui]'"
+            "The TUI needs the 'textual' package. Reinstall Quark or run: pip install textual"
         ) from exc
 
     agent = build_agent(args)
@@ -355,6 +373,7 @@ def run_eval(args: argparse.Namespace) -> int:
         base_url=config.resolve_base_url(args.base_url),
     )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
+    provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     report = run_evaluation(provider, args.task)
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] == report["total"] else 1
@@ -368,7 +387,7 @@ def run_default(args: argparse.Namespace) -> int:
         import textual  # noqa: F401
     except ImportError:
         print(
-            "Tip: install the 'tui' extra for the full interactive UI: pip install 'quark-ai[tui]'",
+            "Tip: the full interactive UI needs the 'textual' package: pip install textual",
             file=sys.stderr,
         )
         args.message = []
@@ -385,7 +404,8 @@ def run_init() -> int:
 
 def run_sessions(args: argparse.Namespace) -> int:
     if args.sessions_command == "list":
-        names = Session.list_sessions()
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        names = Session.list_sessions(workspace)
         if not names:
             print("No saved sessions.")
         else:
@@ -393,7 +413,8 @@ def run_sessions(args: argparse.Namespace) -> int:
                 print(name)
         return 0
     if args.sessions_command == "clear":
-        Session(args.name).clear()
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        Session(args.name, workspace=workspace).clear()
         print(f"Cleared session '{args.name}'.")
         return 0
     print("Unknown sessions command. Use 'list' or 'clear'.")

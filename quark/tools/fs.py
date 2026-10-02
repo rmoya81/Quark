@@ -83,12 +83,13 @@ class ReadFileTool(_FileTool):
         "properties": {
             "path": {"type": "string", "description": "File path."},
             "offset": {"type": "integer", "description": "1-based start line."},
+            "limit": {"type": "integer", "description": "Maximum lines to return (default and max 500)."},
             "column": {"type": "integer", "description": "1-based character to continue a very long line from."},
         },
         "required": ["path"],
     }
 
-    def run(self, path: str, offset: int = 1, column: int = 1) -> str:
+    def run(self, path: str, offset: int = 1, column: int = 1, limit: int | None = None) -> str:
         target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
@@ -107,7 +108,8 @@ class ReadFileTool(_FileTool):
 
         end = start
         size = 0
-        while end < len(lines) and end - start < MAX_READ_LINES:
+        max_lines = min(max(limit or MAX_READ_LINES, 1), MAX_READ_LINES)
+        while end < len(lines) and end - start < max_lines:
             line_size = len(lines[end].encode("utf-8"))
             if size + line_size > MAX_READ_BYTES:
                 break
