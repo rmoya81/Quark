@@ -180,6 +180,17 @@ def resolve_extension_mode(env_var: str, config_key: str, override: str | None =
     return mode
 
 
+def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
+    """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
+    separated), else read_dirs in the saved config."""
+    if override:
+        return override
+    env_value = os.environ.get("QUARK_READ_DIRS", "").strip()
+    if env_value:
+        return [p for p in env_value.split(os.pathsep) if p.strip()]
+    return list(load_saved_config().get("read_dirs") or [])
+
+
 def resolve_compact_threshold(override: int | None = None, context_window: int | None = None) -> int:
     from .compact import DEFAULT_COMPACT_THRESHOLD, threshold_for_window
 

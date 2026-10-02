@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .evidence import FileEvidence
+from .workspace import ReadRoots
 
 
 @dataclass
@@ -28,8 +29,14 @@ class Tool(ABC):
 
 
 class ToolRegistry:
-    def __init__(self, tools: list[Tool] | None = None, evidence: FileEvidence | None = None):
+    def __init__(
+        self,
+        tools: list[Tool] | None = None,
+        evidence: FileEvidence | None = None,
+        read_roots: ReadRoots | None = None,
+    ):
         self.evidence = evidence if evidence is not None else FileEvidence()
+        self.read_roots = read_roots if read_roots is not None else ReadRoots()
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)

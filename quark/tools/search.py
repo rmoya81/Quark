@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import Tool
-from .workspace import resolve_within
+from .workspace import ReadRoots, resolve_readable
 
 MAX_RESULTS = 200
 MAX_CONTENT_FILE_BYTES = 2 * 1024 * 1024  # skip larger files for content search
@@ -88,8 +88,9 @@ class SearchFilesTool(Tool):
         "required": ["query"],
     }
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, read_roots: ReadRoots | None = None):
         self.workspace = workspace
+        self.read_roots = read_roots
 
     def run(
         self,
@@ -103,7 +104,7 @@ class SearchFilesTool(Tool):
         if mode not in {"filename", "content", "both"}:
             return f"Error: invalid mode '{mode}'; use filename, content, or both"
 
-        root = resolve_within(self.workspace, path)
+        root = resolve_readable(self.workspace, self.read_roots, path)
         if not root.is_dir():
             return f"Error: {path} is not a directory"
 
@@ -121,7 +122,7 @@ class SearchFilesTool(Tool):
                 truncated = True
                 break
 
-            rel = file_path.relative_to(self.workspace)
+            rel = file_path.relative_to(self.workspace) if file_path.is_relative_to(self.workspace) else file_path
 
             if want_filename:
                 haystack = file_path.name if case_sensitive else file_path.name.lower()

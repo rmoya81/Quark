@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .base import Tool
 from .evidence import FileEvidence
-from .workspace import resolve_within
+from .workspace import ReadRoots, resolve_readable, resolve_within
 
 MAX_READ_BYTES = 64 * 1024
 MAX_READ_LINES = 500
@@ -29,6 +29,12 @@ def _verify_written(target: Path, expected: str) -> bytes | None:
 
 
 class ReadFileTool(_FileTool):
+    def __init__(
+        self, workspace: Path, evidence: FileEvidence | None = None, read_roots: ReadRoots | None = None
+    ):
+        super().__init__(workspace, evidence)
+        self.read_roots = read_roots
+
     name = "read_file"
     description = "Read a file in the workspace. Use offset to continue a truncated read."
     parameters = {
@@ -41,7 +47,7 @@ class ReadFileTool(_FileTool):
     }
 
     def run(self, path: str, offset: int = 1) -> str:
-        target = resolve_within(self.workspace, path)
+        target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
 
@@ -184,11 +190,12 @@ class ListDirTool(Tool):
         "required": [],
     }
 
-    def __init__(self, workspace: Path):
+    def __init__(self, workspace: Path, read_roots: ReadRoots | None = None):
         self.workspace = workspace
+        self.read_roots = read_roots
 
     def run(self, path: str = ".") -> str:
-        target = resolve_within(self.workspace, path)
+        target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_dir():
             return f"Error: {path} is not a directory"
 

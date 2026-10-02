@@ -356,3 +356,17 @@ async def test_mention_suggester_completes_paths(tmp_path):
 
     assert await suggester.get_suggestion("see @gui") == "see @docs/guide.md"
     assert await suggester.get_suggestion("see gui") is None
+
+
+@pytest.mark.asyncio
+async def test_tui_read_dir_command(tmp_path, monkeypatch):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press(*f"/read-dir add {docs}")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert list(app.agent.tools.read_roots) == [docs.resolve()]
+        assert "can now read" in app.query_one(".bubble.system .content").source

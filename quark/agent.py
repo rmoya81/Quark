@@ -75,10 +75,18 @@ class Agent:
 
     def full_system_prompt(self) -> str:
         """The system prompt plus the project guide, reread so edits (or /init) apply at once."""
+        prompt = self.system_prompt
+        roots = list(self.tools.read_roots)
+        if roots:
+            listing = "\n".join(f"- {root}" for root in roots)
+            prompt += (
+                "\n\nRead-only directories outside the workspace (read_file, list_dir and "
+                f"search_files only; use absolute paths):\n{listing}"
+            )
         context = self.context_loader() if self.context_loader else None
-        if not context:
-            return self.system_prompt
-        return f"{self.system_prompt}\n\nProject context:\n{context}"
+        if context:
+            prompt += f"\n\nProject context:\n{context}"
+        return prompt
 
     def overhead_tokens(self) -> int:
         """System prompt plus tool schemas, sent with every request."""

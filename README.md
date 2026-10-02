@@ -152,7 +152,7 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 - **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
 - **Stopping:** **Esc** stops the reply that's streaming; any partial answer is kept in the conversation and you can send a correction.
 - **Attaching files:** type `@` and part of a file name; the suggestion completes to a workspace path (accept it with **→**). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
-- **Commands:** `/model [name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`.
+- **Commands:** `/model [name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`.
 - **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
 `quark sessions` has no TUI equivalent; use the regular CLI for it.
@@ -178,6 +178,20 @@ If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents (
 Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.
 
 Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
+
+### Read-only directories
+
+The file tools only see the workspace. To let the model also read files elsewhere on your computer without being able to change them, add read-only directories:
+
+```bash
+quark --read-dir ~/Documents --read-dir ~/notes tui
+```
+
+Also `QUARK_READ_DIRS` (separated like `PATH`) or `"read_dirs": [...]` in `~/.quark/config.json`. In `quark tui` and the `quark chat` REPL, `/read-dir` lists them, `/read-dir add PATH` adds one and `/read-dir remove PATH` removes it, for the current session, from the next message on.
+
+- `read_file`, `list_dir`, `search_files` and `@file` attachments work in them, given an absolute (or `~`) path; relative paths still mean the workspace. The model is told which directories it may read.
+- `write_file`, `edit_file` and `delete_file` never reach them, and symlinks inside them that point elsewhere are refused.
+- `run_shell` isn't limited by them: with the shell enabled, commands can read whatever your account can.
 
 ### Shell permissions
 
@@ -290,6 +304,7 @@ quark/
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions
+  commands.py          /read-dir, shared by the TUI and the REPL
   init_project.py      /init: investigate the workspace and write QUARK.md
   evaluation.py        Live model evaluation tasks (quark eval --live)
   tui.py               Optional Textual UI (quark tui, [tui] extra)
@@ -299,7 +314,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 
 ## Security note
 
-- `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
+- `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected. Read-only directories you add with `--read-dir` or `/read-dir` extend only what can be read, listed and searched.
 - `run_shell` executes arbitrary shell commands and is **off by default**. `--allow-shell` enables it with approval for every command; `--shell-mode auto` skips approval and should only be used when you trust the prompts/provider you're running against. See [Shell permissions](#shell-permissions).
 - `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is verified on disk. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).

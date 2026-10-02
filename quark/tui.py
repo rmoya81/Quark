@@ -14,6 +14,7 @@ from textual.widgets import Button, Footer, Header, Input, Markdown, Static
 
 from .agent import Agent
 from .attachments import complete_mention, index_workspace
+from .commands import read_dir_command
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -23,10 +24,10 @@ THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file (→ accepts the suggestion), Tab switches "
     "Build/Plan, Esc stops a reply, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /plan, /build, /init."
+    "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir."
 )
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -247,6 +248,9 @@ class QuarkTUI(App):
             self._cmd_compact(argument)
         elif command == "/new":
             self._cmd_new()
+        elif command == "/read-dir":
+            self._add_message("system", read_dir_command(self.agent.tools.read_roots, argument))
+            self._refresh_mode()
         elif command == "/init":
             if self.agent.mode == "plan":
                 self._add_message("system", "`/init` writes a file, so it's not available in Plan mode.")

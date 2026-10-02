@@ -10,6 +10,7 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
+from .commands import read_dir_command
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
@@ -46,6 +47,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--workspace",
         default=None,
         help="Directory the file tools are confined to (default: from `quark init`, else current directory).",
+    )
+    parser.add_argument(
+        "--read-dir",
+        action="append",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Extra directory the model may read, list and search but never change (repeatable). "
+            "Also QUARK_READ_DIRS, or read_dirs in ~/.quark/config.json; /read-dir changes it in a session."
+        ),
     )
     parser.add_argument(
         "--allow-shell",
@@ -189,6 +200,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         shell_auto=shell_mode == "auto",
         skills_mode=config.resolve_extension_mode("QUARK_SKILLS_MODE", "skills_mode", args.skills_mode),
         user_dir=config.CONFIG_DIR,
+        read_dirs=[Path(d) for d in config.resolve_read_dirs(args.read_dir)],
         minimal=minimal_tools,
         progressive=progressive_tools,
     )
@@ -237,7 +249,8 @@ def run_chat(args: argparse.Namespace) -> int:
 
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
-        "/plan or /build to switch mode, /init to write QUARK.md, @file to attach a file, "
+        "/plan or /build to switch mode, /init to write QUARK.md, /read-dir for read-only "
+        "folders, @file to attach a file, "
         "Ctrl+D or 'exit' to quit."
     )
     while True:
@@ -254,6 +267,9 @@ def run_chat(args: argparse.Namespace) -> int:
         if command in {"/plan", "/build"}:
             agent.mode = command[1:]
             print(f"{agent.mode.capitalize()} mode.")
+            continue
+        if command == "/read-dir" or command.startswith("/read-dir "):
+            print(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))
             continue
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())

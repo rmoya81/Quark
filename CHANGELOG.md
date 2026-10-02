@@ -54,6 +54,10 @@ All notable changes to this project are documented here. Format loosely follows
   continuation, Plan boundaries, recovery after an external edit, `/init`)
   run against the configured model in temporary workspaces, reported as
   JSON.
+- Read-only directories: `--read-dir DIR` (repeatable, also
+  `QUARK_READ_DIRS` and `read_dirs` in the saved config) and `/read-dir
+  [add|remove PATH]` in the TUI and REPL let the model read, list and search
+  files outside the workspace without being able to change them.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 

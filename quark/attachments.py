@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .tools.base import ToolRegistry
 from .tools.search import _is_skipped_dir
-from .tools.workspace import WorkspaceError, resolve_within
+from .tools.workspace import WorkspaceError, resolve_readable
 
 MAX_ATTACHMENTS = 8
 MAX_INDEX_ENTRIES = 10_000
@@ -17,7 +17,7 @@ _TRAILING_PUNCTUATION = ".,;:!?)]}'\""
 
 def expand_attachments(text: str, tools: ToolRegistry) -> str:
     """Appends the contents of files mentioned as @path in `text`. Reading goes through
-    read_file, so the usual workspace confinement and size limits apply, and an attached
+    read_file, so the usual confinement (workspace and read-only directories) and size limits apply, and an attached
     file counts as read for later edits."""
     read_file = tools.get("read_file")
     if read_file is None:
@@ -30,7 +30,7 @@ def expand_attachments(text: str, tools: ToolRegistry) -> str:
         if path in attached or len(attached) >= MAX_ATTACHMENTS:
             continue
         try:
-            if not resolve_within(read_file.workspace, path).is_file():
+            if not resolve_readable(read_file.workspace, read_file.read_roots, path).is_file():
                 continue
         except WorkspaceError:
             continue

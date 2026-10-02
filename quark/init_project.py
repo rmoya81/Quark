@@ -69,6 +69,7 @@ def generate_guide(
     tools = ToolRegistry(
         [agent.tools.get(name) for name in ("read_file", "list_dir", "search_files")],
         agent.tools.evidence,
+        agent.tools.read_roots,
     )
     investigator = Agent(
         provider=agent.provider,
