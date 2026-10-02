@@ -105,6 +105,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [0.3.0] - 2026-10-01
 
 ### Added
+- `quark` with no subcommand now launches the interactive TUI by default
+  (matching how `claude` behaves), falling back to the plain `quark chat`
+  REPL if `textual` is somehow missing. `textual` is now a core
+  dependency instead of the optional `[tui]` extra, so `pip install
+  quark-ai` pulls it in automatically. `quark chat` and `quark tui` keep
+  their existing behavior.
+- In-session TUI commands: `/model`, `/compact`, and `/new`. ([#15](https://github.com/rmoya81/Quark/pull/15))
+- Per-command approval for `run_shell`, instead of an all-or-nothing switch. ([#14](https://github.com/rmoya81/Quark/pull/14))
 - `search_files` tool: recursive filename/content search confined to the
   workspace, filling the clearest gap against comparable minimal agents
   (no more relying on `read_file`/`list_dir` alone to find things in an
