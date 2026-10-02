@@ -102,6 +102,16 @@ def build_parser() -> argparse.ArgumentParser:
             "also QUARK_COMPACT_THRESHOLD, or set in `quark init`). 0 disables compaction."
         ),
     )
+    parser.add_argument(
+        "--context-window",
+        type=int,
+        default=None,
+        help=(
+            "The model's context window in tokens (also QUARK_CONTEXT_WINDOW, or context_window "
+            "in ~/.quark/config.json). When set and no threshold is given, compaction starts "
+            "once history nears it, leaving room for the reply."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command")
 
@@ -157,7 +167,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
     if project_context:
         system_prompt = f"{system_prompt}\n\nProject context ({workspace}):\n{project_context}"
 
-    compact_threshold = config.resolve_compact_threshold(args.compact_threshold)
+    context_window = config.resolve_context_window(args.context_window)
+    compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
     return Agent(
         provider=provider,

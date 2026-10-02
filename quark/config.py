@@ -156,8 +156,23 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     return load_saved_config().get("tool_mode") == "progressive"
 
 
-def resolve_compact_threshold(override: int | None = None) -> int:
-    from .compact import DEFAULT_COMPACT_THRESHOLD
+def resolve_context_window(override: int | None = None) -> int | None:
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_CONTEXT_WINDOW", "").strip():
+        value = int(os.environ["QUARK_CONTEXT_WINDOW"])
+    else:
+        saved = load_saved_config().get("context_window")
+        if saved is None:
+            return None
+        value = int(saved)
+    if value <= 0:
+        raise ValueError("The context window must be a positive number of tokens")
+    return value
+
+
+def resolve_compact_threshold(override: int | None = None, context_window: int | None = None) -> int:
+    from .compact import DEFAULT_COMPACT_THRESHOLD, threshold_for_window
 
     if override is not None:
         return override
@@ -167,6 +182,8 @@ def resolve_compact_threshold(override: int | None = None) -> int:
     saved = load_saved_config().get("compact_threshold")
     if saved is not None:
         return int(saved)
+    if context_window is not None:
+        return threshold_for_window(context_window)
     return DEFAULT_COMPACT_THRESHOLD
 
 

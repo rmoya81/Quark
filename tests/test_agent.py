@@ -256,3 +256,72 @@ def test_tool_call_from_json():
     assert ToolCall.from_json("a", "t", '{"x": 1}').arguments == {"x": 1}
     assert ToolCall.from_json("a", "t", "").arguments == {}
     assert ToolCall.from_json("a", "t", "nope").invalid_arguments == "nope"
+
+
+def test_long_tool_output_keeps_beginning_and_end(tmp_path, monkeypatch):
+    class BigTool(EchoTool):
+        def run(self, text: str) -> str:
+            return "S" + "x" * 100_000 + "E"
+
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(
+        [
+            CompletionResult(content="", tool_calls=[ToolCall(id="c", name="echo", arguments={"text": "a"})]),
+            CompletionResult(content="ok"),
+        ]
+    )
+    Agent(provider=provider, tools=ToolRegistry([BigTool()]), session=session).step("go")
+
+    output = [m.content for m in session.messages if m.role == "tool"][0]
+    assert output.startswith("S") and output.endswith("E")
+    assert len(output) < 65_000
+
+
+def test_on_tool_reports_before_and_after(tmp_path, monkeypatch):
+    events = []
+    agent, _ = _echo_agent(
+        tmp_path,
+        monkeypatch,
+        [
+            CompletionResult(content="", tool_calls=[ToolCall(id="c", name="echo", arguments={"text": "a"})]),
+            CompletionResult(content="ok"),
+        ],
+    )
+
+    agent.step("go", on_tool=lambda name, args, output: events.append((name, args, output)))
+
+    assert events == [("echo", {"text": "a"}, None), ("echo", {"text": "a"}, "echoed: a")]
+
+
+def test_cancel_keeps_partial_answer_and_valid_history(tmp_path, monkeypatch):
+    import threading
+
+    cancel = threading.Event()
+
+    class StreamingProvider(FakeProvider):
+        def complete(self, messages, tools, system, on_delta=None):
+            on_delta("partial ")
+            cancel.set()
+            on_delta("never shown")
+            return CompletionResult(content="partial never shown")
+
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=StreamingProvider([]), tools=ToolRegistry(), session=session)
+
+    reply = agent.step("go", cancel=cancel)
+
+    assert reply == "partial\n[stopped by the user]"
+    assert [m.role for m in session.messages] == ["user", "assistant"]
+
+
+def test_stop_paths_end_history_on_an_assistant_message(tmp_path, monkeypatch):
+    rounds = [
+        CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"text": "x"})])
+        for i in range(3)
+    ]
+    agent, session = _echo_agent(tmp_path, monkeypatch, rounds)
+
+    agent.step("go")
+
+    assert session.messages[-1].role == "assistant"
+    assert session.messages[-1].content.startswith("Stopped:")

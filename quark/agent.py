@@ -1,8 +1,19 @@
 from __future__ import annotations
 
 import json
+import threading
+from typing import Callable
 
-from .compact import DEFAULT_COMPACT_THRESHOLD, maybe_compact
+from .compact import (
+    CHARS_PER_TOKEN,
+    DEFAULT_COMPACT_THRESHOLD,
+    MAX_TOOL_OUTPUT_CHARS,
+    estimate_tokens,
+    head_and_tail,
+    keep_recent_tokens_for,
+    maybe_compact,
+    trim_old_tool_outputs,
+)
 from .message import Message
 from .providers.base import OnDelta, Provider
 from .session import Session
@@ -28,6 +39,15 @@ MAX_TOOL_CALLS_PER_RESPONSE = 16
 MAX_INVALID_ROUNDS = 2
 MAX_IDENTICAL_RESULTS = 3
 
+CANCELLED_TEXT = "[stopped by the user]"
+
+# Called before (output=None) and after each tool call runs.
+OnTool = Callable[[str, dict, "str | None"], None]
+
+
+class Cancelled(Exception):
+    pass
+
 
 class Agent:
     def __init__(
@@ -50,10 +70,35 @@ class Agent:
         self.mode = "plan" if self.mode == "build" else "build"
         return self.mode
 
-    def step(self, user_input: str, on_delta: OnDelta | None = None) -> str:
+    def overhead_tokens(self) -> int:
+        """System prompt plus tool schemas, sent with every request."""
+        specs = json.dumps([[s.name, s.description, s.parameters] for s in self.tools.specs()])
+        return (len(self.system_prompt) + len(specs)) // CHARS_PER_TOKEN
+
+    def context_tokens(self) -> int:
+        return estimate_tokens(self.session.messages) + self.overhead_tokens()
+
+    def _finish(self, text: str) -> str:
+        # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
+        self.session.append(Message(role="assistant", content=text))
+        self.session.save()
+        return text
+
+    def step(
+        self,
+        user_input: str,
+        on_delta: OnDelta | None = None,
+        on_tool: OnTool | None = None,
+        cancel: threading.Event | None = None,
+    ) -> str:
+        # A huge QUARK.md shouldn't leave history with no room at all.
+        budget = max(self.compact_threshold - self.overhead_tokens(), self.compact_threshold // 4)
         if self.compact_threshold > 0:
             self.session.messages = maybe_compact(
-                self.session.messages, self.provider, self.compact_threshold
+                self.session.messages,
+                self.provider,
+                budget,
+                keep_recent_tokens=keep_recent_tokens_for(budget),
             )
 
         self.session.append(Message(role="user", content=user_input))
@@ -64,17 +109,38 @@ class Agent:
 
         invalid_rounds = 0
         seen_results: dict[str, int] = {}
+        partial: list[str] = []
+
+        def on_chunk(text: str) -> None:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            partial.append(text)
+            if on_delta:
+                on_delta(text)
 
         for _ in range(MAX_TOOL_ITERATIONS):
+            if cancel is not None and cancel.is_set():
+                return self._finish(CANCELLED_TEXT)
+            if self.compact_threshold > 0:
+                last_assistant = max(
+                    i for i, m in enumerate(self.session.messages) if m.role != "tool"
+                )
+                self.session.messages = trim_old_tool_outputs(
+                    self.session.messages, budget, len(self.session.messages) - last_assistant
+                )
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
-            result = self.provider.complete(
-                messages=self.session.messages,
-                tools=specs,
-                system=system,
-                on_delta=on_delta,
-            )
+            partial.clear()
+            try:
+                result = self.provider.complete(
+                    messages=self.session.messages,
+                    tools=specs,
+                    system=system,
+                    on_delta=on_chunk,
+                )
+            except Cancelled:
+                return self._finish(f"{''.join(partial).rstrip()}\n{CANCELLED_TEXT}".lstrip())
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
@@ -103,7 +169,13 @@ class Agent:
                 elif plan and tool_call.name not in READ_ONLY_TOOLS:
                     output = f"Error: {tool_call.name} is not available in Plan mode"
                 else:
-                    output = self.tools.execute(tool_call.name, tool_call.arguments)
+                    if on_tool:
+                        on_tool(tool_call.name, tool_call.arguments, None)
+                    output = head_and_tail(
+                        self.tools.execute(tool_call.name, tool_call.arguments), MAX_TOOL_OUTPUT_CHARS
+                    )
+                    if on_tool:
+                        on_tool(tool_call.name, tool_call.arguments, output)
                     key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
                     seen_results[key] = seen_results.get(key, 0) + 1
                     if seen_results[key] == MAX_IDENTICAL_RESULTS:
@@ -123,8 +195,6 @@ class Agent:
             if invalid_rounds > MAX_INVALID_ROUNDS:
                 stop_reason = "Stopped: the model kept sending invalid tool calls."
             if stop_reason:
-                self.session.save()
-                return stop_reason
+                return self._finish(stop_reason)
 
-        self.session.save()
-        return "Reached the maximum number of tool iterations without a final answer."
+        return self._finish("Reached the maximum number of tool iterations without a final answer.")

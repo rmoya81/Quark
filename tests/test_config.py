@@ -241,3 +241,21 @@ def test_resolve_shell_mode_rejects_unknown(monkeypatch):
     monkeypatch.setenv("QUARK_SHELL_MODE", "yolo")
     with pytest.raises(ValueError):
         config.resolve_shell_mode()
+
+
+def test_context_window_sets_compact_threshold(monkeypatch):
+    monkeypatch.delenv("QUARK_COMPACT_THRESHOLD", raising=False)
+    monkeypatch.delenv("QUARK_CONTEXT_WINDOW", raising=False)
+    assert config.resolve_context_window() is None
+    assert config.resolve_compact_threshold() == 20_000
+
+    monkeypatch.setenv("QUARK_CONTEXT_WINDOW", "128000")
+    window = config.resolve_context_window()
+    assert window == 128_000
+    assert config.resolve_compact_threshold(context_window=window) == 128_000 - 16_384
+    assert config.resolve_compact_threshold(5_000, context_window=window) == 5_000
+
+
+def test_context_window_must_be_positive(monkeypatch):
+    with pytest.raises(ValueError):
+        config.resolve_context_window(0)

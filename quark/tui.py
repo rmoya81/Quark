@@ -11,7 +11,7 @@ from textual.widget import Widget
 from textual.widgets import Button, Footer, Header, Input, Markdown, Static
 
 from .agent import Agent
-from .compact import compact_now
+from .compact import compact_now, estimate_tokens
 from .tools.shell import approve_all
 
 HEADER_ICON = "⚡"
@@ -177,7 +177,10 @@ class QuarkTUI(App):
         self._refresh_mode()
 
     def _refresh_mode(self) -> None:
-        self.sub_title = f"{self.agent.mode.capitalize()} · {self.provider_label}"
+        self.sub_title = (
+            f"{self.agent.mode.capitalize()} · {self.provider_label} · "
+            f"~{self.agent.context_tokens():,} tokens"
+        )
         self.query_one("#prompt", Input).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
 
     def _handle_command(self, text: str) -> None:
@@ -188,7 +191,7 @@ class QuarkTUI(App):
         if command == "/model":
             self._cmd_model(argument)
         elif command == "/compact":
-            self._cmd_compact()
+            self._cmd_compact(argument)
         elif command == "/new":
             self._cmd_new()
         elif command in ("/plan", "/build"):
@@ -217,21 +220,27 @@ class QuarkTUI(App):
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
         log.mount(Static(WELCOME_TEXT, classes="welcome"))
+        self._refresh_mode()
         self._add_message("system", "Started a new session. Previous history cleared.")
 
     @work(thread=True)
-    def _cmd_compact(self) -> None:
+    def _cmd_compact(self, focus: str = "") -> None:
         _, content = self.call_from_thread(self._add_message, "system", "_Compacting conversation…_")
         messages = self.agent.session.messages
         if not messages:
             self.call_from_thread(content.update, "Nothing to compact — the conversation is empty.")
             return
         try:
-            before = len(messages)
-            self.agent.session.messages = compact_now(messages, self.agent.provider)
+            before, before_total = estimate_tokens(messages), self.agent.context_tokens()
+            self.agent.session.messages = compact_now(messages, self.agent.provider, focus)
             self.agent.session.save()
-            after = len(self.agent.session.messages)
-            self.call_from_thread(content.update, f"Compacted conversation: {before} messages → {after}.")
+            after, after_total = estimate_tokens(self.agent.session.messages), self.agent.context_tokens()
+            self.call_from_thread(
+                content.update,
+                f"Compacted conversation: history ~{before:,} → ~{after:,} tokens, "
+                f"total context ~{before_total:,} → ~{after_total:,}.",
+            )
+            self.call_from_thread(self._refresh_mode)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(content.update, f"Error compacting: {exc}")
 
@@ -278,6 +287,7 @@ class QuarkTUI(App):
             self.call_from_thread(self._unlock_prompt)
 
     def _unlock_prompt(self) -> None:
+        self._refresh_mode()
         prompt = self.query_one("#prompt", Input)
         prompt.disabled = False
         prompt.focus()

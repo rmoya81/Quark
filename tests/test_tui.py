@@ -96,7 +96,7 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
         assert prompt.value == ""
         assert app.agent.provider.model == "gpt-5"
         assert app.provider_label == "fake/gpt-5"
-        assert app.sub_title == "Build · fake/gpt-5"
+        assert app.sub_title.startswith("Build · fake/gpt-5 · ~")
         system_content = app.query_one(".bubble.system .content")
         assert "gpt-5" in system_content.source
 
@@ -148,8 +148,8 @@ async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
         system_bubbles = app.query(".bubble.system")
         assert len(system_bubbles) == 1
         system_content = app.query_one(".bubble.system .content")
-        assert "2 messages" in system_content.source
-        assert "1" in system_content.source
+        assert "Compacted conversation: history ~" in system_content.source
+        assert "total context ~" in system_content.source
 
 
 async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkeypatch):

@@ -202,17 +202,13 @@ Replies print as the model generates them — both providers use `stream: true` 
 
 ### Context compaction
 
-Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) before each turn. Once it's over `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), it asks the model for a short summary of the older turns and folds that summary into the oldest turn it keeps, dropping everything before it. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. Pass `--compact-threshold 0` to disable it.
+Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) plus the system prompt and tool schemas sent with every request. Once history is over the budget, it asks the model for a summary of the older turns (file paths, decisions, your preferences, unfinished work, and what was verified) and folds it into the oldest turn it keeps. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. It keeps up to the last three turns, fewer if they're bigger than ~20,000 tokens (or a quarter of the budget), but always the last one.
 
-### Read before edit
-
-The model can't change a file it hasn't seen. `edit_file`, `delete_file`, and `write_file` on an existing file are rejected unless the model read that file with `read_file` first and the file hasn't changed since. `write_file` over an existing file also needs a complete read, and `edit_file`'s `old_text` must lie within the part that was read. Creating a new file needs no read.
-
-- Long files come back in parts of at most 500 lines / 64KB, ending with the `offset` to pass to `read_file` to continue. Consecutive partial reads that cover the whole file count as a complete read.
-- After every successful `edit_file`/`write_file`, Quark reads the file back and checks it holds exactly what was requested before reporting success. It then updates what the model is known to have seen, so consecutive edits don't need a reread.
-- If the file changed on disk after it was read (you edited it, another program did), the change is refused with an error telling the model to read it again.
-- An approved `run_shell` command forgets everything read so far, since a command can change any file. A rejected command doesn't.
-- This record lives in memory only, at most 64 files (oldest forgotten first): it survives context compaction, is cleared by `/new` in the TUI, and starts empty on every new `quark` run.
+- **Budget:** set `--context-window` (also `QUARK_CONTEXT_WINDOW`, or `context_window` in `~/.quark/config.json`) to your model's real context limit and the budget becomes that window minus room for the reply (16,384 tokens or a quarter of the window, whichever is smaller). Without it, the budget is `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), which also overrides the window when both are set. `--compact-threshold 0` disables compaction.
+- **Within a turn:** while the model is working through tool calls, older tool results are shortened to their beginning and end once the budget is exceeded; the latest round's results and the pairing of calls and results are kept.
+- **Long outputs:** any single tool result over 64,000 characters keeps its beginning and end, with the omission marked. The transcript sent for summarizing shortens each tool result the same way.
+- **What survives:** what the model has read (see [Read before edit](#read-before-edit)) isn't part of the history, so compaction doesn't make it reread files.
+- **In the TUI:** `/compact [focus]` summarizes the whole conversation on demand, optionally steering the summary, and reports history and total context before and after. The header shows the current estimate.
 
 ### Token overhead
 

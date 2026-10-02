@@ -28,6 +28,14 @@ All notable changes to this project are documented here. Format loosely follows
   crashing the turn, which stops after two corrections; an identical call
   with an identical result is flagged the second time and stops the turn
   the third.
+- `--context-window` (also `QUARK_CONTEXT_WINDOW`, `context_window` in the
+  saved config): compaction budget derived from the model's real context
+  limit, leaving room for the reply.
+- Compaction within a turn: older tool results are shortened to their
+  beginning and end once the budget is exceeded. Single tool results over
+  64,000 characters keep their beginning and end.
+- `/compact [focus]` in the TUI steers the summary and reports history and
+  total context tokens before and after; the TUI header shows the estimate.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
@@ -35,6 +43,12 @@ All notable changes to this project are documented here. Format loosely follows
 - `edit_file` and `write_file` read the file back after writing and only
   report success if it holds exactly the requested content. Files are
   written as UTF-8 regardless of the system locale.
+- Compaction counts the system prompt and tool schemas, keeps recent turns
+  only while they fit ~20,000 tokens (always the last one), and asks for a
+  more structured summary (paths, decisions, preferences, open work,
+  verification).
+- Turns that stop early (limits, repeated calls, cancellation) now end with
+  an assistant message, so the next message keeps a valid history.
 - A turn may now take up to 32 rounds of tool calls (was 10), since reading
   before editing needs more of them.
 - In `ask` mode with no terminal to ask (piped input, CI), shell commands
