@@ -21,6 +21,10 @@ SUMMARY_SYSTEM_PROMPT = (
 )
 
 
+# Images cost roughly this many tokens each, whatever their file size.
+IMAGE_TOKENS = 1500
+
+
 def threshold_for_window(context_window: int) -> int:
     """History budget for a model's context window: leave room for the reply."""
     return context_window - min(MAX_OUTPUT_RESERVE, context_window // 4)
@@ -62,7 +66,7 @@ def estimate_tokens(messages: list[Message]) -> int:
     """Rough token estimate (~4 chars/token). Avoids a tokenizer dependency."""
     total_chars = 0
     for msg in messages:
-        total_chars += len(msg.content)
+        total_chars += len(msg.content) + IMAGE_TOKENS * CHARS_PER_TOKEN * len(msg.images)
         for tc in msg.tool_calls:
             total_chars += len(tc.name) + len(str(tc.arguments))
     return total_chars // CHARS_PER_TOKEN

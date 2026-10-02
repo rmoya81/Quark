@@ -14,7 +14,7 @@ from .compact import (
     maybe_compact,
     trim_old_tool_outputs,
 )
-from .attachments import expand_attachments
+from .attachments import expand_with_images
 from .message import Message
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
@@ -70,6 +70,9 @@ class Agent:
         self.compact_threshold = compact_threshold
         self.mode = mode
         self.context_loader = context_loader
+        # Tokens the provider reported for the last request, and how many messages it covered.
+        self._reported_tokens: int | None = None
+        self._reported_len = 0
 
     def toggle_mode(self) -> str:
         self.mode = "plan" if self.mode == "build" else "build"
@@ -96,7 +99,17 @@ class Agent:
         return (len(self.full_system_prompt()) + len(specs)) // CHARS_PER_TOKEN
 
     def context_tokens(self) -> int:
-        return estimate_tokens(self.session.messages) + self.overhead_tokens()
+        """Provider-reported usage for the last request plus an estimate for what was added since."""
+        messages = self.session.messages
+        if self._reported_tokens is not None and len(messages) >= self._reported_len:
+            return self._reported_tokens + estimate_tokens(messages[self._reported_len :])
+        return estimate_tokens(messages) + self.overhead_tokens()
+
+    def context_is_estimated(self) -> bool:
+        return self._reported_tokens is None or len(self.session.messages) < self._reported_len
+
+    def invalidate_usage(self) -> None:
+        self._reported_tokens = None
 
     def _finish(self, text: str) -> str:
         # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
@@ -110,12 +123,15 @@ class Agent:
         on_delta: OnDelta | None = None,
         on_tool: OnTool | None = None,
         cancel: threading.Event | None = None,
+        on_reasoning: OnDelta | None = None,
     ) -> str:
         token = current_cancel.set(cancel)
+        self.provider.on_reasoning = on_reasoning
         try:
             return self._step(user_input, on_delta, on_tool, cancel)
         finally:
             current_cancel.reset(token)
+            self.provider.on_reasoning = None
 
     def _step(
         self,
@@ -127,14 +143,20 @@ class Agent:
         # A huge QUARK.md shouldn't leave history with no room at all.
         budget = max(self.compact_threshold - self.overhead_tokens(), self.compact_threshold // 4)
         if self.compact_threshold > 0:
-            self.session.messages = maybe_compact(
+            compacted = maybe_compact(
                 self.session.messages,
                 self.provider,
                 budget,
                 keep_recent_tokens=keep_recent_tokens_for(budget),
             )
+            if compacted is not self.session.messages:
+                self.invalidate_usage()
+            self.session.messages = compacted
 
-        self.session.append(Message(role="user", content=expand_attachments(user_input, self.tools)))
+        text, images = expand_with_images(
+            user_input, self.tools, images_ok=getattr(self.provider, "supports_images", True)
+        )
+        self.session.append(Message(role="user", content=text, images=images))
 
         # Captured once so switching modes mid-turn only affects the next message.
         plan = self.mode == "plan"
@@ -160,9 +182,12 @@ class Agent:
                 last_assistant = max(
                     i for i, m in enumerate(self.session.messages) if m.role != "tool"
                 )
-                self.session.messages = trim_old_tool_outputs(
+                trimmed = trim_old_tool_outputs(
                     self.session.messages, budget, len(self.session.messages) - last_assistant
                 )
+                if trimmed is not self.session.messages and trimmed != self.session.messages:
+                    self.invalidate_usage()
+                self.session.messages = trimmed
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
@@ -179,6 +204,10 @@ class Agent:
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
+            usage = getattr(result, "usage", None)
+            if usage:
+                self._reported_tokens = usage["input"] + usage["output"]
+                self._reported_len = len(self.session.messages)
 
             if not result.tool_calls:
                 self.session.save()

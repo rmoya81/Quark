@@ -44,7 +44,8 @@ def make_app(tmp_path, monkeypatch, responses=None):
 # Agent.step() itself already has thorough, non-flaky coverage in
 # tests/test_agent.py and tests/test_compact.py.
 async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
-    from textual.widgets import Footer, Header, Input
+    from textual.widgets import Footer, Header
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -66,7 +67,7 @@ async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
 
 
 async def test_tui_model_command_shows_current_model_with_no_argument(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -83,7 +84,7 @@ async def test_tui_model_command_shows_current_model_with_no_argument(tmp_path, 
 
 
 async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -102,7 +103,7 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
 
 
 async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -112,6 +113,7 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
         await pilot.press("enter")
         await pilot.pause()
         assert len(app.query(".bubble.user")) == 1
+        assert await _wait_for(pilot, lambda: not app._busy)
         assert len(app.agent.session.messages) > 0
 
         await pilot.press(*"/new")
@@ -124,7 +126,7 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
 
 
 async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(
         tmp_path,
@@ -136,7 +138,7 @@ async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
         prompt = app.query_one("#prompt", Input)
         await pilot.press(*"hola")
         await pilot.press("enter")
-        await pilot.pause()
+        assert await _wait_for(pilot, lambda: not app._busy)
         assert len(app.agent.session.messages) == 2  # user turn + assistant reply
 
         await pilot.press(*"/compact")
@@ -153,7 +155,7 @@ async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
 
 
 async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch, responses=[])
 
@@ -169,7 +171,7 @@ async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkey
 
 
 async def test_tui_unknown_command_shows_help(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -297,7 +299,7 @@ async def test_tui_shows_tool_calls_in_the_reply(tmp_path, monkeypatch):
     async with app.run_test() as pilot:
         await pilot.press(*"what's in it")
         await pilot.press("enter")
-        assert await _wait_for(pilot, lambda: not app.query_one("#prompt").disabled)
+        assert await _wait_for(pilot, lambda: not app._busy)
 
         tool_line = str(app.query_one(".bubble.assistant .tool").render())
         assert "read_file(path='a.txt')" in tool_line
@@ -329,7 +331,7 @@ async def test_tui_escape_stops_a_reply(tmp_path, monkeypatch):
         await pilot.press("enter")
         assert await _wait_for(pilot, started.is_set)
         await pilot.press("escape")
-        assert await _wait_for(pilot, lambda: not app.query_one("#prompt").disabled)
+        assert await _wait_for(pilot, lambda: not app._busy)
 
     assert agent.session.messages[-1].content.endswith("[stopped by the user]")
 

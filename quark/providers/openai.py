@@ -17,7 +17,14 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
         if msg.role == "system":
             continue
         if msg.role == "user":
-            out.append({"role": "user", "content": msg.content})
+            if msg.images:
+                parts = [{"type": "text", "text": msg.content}] + [
+                    {"type": "image_url", "image_url": {"url": f"data:{i['media_type']};base64,{i['data']}"}}
+                    for i in msg.images
+                ]
+                out.append({"role": "user", "content": parts})
+            else:
+                out.append({"role": "user", "content": msg.content})
         elif msg.role == "assistant":
             entry: dict = {"role": "assistant", "content": msg.content or None}
             if msg.tool_calls:
@@ -56,6 +63,7 @@ class OpenAIProvider(Provider):
             "model": self.model,
             "messages": _to_openai_messages(messages, system),
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             payload["tools"] = [
@@ -69,6 +77,7 @@ class OpenAIProvider(Provider):
         text_parts: list[str] = []
         tool_calls_acc: dict[int, dict] = {}
         finish_reason = "stop"
+        usage = None
 
         with httpx.stream(
             "POST",
@@ -90,8 +99,20 @@ class OpenAIProvider(Provider):
                 if chunk == "[DONE]":
                     break
                 data = json.loads(chunk)
+                if data.get("usage"):
+                    reported = data["usage"]
+                    usage = {
+                        "input": int(reported.get("prompt_tokens") or 0),
+                        "output": int(reported.get("completion_tokens") or 0),
+                    }
+                if not data.get("choices"):
+                    continue
                 choice = data["choices"][0]
                 delta = choice.get("delta", {})
+
+                reasoning = delta.get("reasoning_content") or delta.get("reasoning")
+                if reasoning and self.on_reasoning:
+                    self.on_reasoning(reasoning)
 
                 if delta.get("content"):
                     text_parts.append(delta["content"])
@@ -120,4 +141,24 @@ class OpenAIProvider(Provider):
             content="".join(text_parts),
             tool_calls=tool_calls,
             stop_reason=finish_reason,
+            usage=usage,
         )
+
+    def list_models(self) -> list[dict]:
+        response = httpx.get(
+            f"{self.base_url}/models",
+            headers={"Authorization": f"Bearer {self.api_key}"},
+            timeout=httpx.Timeout(30),
+        )
+        response.raise_for_status()
+        models = []
+        for item in response.json().get("data", []):
+            entry: dict = {"id": item["id"]}
+            window = item.get("context_length") or item.get("context_window")
+            if isinstance(window, int) and window > 0:
+                entry["context_window"] = window
+            modalities = (item.get("architecture") or {}).get("input_modalities")
+            if isinstance(modalities, list):
+                entry["images"] = "image" in modalities
+            models.append(entry)
+        return sorted(models, key=lambda m: m["id"])

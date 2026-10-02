@@ -15,6 +15,8 @@ class CompletionResult:
     content: str
     tool_calls: list[ToolCall] = field(default_factory=list)
     stop_reason: str = "end_turn"
+    # Tokens the API reported for this request: {"input": ..., "output": ...}, or None.
+    usage: dict[str, int] | None = None
 
 
 class Provider(ABC):
@@ -24,6 +26,13 @@ class Provider(ABC):
         self.api_key = api_key
         self.model = model
         self.timeout: float = 3600
+        self.supports_images = True
+        # Set by the agent for the duration of a request to show the model's reasoning.
+        self.on_reasoning: OnDelta | None = None
+
+    def list_models(self) -> list[dict]:
+        """Models the API offers: dicts with "id" and, when known, "context_window" and "images"."""
+        raise NotImplementedError
 
     @abstractmethod
     def complete(

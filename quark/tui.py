@@ -10,11 +10,13 @@ from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.suggester import Suggester
 from textual.widget import Widget
-from textual.widgets import Button, Footer, Header, Input, Markdown, Static
+from textual.events import Key
+from textual.message import Message as TextualMessage
+from textual.widgets import Button, Footer, Header, Markdown, Static, TextArea
 
 from .agent import Agent
 from .attachments import complete_mention, index_workspace
-from .commands import read_dir_command
+from .commands import apply_model, format_models, read_dir_command, resolve_model
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -22,12 +24,17 @@ from .tools.approval import approve_all
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
-    "Ask Quark anything. @file attaches a file (→ accepts the suggestion), Tab switches "
-    "Build/Plan, Esc stops a reply, Ctrl+C quits. "
+    "Ask Quark anything. @file attaches a file or image (→ accepts the suggestion), Ctrl+J "
+    "adds a line, ↑/↓ browse history, Tab switches Build/Plan, Esc stops a reply and drops "
+    "queued messages, Ctrl+C quits. "
     "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir."
 )
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
 SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir")
+MAX_HISTORY = 200
+MAX_PROMPT_LINES = 8
+# Commands that are safe while a reply is running.
+BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -75,6 +82,78 @@ class ApprovalScreen(ModalScreen[bool]):
 
     def action_reject(self) -> None:
         self.dismiss(False)
+
+
+class PromptArea(TextArea):
+    """Chat input: Enter sends, Ctrl+J adds a line (pasted text keeps its lines), ↑/↓ on the
+    first/last line browse the history, → at the end accepts an @file suggestion."""
+
+    class Submitted(TextualMessage):
+        def __init__(self, value: str):
+            super().__init__()
+            self.value = value
+
+    def __init__(self, suggester: "MentionSuggester | None" = None, **kwargs):
+        super().__init__(show_line_numbers=False, soft_wrap=True, tab_behavior="focus", **kwargs)
+        self.suggester = suggester
+        self.mention: str | None = None
+        self.sent: list[str] = []
+        self._history_pos: int | None = None
+        self._draft = ""
+
+    @property
+    def value(self) -> str:
+        return self.text
+
+    @value.setter
+    def value(self, text: str) -> None:
+        self.load_text(text)
+        self.move_cursor(self.document.end)
+
+    def remember(self, text: str) -> None:
+        if text and (not self.sent or self.sent[-1] != text):
+            self.sent.append(text)
+            del self.sent[:-MAX_HISTORY]
+        self._history_pos = None
+
+    def _show_history(self, position: int | None) -> None:
+        self._history_pos = position
+        self.value = self._draft if position is None else self.sent[position]
+
+    async def _on_key(self, event: Key) -> None:
+        row, col = self.cursor_location
+        last_row = self.document.line_count - 1
+        if event.key == "enter":
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.Submitted(self.text))
+            return
+        if event.key in ("ctrl+j", "shift+enter"):
+            event.stop()
+            event.prevent_default()
+            self.insert("\n")
+            return
+        if event.key == "up" and row == 0 and self.sent and not self.selected_text:
+            event.stop()
+            event.prevent_default()
+            if self._history_pos is None:
+                self._draft = self.text
+                self._show_history(len(self.sent) - 1)
+            elif self._history_pos > 0:
+                self._show_history(self._history_pos - 1)
+            return
+        if event.key == "down" and row == last_row and self._history_pos is not None:
+            event.stop()
+            event.prevent_default()
+            self._show_history(self._history_pos + 1 if self._history_pos + 1 < len(self.sent) else None)
+            return
+        if event.key == "right" and self.mention and (row, col) == self.document.end:
+            event.stop()
+            event.prevent_default()
+            head = self.text.rsplit("\n", 1)[0] + "\n" if "\n" in self.text else ""
+            self.value = head + self.mention
+            return
+        await super()._on_key(event)
 
 
 class MentionSuggester(Suggester):
@@ -154,8 +233,23 @@ class QuarkTUI(App):
     .tool {
         color: $text-muted;
     }
+    .reasoning {
+        color: $text-disabled;
+        text-style: italic;
+    }
     #prompt {
+        height: auto;
+        min-height: 3;
+        max-height: 12;
+    }
+    #hint {
+        height: auto;
+        color: $text-muted;
+        padding: 0 1;
+    }
+    #bottom {
         dock: bottom;
+        height: auto;
     }
     """
 
@@ -170,6 +264,9 @@ class QuarkTUI(App):
         self.agent = agent
         self.provider_label = provider_label
         self._cancel: threading.Event | None = None
+        self._busy = False
+        self._queue: list[str] = []
+        self._models: list[dict] = []
         # The default stdin prompts can't work while Textual owns the terminal.
         for tool in agent.tools.all():
             question = getattr(tool, "approval_question", None)
@@ -194,31 +291,69 @@ class QuarkTUI(App):
         yield VerticalScroll(id="log")
         read_file = self.agent.tools.get("read_file")
         suggester = MentionSuggester(read_file.workspace) if read_file is not None else None
-        yield Input(placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt", suggester=suggester)
+        with Vertical(id="bottom"):
+            yield Static("", id="hint", markup=False)
+            yield PromptArea(suggester=suggester, placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
         yield Footer()
 
     def on_mount(self) -> None:
         self.title = "Quark"
         self._refresh_mode()
         self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
-        self.query_one("#prompt", Input).focus()
+        self.query_one("#prompt", PromptArea).focus()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        prompt = self.query_one("#prompt", PromptArea)
+        if event.text_area is not prompt:
+            return
+        prompt.styles.height = min(prompt.document.line_count, MAX_PROMPT_LINES) + 2
+        last_line = prompt.text.rsplit("\n", 1)[-1]
+        prompt.mention = None
+        prompt.suggestion = ""
+        if prompt.suggester is not None:
+            prompt.mention = await prompt.suggester.get_suggestion(last_line)
+            if prompt.mention and prompt.mention.startswith(last_line):
+                prompt.suggestion = prompt.mention[len(last_line) :]
+        self._refresh_hint()
+
+    def _refresh_hint(self) -> None:
+        prompt = self.query_one("#prompt", PromptArea)
+        parts = []
+        if prompt.mention:
+            parts.append(f"→ {prompt.mention.rsplit(' ', 1)[-1]}")
+        if self._queue:
+            parts.append(f"{len(self._queue)} message(s) queued (Esc drops them)")
+        self.query_one("#hint", Static).update("   ".join(parts))
+
+    def on_prompt_area_submitted(self, event: PromptArea.Submitted) -> None:
         text = event.value.strip()
         if not text:
             return
-        prompt = self.query_one("#prompt", Input)
+        prompt = self.query_one("#prompt", PromptArea)
+        prompt.remember(text)
         prompt.value = ""
 
         if text.startswith("/"):
+            if self._busy and text.split()[0].lower() not in BUSY_COMMANDS:
+                self._add_message("system", "Wait for the current reply to finish (or press Esc) to use that command.")
+                return
             self._handle_command(text)
             return
 
-        prompt.disabled = True
+        if self._busy:
+            self._queue.append(text)
+            self._refresh_hint()
+            return
+        self._start_message(text)
+
+    def _start_message(self, text: str) -> None:
+        self._busy = True
         self._add_message("user", text)
         self._run_step(text)
 
     def action_cancel(self) -> None:
+        self._queue.clear()
+        self._refresh_hint()
         if self._cancel is not None:
             self._cancel.set()
 
@@ -233,9 +368,9 @@ class QuarkTUI(App):
     def _refresh_mode(self) -> None:
         self.sub_title = (
             f"{self.agent.mode.capitalize()} · {self.provider_label} · "
-            f"~{self.agent.context_tokens():,} tokens"
+            f"{'~' if self.agent.context_is_estimated() else ''}{self.agent.context_tokens():,} tokens"
         )
-        self.query_one("#prompt", Input).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
+        self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
 
     def _handle_command(self, text: str) -> None:
         command, _, argument = text.partition(" ")
@@ -255,7 +390,7 @@ class QuarkTUI(App):
             if self.agent.mode == "plan":
                 self._add_message("system", "`/init` writes a file, so it's not available in Plan mode.")
             else:
-                self.query_one("#prompt", Input).disabled = True
+                self._busy = True
                 self._cmd_init(argument)
         elif command in ("/plan", "/build"):
             self.agent.mode = command[1:]
@@ -267,18 +402,41 @@ class QuarkTUI(App):
             )
 
     def _cmd_model(self, argument: str) -> None:
-        if not argument:
-            self._add_message("system", f"Current model: `{self.agent.provider.model}`")
+        if not argument or argument == "list":
+            self._list_models()
             return
-        old_model = self.agent.provider.model
-        self.agent.provider.model = argument
+        try:
+            model = resolve_model(self._models, argument)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
+        message = apply_model(self.agent, self._models, model)
         provider_prefix = self.provider_label.split("/", 1)[0]
-        self.provider_label = f"{provider_prefix}/{argument}"
+        self.provider_label = f"{provider_prefix}/{model}"
         self._refresh_mode()
-        self._add_message("system", f"Model changed: `{old_model}` → `{argument}`")
+        self._add_message("system", message)
+
+    @work(thread=True)
+    def _list_models(self) -> None:
+        current = self.agent.provider.model
+        try:
+            models = self.agent.provider.list_models()
+        except Exception as exc:  # noqa: BLE001 - offline or no /models endpoint
+            self.call_from_thread(
+                self._add_message,
+                "system",
+                f"Current model: `{current}`. Couldn't list models ({exc}); use `/model <name>`.",
+            )
+            return
+        self._models = models
+        listing = format_models(models, current)
+        self.call_from_thread(
+            self._add_message, "system", f"Current model: `{current}`\n\n```\n{listing}\n```\nPick one with `/model <number>`."
+        )
 
     def _cmd_new(self) -> None:
         self.agent.session.clear()
+        self.agent.invalidate_usage()
         self.agent.tools.evidence.clear()
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
@@ -297,6 +455,7 @@ class QuarkTUI(App):
             before, before_total = estimate_tokens(messages), self.agent.context_tokens()
             self.agent.session.messages = compact_now(messages, self.agent.provider, focus)
             self.agent.session.save()
+            self.agent.invalidate_usage()
             after, after_total = estimate_tokens(self.agent.session.messages), self.agent.context_tokens()
             self.call_from_thread(
                 content.update,
@@ -353,15 +512,31 @@ class QuarkTUI(App):
             self.call_from_thread(reply.update, "".join(buffer))
             self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
 
+        reasoning: list[str] = []
+        thought: list[Static] = []
+
+        def on_reasoning(chunk: str) -> None:
+            reasoning.append(chunk)
+            if not thought:
+                widget = Static("", classes="reasoning", markup=False)
+                thought.append(widget)
+                self.call_from_thread(bubble.mount, widget, before=reply)
+            self.call_from_thread(thought[0].update, "".join(reasoning))
+            self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
+
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
             # Text streamed before a tool call was a preamble; the final answer replaces it.
             buffer.clear()
+            reasoning.clear()
+            thought.clear()
             self.call_from_thread(reply.update, THINKING_TEXT)
             report_tool(name, arguments, output)
 
         self._cancel = threading.Event()
         try:
-            answer = self.agent.step(text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel)
+            answer = self.agent.step(
+                text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning
+            )
             self.call_from_thread(reply.update, answer)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(reply.update, f"Error: {exc}")
@@ -394,6 +569,11 @@ class QuarkTUI(App):
 
     def _unlock_prompt(self) -> None:
         self._refresh_mode()
-        prompt = self.query_one("#prompt", Input)
-        prompt.disabled = False
-        prompt.focus()
+        self._busy = False
+        if self._queue:
+            text = self._queue.pop(0)
+            self._refresh_hint()
+            self._start_message(text)
+            return
+        self._refresh_hint()
+        self.query_one("#prompt", PromptArea).focus()

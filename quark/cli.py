@@ -10,7 +10,7 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
-from .commands import read_dir_command
+from .commands import model_command, read_dir_command
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
@@ -258,10 +258,11 @@ def run_chat(args: argparse.Namespace) -> int:
 
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
-        "/plan or /build to switch mode, /init to write QUARK.md, /read-dir for read-only "
+        "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         "folders, @file to attach a file, "
         "Ctrl+D or 'exit' to quit."
     )
+    models: list[dict] = []
     while True:
         try:
             user_input = input("plan> " if agent.mode == "plan" else "> ")
@@ -279,6 +280,10 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/read-dir" or command.startswith("/read-dir "):
             print(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))
+            continue
+        if command == "/model" or command.startswith("/model "):
+            models, text = model_command(agent, models, user_input.strip()[len("/model"):])
+            print(text)
             continue
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())

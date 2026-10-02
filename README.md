@@ -150,11 +150,15 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest tui
 
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in `quark tui`. It's an extra (not a core dependency) on purpose: the base install stays dependency-light (just `httpx`) for anyone who only wants the CLI or to script against Quark; `pip install quark-ai` alone does **not** pull in `textual`.
 
-- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and estimated context tokens.
+- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and context tokens (`~` while estimated; once the provider reports usage, the real count).
+- **Input:** **Enter** sends, **Ctrl+J** adds a line (pasted text keeps its lines), **↑/↓** on the first/last line browse what you sent before. While a reply is running you can keep typing: messages are queued and sent in order (**Esc** stops the reply and drops the queue). `/plan`, `/build`, `/read-dir` and `/model` also work during a reply.
+- **Reasoning:** if the model streams its reasoning (`reasoning_content` on OpenAI-compatible endpoints, `thinking` on Anthropic), it shows in gray above the answer. It is display only and isn't kept in the history.
 - **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
 - **Stopping:** **Esc** stops the reply that's streaming; any partial answer is kept in the conversation and you can send a correction.
 - **Attaching files:** type `@` and part of a file name; the suggestion completes to a workspace path (accept it with **→**). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
-- **Commands:** `/model [name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`.
+- **Images:** `@shot.png` (png, jpg, gif, webp, up to 5 MB, 4 per message) is sent as an image to models that accept them; for a model known not to, it says so instead of attaching it. Images cost about 1,500 tokens each in the estimate.
+- **Models:** `/model` lists what the provider's `/models` endpoint offers (also in the `quark chat` REPL); `/model NUMBER` or `/model NAME` switches. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt.
+- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`.
 - **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
 `quark sessions` has no TUI equivalent; use the regular CLI for it.
@@ -255,6 +259,10 @@ A single reply may request at most 16 tool calls; a response asking for more get
 ### Timeouts
 
 Quark waits up to one hour for the model's next bytes (`--request-timeout`, also `QUARK_REQUEST_TIMEOUT`, or `request_timeout` in `~/.quark/config.json`; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. `run_shell` commands time out after 30 seconds by default (the model can ask for more). On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.
+
+### Token counts
+
+The provider's own usage report (`prompt_tokens`/`input_tokens` plus output) replaces the character-based estimate once a reply has come back, and the estimate only covers messages added since. Compaction decisions still use the estimate, which is deliberately conservative.
 
 ### Streaming
 

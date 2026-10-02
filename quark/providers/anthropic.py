@@ -37,7 +37,11 @@ def _to_anthropic_messages(messages: list[Message]) -> list[dict]:
         flush_tool_results()
 
         if msg.role == "user":
-            out.append({"role": "user", "content": [{"type": "text", "text": msg.content}]})
+            blocks = [
+                {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
+                for i in msg.images
+            ]
+            out.append({"role": "user", "content": blocks + [{"type": "text", "text": msg.content}]})
         elif msg.role == "assistant":
             blocks: list[dict] = []
             if msg.content:
@@ -75,6 +79,7 @@ class AnthropicProvider(Provider):
         text_parts: list[str] = []
         tool_blocks: dict[int, dict] = {}
         stop_reason = "end_turn"
+        usage = {"input": 0, "output": 0}
 
         with httpx.stream(
             "POST",
@@ -102,7 +107,14 @@ class AnthropicProvider(Provider):
                     continue
                 data = json.loads(line[len("data:") :].strip())
 
-                if event_name == "content_block_start":
+                if event_name == "message_start":
+                    reported = (data.get("message") or {}).get("usage") or {}
+                    usage["input"] = sum(
+                        int(reported.get(k) or 0)
+                        for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+                    )
+                    usage["output"] = int(reported.get("output_tokens") or 0)
+                elif event_name == "content_block_start":
                     block = data["content_block"]
                     if block["type"] == "tool_use":
                         tool_blocks[data["index"]] = {"id": block["id"], "name": block["name"], "json": ""}
@@ -112,10 +124,13 @@ class AnthropicProvider(Provider):
                         text_parts.append(delta["text"])
                         if on_delta:
                             on_delta(delta["text"])
+                    elif delta["type"] == "thinking_delta" and self.on_reasoning:
+                        self.on_reasoning(delta.get("thinking", ""))
                     elif delta["type"] == "input_json_delta":
                         tool_blocks[data["index"]]["json"] += delta.get("partial_json", "")
                 elif event_name == "message_delta":
                     stop_reason = data["delta"].get("stop_reason") or stop_reason
+                    usage["output"] = int((data.get("usage") or {}).get("output_tokens") or usage["output"])
 
         tool_calls = [
             ToolCall.from_json(tb["id"], tb["name"], tb["json"])
@@ -126,4 +141,21 @@ class AnthropicProvider(Provider):
             content="".join(text_parts),
             tool_calls=tool_calls,
             stop_reason=stop_reason,
+            usage=usage if usage["input"] or usage["output"] else None,
         )
+
+    def list_models(self) -> list[dict]:
+        response = httpx.get(
+            "https://api.anthropic.com/v1/models?limit=100",
+            headers={"x-api-key": self.api_key, "anthropic-version": ANTHROPIC_VERSION},
+            timeout=httpx.Timeout(30),
+        )
+        response.raise_for_status()
+        models = []
+        for item in response.json().get("data", []):
+            entry: dict = {"id": item["id"], "images": True}
+            window = item.get("max_input_tokens")
+            if isinstance(window, int) and window > 0:
+                entry["context_window"] = window
+            models.append(entry)
+        return models
