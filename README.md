@@ -148,9 +148,14 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest tui
 
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in `quark tui`. It's an extra (not a core dependency) on purpose: the base install stays dependency-light (just `httpx`) for anyone who only wants the CLI or to script against Quark; `pip install quark-ai` alone does **not** pull in `textual`.
 
-Press **Tab** to switch between Build and Plan modes (see [Build and Plan modes](#build-and-plan-modes)); the current mode shows in the header and the input box. Slash commands: `/model [name]`, `/compact`, `/new`, `/plan`, `/build`.
+- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and estimated context tokens.
+- **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
+- **Stopping:** **Esc** stops the reply that's streaming; any partial answer is kept in the conversation and you can send a correction.
+- **Attaching files:** type `@` and part of a file name; the suggestion completes to a workspace path (accept it with **→**). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
+- **Commands:** `/model [name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`.
+- **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
-Not shown yet in the TUI: individual tool calls (you'll see the final reply, not "calling read_file…" in between) and `quark sessions`/`--compact-threshold` have no visual equivalent — those still need the regular CLI.
+`quark sessions` has no TUI equivalent; use the regular CLI for it.
 
 ### Local models (Ollama, or any OpenAI-compatible endpoint)
 
@@ -164,7 +169,9 @@ quark --provider ollama chat "hola"
 
 ### Project context
 
-If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
+If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents (up to 64KB) are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session. It's reread before every request, so edits apply from the next message.
+
+`/init [focus]` (in `quark tui` and the `quark chat` REPL) writes that guide for you. The model investigates the workspace with `read_file`, `list_dir`, and `search_files` only (each call is shown), then Quark saves its answer to the existing `QUARK.md`, else the existing `AGENTS.md`, else a new `QUARK.md`. Nothing is saved if the model read no files, produced nothing usable, was stopped with Esc, or the guide changed on disk meanwhile. An empty workspace gets a minimal guide. `/init` isn't available in Plan mode, since it writes a file. (`quark init`, the command, is the setup wizard, unrelated.)
 
 ### Build and Plan modes
 
@@ -246,6 +253,8 @@ quark/
     meta.py              request_more_tools (--progressive-tools)
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
+  attachments.py       @file attachments and the local index for @ suggestions
+  init_project.py      /init: investigate the workspace and write QUARK.md
   tui.py               Optional Textual UI (quark tui, [tui] extra)
 ```
 

@@ -187,9 +187,15 @@ def resolve_compact_threshold(override: int | None = None, context_window: int |
     return DEFAULT_COMPACT_THRESHOLD
 
 
+MAX_PROJECT_CONTEXT_CHARS = 64 * 1024
+
+
 def load_project_context(workspace: Path) -> str | None:
     for filename in CONTEXT_FILENAMES:
         candidate = workspace / filename
         if candidate.is_file():
-            return candidate.read_text().strip()
+            text = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            if len(text) > MAX_PROJECT_CONTEXT_CHARS:
+                text = text[:MAX_PROJECT_CONTEXT_CHARS] + f"\n[{filename} truncated]"
+            return text
     return None

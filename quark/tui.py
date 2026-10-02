@@ -7,21 +7,25 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
+from textual.suggester import Suggester
 from textual.widget import Widget
 from textual.widgets import Button, Footer, Header, Input, Markdown, Static
 
 from .agent import Agent
+from .attachments import complete_mention, index_workspace
 from .compact import compact_now, estimate_tokens
+from .init_project import InitError, generate_guide
 from .tools.shell import approve_all
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
-    "Ask Quark anything. Tab switches Build/Plan, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /plan, /build."
+    "Ask Quark anything. @file attaches a file (→ accepts the suggestion), Tab switches "
+    "Build/Plan, Esc stops a reply, Ctrl+C quits. "
+    "Commands: /model, /compact, /new, /plan, /build, /init."
 )
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -70,6 +74,41 @@ class ShellApprovalScreen(ModalScreen[bool]):
         self.dismiss(False)
 
 
+class MentionSuggester(Suggester):
+    """Completes a trailing @fragment to a workspace file path. The index is built on
+    first use and stays local."""
+
+    def __init__(self, workspace):
+        super().__init__(use_cache=False, case_sensitive=True)
+        self.workspace = workspace
+        self._paths: list[str] | None = None
+
+    async def get_suggestion(self, value: str) -> str | None:
+        head, _, token = value.rpartition(" ")
+        if not token.startswith("@") or len(token) < 2:
+            return None
+        if self._paths is None:
+            self._paths = index_workspace(self.workspace)
+        match = complete_mention(token[1:], self._paths)
+        if match is None:
+            return None
+        return f"{head} @{match}" if head else f"@{match}"
+
+
+def describe_call(name: str, arguments: dict) -> str:
+    args = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
+    if len(args) > 80:
+        args = args[:77] + "..."
+    return f"{name}({args})"
+
+
+def describe_result(output: str) -> str:
+    first = output.strip().splitlines()[0] if output.strip() else ""
+    if output.startswith("Error"):
+        return f"✗ {first[:120]}"
+    return f"✓ {len(output):,} chars"
+
+
 class QuarkTUI(App):
     """Minimal chat TUI for Quark. A view layer only — all request, tool, and
     session logic stays in Agent; this just renders it and streams updates."""
@@ -109,6 +148,9 @@ class QuarkTUI(App):
         color: $text-muted;
         text-style: bold;
     }
+    .tool {
+        color: $text-muted;
+    }
     #prompt {
         dock: bottom;
     }
@@ -116,6 +158,7 @@ class QuarkTUI(App):
 
     BINDINGS = [
         ("ctrl+c", "quit", "Quit"),
+        ("escape", "cancel", "Stop"),
         Binding("tab", "toggle_mode", "Build/Plan", priority=True),
     ]
 
@@ -123,6 +166,7 @@ class QuarkTUI(App):
         super().__init__()
         self.agent = agent
         self.provider_label = provider_label
+        self._cancel: threading.Event | None = None
         shell = agent.tools.get("run_shell")
         # The default stdin prompt can't work while Textual owns the terminal.
         if shell is not None and shell.confirm is not approve_all:
@@ -144,7 +188,9 @@ class QuarkTUI(App):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon=HEADER_ICON)
         yield VerticalScroll(id="log")
-        yield Input(placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
+        read_file = self.agent.tools.get("read_file")
+        suggester = MentionSuggester(read_file.workspace) if read_file is not None else None
+        yield Input(placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt", suggester=suggester)
         yield Footer()
 
     def on_mount(self) -> None:
@@ -167,6 +213,10 @@ class QuarkTUI(App):
         prompt.disabled = True
         self._add_message("user", text)
         self._run_step(text)
+
+    def action_cancel(self) -> None:
+        if self._cancel is not None:
+            self._cancel.set()
 
     def action_toggle_mode(self) -> None:
         if isinstance(self.screen, ModalScreen):
@@ -194,6 +244,12 @@ class QuarkTUI(App):
             self._cmd_compact(argument)
         elif command == "/new":
             self._cmd_new()
+        elif command == "/init":
+            if self.agent.mode == "plan":
+                self._add_message("system", "`/init` writes a file, so it's not available in Plan mode.")
+            else:
+                self.query_one("#prompt", Input).disabled = True
+                self._cmd_init(argument)
         elif command in ("/plan", "/build"):
             self.agent.mode = command[1:]
             self._refresh_mode()
@@ -263,27 +319,70 @@ class QuarkTUI(App):
         log.scroll_end(animate=False)
         return bubble, content
 
+    def _tool_reporter(self, bubble: Widget, before: Widget):
+        """Shows each tool call as a line in `bubble`, updated with its outcome."""
+        lines: list[Static] = []
+
+        def on_tool(name: str, arguments: dict, output: str | None) -> None:
+            label = describe_call(name, arguments)
+            if output is None:
+                line = Static(f"▸ {label}", classes="tool", markup=False)
+                lines.append(line)
+                self.call_from_thread(bubble.mount, line, before=before)
+            else:
+                self.call_from_thread(lines[-1].update, f"{label}  {describe_result(output)}")
+            self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
+
+        return on_tool
+
     @work(thread=True)
     def _run_step(self, text: str) -> None:
         bubble, reply = self.call_from_thread(self._add_message, "assistant", THINKING_TEXT)
         buffer: list[str] = []
-        started = False
+        report_tool = self._tool_reporter(bubble, reply)
 
         def on_delta(chunk: str) -> None:
-            nonlocal started
-            if not started:
-                buffer.clear()
-                started = True
             buffer.append(chunk)
             self.call_from_thread(reply.update, "".join(buffer))
             self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
 
+        def on_tool(name: str, arguments: dict, output: str | None) -> None:
+            # Text streamed before a tool call was a preamble; the final answer replaces it.
+            buffer.clear()
+            self.call_from_thread(reply.update, THINKING_TEXT)
+            report_tool(name, arguments, output)
+
+        self._cancel = threading.Event()
         try:
-            self.agent.step(text, on_delta=on_delta)
+            answer = self.agent.step(text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel)
+            self.call_from_thread(reply.update, answer)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(reply.update, f"Error: {exc}")
             self.call_from_thread(bubble.add_class, "error")
         finally:
+            self._cancel = None
+            self.call_from_thread(self._unlock_prompt)
+
+    @work(thread=True)
+    def _cmd_init(self, focus: str) -> None:
+        bubble, content = self.call_from_thread(
+            self._add_message, "system", "_Investigating the project to write its guide…_"
+        )
+        self._cancel = threading.Event()
+        try:
+            path = generate_guide(
+                self.agent, focus, on_tool=self._tool_reporter(bubble, content), cancel=self._cancel
+            )
+            self.call_from_thread(
+                content.update, f"Saved `{path.name}`. It's included in the context from the next message."
+            )
+        except InitError as exc:
+            self.call_from_thread(content.update, str(exc))
+        except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
+            self.call_from_thread(content.update, f"Error: {exc}")
+            self.call_from_thread(bubble.add_class, "error")
+        finally:
+            self._cancel = None
             self.call_from_thread(self._unlock_prompt)
 
     def _unlock_prompt(self) -> None:

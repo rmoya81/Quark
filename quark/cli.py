@@ -163,9 +163,6 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
-    project_context = config.load_project_context(workspace)
-    if project_context:
-        system_prompt = f"{system_prompt}\n\nProject context ({workspace}):\n{project_context}"
 
     context_window = config.resolve_context_window(args.context_window)
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
@@ -177,6 +174,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         system_prompt=system_prompt,
         compact_threshold=compact_threshold,
         mode="plan" if args.plan else "build",
+        context_loader=lambda: config.load_project_context(workspace),
     )
 
 
@@ -196,7 +194,8 @@ def run_chat(args: argparse.Namespace) -> int:
 
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
-        "/plan or /build to switch mode, Ctrl+D or 'exit' to quit."
+        "/plan or /build to switch mode, /init to write QUARK.md, @file to attach a file, "
+        "Ctrl+D or 'exit' to quit."
     )
     while True:
         try:
@@ -213,8 +212,30 @@ def run_chat(args: argparse.Namespace) -> int:
             agent.mode = command[1:]
             print(f"{agent.mode.capitalize()} mode.")
             continue
+        if command == "/init" or command.startswith("/init "):
+            _run_init_command(agent, user_input.strip()[len("/init"):].strip())
+            continue
         reply = agent.step(user_input, on_delta=on_delta)
         print(reply if args.no_stream else "")
+
+
+def _run_init_command(agent: Agent, focus: str) -> None:
+    from .init_project import InitError, generate_guide
+
+    if agent.mode == "plan":
+        print("/init writes a file, so it's not available in Plan mode.")
+        return
+
+    def show(name: str, arguments: dict, output: str | None) -> None:
+        if output is None:
+            print(f"  {name}({', '.join(f'{k}={v!r}' for k, v in arguments.items())})")
+
+    try:
+        path = generate_guide(agent, focus, on_tool=show)
+    except InitError as exc:
+        print(exc)
+        return
+    print(f"Saved {path.name}.")
 
 
 def run_tui(args: argparse.Namespace) -> int:

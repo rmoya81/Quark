@@ -266,3 +266,93 @@ async def test_tui_plan_and_build_commands(tmp_path, monkeypatch):
         await pilot.press("enter")
         await pilot.pause()
         assert app.agent.mode == "build"
+
+
+async def _wait_for(pilot, condition, tries=60):
+    for _ in range(tries):
+        await pilot.pause(0.05)
+        if condition():
+            return True
+    return False
+
+
+@pytest.mark.asyncio
+async def test_tui_shows_tool_calls_in_the_reply(tmp_path, monkeypatch):
+    from quark.message import ToolCall
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI
+
+    (tmp_path / "a.txt").write_text("hello")
+    responses = [
+        CompletionResult(content="", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a.txt"})]),
+        CompletionResult(content="it says hello"),
+    ]
+    agent = Agent(
+        provider=FakeProvider(responses),
+        tools=default_registry(workspace=tmp_path),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"what's in it")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app.query_one("#prompt").disabled)
+
+        tool_line = str(app.query_one(".bubble.assistant .tool").render())
+        assert "read_file(path='a.txt')" in tool_line
+        assert "✓" in tool_line
+
+
+@pytest.mark.asyncio
+async def test_tui_escape_stops_a_reply(tmp_path, monkeypatch):
+    import threading
+
+    from quark.tui import QuarkTUI
+
+    started = threading.Event()
+
+    class SlowProvider(FakeProvider):
+        def complete(self, messages, tools, system, on_delta=None):
+            on_delta("partial")
+            started.set()
+            for _ in range(100):
+                threading.Event().wait(0.02)
+                on_delta(".")
+            return CompletionResult(content="never")
+
+    agent = Agent(provider=SlowProvider([]), tools=ToolRegistry(), session=make_session(tmp_path, monkeypatch))
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"go")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, started.is_set)
+        await pilot.press("escape")
+        assert await _wait_for(pilot, lambda: not app.query_one("#prompt").disabled)
+
+    assert agent.session.messages[-1].content.endswith("[stopped by the user]")
+
+
+@pytest.mark.asyncio
+async def test_tui_init_is_blocked_in_plan_mode(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press("tab")
+        await pilot.press(*"/init")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert "not available in Plan mode" in app.query_one(".bubble.system .content").source
+
+
+@pytest.mark.asyncio
+async def test_mention_suggester_completes_paths(tmp_path):
+    from quark.tui import MentionSuggester
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("")
+    suggester = MentionSuggester(tmp_path)
+
+    assert await suggester.get_suggestion("see @gui") == "see @docs/guide.md"
+    assert await suggester.get_suggestion("see gui") is None

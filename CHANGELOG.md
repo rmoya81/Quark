@@ -36,6 +36,14 @@ All notable changes to this project are documented here. Format loosely follows
   64,000 characters keep their beginning and end.
 - `/compact [focus]` in the TUI steers the summary and reports history and
   total context tokens before and after; the TUI header shows the estimate.
+- The TUI shows each tool call inside the reply as it runs, with its
+  outcome; Esc stops a streaming reply and keeps the partial answer.
+- `@path` attaches workspace files to a message (up to 8, through
+  `read_file`), in the TUI and the REPL; the TUI suggests paths as you type.
+- `/init [focus]` in the TUI and the REPL: the model investigates the
+  workspace read-only and Quark saves the result as `QUARK.md` (or the
+  existing `AGENTS.md`), refusing to save if nothing was read or the file
+  changed meanwhile.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
@@ -49,6 +57,8 @@ All notable changes to this project are documented here. Format loosely follows
   verification).
 - Turns that stop early (limits, repeated calls, cancellation) now end with
   an assistant message, so the next message keeps a valid history.
+- `QUARK.md`/`AGENTS.md` is reread before every request (capped at 64KB)
+  instead of once at startup.
 - A turn may now take up to 32 rounds of tool calls (was 10), since reading
   before editing needs more of them.
 - In `ask` mode with no terminal to ask (piped input, CI), shell commands

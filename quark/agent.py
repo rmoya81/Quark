@@ -14,6 +14,7 @@ from .compact import (
     maybe_compact,
     trim_old_tool_outputs,
 )
+from .attachments import expand_attachments
 from .message import Message
 from .providers.base import OnDelta, Provider
 from .session import Session
@@ -58,6 +59,7 @@ class Agent:
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         compact_threshold: int = DEFAULT_COMPACT_THRESHOLD,
         mode: str = "build",
+        context_loader: Callable[[], str | None] | None = None,
     ):
         self.provider = provider
         self.tools = tools
@@ -65,15 +67,23 @@ class Agent:
         self.system_prompt = system_prompt
         self.compact_threshold = compact_threshold
         self.mode = mode
+        self.context_loader = context_loader
 
     def toggle_mode(self) -> str:
         self.mode = "plan" if self.mode == "build" else "build"
         return self.mode
 
+    def full_system_prompt(self) -> str:
+        """The system prompt plus the project guide, reread so edits (or /init) apply at once."""
+        context = self.context_loader() if self.context_loader else None
+        if not context:
+            return self.system_prompt
+        return f"{self.system_prompt}\n\nProject context:\n{context}"
+
     def overhead_tokens(self) -> int:
         """System prompt plus tool schemas, sent with every request."""
         specs = json.dumps([[s.name, s.description, s.parameters] for s in self.tools.specs()])
-        return (len(self.system_prompt) + len(specs)) // CHARS_PER_TOKEN
+        return (len(self.full_system_prompt()) + len(specs)) // CHARS_PER_TOKEN
 
     def context_tokens(self) -> int:
         return estimate_tokens(self.session.messages) + self.overhead_tokens()
@@ -101,11 +111,13 @@ class Agent:
                 keep_recent_tokens=keep_recent_tokens_for(budget),
             )
 
-        self.session.append(Message(role="user", content=user_input))
+        self.session.append(Message(role="user", content=expand_attachments(user_input, self.tools)))
 
         # Captured once so switching modes mid-turn only affects the next message.
         plan = self.mode == "plan"
-        system = f"{self.system_prompt}\n\n{PLAN_PROMPT}" if plan else self.system_prompt
+        system = self.full_system_prompt()
+        if plan:
+            system = f"{system}\n\n{PLAN_PROMPT}"
 
         invalid_rounds = 0
         seen_results: dict[str, int] = {}

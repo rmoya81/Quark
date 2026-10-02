@@ -38,3 +38,18 @@ class Session:
         if not SESSIONS_DIR.is_dir():
             return []
         return sorted(p.stem for p in SESSIONS_DIR.glob("*.json"))
+
+
+class MemorySession(Session):
+    """A throwaway conversation that is never written to disk."""
+
+    def __init__(self, name: str = "memory"):
+        self.name = name
+        self.path = SESSIONS_DIR / f"{name}.json"
+        self.messages = []
+
+    def save(self) -> None:
+        pass
+
+    def clear(self) -> None:
+        self.messages = []
