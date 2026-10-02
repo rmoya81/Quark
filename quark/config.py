@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5",
@@ -47,17 +49,55 @@ def save_config(data: dict) -> None:
     SAVED_CONFIG_PATH.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def load_dotenv(path: Path = Path(".env")) -> None:
+# A project's .env can come with a repository you don't control, so it may only supply
+# API keys and harmless preferences. Anything that grants capabilities (the shell, MCP,
+# skills, extra readable folders) or redirects where keys are sent (QUARK_BASE_URL)
+# must come from the real environment or from ~/.quark.
+PROJECT_ENV_ALLOWED = frozenset(
+    {
+        "QUARK_PROVIDER",
+        "QUARK_COMPACT_THRESHOLD",
+        "QUARK_CONTEXT_WINDOW",
+        "QUARK_MINIMAL_TOOLS",
+        "QUARK_PROGRESSIVE_TOOLS",
+    }
+)
+
+
+def _project_env_allows(key: str) -> bool:
+    return key.endswith("_API_KEY") or key in PROJECT_ENV_ALLOWED
+
+
+def load_dotenv(path: Path = Path(".env"), allowed: Callable[[str], bool] | None = None) -> list[str]:
+    """Sets variables from `path` that aren't already set. With `allowed`, other keys are
+    skipped and returned so the caller can say so."""
+    skipped: list[str] = []
     if not path.is_file():
-        return
-    for line in path.read_text().splitlines():
+        return skipped
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
+        if allowed is not None and not allowed(key):
+            skipped.append(key)
+            continue
         os.environ.setdefault(key, value)
+    return skipped
+
+
+def load_environment() -> None:
+    """The project's .env (restricted, see PROJECT_ENV_ALLOWED) first, then ~/.quark/.env."""
+    skipped = load_dotenv(Path(".env"), allowed=_project_env_allows)
+    if skipped:
+        print(
+            f"Ignored {', '.join(skipped)} from ./.env: a project's .env may only set API keys "
+            f"and basic preferences. Put them in ~/.quark/.env or the environment instead.",
+            file=sys.stderr,
+        )
+    load_dotenv(GLOBAL_ENV_PATH)
 
 
 def resolve_provider(override: str | None = None) -> str:
@@ -189,6 +229,23 @@ def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     if env_value:
         return [p for p in env_value.split(os.pathsep) if p.strip()]
     return list(load_saved_config().get("read_dirs") or [])
+
+
+DEFAULT_REQUEST_TIMEOUT = 3600
+
+
+def resolve_request_timeout(override: float | None = None) -> float:
+    """Seconds to wait for the model's next bytes: generous, since a local model may
+    take minutes to read a long prompt before its first token."""
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_REQUEST_TIMEOUT", "").strip():
+        value = float(os.environ["QUARK_REQUEST_TIMEOUT"])
+    else:
+        value = float(load_saved_config().get("request_timeout") or DEFAULT_REQUEST_TIMEOUT)
+    if value <= 0:
+        raise ValueError("The request timeout must be a positive number of seconds")
+    return value
 
 
 def resolve_compact_threshold(override: int | None = None, context_window: int | None = None) -> int:

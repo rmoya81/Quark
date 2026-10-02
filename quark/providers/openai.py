@@ -78,7 +78,7 @@ class OpenAIProvider(Provider):
                 "Content-Type": "application/json",
             },
             json=payload,
-            timeout=120,
+            timeout=httpx.Timeout(self.timeout, connect=30),
         ) as response:
             if response.is_error:
                 response.read()  # surface the error body (e.g. JSON message) to callers

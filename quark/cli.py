@@ -41,6 +41,15 @@ def build_parser() -> argparse.ArgumentParser:
             f"(default {OLLAMA_DEFAULT_BASE_URL}) or any other OpenAI-compatible endpoint."
         ),
     )
+    parser.add_argument(
+        "--request-timeout",
+        type=float,
+        default=None,
+        help=(
+            "Seconds to wait for the model's next bytes (default 3600, also QUARK_REQUEST_TIMEOUT, "
+            "or request_timeout in ~/.quark/config.json). Slow local models need more than a few minutes."
+        ),
+    )
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
@@ -180,14 +189,14 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_agent(args: argparse.Namespace) -> Agent:
-    config.load_dotenv()  # project-local .env (cwd), takes priority
-    config.load_dotenv(config.GLOBAL_ENV_PATH)  # then ~/.quark/.env from `quark init`, as a fallback
+    config.load_environment()
 
     provider_name = config.resolve_provider(args.provider)
     model = config.resolve_model(provider_name, args.model)
     api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
     provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
+    provider.timeout = config.resolve_request_timeout(args.request_timeout)
     session = Session(args.session)
 
     workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
@@ -323,8 +332,7 @@ def run_eval(args: argparse.Namespace) -> int:
         print("Pass --live to run them against the configured provider (this sends real API requests).")
         return 0
 
-    config.load_dotenv()
-    config.load_dotenv(config.GLOBAL_ENV_PATH)
+    config.load_environment()
     provider_name = config.resolve_provider(args.provider)
     provider = get_provider(
         provider_name,
@@ -332,6 +340,7 @@ def run_eval(args: argparse.Namespace) -> int:
         model=config.resolve_model(provider_name, args.model),
         base_url=config.resolve_base_url(args.base_url),
     )
+    provider.timeout = config.resolve_request_timeout(args.request_timeout)
     report = run_evaluation(provider, args.task)
     print(json.dumps(report, indent=2))
     return 0 if report["passed"] == report["total"] else 1

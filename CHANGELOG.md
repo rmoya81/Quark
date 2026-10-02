@@ -61,6 +61,20 @@ All notable changes to this project are documented here. Format loosely follows
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
+### Security
+- A project's `./.env` can now only set API keys and a few harmless
+  preferences. Settings that grant capabilities (`QUARK_SHELL_MODE`,
+  `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_READ_DIRS`) or redirect API
+  keys (`QUARK_BASE_URL`) are ignored with a warning; `~/.quark/.env` and the
+  real environment are unaffected.
+
+### Fixed
+- A `run_shell` timeout killed only the shell, leaving the processes it had
+  started running. The whole process group is now killed, and Esc stops a
+  running command the same way.
+- Model requests gave up after 120 seconds without bytes, too short for slow
+  local models. The default is now one hour (`--request-timeout`).
+
 ### Changed
 - `edit_file` and `write_file` read the file back after writing and only
   report success if it holds exactly the requested content. Files are

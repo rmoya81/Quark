@@ -79,6 +79,8 @@ QUARK_PROVIDER=anthropic
 
 `.env` is loaded automatically from the current working directory, then `~/.quark/.env` as a fallback. You can also export the variables directly, or pass `--api-key` on the command line.
 
+Because the current directory can be a repository you didn't write, its `.env` is **restricted**: it may set API keys (`*_API_KEY`), `QUARK_PROVIDER`, `QUARK_COMPACT_THRESHOLD`, `QUARK_CONTEXT_WINDOW`, `QUARK_MINIMAL_TOOLS` and `QUARK_PROGRESSIVE_TOOLS`, and nothing else. Any other `QUARK_*` setting in it (`QUARK_SHELL_MODE`, `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_READ_DIRS`, `QUARK_BASE_URL`, ...) is ignored with a warning, since those grant capabilities or decide where your API key is sent. Put them in `~/.quark/.env`, `~/.quark/config.json` or the real environment, which are always trusted. A real environment variable always wins over either file.
+
 ## Usage
 
 ```bash
@@ -249,6 +251,10 @@ This is deliberately not a heuristic: matching intent from text (keywords, embed
 ### Loop limits
 
 A single reply may request at most 16 tool calls; a response asking for more gets an error for every call and none of them run. A turn may take at most 32 rounds of tool calls. Tool calls whose arguments aren't a valid JSON object are never run: the model gets an error and can resend them, and the turn stops after two such corrections. Calling the same tool with the same arguments and getting the same result is flagged to the model on the second time and stops the turn on the third.
+
+### Timeouts
+
+Quark waits up to one hour for the model's next bytes (`--request-timeout`, also `QUARK_REQUEST_TIMEOUT`, or `request_timeout` in `~/.quark/config.json`; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. `run_shell` commands time out after 30 seconds by default (the model can ask for more). On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.
 
 ### Streaming
 

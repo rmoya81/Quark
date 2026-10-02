@@ -19,6 +19,7 @@ from .message import Message
 from .providers.base import OnDelta, Provider
 from .session import Session
 from .tools.base import ToolRegistry
+from .tools.cancel import current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are Quark, a lightweight AI agent. Use the available tools when they "
@@ -108,6 +109,19 @@ class Agent:
         on_delta: OnDelta | None = None,
         on_tool: OnTool | None = None,
         cancel: threading.Event | None = None,
+    ) -> str:
+        token = current_cancel.set(cancel)
+        try:
+            return self._step(user_input, on_delta, on_tool, cancel)
+        finally:
+            current_cancel.reset(token)
+
+    def _step(
+        self,
+        user_input: str,
+        on_delta: OnDelta | None,
+        on_tool: OnTool | None,
+        cancel: threading.Event | None,
     ) -> str:
         # A huge QUARK.md shouldn't leave history with no room at all.
         budget = max(self.compact_threshold - self.overhead_tokens(), self.compact_threshold // 4)
