@@ -101,8 +101,11 @@ quark --session project-a chat "what database are we using?"
 # Confine file tools to a specific directory (default: cwd)
 quark --workspace ./my-project chat "list the files here"
 
-# Opt in to the run_shell tool (off by default)
+# Opt in to the run_shell tool (off by default), approving each command
 quark --allow-shell chat "run the test suite"
+
+# Let run_shell run commands without asking (e.g. for scripts or CI)
+quark --shell-mode auto chat "run the test suite"
 
 # Read-only mode: only read_file + list_dir, smallest tool-schema footprint, no escape hatch
 quark --minimal-tools chat "what does this project do?"
@@ -158,11 +161,23 @@ quark --provider ollama chat "hola"
 
 If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
 
+### Shell permissions
+
+`--shell-mode` (also `QUARK_SHELL_MODE`, or `shell_mode` in `~/.quark/config.json`) decides what `run_shell` may do:
+
+| Mode | Behavior |
+|---|---|
+| `off` (default) | `run_shell` isn't offered to the model at all. |
+| `ask` | Each command needs your approval: a `[y/N]` prompt in `quark chat`, a dialog in `quark tui`. Without a terminal to ask (piped input, CI), commands are rejected. |
+| `auto` | Commands run without asking. Only for prompts and providers you trust. |
+
+`--allow-shell`, `QUARK_ALLOW_SHELL=1`, and allowing the shell in `quark init` all mean `ask`.
+
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
 
-This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--allow-shell`; progressive mode never unlocks it.
+This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--shell-mode`; progressive mode never unlocks it.
 
 `--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
 
@@ -228,7 +243,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 ## Security note
 
 - `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
-- `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
+- `run_shell` executes arbitrary shell commands and is **off by default**. `--allow-shell` enables it with approval for every command; `--shell-mode auto` skips approval and should only be used when you trust the prompts/provider you're running against. See [Shell permissions](#shell-permissions).
 - `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is verified on disk. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 

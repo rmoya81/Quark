@@ -7,7 +7,7 @@ from .evidence import FileEvidence
 from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
-from .shell import ApprovalCallback, RunShellTool
+from .shell import ApprovalCallback, RunShellTool, approve_all
 from .workspace import WorkspaceError
 
 
@@ -26,12 +26,15 @@ def _read_only_tools(workspace: Path, evidence: FileEvidence) -> list[Tool]:
 def default_registry(
     workspace: Path | None = None,
     allow_shell: bool = False,
+    shell_auto: bool = False,
     minimal: bool = False,
     progressive: bool = False,
     shell_confirm: ApprovalCallback | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
+    if shell_auto:
+        shell_confirm = approve_all
 
     if minimal:
         # Read-only subset, no escape hatch: cheapest footprint, no mutation risk at all.

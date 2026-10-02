@@ -12,13 +12,20 @@ ApprovalCallback = Callable[[str], bool]
 
 
 def _confirm_via_stdin(command: str) -> bool:
-    """Prompts on the terminal before running a command. Non-interactive runs
-    (no tty, e.g. tests or piped input) auto-approve rather than block on a
-    prompt nothing can answer."""
+    """Prompts on the terminal before running a command. Without a tty there's
+    nobody to ask, so the command is rejected; use --shell-mode auto to script it."""
     if not sys.stdin.isatty():
-        return True
+        print(
+            f"run_shell: no terminal to approve `{command}`; rejected (use --shell-mode auto to allow it).",
+            file=sys.stderr,
+        )
+        return False
     answer = input(f"Run shell command? `{command}` [y/N] ").strip().lower()
     return answer in ("y", "yes")
+
+
+def approve_all(command: str) -> bool:
+    return True
 
 
 class RunShellTool(Tool):
@@ -41,6 +48,8 @@ class RunShellTool(Tool):
     ):
         self.workspace = workspace
         self.confirm = confirm if confirm is not None else _confirm_via_stdin
+        if self.confirm is approve_all:
+            self.description = "Run a shell command in the workspace and return its output."
         self.evidence = evidence if evidence is not None else FileEvidence()
 
     def run(self, command: str, timeout: int = 30) -> str:

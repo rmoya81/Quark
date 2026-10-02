@@ -8,7 +8,7 @@ from quark.tools.workspace import WorkspaceError, resolve_within
 
 
 def test_shell_tool_runs_command(tmp_path):
-    output = RunShellTool(tmp_path).run(command="echo hello")
+    output = RunShellTool(tmp_path, confirm=lambda command: True).run(command="echo hello")
     assert "hello" in output
     assert "[exit code 0]" in output
 
@@ -16,19 +16,29 @@ def test_shell_tool_runs_command(tmp_path):
 def test_shell_tool_runs_in_workspace_cwd(tmp_path):
     (tmp_path / "marker.txt").write_text("here")
 
-    output = RunShellTool(tmp_path).run(command="ls")
+    output = RunShellTool(tmp_path, confirm=lambda command: True).run(command="ls")
 
     assert "marker.txt" in output
 
 
-def test_shell_tool_auto_approves_when_not_a_tty(tmp_path, monkeypatch):
-    # The default confirm callback only prompts on a real tty; under pytest
-    # stdin isn't one, so commands should run without blocking on input().
+def test_shell_tool_rejects_when_not_a_tty(tmp_path, monkeypatch):
+    # Nobody can answer the approval prompt without a tty, so ask mode must refuse.
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
 
-    output = RunShellTool(tmp_path).run(command="echo hello")
+    output = RunShellTool(tmp_path).run(command="touch made.txt")
+
+    assert output.startswith("Error: command rejected")
+    assert not (tmp_path / "made.txt").exists()
+
+
+def test_shell_auto_mode_runs_without_asking(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    registry = default_registry(workspace=tmp_path, allow_shell=True, shell_auto=True)
+
+    output = registry.execute("run_shell", {"command": "echo hello"})
 
     assert "hello" in output
+    assert "approval" not in registry.get("run_shell").description
 
 
 def test_shell_tool_runs_when_confirm_approves(tmp_path):

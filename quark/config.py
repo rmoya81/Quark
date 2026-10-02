@@ -118,6 +118,28 @@ def resolve_allow_shell(override: bool | None = None) -> bool:
     return _resolve_bool_flag("QUARK_ALLOW_SHELL", "allow_shell", override)
 
 
+SHELL_MODES = ("off", "ask", "auto")
+
+
+def resolve_shell_mode(override: str | None = None, allow_shell: bool | None = None) -> str:
+    """`off` hides run_shell, `ask` approves each command, `auto` runs without asking.
+    --allow-shell / QUARK_ALLOW_SHELL / a saved allow_shell mean `ask`."""
+    if override:
+        mode = override
+    elif allow_shell:
+        mode = "ask"
+    elif os.environ.get("QUARK_SHELL_MODE", "").strip():
+        mode = os.environ["QUARK_SHELL_MODE"].strip().lower()
+    elif os.environ.get("QUARK_ALLOW_SHELL", "").strip().lower() in TRUTHY:
+        mode = "ask"
+    else:
+        saved = load_saved_config()
+        mode = saved.get("shell_mode") or ("ask" if saved.get("allow_shell") else "off")
+    if mode not in SHELL_MODES:
+        raise ValueError(f"Invalid shell mode '{mode}'; use one of: {', '.join(SHELL_MODES)}")
+    return mode
+
+
 def resolve_minimal_tools(override: bool | None = None) -> bool:
     if override is not None:
         return override

@@ -13,6 +13,11 @@ All notable changes to this project are documented here. Format loosely follows
   changed on disk after being read must be read again, and an approved
   `run_shell` command forgets everything read so far. Creating new files
   is unaffected.
+- `--shell-mode off|ask|auto` (also `QUARK_SHELL_MODE` and `shell_mode` in
+  the saved config) for `run_shell`. `--allow-shell` is `ask`; `auto` runs
+  commands without approval.
+- `quark tui` asks for approval of each shell command in a dialog instead of
+  the terminal prompt, which couldn't work while the TUI owns the terminal.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
@@ -20,6 +25,9 @@ All notable changes to this project are documented here. Format loosely follows
 - `edit_file` and `write_file` read the file back after writing and only
   report success if it holds exactly the requested content. Files are
   written as UTF-8 regardless of the system locale.
+- In `ask` mode with no terminal to ask (piped input, CI), shell commands
+  are now rejected instead of silently approved. Use `--shell-mode auto`
+  for scripted runs that need the shell.
 
 ## [0.3.0] - 2026-10-01
 

@@ -196,3 +196,39 @@ def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):
 
     with pytest.raises(RuntimeError, match=r"pip install 'quark-ai\[tui\]'"):
         cli.run_tui(argparse.Namespace())
+
+
+@pytest.mark.asyncio
+async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI, ShellApprovalScreen
+
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=tmp_path, allow_shell=True),
+        session=session,
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    shell = agent.tools.get("run_shell")
+    results = []
+
+    async with app.run_test() as pilot:
+        import threading
+
+        worker = threading.Thread(target=lambda: results.append(shell.run(command="touch made.txt")))
+        worker.start()
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ShellApprovalScreen):
+                break
+        assert isinstance(app.screen, ShellApprovalScreen)
+        await pilot.press("n")
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if results:
+                break
+        worker.join(timeout=5)
+
+    assert results[0].startswith("Error: command rejected")
+    assert not (tmp_path / "made.txt").exists()

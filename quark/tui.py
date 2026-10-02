@@ -1,19 +1,65 @@
 from __future__ import annotations
 
+import threading
+
 from textual import work
 from textual.app import App, ComposeResult
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
 from textual.widget import Widget
-from textual.widgets import Footer, Header, Input, Markdown, Static
+from textual.widgets import Button, Footer, Header, Input, Markdown, Static
 
 from .agent import Agent
 from .compact import compact_now
+from .tools.shell import approve_all
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = "Ask Quark anything. Ctrl+C to quit. Commands: /model, /compact, /new."
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
 SLASH_COMMANDS = ("/model", "/compact", "/new")
+
+
+class ShellApprovalScreen(ModalScreen[bool]):
+    CSS = """
+    ShellApprovalScreen {
+        align: center middle;
+    }
+    #dialog {
+        width: 80%;
+        height: auto;
+        border: round $warning;
+        background: $surface;
+        padding: 1 2;
+    }
+    #buttons {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+    """
+
+    BINDINGS = [("y", "approve", "Run"), ("n,escape", "reject", "Reject")]
+
+    def __init__(self, command: str):
+        super().__init__()
+        self.command = command
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static("Run shell command?", classes="label")
+            yield Static(self.command, markup=False)
+            with Horizontal(id="buttons"):
+                yield Button("Run (y)", id="approve", variant="warning")
+                yield Button("Reject (n)", id="reject")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "approve")
+
+    def action_approve(self) -> None:
+        self.dismiss(True)
+
+    def action_reject(self) -> None:
+        self.dismiss(False)
 
 
 class QuarkTUI(App):
@@ -66,6 +112,23 @@ class QuarkTUI(App):
         super().__init__()
         self.agent = agent
         self.provider_label = provider_label
+        shell = agent.tools.get("run_shell")
+        # The default stdin prompt can't work while Textual owns the terminal.
+        if shell is not None and shell.confirm is not approve_all:
+            shell.confirm = self._confirm_shell
+
+    def _confirm_shell(self, command: str) -> bool:
+        """Called from the agent's worker thread; blocks it until the user answers."""
+        answered = threading.Event()
+        result: list[bool] = []
+
+        def on_answer(approved: bool | None) -> None:
+            result.append(bool(approved))
+            answered.set()
+
+        self.call_from_thread(self.push_screen, ShellApprovalScreen(command), on_answer)
+        answered.wait()
+        return result[0]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon=HEADER_ICON)

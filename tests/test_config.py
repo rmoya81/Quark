@@ -1,3 +1,5 @@
+import pytest
+
 from quark import config
 
 
@@ -212,3 +214,30 @@ def test_resolve_compact_threshold_saved_config():
     config.save_config({"compact_threshold": 777})
     assert config.resolve_compact_threshold() == 777
     assert config.resolve_compact_threshold(override=0) == 0
+
+
+def test_resolve_shell_mode_defaults_off(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_MODE", raising=False)
+    monkeypatch.delenv("QUARK_ALLOW_SHELL", raising=False)
+    assert config.resolve_shell_mode() == "off"
+
+
+def test_resolve_shell_mode_allow_shell_means_ask(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_MODE", raising=False)
+    assert config.resolve_shell_mode(allow_shell=True) == "ask"
+    config.save_config({"allow_shell": True})
+    assert config.resolve_shell_mode() == "ask"
+
+
+def test_resolve_shell_mode_precedence(monkeypatch):
+    config.save_config({"shell_mode": "ask"})
+    assert config.resolve_shell_mode() == "ask"
+    monkeypatch.setenv("QUARK_SHELL_MODE", "auto")
+    assert config.resolve_shell_mode() == "auto"
+    assert config.resolve_shell_mode(override="off") == "off"
+
+
+def test_resolve_shell_mode_rejects_unknown(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "yolo")
+    with pytest.raises(ValueError):
+        config.resolve_shell_mode()

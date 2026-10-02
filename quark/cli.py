@@ -49,7 +49,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--allow-shell",
         action="store_true",
         default=None,
-        help="Enable the run_shell tool (also QUARK_ALLOW_SHELL=1, or set in `quark init`).",
+        help="Enable the run_shell tool, asking before each command (same as --shell-mode ask).",
+    )
+    parser.add_argument(
+        "--shell-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "run_shell permissions: off (default, tool hidden), ask (approve each command), "
+            "auto (run without asking). Also QUARK_SHELL_MODE, or shell_mode in ~/.quark/config.json."
+        ),
     )
     parser.add_argument(
         "--minimal-tools",
@@ -124,12 +133,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
     session = Session(args.session)
 
     workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
-    allow_shell = config.resolve_allow_shell(args.allow_shell)
+    shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
     minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
     tools = default_registry(
         workspace=workspace,
-        allow_shell=allow_shell,
+        allow_shell=shell_mode != "off",
+        shell_auto=shell_mode == "auto",
         minimal=minimal_tools,
         progressive=progressive_tools,
     )
