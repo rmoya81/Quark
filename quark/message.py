@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
@@ -9,6 +10,18 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    # Set when the streamed arguments weren't valid JSON; the call is never run.
+    invalid_arguments: str | None = None
+
+    @classmethod
+    def from_json(cls, id: str, name: str, raw: str) -> "ToolCall":
+        try:
+            arguments = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            return cls(id=id, name=name, invalid_arguments=raw)
+        if not isinstance(arguments, dict):
+            return cls(id=id, name=name, invalid_arguments=raw)
+        return cls(id=id, name=name, arguments=arguments)
 
 
 @dataclass

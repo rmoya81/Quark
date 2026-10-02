@@ -189,3 +189,70 @@ def test_build_mode_keeps_full_catalog_and_toggle_switches(tmp_path, monkeypatch
     assert "write_file" in provider.calls[0]["tools"]
     assert "Plan mode" not in provider.calls[0]["system"]
     assert "write_file" not in provider.calls[1]["tools"]
+
+
+def _echo_agent(tmp_path, monkeypatch, responses):
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider(responses), tools=ToolRegistry([EchoTool()]), session=session)
+    return agent, session
+
+
+def test_too_many_tool_calls_in_one_response_runs_none(tmp_path, monkeypatch):
+    calls = [ToolCall(id=f"c{i}", name="echo", arguments={"text": str(i)}) for i in range(17)]
+    agent, session = _echo_agent(
+        tmp_path, monkeypatch, [CompletionResult(content="", tool_calls=calls), CompletionResult(content="ok")]
+    )
+
+    assert agent.step("go") == "ok"
+
+    outputs = [m for m in session.messages if m.role == "tool"]
+    assert len(outputs) == 17
+    assert all("at most 16" in m.content for m in outputs)
+    assert [m.tool_call_id for m in outputs] == [f"c{i}" for i in range(17)]
+
+
+def test_invalid_arguments_get_an_error_and_a_retry(tmp_path, monkeypatch):
+    bad = ToolCall.from_json("c1", "echo", '{"text": ')
+    good = ToolCall(id="c2", name="echo", arguments={"text": "hi"})
+    agent, session = _echo_agent(
+        tmp_path,
+        monkeypatch,
+        [
+            CompletionResult(content="", tool_calls=[bad]),
+            CompletionResult(content="", tool_calls=[good]),
+            CompletionResult(content="done"),
+        ],
+    )
+
+    assert agent.step("go") == "done"
+    outputs = [m.content for m in session.messages if m.role == "tool"]
+    assert "not a valid JSON object" in outputs[0]
+    assert outputs[1] == "echoed: hi"
+
+
+def test_repeated_invalid_calls_stop_the_turn(tmp_path, monkeypatch):
+    bad = [CompletionResult(content="", tool_calls=[ToolCall.from_json(f"c{i}", "echo", "[1]")]) for i in range(3)]
+    agent, _ = _echo_agent(tmp_path, monkeypatch, bad)
+
+    assert agent.step("go") == "Stopped: the model kept sending invalid tool calls."
+
+
+def test_identical_call_is_flagged_then_stops(tmp_path, monkeypatch):
+    rounds = [
+        CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"text": "x"})])
+        for i in range(3)
+    ]
+    agent, session = _echo_agent(tmp_path, monkeypatch, rounds)
+
+    reply = agent.step("go")
+
+    assert reply.startswith("Stopped: echo was called 3 times")
+    outputs = [m.content for m in session.messages if m.role == "tool"]
+    assert "repeated" not in outputs[0]
+    assert "[repeated:" in outputs[1]
+
+
+def test_tool_call_from_json():
+    assert ToolCall.from_json("a", "t", '{"x": 1}').arguments == {"x": 1}
+    assert ToolCall.from_json("a", "t", "").arguments == {}
+    assert ToolCall.from_json("a", "t", "nope").invalid_arguments == "nope"

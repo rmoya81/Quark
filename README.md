@@ -192,6 +192,10 @@ This is deliberately not a heuristic: matching intent from text (keywords, embed
 
 `--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
 
+### Loop limits
+
+A single reply may request at most 16 tool calls; a response asking for more gets an error for every call and none of them run. A turn may take at most 32 rounds of tool calls. Tool calls whose arguments aren't a valid JSON object are never run: the model gets an error and can resend them, and the turn stops after two such corrections. Calling the same tool with the same arguments and getting the same result is flagged to the model on the second time and stops the turn on the third.
+
 ### Streaming
 
 Replies print as the model generates them — both providers use `stream: true` and parse server-sent events, calling back into the CLI for each text chunk. Tool calls are accumulated silently (their JSON arguments arrive fragmented) and only run once complete; nothing changes about tool behavior, just how text reaches your terminal. Pass `--no-stream` to wait for the full reply and print it in one shot instead (e.g. for piping output into another program).

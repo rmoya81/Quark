@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from .compact import DEFAULT_COMPACT_THRESHOLD, maybe_compact
 from .message import Message
 from .providers.base import OnDelta, Provider
@@ -21,7 +23,10 @@ PLAN_PROMPT = (
 READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files"})
 MODES = ("build", "plan")
 
-MAX_TOOL_ITERATIONS = 10
+MAX_TOOL_ITERATIONS = 32
+MAX_TOOL_CALLS_PER_RESPONSE = 16
+MAX_INVALID_ROUNDS = 2
+MAX_IDENTICAL_RESULTS = 3
 
 
 class Agent:
@@ -57,6 +62,9 @@ class Agent:
         plan = self.mode == "plan"
         system = f"{self.system_prompt}\n\n{PLAN_PROMPT}" if plan else self.system_prompt
 
+        invalid_rounds = 0
+        seen_results: dict[str, int] = {}
+
         for _ in range(MAX_TOOL_ITERATIONS):
             specs = self.tools.specs()
             if plan:
@@ -75,14 +83,48 @@ class Agent:
                 self.session.save()
                 return result.content
 
-            for tool_call in result.tool_calls:
-                if plan and tool_call.name not in READ_ONLY_TOOLS:
+            calls = result.tool_calls
+            too_many = len(calls) > MAX_TOOL_CALLS_PER_RESPONSE
+            if too_many or any(tc.invalid_arguments is not None for tc in calls):
+                invalid_rounds += 1
+            stop_reason = None
+
+            for tool_call in calls:
+                if too_many:
+                    output = (
+                        f"Error: {len(calls)} tool calls in one response; at most "
+                        f"{MAX_TOOL_CALLS_PER_RESPONSE} are allowed, so none were run"
+                    )
+                elif tool_call.invalid_arguments is not None:
+                    output = (
+                        f"Error: the arguments for {tool_call.name} were not a valid JSON "
+                        "object, so it was not run; send the call again with valid arguments"
+                    )
+                elif plan and tool_call.name not in READ_ONLY_TOOLS:
                     output = f"Error: {tool_call.name} is not available in Plan mode"
                 else:
                     output = self.tools.execute(tool_call.name, tool_call.arguments)
+                    key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
+                    seen_results[key] = seen_results.get(key, 0) + 1
+                    if seen_results[key] == MAX_IDENTICAL_RESULTS:
+                        stop_reason = (
+                            f"Stopped: {tool_call.name} was called {MAX_IDENTICAL_RESULTS} times "
+                            "with the same arguments and got the same result."
+                        )
+                    elif seen_results[key] > 1:
+                        output += (
+                            "\n[repeated: this exact call already returned this result; "
+                            "use it instead of calling again]"
+                        )
                 self.session.append(
                     Message(role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name)
                 )
+
+            if invalid_rounds > MAX_INVALID_ROUNDS:
+                stop_reason = "Stopped: the model kept sending invalid tool calls."
+            if stop_reason:
+                self.session.save()
+                return stop_reason
 
         self.session.save()
         return "Reached the maximum number of tool iterations without a final answer."

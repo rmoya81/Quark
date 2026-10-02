@@ -23,6 +23,11 @@ All notable changes to this project are documented here. Format loosely follows
   model to propose changes instead of making them. Switch with Tab or
   `/plan`/`/build` in the TUI, `/plan`/`/build` in the REPL, or start with
   `--plan`.
+- Loop guards: at most 16 tool calls per response (more are all rejected,
+  none run); tool calls with invalid JSON arguments get an error instead of
+  crashing the turn, which stops after two corrections; an identical call
+  with an identical result is flagged the second time and stops the turn
+  the third.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
@@ -30,6 +35,8 @@ All notable changes to this project are documented here. Format loosely follows
 - `edit_file` and `write_file` read the file back after writing and only
   report success if it holds exactly the requested content. Files are
   written as UTF-8 regardless of the system locale.
+- A turn may now take up to 32 rounds of tool calls (was 10), since reading
+  before editing needs more of them.
 - In `ask` mode with no terminal to ask (piped input, CI), shell commands
   are now rejected instead of silently approved. Use `--shell-mode auto`
   for scripted runs that need the shell.

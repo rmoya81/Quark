@@ -118,7 +118,7 @@ class AnthropicProvider(Provider):
                     stop_reason = data["delta"].get("stop_reason") or stop_reason
 
         tool_calls = [
-            ToolCall(id=tb["id"], name=tb["name"], arguments=json.loads(tb["json"] or "{}"))
+            ToolCall.from_json(tb["id"], tb["name"], tb["json"])
             for tb in tool_blocks.values()
         ]
 

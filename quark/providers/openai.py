@@ -112,7 +112,7 @@ class OpenAIProvider(Provider):
                     finish_reason = choice["finish_reason"]
 
         tool_calls = [
-            ToolCall(id=tc["id"], name=tc["name"], arguments=json.loads(tc["arguments"] or "{}"))
+            ToolCall.from_json(tc["id"], tc["name"], tc["arguments"])
             for tc in tool_calls_acc.values()
         ]
 
