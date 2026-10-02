@@ -36,18 +36,23 @@ class TaskResult:
     evidence_failures: int = 0
     mode_violations: int = 0
     estimated_input_tokens: int = 0
+    # Provider-reported usage; None when the provider didn't report it.
+    reported_input_tokens: int | None = None
+    reported_output_tokens: int | None = None
 
 
 @dataclass
 class _Counters:
     requests: int = 0
     input_tokens: int = 0
+    reported_input: int | None = None
+    reported_output: int | None = None
     tool_calls: list[str] = field(default_factory=list)
 
 
 class _CountingProvider(Provider):
     """Passes requests through, counting them and estimating what was sent.
-    Token counts are estimates (~4 characters per token), not provider usage."""
+    Estimates (~4 characters per token) are kept apart from provider-reported usage."""
 
     def __init__(self, inner: Provider, counters: _Counters):
         super().__init__(api_key=inner.api_key, model=inner.model)
@@ -58,7 +63,13 @@ class _CountingProvider(Provider):
     def complete(self, messages, tools, system, on_delta=None):
         self.counters.requests += 1
         self.counters.input_tokens += estimate_tokens([Message(role="system", content=system), *messages])
-        return self.inner.complete(messages=messages, tools=tools, system=system, on_delta=on_delta)
+        self.inner.on_reasoning = self.on_reasoning
+        result = self.inner.complete(messages=messages, tools=tools, system=system, on_delta=on_delta)
+        usage = getattr(result, "usage", None)
+        if usage:
+            self.counters.reported_input = (self.counters.reported_input or 0) + usage["input"]
+            self.counters.reported_output = (self.counters.reported_output or 0) + usage["output"]
+        return result
 
 
 def _result(task: str, success: bool, detail: str, started: float, counters: _Counters, messages: list[Message]) -> TaskResult:
@@ -75,6 +86,8 @@ def _result(task: str, success: bool, detail: str, started: float, counters: _Co
         evidence_failures=sum(any(e in o for e in EVIDENCE_ERRORS) for o in outputs),
         mode_violations=sum("is not available in Plan mode" in o for o in outputs),
         estimated_input_tokens=counters.input_tokens,
+        reported_input_tokens=counters.reported_input,
+        reported_output_tokens=counters.reported_output,
     )
 
 
@@ -199,7 +212,7 @@ def run_evaluation(provider: Provider, names: list[str] | None = None) -> dict:
     return {
         "provider": provider.name,
         "model": provider.model,
-        "token_counts": "estimated (~4 characters per token), not provider-reported usage",
+        "token_counts": "estimated_* are ~4 characters per token; reported_* come from the provider (null if not reported)",
         "passed": sum(r.success for r in results),
         "total": len(results),
         "tasks": [asdict(r) for r in results],

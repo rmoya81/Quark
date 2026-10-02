@@ -149,14 +149,14 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in the TUI. `textual` is a core dependency, so `pip install quark-ai` pulls it in automatically; if it's somehow missing, bare `quark` falls back to the plain `quark chat` REPL instead of erroring out.
 
 - **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and context tokens (`~` while estimated; once the provider reports usage, the real count).
-- **Input:** **Enter** sends, **Ctrl+J** adds a line (pasted text keeps its lines), **↑/↓** on the first/last line browse what you sent before. While a reply is running you can keep typing: messages are queued and sent in order (**Esc** stops the reply and drops the queue). `/plan`, `/build`, `/read-dir` and `/model` also work during a reply.
+- **Input:** **Enter** sends, **Ctrl+J** adds a line (pasted text keeps its lines), **↑/↓** on the first/last line browse what you sent before. While a reply is running you can keep typing: messages are queued and sent in order, each in the mode (Build/Plan) it was sent in; the header shows `Running: Plan` when the running reply's mode differs from the selected one (**Esc** stops the reply and drops the queue). `/plan`, `/build`, `/read-dir`, `/model` and `/exit` also work during a reply. Typing `/` suggests a command (→ accepts it).
 - **Reasoning:** if the model streams its reasoning (`reasoning_content` on OpenAI-compatible endpoints, `thinking` on Anthropic), it shows in gray above the answer. It is display only and isn't kept in the history.
 - **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
 - **Stopping:** **Esc** stops the reply that's streaming; any partial answer is kept in the conversation and you can send a correction.
 - **Attaching files:** type `@` and part of a file name; the suggestion completes to a workspace path (accept it with **→**). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
-- **Images:** `@shot.png` (png, jpg, gif, webp, up to 5 MB, 4 per message) is sent as an image to models that accept them; for a model known not to, it says so instead of attaching it. Images cost about 1,500 tokens each in the estimate.
-- **Models:** `/model` lists what the provider's `/models` endpoint offers (also in the `quark chat` REPL); `/model NUMBER` or `/model NAME` switches. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt.
-- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`.
+- **Images:** `@shot.png`, or an image path written as is (also an absolute path outside the workspace, e.g. dragged into the terminal), is sent as an image to models that accept them: png, jpg, gif, webp, up to 5 MB, 4 per message. For a text-only model, use `--no-images` (or `QUARK_IMAGES=0`, or `"images": false` in the config); it then says so instead of attaching it. Only images can come from outside the workspace this way; the model still can't read outside text files. Images cost about 1,500 tokens each in the estimate.
+- **Models:** `/model` opens a selector with what the provider's `/models` endpoint offers (↑/↓ and Enter to switch, Esc to close); in the `quark chat` REPL it prints a numbered list. `/model NUMBER` or `/model NAME` switches directly. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt; otherwise the configured values stay and it says so. Switching to a text-only model is refused while the conversation has images (`/new` first).
+- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
 - **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
 `quark sessions` has no TUI equivalent; use the regular CLI for it.
@@ -249,6 +249,12 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--shell-mode`; progressive mode never unlocks it.
 
 `--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+
+### Tool limits
+
+- `read_file`: up to 500 lines or 64 KB per call with `offset` to continue; a single line longer than that is shown in pieces with `column`. Files over 10 MiB are refused, and a file that changes while being read is reported instead of returned.
+- `list_dir`: 500 entries by default (`limit` up to 10,000); symlinks are shown as `l` and never followed.
+- `search_files`: 100 results by default (`limit` up to 500), content hits as `path:line:column`, files up to 10 MiB, 64 MiB read in total and 15 seconds per search; Esc stops it and keeps the partial results. Binary and unreadable files are skipped and counted.
 
 ### Loop limits
 

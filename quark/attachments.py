@@ -16,6 +16,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
 
 _MENTION = re.compile(r"(?<!\S)@([^\s@]+)")
+# Image paths written without @ (e.g. dragged into the terminal), optionally quoted.
+_IMAGE_PATH = re.compile(r"""(?<![\w@])(['"]?)((?:[A-Za-z]:)?[^\s'"@]*\.(?:png|jpe?g|gif|webp))\1(?!\w)""", re.I)
 _TRAILING_PUNCTUATION = ".,;:!?)]}'\""
 
 
@@ -24,9 +26,10 @@ def expand_attachments(text: str, tools: ToolRegistry) -> str:
 
 
 def expand_with_images(text: str, tools: ToolRegistry, images_ok: bool = True) -> tuple[str, list[dict]]:
-    """Appends the contents of files mentioned as @path in `text`. Reading goes through
-    read_file, so the usual confinement (workspace and read-only directories) and size limits apply, and an attached
-    file counts as read for later edits."""
+    """Appends the contents of files mentioned as @path in `text`, and returns the images among
+    them (also image paths written without @). Text files go through read_file, so the usual
+    confinement (workspace and read-only directories) and size limits apply, and an attached
+    file counts as read for later edits. Images may also be absolute paths the user typed."""
     read_file = tools.get("read_file")
     if read_file is None:
         return text, []
@@ -34,15 +37,21 @@ def expand_with_images(text: str, tools: ToolRegistry, images_ok: bool = True) -
     attached: list[str] = []
     blocks: list[str] = []
     images: list[dict] = []
-    for match in _MENTION.finditer(text):
-        path = match.group(1).rstrip(_TRAILING_PUNCTUATION)
+    candidates = [m.group(1).rstrip(_TRAILING_PUNCTUATION) for m in _MENTION.finditer(text)]
+    candidates += [m.group(2) for m in _IMAGE_PATH.finditer(text)]
+    for path in candidates:
         if path in attached or len(attached) >= MAX_ATTACHMENTS:
             continue
         try:
             resolved = resolve_readable(read_file.workspace, read_file.read_roots, path)
-            if not resolved.is_file():
-                continue
         except WorkspaceError:
+            # An image path the user typed is their choice, so it may be outside the workspace;
+            # the model itself still can't read outside files.
+            resolved = Path(path).expanduser()
+            if not (resolved.is_absolute() and resolved.suffix.lower() in IMAGE_TYPES):
+                continue
+            resolved = resolved.resolve()
+        if not resolved.is_file():
             continue
         attached.append(path)
         media_type = IMAGE_TYPES.get(resolved.suffix.lower())

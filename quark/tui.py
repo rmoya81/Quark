@@ -12,11 +12,12 @@ from textual.suggester import Suggester
 from textual.widget import Widget
 from textual.events import Key
 from textual.message import Message as TextualMessage
-from textual.widgets import Button, Footer, Header, Markdown, Static, TextArea
+from textual.widgets import Button, Footer, Header, Markdown, OptionList, Static, TextArea
+from textual.widgets.option_list import Option
 
 from .agent import Agent
 from .attachments import complete_mention, index_workspace
-from .commands import apply_model, format_models, read_dir_command, resolve_model
+from .commands import apply_model, read_dir_command, resolve_model
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -27,14 +28,14 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (→ accepts the suggestion), Ctrl+J "
     "adds a line, ↑/↓ browse history, Tab switches Build/Plan, Esc stops a reply and drops "
     "queued messages, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir."
+    "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir, /exit."
 )
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir", "/exit")
 MAX_HISTORY = 200
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model")
+BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/exit")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -82,6 +83,50 @@ class ApprovalScreen(ModalScreen[bool]):
 
     def action_reject(self) -> None:
         self.dismiss(False)
+
+
+class ModelPicker(ModalScreen["str | None"]):
+    """↑/↓ to choose a model from the provider's catalog, Enter to switch, Esc to close."""
+
+    CSS = """
+    ModelPicker {
+        align: center middle;
+    }
+    #models {
+        width: 80%;
+        max-height: 80%;
+        border: round $primary;
+        background: $surface;
+    }
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, models: list[dict], current: str):
+        super().__init__()
+        self.models = models
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        options = []
+        for model in self.models:
+            extra = f"  ({model['context_window']:,} tokens)" if model.get("context_window") else ""
+            mark = "  ← current" if model["id"] == self.current else ""
+            options.append(Option(f"{model['id']}{extra}{mark}", id=model["id"]))
+        yield OptionList(*options, id="models")
+
+    def on_mount(self) -> None:
+        picker = self.query_one(OptionList)
+        ids = [m["id"] for m in self.models]
+        if self.current in ids:
+            picker.highlighted = ids.index(self.current)
+        picker.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
 
 
 class PromptArea(TextArea):
@@ -166,6 +211,8 @@ class MentionSuggester(Suggester):
         self._paths: list[str] | None = None
 
     async def get_suggestion(self, value: str) -> str | None:
+        if value.startswith("/") and " " not in value and len(value) > 1:
+            return next((c for c in SLASH_COMMANDS if c.startswith(value.lower()) and c != value), None)
         head, _, token = value.rpartition(" ")
         if not token.startswith("@") or len(token) < 2:
             return None
@@ -265,8 +312,9 @@ class QuarkTUI(App):
         self.provider_label = provider_label
         self._cancel: threading.Event | None = None
         self._busy = False
-        self._queue: list[str] = []
+        self._queue: list[tuple[str, str]] = []  # (text, mode it was sent in)
         self._models: list[dict] = []
+        self._running_mode: str | None = None
         # The default stdin prompts can't work while Textual owns the terminal.
         for tool in agent.tools.all():
             question = getattr(tool, "approval_question", None)
@@ -341,15 +389,19 @@ class QuarkTUI(App):
             return
 
         if self._busy:
-            self._queue.append(text)
+            self._queue.append((text, self.agent.mode))
             self._refresh_hint()
             return
-        self._start_message(text)
+        self._start_message(text, self.agent.mode)
 
-    def _start_message(self, text: str) -> None:
+    def _start_message(self, text: str, mode: str) -> None:
         self._busy = True
-        self._add_message("user", text)
-        self._run_step(text)
+        self._running_mode = mode
+        bubble, _ = self._add_message("user", text)
+        if mode != self.agent.mode:
+            bubble.query_one(".label", Static).update(f"You · {mode.capitalize()}")
+        self._refresh_mode()
+        self._run_step(text, mode)
 
     def action_cancel(self) -> None:
         self._queue.clear()
@@ -366,8 +418,11 @@ class QuarkTUI(App):
         self._refresh_mode()
 
     def _refresh_mode(self) -> None:
+        running = ""
+        if self._running_mode and self._running_mode != self.agent.mode:
+            running = f" (Running: {self._running_mode.capitalize()})"
         self.sub_title = (
-            f"{self.agent.mode.capitalize()} · {self.provider_label} · "
+            f"{self.agent.mode.capitalize()}{running} · {self.provider_label} · "
             f"{'~' if self.agent.context_is_estimated() else ''}{self.agent.context_tokens():,} tokens"
         )
         self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
@@ -377,7 +432,9 @@ class QuarkTUI(App):
         command = command.lower()
         argument = argument.strip()
 
-        if command == "/model":
+        if command == "/exit":
+            self.exit()
+        elif command == "/model":
             self._cmd_model(argument)
         elif command == "/compact":
             self._cmd_compact(argument)
@@ -410,7 +467,11 @@ class QuarkTUI(App):
         except ValueError as exc:
             self._add_message("system", str(exc))
             return
-        message = apply_model(self.agent, self._models, model)
+        try:
+            message = apply_model(self.agent, self._models, model)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
         provider_prefix = self.provider_label.split("/", 1)[0]
         self.provider_label = f"{provider_prefix}/{model}"
         self._refresh_mode()
@@ -429,10 +490,15 @@ class QuarkTUI(App):
             )
             return
         self._models = models
-        listing = format_models(models, current)
-        self.call_from_thread(
-            self._add_message, "system", f"Current model: `{current}`\n\n```\n{listing}\n```\nPick one with `/model <number>`."
-        )
+        if not models:
+            self.call_from_thread(self._add_message, "system", f"Current model: `{current}`. The catalog is empty.")
+            return
+
+        def on_pick(model: str | None) -> None:
+            if model and model != current:
+                self._cmd_model(model)
+
+        self.call_from_thread(self.push_screen, ModelPicker(models, current), on_pick)
 
     def _cmd_new(self) -> None:
         self.agent.session.clear()
@@ -502,7 +568,7 @@ class QuarkTUI(App):
         return on_tool
 
     @work(thread=True)
-    def _run_step(self, text: str) -> None:
+    def _run_step(self, text: str, mode: str) -> None:
         bubble, reply = self.call_from_thread(self._add_message, "assistant", THINKING_TEXT)
         buffer: list[str] = []
         report_tool = self._tool_reporter(bubble, reply)
@@ -535,7 +601,7 @@ class QuarkTUI(App):
         self._cancel = threading.Event()
         try:
             answer = self.agent.step(
-                text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning
+                text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
             )
             self.call_from_thread(reply.update, answer)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
@@ -570,10 +636,11 @@ class QuarkTUI(App):
     def _unlock_prompt(self) -> None:
         self._refresh_mode()
         self._busy = False
+        self._running_mode = None
         if self._queue:
-            text = self._queue.pop(0)
+            text, mode = self._queue.pop(0)
             self._refresh_hint()
-            self._start_message(text)
+            self._start_message(text, mode)
             return
         self._refresh_hint()
         self.query_one("#prompt", PromptArea).focus()

@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 from ..secrets import redact_secrets
 from .base import Tool
+from .cancel import is_cancelled
 from .workspace import ReadRoots, resolve_readable
 
-MAX_RESULTS = 200
-MAX_CONTENT_FILE_BYTES = 2 * 1024 * 1024  # skip larger files for content search
+MAX_RESULTS = 100
+MAX_RESULTS_LIMIT = 500
+MAX_CONTENT_FILE_BYTES = 10 * 1024 * 1024  # skip larger files for content search
+MAX_TOTAL_READ_BYTES = 64 * 1024 * 1024
+MAX_SEARCH_SECONDS = 15
 MAX_SNIPPET_CHARS = 200
 MAX_FILES_SCANNED = 20_000
 
@@ -85,6 +90,7 @@ class SearchFilesTool(Tool):
                 "description": "What to match against (default: both).",
             },
             "case_sensitive": {"type": "boolean", "description": "Default: false."},
+            "limit": {"type": "integer", "description": f"Maximum results (default {MAX_RESULTS}, max {MAX_RESULTS_LIMIT})."},
         },
         "required": ["query"],
     }
@@ -99,6 +105,7 @@ class SearchFilesTool(Tool):
         path: str = ".",
         mode: str = "both",
         case_sensitive: bool = False,
+        limit: int | None = None,
     ) -> str:
         if not query or "\n" in query:
             return "Error: query must be a non-empty, single-line string"
@@ -112,15 +119,25 @@ class SearchFilesTool(Tool):
         needle = query if case_sensitive else query.lower()
         want_filename = mode in {"filename", "both"}
         want_content = mode in {"content", "both"}
+        max_results = min(max(limit or MAX_RESULTS, 1), MAX_RESULTS_LIMIT)
+        deadline = time.monotonic() + MAX_SEARCH_SECONDS
 
         results: list[str] = []
         filename_hits = 0
         content_hits = 0
-        truncated = False
+        skipped = 0
+        read_bytes = 0
+        stop = ""
 
         for file_path in _iter_files(root):
-            if len(results) >= MAX_RESULTS:
-                truncated = True
+            if len(results) >= max_results:
+                stop = f"truncated at {max_results} results"
+                break
+            if is_cancelled():
+                stop = "stopped by the user; partial results"
+                break
+            if time.monotonic() > deadline:
+                stop = f"stopped after {MAX_SEARCH_SECONDS}s; partial results, narrow the path or query"
                 break
 
             rel = file_path.relative_to(self.workspace) if file_path.is_relative_to(self.workspace) else file_path
@@ -130,30 +147,42 @@ class SearchFilesTool(Tool):
                 if needle in haystack:
                     results.append(f"name  {rel}")
                     filename_hits += 1
-                    if len(results) >= MAX_RESULTS:
-                        truncated = True
+                    if len(results) >= max_results:
+                        stop = f"truncated at {max_results} results"
                         break
 
             if want_content:
+                if read_bytes > MAX_TOTAL_READ_BYTES:
+                    stop = f"stopped after reading {MAX_TOTAL_READ_BYTES // 1024 // 1024} MiB; narrow the path"
+                    break
                 text = _read_text_for_search(file_path)
                 if text is None:
+                    skipped += 1
                     continue
+                read_bytes += len(text)
                 for lineno, line in enumerate(text.splitlines(), start=1):
                     haystack = line if case_sensitive else line.lower()
-                    if needle in haystack:
+                    col = haystack.find(needle)
+                    if col >= 0:
                         snippet = redact_secrets(line.strip())
                         if len(snippet) > MAX_SNIPPET_CHARS:
                             snippet = snippet[:MAX_SNIPPET_CHARS] + "…"
-                        results.append(f"{rel}:{lineno}: {snippet}")
+                        results.append(f"{rel}:{lineno}:{col + 1}: {snippet}")
                         content_hits += 1
-                        if len(results) >= MAX_RESULTS:
-                            truncated = True
+                        if len(results) >= max_results:
+                            stop = f"truncated at {max_results} results"
                             break
+                if stop:
+                    break
 
         if not results:
-            return f"No matches for '{query}' in {path}"
+            message = f"No matches for '{query}' in {path}"
+            return message + (f" ({stop})" if stop else "")
 
         header = f"{len(results)} match(es) ({filename_hits} filename, {content_hits} content) for '{query}' in {path}"
-        if truncated:
-            header += f" (truncated at {MAX_RESULTS})"
+        notes = [stop] if stop else []
+        if skipped:
+            notes.append(f"{skipped} binary, unreadable or >10 MiB file(s) skipped")
+        if notes:
+            header += f" ({'; '.join(notes)})"
         return header + "\n" + "\n".join(results)

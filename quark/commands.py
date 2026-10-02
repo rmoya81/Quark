@@ -52,17 +52,26 @@ def apply_model(agent, models: list[dict], model: str) -> str:
     """Switches the provider's model, adopting the catalog's context window and image support."""
     from .compact import threshold_for_window
 
+    info = next((m for m in models if m["id"] == model), None)
+    if info and info.get("images") is False and agent.has_images():
+        raise ValueError(
+            f"{model} doesn't accept images and this conversation has some; start one with /new first."
+        )
     old = agent.provider.model
     agent.provider.model = model
     notes = []
-    info = next((m for m in models if m["id"] == model), None)
-    if info:
+    if not info:
+        if models:
+            notes.append("not in the provider's catalog, so the configured context window and image settings stay")
+    else:
         if info.get("context_window"):
             agent.compact_threshold = threshold_for_window(info["context_window"])
             notes.append(f"context window {info['context_window']:,} tokens (compaction adjusted)")
         if "images" in info:
             agent.provider.supports_images = info["images"]
             notes.append("accepts images" if info["images"] else "doesn't accept images")
+        if not info.get("context_window") and "images" not in info:
+            notes.append("the catalog doesn't say its context window or image support, so the configured ones stay")
     agent.invalidate_usage()
     suffix = f" - {', '.join(notes)}" if notes else ""
     return f"Model changed: {old} -> {model}{suffix}"
@@ -79,5 +88,5 @@ def model_command(agent, models: list[dict], argument: str) -> tuple[list[dict],
         return models, f"Current model: {agent.provider.model}\n{format_models(models, agent.provider.model)}\nPick one with /model NUMBER."
     try:
         return models, apply_model(agent, models, resolve_model(models, argument))
-    except ValueError as exc:
+    except ValueError as exc:  # unknown number, or images the new model can't take
         return models, f"Error: {exc}"

@@ -12,7 +12,9 @@ from .workspace import ReadRoots, resolve_readable, resolve_within
 
 MAX_READ_BYTES = 64 * 1024
 MAX_READ_LINES = 500
-MAX_LIST_ENTRIES = 200
+MAX_LIST_ENTRIES = 500
+MAX_LIST_LIMIT = 10_000
+MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
 class _FileTool(Tool):
@@ -81,16 +83,23 @@ class ReadFileTool(_FileTool):
         "properties": {
             "path": {"type": "string", "description": "File path."},
             "offset": {"type": "integer", "description": "1-based start line."},
+            "column": {"type": "integer", "description": "1-based character to continue a very long line from."},
         },
         "required": ["path"],
     }
 
-    def run(self, path: str, offset: int = 1) -> str:
+    def run(self, path: str, offset: int = 1, column: int = 1) -> str:
         target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
 
+        before = target.stat()
+        if before.st_size > MAX_FILE_BYTES:
+            return f"Error: {path} is larger than {MAX_FILE_BYTES // 1024 // 1024} MiB"
         data = target.read_bytes()
+        after = target.stat()
+        if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns) or len(data) != after.st_size:
+            return f"Error: {path} changed while it was being read; read it again"
         lines = data.decode("utf-8", errors="replace").splitlines(keepends=True)
         start = max(offset, 1) - 1
         if lines and start >= len(lines):
@@ -105,13 +114,19 @@ class ReadFileTool(_FileTool):
             size += line_size
             end += 1
 
-        if end == start and start < len(lines):
-            # A single line longer than the byte cap: show its start, but it isn't evidence.
-            text = lines[start].encode("utf-8")[:MAX_READ_BYTES].decode("utf-8", errors="ignore")
+        if (end == start and start < len(lines)) or (column > 1 and start < len(lines)):
+            # Part of a line longer than the byte cap: shown in pieces, but it isn't evidence.
+            line = lines[start]
+            first = max(column, 1) - 1
+            text = line[first:].encode("utf-8")[:MAX_READ_BYTES].decode("utf-8", errors="ignore")
             self.evidence.record_read(target, data, lines, start, start)
-            return (
-                f"{text}\n[truncated: line {start + 1} is longer than {MAX_READ_BYTES} bytes]"
-            )
+            shown_end = first + len(text)
+            note = f"[partial line {start + 1}: characters {first + 1}-{shown_end} of {len(line.rstrip(chr(10)))}"
+            if shown_end < len(line.rstrip("\n")):
+                note += f"; call read_file with offset={start + 1} column={shown_end + 1} to continue"
+            elif start + 1 < len(lines):
+                note += f"; call read_file with offset={start + 2} for the next lines"
+            return f"{text.rstrip(chr(10))}\n{note}]"
 
         self.evidence.record_read(target, data, lines, start, end)
         text = "".join(lines[start:end])
@@ -285,7 +300,10 @@ class ListDirTool(Tool):
     description = "List a directory's contents (non-recursive)."
     parameters = {
         "type": "object",
-        "properties": {"path": {"type": "string", "description": "Directory path."}},
+        "properties": {
+            "path": {"type": "string", "description": "Directory path."},
+            "limit": {"type": "integer", "description": f"Maximum entries (default {MAX_LIST_ENTRIES})."},
+        },
         "required": [],
     }
 
@@ -293,7 +311,7 @@ class ListDirTool(Tool):
         self.workspace = workspace
         self.read_roots = read_roots
 
-    def run(self, path: str = ".") -> str:
+    def run(self, path: str = ".", limit: int | None = None) -> str:
         target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_dir():
             return f"Error: {path} is not a directory"
@@ -302,9 +320,16 @@ class ListDirTool(Tool):
         if not entries:
             return "(empty)"
 
-        truncated = len(entries) > MAX_LIST_ENTRIES
-        shown = entries[:MAX_LIST_ENTRIES]
-        lines = [f"{'d' if e.is_dir() else 'f'} {e.name}" for e in shown]
-        if truncated:
-            lines.append(f"... ({len(entries) - MAX_LIST_ENTRIES} more)")
+        limit = min(max(limit or MAX_LIST_ENTRIES, 1), MAX_LIST_LIMIT)
+        shown = entries[:limit]
+
+        def kind(entry: Path) -> str:
+            # Symlinks are shown but never followed.
+            if entry.is_symlink():
+                return "l"
+            return "d" if entry.is_dir() else "f"
+
+        lines = [f"{kind(e)} {e.name}" for e in shown]
+        if len(entries) > limit:
+            lines.append(f"... ({len(entries) - limit} more; pass a larger limit to see them)")
         return "\n".join(lines)

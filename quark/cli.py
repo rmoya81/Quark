@@ -50,6 +50,14 @@ def build_parser() -> argparse.ArgumentParser:
             "or request_timeout in ~/.quark/config.json). Slow local models need more than a few minutes."
         ),
     )
+    parser.add_argument(
+        "--no-images",
+        dest="images",
+        action="store_const",
+        const=False,
+        default=None,
+        help="The model is text-only: don't send @image attachments (also QUARK_IMAGES=0, or images: false in ~/.quark/config.json).",
+    )
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
@@ -197,6 +205,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
     base_url = config.resolve_base_url(args.base_url)
     provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
+    provider.supports_images = config.resolve_images(getattr(args, "images", None))
     session = Session(args.session)
 
     workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
@@ -270,7 +279,7 @@ def run_chat(args: argparse.Namespace) -> int:
             print()
             return 0
         command = user_input.strip().lower()
-        if command in {"exit", "quit"}:
+        if command in {"exit", "quit", "/exit"}:
             return 0
         if not command:
             continue

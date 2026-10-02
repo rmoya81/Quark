@@ -197,6 +197,16 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     return load_saved_config().get("tool_mode") == "progressive"
 
 
+def resolve_images(override: bool | None = None) -> bool:
+    """Whether the model accepts images (--no-images, QUARK_IMAGES=0, or images: false in the config)."""
+    if override is not None:
+        return override
+    raw = os.environ.get("QUARK_IMAGES", "").strip().lower()
+    if raw:
+        return raw not in {"0", "false", "no", "off"}
+    return bool(load_saved_config().get("images", True))
+
+
 def resolve_context_window(override: int | None = None) -> int | None:
     if override is not None:
         value = override

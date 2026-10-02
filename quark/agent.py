@@ -70,6 +70,7 @@ class Agent:
         self.compact_threshold = compact_threshold
         self.mode = mode
         self.context_loader = context_loader
+        self.running_mode: str | None = None
         # Tokens the provider reported for the last request, and how many messages it covered.
         self._reported_tokens: int | None = None
         self._reported_len = 0
@@ -108,6 +109,9 @@ class Agent:
     def context_is_estimated(self) -> bool:
         return self._reported_tokens is None or len(self.session.messages) < self._reported_len
 
+    def has_images(self) -> bool:
+        return any(m.images for m in self.session.messages)
+
     def invalidate_usage(self) -> None:
         self._reported_tokens = None
 
@@ -124,14 +128,19 @@ class Agent:
         on_tool: OnTool | None = None,
         cancel: threading.Event | None = None,
         on_reasoning: OnDelta | None = None,
+        mode: str | None = None,
     ) -> str:
+        """Runs one user turn. `mode` overrides the current mode for this turn only, so a queued
+        message keeps the mode it was sent in."""
         token = current_cancel.set(cancel)
         self.provider.on_reasoning = on_reasoning
+        self.running_mode = mode or self.mode
         try:
             return self._step(user_input, on_delta, on_tool, cancel)
         finally:
             current_cancel.reset(token)
             self.provider.on_reasoning = None
+            self.running_mode = None
 
     def _step(
         self,
@@ -159,7 +168,7 @@ class Agent:
         self.session.append(Message(role="user", content=text, images=images))
 
         # Captured once so switching modes mid-turn only affects the next message.
-        plan = self.mode == "plan"
+        plan = (self.running_mode or self.mode) == "plan"
         system = self.full_system_prompt()
         if plan:
             system = f"{system}\n\n{PLAN_PROMPT}"

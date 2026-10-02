@@ -200,7 +200,7 @@ async def test_tui_multiline_history_and_queue(tmp_path, monkeypatch):
         await pilot.press(*"second")
         await pilot.press("enter")
         await pilot.pause(0.1)
-        assert app._queue == ["second"] and len(app.query(".bubble.user")) == 1
+        assert app._queue == [("second", "build")] and len(app.query(".bubble.user")) == 1
 
         release.set()
         for _ in range(60):
