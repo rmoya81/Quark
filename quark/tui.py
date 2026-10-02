@@ -123,6 +123,7 @@ class QuarkTUI(App):
 
     def _cmd_new(self) -> None:
         self.agent.session.clear()
+        self.agent.tools.evidence.clear()
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
         log.mount(Static(WELCOME_TEXT, classes="welcome"))

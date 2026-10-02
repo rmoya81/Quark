@@ -3,6 +3,24 @@
 All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- Read before edit: `edit_file`, `delete_file`, and `write_file` over an
+  existing file now require the model to have read that file with
+  `read_file` in its current state; overwriting needs a complete read, and
+  `edit_file`'s `old_text` must lie in the part that was read. Files
+  changed on disk after being read must be read again, and an approved
+  `run_shell` command forgets everything read so far. Creating new files
+  is unaffected.
+- `read_file` accepts an `offset` (1-based line) so long files can be read
+  in parts; truncated reads say which offset continues them.
+
+### Changed
+- `edit_file` and `write_file` read the file back after writing and only
+  report success if it holds exactly the requested content. Files are
+  written as UTF-8 regardless of the system locale.
+
 ## [0.3.0] - 2026-10-01
 
 ### Added

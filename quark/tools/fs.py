@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import Tool
+from .evidence import FileEvidence
 from .workspace import resolve_within
 
 MAX_READ_BYTES = 64 * 1024
@@ -10,40 +11,77 @@ MAX_READ_LINES = 500
 MAX_LIST_ENTRIES = 200
 
 
-class ReadFileTool(Tool):
+class _FileTool(Tool):
+    def __init__(self, workspace: Path, evidence: FileEvidence | None = None):
+        self.workspace = workspace
+        self.evidence = evidence if evidence is not None else FileEvidence()
+
+
+def _verify_written(target: Path, expected: str) -> bytes | None:
+    data = target.read_bytes()
+    try:
+        actual = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if actual.replace("\r\n", "\n") != expected.replace("\r\n", "\n"):
+        return None
+    return data
+
+
+class ReadFileTool(_FileTool):
     name = "read_file"
-    description = "Read a file in the workspace. Truncates large files."
+    description = "Read a file in the workspace. Use offset to continue a truncated read."
     parameters = {
         "type": "object",
-        "properties": {"path": {"type": "string", "description": "File path."}},
+        "properties": {
+            "path": {"type": "string", "description": "File path."},
+            "offset": {"type": "integer", "description": "1-based start line."},
+        },
         "required": ["path"],
     }
 
-    def __init__(self, workspace: Path):
-        self.workspace = workspace
-
-    def run(self, path: str) -> str:
+    def run(self, path: str, offset: int = 1) -> str:
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
 
         data = target.read_bytes()
-        bytes_truncated = len(data) > MAX_READ_BYTES
-        text = data[:MAX_READ_BYTES].decode("utf-8", errors="replace")
+        lines = data.decode("utf-8", errors="replace").splitlines(keepends=True)
+        start = max(offset, 1) - 1
+        if lines and start >= len(lines):
+            return f"Error: offset {offset} is past the end of {path} ({len(lines)} lines)"
 
-        lines = text.splitlines()
-        lines_truncated = len(lines) > MAX_READ_LINES
-        if lines_truncated:
-            text = "\n".join(lines[:MAX_READ_LINES])
+        end = start
+        size = 0
+        while end < len(lines) and end - start < MAX_READ_LINES:
+            line_size = len(lines[end].encode("utf-8"))
+            if size + line_size > MAX_READ_BYTES:
+                break
+            size += line_size
+            end += 1
 
-        if bytes_truncated or lines_truncated:
-            text += f"\n[truncated: showing at most {MAX_READ_LINES} lines / {MAX_READ_BYTES} bytes]"
+        if end == start and start < len(lines):
+            # A single line longer than the byte cap: show its start, but it isn't evidence.
+            text = lines[start].encode("utf-8")[:MAX_READ_BYTES].decode("utf-8", errors="ignore")
+            self.evidence.record_read(target, data, lines, start, start)
+            return (
+                f"{text}\n[truncated: line {start + 1} is longer than {MAX_READ_BYTES} bytes]"
+            )
+
+        self.evidence.record_read(target, data, lines, start, end)
+        text = "".join(lines[start:end])
+        if start > 0 or end < len(lines):
+            text = text.rstrip("\n")
+            text += f"\n[truncated: showing lines {start + 1}-{end} of {len(lines)}"
+            if end < len(lines):
+                text += f"; call read_file with offset={end + 1} to continue"
+            text += "]"
         return text
 
 
-class WriteFileTool(Tool):
+class WriteFileTool(_FileTool):
     name = "write_file"
-    description = "Overwrite a file in the workspace, creating dirs as needed. Use edit_file for small changes."
+    description = "Create a file, or overwrite one you fully read. Use edit_file for small changes."
     parameters = {
         "type": "object",
         "properties": {
@@ -53,19 +91,29 @@ class WriteFileTool(Tool):
         "required": ["path", "content"],
     }
 
-    def __init__(self, workspace: Path):
-        self.workspace = workspace
-
     def run(self, path: str, content: str) -> str:
         target = resolve_within(self.workspace, path)
+        if target.exists():
+            if not target.is_file():
+                return f"Error: {path} is not a file"
+            error = self.evidence.check_overwrite(target, path, target.read_bytes())
+            if error:
+                return error
+
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content)
+        target.write_text(content, encoding="utf-8")
+
+        data = _verify_written(target, content)
+        if data is None:
+            self.evidence.forget(target)
+            return f"Error: {path} does not contain the requested content after writing; read it again"
+        self.evidence.record_full(target, data, content)
         return f"Wrote {len(content)} characters to {path}"
 
 
-class EditFileTool(Tool):
+class EditFileTool(_FileTool):
     name = "edit_file"
-    description = "Replace one exact, unique text match in a file. For small targeted changes."
+    description = "Replace one exact, unique text match in a file you have read."
     parameters = {
         "type": "object",
         "properties": {
@@ -76,26 +124,37 @@ class EditFileTool(Tool):
         "required": ["path", "old_text", "new_text"],
     }
 
-    def __init__(self, workspace: Path):
-        self.workspace = workspace
-
     def run(self, path: str, old_text: str, new_text: str) -> str:
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
 
-        original = target.read_text()
+        error = self.evidence.check_current(target, path, target.read_bytes())
+        if error:
+            return error
+
+        original = target.read_text(encoding="utf-8")
         occurrences = original.count(old_text)
         if occurrences == 0:
             return f"Error: old_text not found in {path}"
         if occurrences > 1:
             return f"Error: old_text matches {occurrences} times in {path}; must be unique"
+        error = self.evidence.check_visible(target, path, old_text)
+        if error:
+            return error
 
-        target.write_text(original.replace(old_text, new_text, 1))
+        expected = original.replace(old_text, new_text, 1)
+        target.write_text(expected, encoding="utf-8")
+
+        data = _verify_written(target, expected)
+        if data is None:
+            self.evidence.forget(target)
+            return f"Error: {path} does not contain the requested edit after writing; read it again"
+        self.evidence.record_edit(target, data, old_text, new_text)
         return f"Edited {path}"
 
 
-class DeleteFileTool(Tool):
+class DeleteFileTool(_FileTool):
     name = "delete_file"
     description = "Delete a file in the workspace."
     parameters = {
@@ -104,14 +163,15 @@ class DeleteFileTool(Tool):
         "required": ["path"],
     }
 
-    def __init__(self, workspace: Path):
-        self.workspace = workspace
-
     def run(self, path: str) -> str:
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
+        error = self.evidence.check_current(target, path, target.read_bytes())
+        if error:
+            return error
         target.unlink()
+        self.evidence.forget(target)
         return f"Deleted {path}"
 
 

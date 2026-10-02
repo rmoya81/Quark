@@ -174,19 +174,29 @@ Replies print as the model generates them — both providers use `stream: true` 
 
 Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) before each turn. Once it's over `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), it asks the model for a short summary of the older turns and folds that summary into the oldest turn it keeps, dropping everything before it. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. Pass `--compact-threshold 0` to disable it.
 
+### Read before edit
+
+The model can't change a file it hasn't seen. `edit_file`, `delete_file`, and `write_file` on an existing file are rejected unless the model read that file with `read_file` first and the file hasn't changed since. `write_file` over an existing file also needs a complete read, and `edit_file`'s `old_text` must lie within the part that was read. Creating a new file needs no read.
+
+- Long files come back in parts of at most 500 lines / 64KB, ending with the `offset` to pass to `read_file` to continue. Consecutive partial reads that cover the whole file count as a complete read.
+- After every successful `edit_file`/`write_file`, Quark reads the file back and checks it holds exactly what was requested before reporting success. It then updates what the model is known to have seen, so consecutive edits don't need a reread.
+- If the file changed on disk after it was read (you edited it, another program did), the change is refused with an error telling the model to read it again.
+- An approved `run_shell` command forgets everything read so far, since a command can change any file. A rejected command doesn't.
+- This record lives in memory only, at most 64 files (oldest forgotten first): it survives context compaction, is cleared by `/new` in the TUI, and starts empty on every new `quark` run.
+
 ### Token overhead
 
 On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file` | ~530 | ~565 |
-| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~270 | ~305 |
-| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~315 | ~350 |
-| `--progressive-tools`, after unlocking | same as default | ~530 | ~565 |
-| default + `--allow-shell` | + `run_shell` | ~530 + ~80 | ~650 |
+| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file` | ~545 | ~580 |
+| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~290 | ~325 |
+| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~335 | ~370 |
+| `--progressive-tools`, after unlocking | same as default | ~545 | ~580 |
+| default + `--allow-shell` | + `run_shell` | ~545 + ~90 | ~670 |
 
-`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~350 vs ~305) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~565 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
+`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~370 vs ~325) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~580 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 ## Architecture
 
@@ -203,6 +213,7 @@ quark/
   tools/               Built-in tools the agent can call
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)
+    evidence.py          What the model has read, required before edits
     fs.py                read_file / write_file / edit_file / delete_file / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
@@ -218,7 +229,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 
 - `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
 - `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
-- `write_file` and `delete_file` still mutate the filesystem inside the workspace without asking for confirmation. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+- `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is verified on disk. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 
 ## Development

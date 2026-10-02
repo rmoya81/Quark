@@ -1,6 +1,7 @@
 import pytest
 
 from quark.tools import default_registry
+from quark.tools.evidence import FileEvidence
 from quark.tools.fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from quark.tools.shell import RunShellTool
 from quark.tools.workspace import WorkspaceError, resolve_within
@@ -100,8 +101,10 @@ def test_read_file_truncates_long_content(tmp_path, monkeypatch):
 def test_edit_file_replaces_unique_text(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\ny = 2\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 42")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="x = 1", new_text="x = 42")
 
     assert "Edited" in result
     assert target.read_text() == "x = 42\ny = 2\n"
@@ -110,18 +113,22 @@ def test_edit_file_replaces_unique_text(tmp_path):
 def test_edit_file_requires_unique_match(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\nx = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 2")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="x = 1", new_text="x = 2")
 
-    assert "Error" in result
+    assert "must be unique" in result
     assert target.read_text() == "x = 1\nx = 1\n"
 
 
 def test_edit_file_missing_old_text(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="nope", new_text="x = 2")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="nope", new_text="x = 2")
 
     assert "not found" in result
 
@@ -129,8 +136,10 @@ def test_edit_file_missing_old_text(tmp_path):
 def test_delete_file(tmp_path):
     target = tmp_path / "gone.txt"
     target.write_text("bye")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="gone.txt")
 
-    result = DeleteFileTool(tmp_path).run(path="gone.txt")
+    result = DeleteFileTool(tmp_path, evidence).run(path="gone.txt")
 
     assert "Deleted" in result
     assert not target.exists()

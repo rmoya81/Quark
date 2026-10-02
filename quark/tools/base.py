@@ -4,6 +4,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
+from .evidence import FileEvidence
+
 
 @dataclass
 class ToolSpec:
@@ -26,7 +28,8 @@ class Tool(ABC):
 
 
 class ToolRegistry:
-    def __init__(self, tools: list[Tool] | None = None):
+    def __init__(self, tools: list[Tool] | None = None, evidence: FileEvidence | None = None):
+        self.evidence = evidence if evidence is not None else FileEvidence()
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)

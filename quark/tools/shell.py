@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Callable
 
 from .base import Tool
+from .evidence import FileEvidence
 
 ApprovalCallback = Callable[[str], bool]
 
@@ -32,14 +33,22 @@ class RunShellTool(Tool):
         "required": ["command"],
     }
 
-    def __init__(self, workspace: Path, confirm: ApprovalCallback | None = None):
+    def __init__(
+        self,
+        workspace: Path,
+        confirm: ApprovalCallback | None = None,
+        evidence: FileEvidence | None = None,
+    ):
         self.workspace = workspace
         self.confirm = confirm if confirm is not None else _confirm_via_stdin
+        self.evidence = evidence if evidence is not None else FileEvidence()
 
     def run(self, command: str, timeout: int = 30) -> str:
         if not self.confirm(command):
             return f"Error: command rejected by user: {command}"
 
+        # A command can change any file, so nothing read before it can be trusted.
+        self.evidence.clear()
         try:
             result = subprocess.run(
                 command,
