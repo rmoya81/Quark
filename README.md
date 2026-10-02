@@ -20,7 +20,7 @@ From [PyPI](https://pypi.org/project/quark-ai/):
 pip install quark-ai
 ```
 
-This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs). For the optional terminal UI, add the `tui` extra: `pip install "quark-ai[tui]"` — see [Terminal UI](#terminal-ui) below.
+This installs the `quark` command (the PyPI distribution name doesn't have to match the console script it installs), including the terminal UI (`textual`) — see [Terminal UI](#terminal-ui) below.
 
 On Debian/Ubuntu (including most current WSL2 distros), a bare `pip install` is blocked by default with `externally-managed-environment` (PEP 668). Use [pipx](https://pipx.pypa.io/) instead — it installs CLI tools like Quark in their own isolated environment and puts them on your `PATH`:
 
@@ -29,7 +29,6 @@ sudo apt install pipx
 pipx ensurepath
 # open a new terminal (or: source ~/.bashrc)
 pipx install quark-ai
-# with the terminal UI: pipx install "quark-ai[tui]"
 ```
 
 For local development, clone the repo instead:
@@ -130,17 +129,16 @@ Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
 ### Terminal UI
 
 ```bash
-pip install "quark-ai[tui]"   # one-time, adds the textual dependency
-quark tui
+quark
 ```
 
-Launches a scrollable chat — rendered markdown (real tables, not raw `| pipes |`), colored bubbles per role, a fixed input box, streaming replies — instead of the plain `quark chat` REPL. All the usual flags apply (`--provider`, `--model`, `--session`, `--workspace`, etc.):
+Running `quark` with no subcommand launches the terminal UI by default — a scrollable chat with rendered markdown (real tables, not raw `| pipes |`), colored bubbles per role, a fixed input box, and streaming replies — the same way running bare `claude` does. You can also ask for it explicitly with `quark tui`. All the usual flags apply (`--provider`, `--model`, `--session`, `--workspace`, etc.):
 
 ```bash
-quark --provider ollama --model qwen3.5-4b-coder-128k:latest tui
+quark --provider ollama --model qwen3.5-4b-coder-128k:latest
 ```
 
-It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in `quark tui`. It's an extra (not a core dependency) on purpose: the base install stays dependency-light (just `httpx`) for anyone who only wants the CLI or to script against Quark; `pip install quark-ai` alone does **not** pull in `textual`.
+It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in the TUI. `textual` is a core dependency, so `pip install quark-ai` pulls it in automatically; if it's somehow missing, bare `quark` falls back to the plain `quark chat` REPL instead of erroring out.
 
 Not shown yet in the TUI: individual tool calls (you'll see the final reply, not "calling read_file…" in between) and `quark sessions`/`--compact-threshold` have no visual equivalent — those still need the regular CLI.
 
@@ -209,7 +207,7 @@ quark/
     meta.py              request_more_tools (--progressive-tools)
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
-  tui.py               Optional Textual UI (quark tui, [tui] extra)
+  tui.py               Textual UI (default bare `quark` invocation, also `quark tui`)
 ```
 
 Adding a provider means implementing `Provider.complete()` in `quark/providers/` and registering it in `quark/providers/__init__.py`. Adding a tool means subclassing `Tool` in `quark/tools/` and adding it to `default_registry()`.
