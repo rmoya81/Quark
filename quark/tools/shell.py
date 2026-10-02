@@ -1,35 +1,18 @@
 from __future__ import annotations
 
 import subprocess
-import sys
 from pathlib import Path
-from typing import Callable
 
+from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .evidence import FileEvidence
 
-ApprovalCallback = Callable[[str], bool]
-
-
-def _confirm_via_stdin(command: str) -> bool:
-    """Prompts on the terminal before running a command. Without a tty there's
-    nobody to ask, so the command is rejected; use --shell-mode auto to script it."""
-    if not sys.stdin.isatty():
-        print(
-            f"run_shell: no terminal to approve `{command}`; rejected (use --shell-mode auto to allow it).",
-            file=sys.stderr,
-        )
-        return False
-    answer = input(f"Run shell command? `{command}` [y/N] ").strip().lower()
-    return answer in ("y", "yes")
-
-
-def approve_all(command: str) -> bool:
-    return True
+SHELL_QUESTION = "Run shell command?"
 
 
 class RunShellTool(Tool):
     name = "run_shell"
+    approval_question = SHELL_QUESTION
     description = "Run a shell command in the workspace and return its output. Each command needs user approval."
     parameters = {
         "type": "object",
@@ -47,7 +30,7 @@ class RunShellTool(Tool):
         evidence: FileEvidence | None = None,
     ):
         self.workspace = workspace
-        self.confirm = confirm if confirm is not None else _confirm_via_stdin
+        self.confirm = confirm if confirm is not None else stdin_approver(SHELL_QUESTION, "--shell-mode auto")
         if self.confirm is approve_all:
             self.description = "Run a shell command in the workspace and return its output."
         self.evidence = evidence if evidence is not None else FileEvidence()

@@ -201,7 +201,7 @@ def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):
 @pytest.mark.asyncio
 async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
     from quark.tools import default_registry
-    from quark.tui import QuarkTUI, ShellApprovalScreen
+    from quark.tui import QuarkTUI, ApprovalScreen
 
     session = make_session(tmp_path, monkeypatch)
     agent = Agent(
@@ -220,9 +220,9 @@ async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
         worker.start()
         for _ in range(50):
             await pilot.pause(0.05)
-            if isinstance(app.screen, ShellApprovalScreen):
+            if isinstance(app.screen, ApprovalScreen):
                 break
-        assert isinstance(app.screen, ShellApprovalScreen)
+        assert isinstance(app.screen, ApprovalScreen)
         await pilot.press("n")
         for _ in range(50):
             await pilot.pause(0.05)

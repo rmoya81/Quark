@@ -7,7 +7,9 @@ from .evidence import FileEvidence
 from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
-from .shell import ApprovalCallback, RunShellTool, approve_all
+from .approval import ApprovalCallback, approve_all
+from .shell import RunShellTool
+from .skills import LoadSkillTool, build_skill_tool
 from .workspace import WorkspaceError
 
 
@@ -30,6 +32,8 @@ def default_registry(
     minimal: bool = False,
     progressive: bool = False,
     shell_confirm: ApprovalCallback | None = None,
+    skills_mode: str = "off",
+    user_dir: Path | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -50,13 +54,24 @@ def default_registry(
         )
         if allow_shell:
             registry.register(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
+        _register_extensions(registry, workspace, skills_mode, user_dir)
         return registry
     else:
         tools = [*_read_only_tools(workspace, evidence), *_mutating_tools(workspace, evidence)]
 
     if allow_shell:
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
-    return ToolRegistry(tools, evidence)
+    registry = ToolRegistry(tools, evidence)
+    _register_extensions(registry, workspace, skills_mode, user_dir)
+    return registry
+
+
+def _register_extensions(
+    registry: ToolRegistry, workspace: Path, skills_mode: str, user_dir: Path | None
+) -> None:
+    skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
+    if skill_tool is not None:
+        registry.register(skill_tool)
 
 
 __all__ = [
@@ -73,6 +88,7 @@ __all__ = [
     "ListDirTool",
     "SearchFilesTool",
     "RunShellTool",
+    "LoadSkillTool",
     "RequestMoreToolsTool",
     "default_registry",
 ]

@@ -61,6 +61,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--skills-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "Skills from ~/.quark/skills, ./skills and ./.agents/skills: off (default), ask "
+            "(approve each load) or auto. Also QUARK_SKILLS_MODE, or skills_mode in the saved config."
+        ),
+    )
+    parser.add_argument(
         "--minimal-tools",
         action="store_true",
         default=None,
@@ -158,6 +167,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
         workspace=workspace,
         allow_shell=shell_mode != "off",
         shell_auto=shell_mode == "auto",
+        skills_mode=config.resolve_extension_mode("QUARK_SKILLS_MODE", "skills_mode", args.skills_mode),
+        user_dir=config.CONFIG_DIR,
         minimal=minimal_tools,
         progressive=progressive_tools,
     )

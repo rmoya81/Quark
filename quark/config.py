@@ -171,6 +171,14 @@ def resolve_context_window(override: int | None = None) -> int | None:
     return value
 
 
+def resolve_extension_mode(env_var: str, config_key: str, override: str | None = None) -> str:
+    """off/ask/auto for skills and MCP; off unless chosen."""
+    mode = override or os.environ.get(env_var, "").strip().lower() or load_saved_config().get(config_key) or "off"
+    if mode not in SHELL_MODES:
+        raise ValueError(f"Invalid {config_key} '{mode}'; use one of: {', '.join(SHELL_MODES)}")
+    return mode
+
+
 def resolve_compact_threshold(override: int | None = None, context_window: int | None = None) -> int:
     from .compact import DEFAULT_COMPACT_THRESHOLD, threshold_for_window
 

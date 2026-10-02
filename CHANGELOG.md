@@ -44,6 +44,9 @@ All notable changes to this project are documented here. Format loosely follows
   workspace read-only and Quark saves the result as `QUARK.md` (or the
   existing `AGENTS.md`), refusing to save if nothing was read or the file
   changed meanwhile.
+- Skills: `--skills-mode off|ask|auto` (default off) discovers
+  `SKILL.md` folders in `~/.quark/skills`, `skills/` and `.agents/skills/`
+  and offers a `load_skill` tool for their instructions and bundled files.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 

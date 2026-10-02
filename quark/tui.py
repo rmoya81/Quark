@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import threading
 
 from textual import work
@@ -15,7 +16,7 @@ from .agent import Agent
 from .attachments import complete_mention, index_workspace
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
-from .tools.shell import approve_all
+from .tools.approval import approve_all
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
@@ -32,9 +33,9 @@ MODE_PLACEHOLDERS = {
 }
 
 
-class ShellApprovalScreen(ModalScreen[bool]):
+class ApprovalScreen(ModalScreen[bool]):
     CSS = """
-    ShellApprovalScreen {
+    ApprovalScreen {
         align: center middle;
     }
     #dialog {
@@ -52,16 +53,17 @@ class ShellApprovalScreen(ModalScreen[bool]):
 
     BINDINGS = [("y", "approve", "Run"), ("n,escape", "reject", "Reject")]
 
-    def __init__(self, command: str):
+    def __init__(self, question: str, detail: str):
         super().__init__()
-        self.command = command
+        self.question = question
+        self.detail = detail
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static("Run shell command?", classes="label")
-            yield Static(self.command, markup=False)
+            yield Static(self.question, classes="label")
+            yield Static(self.detail, markup=False)
             with Horizontal(id="buttons"):
-                yield Button("Run (y)", id="approve", variant="warning")
+                yield Button("Allow (y)", id="approve", variant="warning")
                 yield Button("Reject (n)", id="reject")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
@@ -167,12 +169,13 @@ class QuarkTUI(App):
         self.agent = agent
         self.provider_label = provider_label
         self._cancel: threading.Event | None = None
-        shell = agent.tools.get("run_shell")
-        # The default stdin prompt can't work while Textual owns the terminal.
-        if shell is not None and shell.confirm is not approve_all:
-            shell.confirm = self._confirm_shell
+        # The default stdin prompts can't work while Textual owns the terminal.
+        for tool in agent.tools.all():
+            question = getattr(tool, "approval_question", None)
+            if question and tool.confirm is not approve_all:
+                tool.confirm = functools.partial(self._confirm, question)
 
-    def _confirm_shell(self, command: str) -> bool:
+    def _confirm(self, question: str, detail: str) -> bool:
         """Called from the agent's worker thread; blocks it until the user answers."""
         answered = threading.Event()
         result: list[bool] = []
@@ -181,7 +184,7 @@ class QuarkTUI(App):
             result.append(bool(approved))
             answered.set()
 
-        self.call_from_thread(self.push_screen, ShellApprovalScreen(command), on_answer)
+        self.call_from_thread(self.push_screen, ApprovalScreen(question, detail), on_answer)
         answered.wait()
         return result[0]
 

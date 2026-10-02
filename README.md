@@ -191,6 +191,20 @@ Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and t
 
 `--allow-shell`, `QUARK_ALLOW_SHELL=1`, and allowing the shell in `quark init` all mean `ask`.
 
+### Skills
+
+Skills are folders of instructions the model can load when a task matches them. With `--skills-mode ask` or `auto` (also `QUARK_SKILLS_MODE`, or `skills_mode` in `~/.quark/config.json`; default `off`), Quark looks for `<name>/SKILL.md` in `~/.quark/skills/`, then the workspace's `skills/`, then `.agents/skills/` (the first skill with a given name wins, up to 24):
+
+```markdown
+---
+name: release
+description: Steps to cut a release of this project
+---
+1. Bump the version in pyproject.toml ...
+```
+
+The model sees only the names and descriptions (each shortened to 160 characters, 8KB in all), inside the description of one `load_skill` tool. It calls `load_skill(name)` for the instructions (up to 64KB) or `load_skill(name, path)` for a file bundled in the skill's folder (up to 32KB, never outside it). In `ask` mode each load needs your approval, in `auto` it doesn't, and `off` skips discovery so the tool doesn't exist. Plan mode never loads skills. A skill is text the model will follow, so only enable skills from sources you trust: a workspace's `skills/` folder comes with the repository.
+
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
@@ -251,6 +265,8 @@ quark/
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
+    approval.py          Approval prompts shared by run_shell, skills and MCP
+    skills.py            Skill discovery and load_skill
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions
