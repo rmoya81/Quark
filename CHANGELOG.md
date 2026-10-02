@@ -87,6 +87,7 @@ All notable changes to this project are documented here. Format loosely follows
   real environment are unaffected.
 
 ### Fixed
+- The TUI no longer erases text the model wrote before a tool call; it stays above the tool line, in order.
 - An error in the middle of a streamed reply is raised instead of being saved as the assistant's answer.
 - Truncated replies no longer run half-formed tool calls.
 - Compaction keeps images attached to the first kept message, and trimming old tool output no longer rewrites history on every request, which kept invalidating the prompt cache.

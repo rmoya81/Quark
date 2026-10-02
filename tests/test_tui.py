@@ -372,3 +372,25 @@ async def test_tui_read_dir_command(tmp_path, monkeypatch):
 
         assert list(app.agent.tools.read_roots) == [docs.resolve()]
         assert "can now read" in app.query_one(".bubble.system .content").source
+
+
+async def test_tui_keeps_text_streamed_before_a_tool_call(tmp_path, monkeypatch):
+    from textual.widgets import Markdown
+
+    from quark.message import ToolCall
+    from quark.tui import PromptArea
+
+    responses = [
+        CompletionResult(content="Voy a mirar el archivo.", tool_calls=[ToolCall(id="1", name="nope", arguments={})]),
+        CompletionResult(content="Respuesta final."),
+    ]
+    app = make_app(tmp_path, monkeypatch, responses)
+
+    async with app.run_test() as pilot:
+        app.query_one("#prompt", PromptArea).focus()
+        await pilot.press(*"hola", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        texts = [w.source for w in app.query(".bubble.assistant Markdown").results(Markdown)]
+        assert texts == ["Voy a mirar el archivo.", "Respuesta final."]

@@ -608,7 +608,10 @@ class QuarkTUI(App):
                 self.call_from_thread(paint, thought[0], "".join(reasoning))
 
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
-            # Text streamed before a tool call was a preamble; the final answer replaces it.
+            # Text streamed before a tool call stays in place, above the tool line, in order.
+            if buffer:
+                kept = Markdown("".join(buffer), classes="content")
+                self.call_from_thread(bubble.mount, kept, before=reply)
             buffer.clear()
             if thought and reasoning:
                 self.call_from_thread(thought[0].update, "".join(reasoning))
