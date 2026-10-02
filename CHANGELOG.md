@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format loosely follows
 ## [0.3.0] - 2026-10-01
 
 ### Added
+- In-session TUI commands: `/model`, `/compact`, and `/new`. ([#15](https://github.com/rmoya81/Quark/pull/15))
+- Per-command approval for `run_shell`, instead of an all-or-nothing switch. ([#14](https://github.com/rmoya81/Quark/pull/14))
 - `search_files` tool: recursive filename/content search confined to the
   workspace, filling the clearest gap against comparable minimal agents
   (no more relying on `read_file`/`list_dir` alone to find things in an
