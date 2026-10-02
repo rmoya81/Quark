@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Tool limits closer to MinAgent: `read_file` continues very long lines with `column`, refuses files over 10 MiB and detects files changing mid-read; `list_dir` takes a `limit` and marks symlinks; `search_files` takes a `limit`, reports columns, and stops after 15 s, 64 MiB or Esc with partial results.
+- Image paths written without `@` (including absolute paths outside the workspace) are attached as images; `--no-images` / `QUARK_IMAGES=0` for text-only models.
+- TUI: model selector for `/model`, `/exit`, `/` command suggestions, and queued messages keep the mode they were sent in (`Running: Plan` in the header).
+- `quark eval --live` reports provider token usage next to the estimates.
 - TUI input: multiline (Ctrl+J, pasted text), history with ↑/↓, and messages queued while a reply runs.
 - Image input with `@file.png` for models that accept images.
 - Model reasoning shown in gray in the TUI; provider-reported token usage in the header.
