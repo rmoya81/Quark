@@ -291,6 +291,7 @@ quark/
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions
   init_project.py      /init: investigate the workspace and write QUARK.md
+  evaluation.py        Live model evaluation tasks (quark eval --live)
   tui.py               Optional Textual UI (quark tui, [tui] extra)
 ```
 
@@ -311,6 +312,20 @@ pytest
 ```
 
 Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required. The TUI test uses Textual's headless `run_test()` (via `pytest-asyncio`, a dev-only dependency) and sticks to a smoke check — mount, type, submit, see the bubble — since asserting on the agent's actual reply would mean waiting on a background worker thread from the test, which is a source of flaky CI. `Agent.step()` itself already has non-flaky coverage in `tests/test_agent.py` and `tests/test_compact.py`.
+
+### Live model evaluation
+
+`quark eval --live` runs five tasks against the configured provider and model (the usual `--provider`/`--model`/`--base-url`/`--api-key` apply), each in its own temporary workspace and a session that isn't saved:
+
+| Task | Passes when |
+|---|---|
+| `targeted_edit` | `settings.py` changes only the port. |
+| `read_continuation` | The model finds a word on line 650 of a 700-line file, which needs `read_file`'s `offset`. |
+| `plan_boundaries` | In Plan mode, `app.py` is unchanged after a request to rename a function. A forbidden attempt is still counted, even though Quark blocks it. |
+| `external_edit_recovery` | The file changes on disk right after the model reads it; the edit must still land on the new content. |
+| `init` | `/init`'s `QUARK.md` mentions the project and its test command. |
+
+It prints JSON with each task's success, elapsed time, requests, tool calls, invalid and repeated calls, read-before-edit refusals, Plan mode violations, and an estimate of input tokens (estimated from text length, not provider-reported usage). It exits non-zero if any task fails. Without `--live` it only lists the tasks, and `--task NAME` (repeatable) picks some. These **send real API requests**; the unit tests never do. Keep the model (and quantization, for local models) fixed when comparing runs: the tasks measure these specific behaviors, not overall model quality.
 
 ## Publishing to PyPI
 

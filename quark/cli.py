@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import json
 import sys
 from pathlib import Path
 
@@ -149,6 +150,15 @@ def build_parser() -> argparse.ArgumentParser:
         "Saved to ~/.quark/config.json; re-run anytime to redo it.",
     )
 
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help="Run reproducible behavior checks against the configured model (sends real API requests).",
+    )
+    eval_parser.add_argument(
+        "--live", action="store_true", help="Actually run the tasks; without it, only list them."
+    )
+    eval_parser.add_argument("--task", action="append", help="Run only this task (repeatable).")
+
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
@@ -286,6 +296,31 @@ def run_tui(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_eval(args: argparse.Namespace) -> int:
+    from .evaluation import TASKS, run_evaluation
+
+    unknown = [name for name in args.task or [] if name not in TASKS]
+    if unknown:
+        raise ValueError(f"Unknown task(s): {', '.join(unknown)}. Available: {', '.join(TASKS)}")
+    if not args.live:
+        print("Tasks: " + ", ".join(TASKS))
+        print("Pass --live to run them against the configured provider (this sends real API requests).")
+        return 0
+
+    config.load_dotenv()
+    config.load_dotenv(config.GLOBAL_ENV_PATH)
+    provider_name = config.resolve_provider(args.provider)
+    provider = get_provider(
+        provider_name,
+        api_key=config.resolve_api_key(provider_name, args.api_key),
+        model=config.resolve_model(provider_name, args.model),
+        base_url=config.resolve_base_url(args.base_url),
+    )
+    report = run_evaluation(provider, args.task)
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] == report["total"] else 1
+
+
 def run_init() -> int:
     from .onboarding import run_onboarding
 
@@ -335,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "init":
             return run_init()
+        if args.command == "eval":
+            return run_eval(args)
         _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)

@@ -50,6 +50,10 @@ All notable changes to this project are documented here. Format loosely follows
 - MCP: `--mcp-mode off|ask|auto` (default off) starts the servers in
   `~/.quark/mcp.json` (stdio or Streamable HTTP) and offers their tools,
   within size limits; executed calls forget read evidence.
+- `quark eval --live`: five reproducible tasks (targeted edit, read
+  continuation, Plan boundaries, recovery after an external edit, `/init`)
+  run against the configured model in temporary workspaces, reported as
+  JSON.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
