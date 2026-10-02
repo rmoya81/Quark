@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- TUI input: multiline (Ctrl+J, pasted text), history with ↑/↓, and messages queued while a reply runs.
+- Image input with `@file.png` for models that accept images.
+- Model reasoning shown in gray in the TUI; provider-reported token usage in the header.
+- `/model` lists the provider's models (TUI and `quark chat`) and adopts the catalog's context window and image support.
 - Safer file changes: writes are atomic (temp file + rename, keeping permissions);
   symlinks, special files and hard-linked files are refused; new
   `delete_directory` tool (non-empty folders only after reading every file
