@@ -205,6 +205,25 @@ description: Steps to cut a release of this project
 
 The model sees only the names and descriptions (each shortened to 160 characters, 8KB in all), inside the description of one `load_skill` tool. It calls `load_skill(name)` for the instructions (up to 64KB) or `load_skill(name, path)` for a file bundled in the skill's folder (up to 32KB, never outside it). In `ask` mode each load needs your approval, in `auto` it doesn't, and `off` skips discovery so the tool doesn't exist. Plan mode never loads skills. A skill is text the model will follow, so only enable skills from sources you trust: a workspace's `skills/` folder comes with the repository.
 
+### MCP servers
+
+With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.quark/config.json`; default `off`), Quark starts the servers listed in `~/.quark/mcp.json` and offers their tools to the model as `mcp__<server>__<tool>`. Local servers use stdio, remote ones Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "project-tools": {"command": "node", "args": ["/path/to/server.mjs"], "cwd": "/path/to/project", "env": {}},
+    "remote-tools": {"url": "http://127.0.0.1:3000/mcp", "headers": {}}
+  }
+}
+```
+
+- `ask` approves each call (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs them directly; `off` starts nothing.
+- A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.
+- Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
+- An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
+- MCP servers run with your account's permissions; only configure servers you trust.
+
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
@@ -267,6 +286,7 @@ quark/
     meta.py              request_more_tools (--progressive-tools)
     approval.py          Approval prompts shared by run_shell, skills and MCP
     skills.py            Skill discovery and load_skill
+    mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions

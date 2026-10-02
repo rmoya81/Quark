@@ -1,0 +1,32 @@
+"""A minimal MCP server over stdio, for tests."""
+import json
+import sys
+
+TOOLS = [
+    {"name": "echo", "description": "Echo text.", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
+    {"name": "fail", "description": "Always fails.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "picture", "description": "Returns an image.", "inputSchema": {"type": "object", "properties": {}}},
+]
+
+
+def reply(message_id, result):
+    print(json.dumps({"jsonrpc": "2.0", "id": message_id, "result": result}), flush=True)
+
+
+for line in sys.stdin:
+    message = json.loads(line)
+    method, message_id = message.get("method"), message.get("id")
+    if method == "initialize":
+        # A server-initiated ping first, which the client must answer.
+        print(json.dumps({"jsonrpc": "2.0", "id": "srv-1", "method": "ping"}), flush=True)
+        reply(message_id, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "instructions": "Use echo for testing."})
+    elif method == "tools/list":
+        reply(message_id, {"tools": TOOLS})
+    elif method == "tools/call":
+        name, args = message["params"]["name"], message["params"]["arguments"]
+        if name == "echo":
+            reply(message_id, {"content": [{"type": "text", "text": "echo: " + args.get("text", "")}]})
+        elif name == "fail":
+            reply(message_id, {"content": [{"type": "text", "text": "it broke"}], "isError": True})
+        else:
+            reply(message_id, {"content": [{"type": "image", "data": "", "mimeType": "image/png"}]})

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import sys
 from pathlib import Path
 
@@ -67,6 +68,15 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Skills from ~/.quark/skills, ./skills and ./.agents/skills: off (default), ask "
             "(approve each load) or auto. Also QUARK_SKILLS_MODE, or skills_mode in the saved config."
+        ),
+    )
+    parser.add_argument(
+        "--mcp-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "MCP servers from ~/.quark/mcp.json: off (default), ask (approve each call) or auto. "
+            "Also QUARK_MCP_MODE, or mcp_mode in the saved config."
         ),
     )
     parser.add_argument(
@@ -174,6 +184,18 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+
+    mcp_mode = config.resolve_extension_mode("QUARK_MCP_MODE", "mcp_mode", args.mcp_mode)
+    if mcp_mode != "off" and not minimal_tools:
+        from .tools.mcp import load_mcp, print_warnings
+
+        mcp = load_mcp(config.MCP_CONFIG_PATH, mcp_mode, tools.evidence)
+        atexit.register(mcp.close)
+        print_warnings(mcp)
+        for tool in mcp.tools:
+            tools.register(tool)
+        if mcp.instructions():
+            system_prompt += f"\n\nMCP server guidance:\n{mcp.instructions()}"
 
     context_window = config.resolve_context_window(args.context_window)
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)

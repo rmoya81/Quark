@@ -30,6 +30,7 @@ TRUTHY = {"1", "true", "yes", "on"}
 CONFIG_DIR = Path.home() / ".quark"
 SAVED_CONFIG_PATH = CONFIG_DIR / "config.json"
 GLOBAL_ENV_PATH = CONFIG_DIR / ".env"
+MCP_CONFIG_PATH = CONFIG_DIR / "mcp.json"
 
 
 def load_saved_config() -> dict:

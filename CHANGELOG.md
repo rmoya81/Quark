@@ -47,6 +47,9 @@ All notable changes to this project are documented here. Format loosely follows
 - Skills: `--skills-mode off|ask|auto` (default off) discovers
   `SKILL.md` folders in `~/.quark/skills`, `skills/` and `.agents/skills/`
   and offers a `load_skill` tool for their instructions and bundled files.
+- MCP: `--mcp-mode off|ask|auto` (default off) starts the servers in
+  `~/.quark/mcp.json` (stdio or Streamable HTTP) and offers their tools,
+  within size limits; executed calls forget read evidence.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 
