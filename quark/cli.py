@@ -194,6 +194,22 @@ def run_tui(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_default(args: argparse.Namespace) -> int:
+    """Bare `quark` with no subcommand: launch the interactive TUI, the way
+    `claude` does. Falls back to the plain chat loop if the 'tui' extra
+    isn't installed, rather than erroring out."""
+    try:
+        import textual  # noqa: F401
+    except ImportError:
+        print(
+            "Tip: install the 'tui' extra for the full interactive UI: pip install 'quark-ai[tui]'",
+            file=sys.stderr,
+        )
+        args.message = []
+        return run_chat(args)
+    return run_tui(args)
+
+
 def run_init() -> int:
     from .onboarding import run_onboarding
 
@@ -246,9 +262,9 @@ def main(argv: list[str] | None = None) -> int:
         _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)
-        if args.command is None or args.command == "chat":
-            if args.command is None:
-                args.message = []
+        if args.command is None:
+            return run_default(args)
+        if args.command == "chat":
             return run_chat(args)
     except (RuntimeError, ValueError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
