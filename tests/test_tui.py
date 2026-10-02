@@ -96,7 +96,7 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
         assert prompt.value == ""
         assert app.agent.provider.model == "gpt-5"
         assert app.provider_label == "fake/gpt-5"
-        assert app.sub_title == "fake/gpt-5"
+        assert app.sub_title == "Build · fake/gpt-5"
         system_content = app.query_one(".bubble.system .content")
         assert "gpt-5" in system_content.source
 
@@ -232,3 +232,37 @@ async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
 
     assert results[0].startswith("Error: command rejected")
     assert not (tmp_path / "made.txt").exists()
+
+
+@pytest.mark.asyncio
+async def test_tui_tab_toggles_plan_mode(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt")
+        await pilot.press(*"draft")
+        await pilot.press("tab")
+        await pilot.pause()
+
+        assert app.agent.mode == "plan"
+        assert app.sub_title.startswith("Plan")
+        assert prompt.placeholder.startswith("Plan")
+        assert prompt.value == "draft"
+
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.agent.mode == "build"
+
+
+@pytest.mark.asyncio
+async def test_tui_plan_and_build_commands(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press(*"/plan")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.agent.mode == "plan"
+
+        await pilot.press(*"/build")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.agent.mode == "build"

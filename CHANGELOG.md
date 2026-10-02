@@ -18,6 +18,11 @@ All notable changes to this project are documented here. Format loosely follows
   commands without approval.
 - `quark tui` asks for approval of each shell command in a dialog instead of
   the terminal prompt, which couldn't work while the TUI owns the terminal.
+- Build and Plan modes. Plan offers only `read_file`, `list_dir` and
+  `search_files`, refuses any other tool call before it runs, and tells the
+  model to propose changes instead of making them. Switch with Tab or
+  `/plan`/`/build` in the TUI, `/plan`/`/build` in the REPL, or start with
+  `--plan`.
 - `read_file` accepts an `offset` (1-based line) so long files can be read
   in parts; truncated reads say which offset continues them.
 

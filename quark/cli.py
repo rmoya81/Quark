@@ -81,6 +81,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--plan",
+        action="store_true",
+        help=(
+            "Start in Plan mode: the model can only read, list and search files and "
+            "proposes changes instead of making them. Switch with /plan and /build."
+        ),
+    )
+    parser.add_argument(
         "--no-stream",
         action="store_true",
         help="Disable streaming output; print the full reply once it's ready.",
@@ -157,6 +165,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         session=session,
         system_prompt=system_prompt,
         compact_threshold=compact_threshold,
+        mode="plan" if args.plan else "build",
     )
 
 
@@ -174,16 +183,24 @@ def run_chat(args: argparse.Namespace) -> int:
         print(reply if args.no_stream else "")
         return 0
 
-    print(f"Quark chat — session '{args.session}' ({provider_name}). Ctrl+D or 'exit' to quit.")
+    print(
+        f"Quark chat — session '{args.session}' ({provider_name}). "
+        "/plan or /build to switch mode, Ctrl+D or 'exit' to quit."
+    )
     while True:
         try:
-            user_input = input("> ")
+            user_input = input("plan> " if agent.mode == "plan" else "> ")
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
-        if user_input.strip().lower() in {"exit", "quit"}:
+        command = user_input.strip().lower()
+        if command in {"exit", "quit"}:
             return 0
-        if not user_input.strip():
+        if not command:
+            continue
+        if command in {"/plan", "/build"}:
+            agent.mode = command[1:]
+            print(f"{agent.mode.capitalize()} mode.")
             continue
         reply = agent.step(user_input, on_delta=on_delta)
         print(reply if args.no_stream else "")

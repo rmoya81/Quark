@@ -4,6 +4,7 @@ import threading
 
 from textual import work
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widget import Widget
@@ -15,9 +16,16 @@ from .tools.shell import approve_all
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
-WELCOME_TEXT = "Ask Quark anything. Ctrl+C to quit. Commands: /model, /compact, /new."
+WELCOME_TEXT = (
+    "Ask Quark anything. Tab switches Build/Plan, Ctrl+C quits. "
+    "Commands: /model, /compact, /new, /plan, /build."
+)
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build")
+MODE_PLACEHOLDERS = {
+    "build": "Build › ask Quark… (Tab: Plan mode)",
+    "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
+}
 
 
 class ShellApprovalScreen(ModalScreen[bool]):
@@ -106,7 +114,10 @@ class QuarkTUI(App):
     }
     """
 
-    BINDINGS = [("ctrl+c", "quit", "Quit")]
+    BINDINGS = [
+        ("ctrl+c", "quit", "Quit"),
+        Binding("tab", "toggle_mode", "Build/Plan", priority=True),
+    ]
 
     def __init__(self, agent: Agent, provider_label: str):
         super().__init__()
@@ -133,12 +144,12 @@ class QuarkTUI(App):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon=HEADER_ICON)
         yield VerticalScroll(id="log")
-        yield Input(placeholder="Ask Quark… (Ctrl+C to quit)", id="prompt")
+        yield Input(placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
         yield Footer()
 
     def on_mount(self) -> None:
         self.title = "Quark"
-        self.sub_title = self.provider_label
+        self._refresh_mode()
         self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
         self.query_one("#prompt", Input).focus()
 
@@ -157,6 +168,18 @@ class QuarkTUI(App):
         self._add_message("user", text)
         self._run_step(text)
 
+    def action_toggle_mode(self) -> None:
+        if isinstance(self.screen, ModalScreen):
+            self.screen.focus_next()
+            return
+        # The running step keeps its mode; the switch applies to the next message.
+        self.agent.toggle_mode()
+        self._refresh_mode()
+
+    def _refresh_mode(self) -> None:
+        self.sub_title = f"{self.agent.mode.capitalize()} · {self.provider_label}"
+        self.query_one("#prompt", Input).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
+
     def _handle_command(self, text: str) -> None:
         command, _, argument = text.partition(" ")
         command = command.lower()
@@ -168,6 +191,10 @@ class QuarkTUI(App):
             self._cmd_compact()
         elif command == "/new":
             self._cmd_new()
+        elif command in ("/plan", "/build"):
+            self.agent.mode = command[1:]
+            self._refresh_mode()
+            self._add_message("system", f"{self.agent.mode.capitalize()} mode.")
         else:
             self._add_message(
                 "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
@@ -181,7 +208,7 @@ class QuarkTUI(App):
         self.agent.provider.model = argument
         provider_prefix = self.provider_label.split("/", 1)[0]
         self.provider_label = f"{provider_prefix}/{argument}"
-        self.sub_title = self.provider_label
+        self._refresh_mode()
         self._add_message("system", f"Model changed: `{old_model}` → `{argument}`")
 
     def _cmd_new(self) -> None:

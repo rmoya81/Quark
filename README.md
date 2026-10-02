@@ -114,6 +114,9 @@ quark --minimal-tools chat "what does this project do?"
 # write_file/edit_file/delete_file itself the moment it actually needs them
 quark --progressive-tools chat "fix the typo in README.md"
 
+# Plan mode: read, list and search only; the model proposes changes instead of making them
+quark --plan chat "how would you add a --verbose flag?"
+
 # Print the full reply at once instead of streaming it token by token
 quark --no-stream chat "what's in README.md?"
 
@@ -145,6 +148,8 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest tui
 
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in `quark tui`. It's an extra (not a core dependency) on purpose: the base install stays dependency-light (just `httpx`) for anyone who only wants the CLI or to script against Quark; `pip install quark-ai` alone does **not** pull in `textual`.
 
+Press **Tab** to switch between Build and Plan modes (see [Build and Plan modes](#build-and-plan-modes)); the current mode shows in the header and the input box. Slash commands: `/model [name]`, `/compact`, `/new`, `/plan`, `/build`.
+
 Not shown yet in the TUI: individual tool calls (you'll see the final reply, not "calling read_file…" in between) and `quark sessions`/`--compact-threshold` have no visual equivalent — those still need the regular CLI.
 
 ### Local models (Ollama, or any OpenAI-compatible endpoint)
@@ -160,6 +165,12 @@ quark --provider ollama chat "hola"
 ### Project context
 
 If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
+
+### Build and Plan modes
+
+Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.
+
+Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
 
 ### Shell permissions
 

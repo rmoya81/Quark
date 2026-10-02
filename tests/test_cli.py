@@ -58,3 +58,10 @@ def test_init_subcommand_parses():
     parser = cli.build_parser()
     args = parser.parse_args(["init"])
     assert args.command == "init"
+
+
+def test_plan_flag_parses():
+    from quark.cli import build_parser
+
+    assert build_parser().parse_args(["--plan", "chat", "hi"]).plan is True
+    assert build_parser().parse_args(["chat"]).plan is False
