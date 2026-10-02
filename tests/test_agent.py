@@ -133,6 +133,7 @@ def test_agent_unlocks_tools_progressively(tmp_path, monkeypatch):
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
     }
     assert (tmp_path / "note.txt").read_text() == "hi"
 

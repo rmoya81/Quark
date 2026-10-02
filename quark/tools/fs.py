@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import os
+import shutil
+import stat
+import tempfile
 from pathlib import Path
 
 from .base import Tool
@@ -15,6 +19,41 @@ class _FileTool(Tool):
     def __init__(self, workspace: Path, evidence: FileEvidence | None = None):
         self.workspace = workspace
         self.evidence = evidence if evidence is not None else FileEvidence()
+
+
+MAX_DELETE_FILES = 200
+
+
+def _unsafe_target(target: Path) -> str | None:
+    """Why a file must not be rewritten or deleted, or None when it is a plain, unshared file."""
+    info = target.lstat()
+    if stat.S_ISLNK(info.st_mode):
+        return "is a symbolic link"
+    if not stat.S_ISREG(info.st_mode):
+        return "is not a regular file"
+    if info.st_nlink > 1:
+        return "has other hard links, so changing it would also change those paths"
+    return None
+
+
+def _atomic_write(target: Path, content: str) -> None:
+    """Write via a temp file in the same directory, so a crash never leaves half a file."""
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+    fd, temp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if mode is not None:
+            os.chmod(temp_name, mode)
+        os.replace(temp_name, target)
+    except BaseException:
+        try:
+            os.unlink(temp_name)
+        except OSError:
+            pass
+        raise
 
 
 def _verify_written(target: Path, expected: str) -> bytes | None:
@@ -102,12 +141,15 @@ class WriteFileTool(_FileTool):
         if target.exists():
             if not target.is_file():
                 return f"Error: {path} is not a file"
+            problem = _unsafe_target(target)
+            if problem:
+                return f"Error: {path} {problem}"
             error = self.evidence.check_overwrite(target, path, target.read_bytes())
             if error:
                 return error
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        _atomic_write(target, content)
 
         data = _verify_written(target, content)
         if data is None:
@@ -134,6 +176,9 @@ class EditFileTool(_FileTool):
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
+        problem = _unsafe_target(target)
+        if problem:
+            return f"Error: {path} {problem}"
 
         error = self.evidence.check_current(target, path, target.read_bytes())
         if error:
@@ -150,7 +195,7 @@ class EditFileTool(_FileTool):
             return error
 
         expected = original.replace(old_text, new_text, 1)
-        target.write_text(expected, encoding="utf-8")
+        _atomic_write(target, expected)
 
         data = _verify_written(target, expected)
         if data is None:
@@ -173,12 +218,66 @@ class DeleteFileTool(_FileTool):
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
+        problem = _unsafe_target(target)
+        if problem:
+            return f"Error: {path} {problem}"
         error = self.evidence.check_current(target, path, target.read_bytes())
         if error:
             return error
         target.unlink()
         self.evidence.forget(target)
         return f"Deleted {path}"
+
+
+class DeleteDirectoryTool(_FileTool):
+    name = "delete_directory"
+    description = (
+        "Delete a directory in the workspace: empty ones directly; with recursive=true only "
+        "when you have read the current content of every file inside."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "Directory path."},
+            "recursive": {"type": "boolean", "description": "Also delete the files inside."},
+        },
+        "required": ["path"],
+    }
+
+    def run(self, path: str, recursive: bool = False) -> str:
+        target = resolve_within(self.workspace, path)
+        if target == self.workspace.resolve():
+            return "Error: refusing to delete the workspace root"
+        if target.is_symlink() or not target.is_dir():
+            return f"Error: {path} is not a directory"
+
+        files: list[Path] = []
+        for root, dirs, names in os.walk(target):
+            for name in dirs + names:
+                entry = Path(root) / name
+                if entry.is_symlink() or (not entry.is_dir() and not entry.is_file()):
+                    return f"Error: {path} contains a symbolic link or special file ({entry.name}); delete it another way"
+            files.extend(Path(root) / name for name in names)
+            if len(files) > MAX_DELETE_FILES:
+                return f"Error: {path} has more than {MAX_DELETE_FILES} files; delete it in smaller parts"
+
+        if not recursive:
+            if any(target.iterdir()):
+                return f"Error: {path} is not empty; use recursive=true after reading its files"
+            target.rmdir()
+            return f"Deleted directory {path}"
+
+        for file in files:
+            problem = _unsafe_target(file)
+            if problem:
+                return f"Error: {file.relative_to(target)} {problem}"
+            error = self.evidence.check_current(file, str(file.relative_to(self.workspace.resolve())), file.read_bytes())
+            if error:
+                return error
+        shutil.rmtree(target)
+        for file in files:
+            self.evidence.forget(file)
+        return f"Deleted directory {path} ({len(files)} file(s))"
 
 
 class ListDirTool(Tool):

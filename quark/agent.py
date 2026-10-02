@@ -16,6 +16,7 @@ from .compact import (
 )
 from .attachments import expand_attachments
 from .message import Message
+from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
 from .tools.base import ToolRegistry
@@ -209,7 +210,7 @@ class Agent:
                         self.tools.execute(tool_call.name, tool_call.arguments), MAX_TOOL_OUTPUT_CHARS
                     )
                     if on_tool:
-                        on_tool(tool_call.name, tool_call.arguments, output)
+                        on_tool(tool_call.name, tool_call.arguments, redact_secrets(output))
                     key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
                     seen_results[key] = seen_results.get(key, 0) + 1
                     if seen_results[key] == MAX_IDENTICAL_RESULTS:

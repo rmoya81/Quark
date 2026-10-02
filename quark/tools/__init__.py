@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .base import Tool, ToolRegistry, ToolSpec
 from .evidence import FileEvidence
-from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
+from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
 from .approval import ApprovalCallback, approve_all
@@ -18,6 +18,7 @@ def _mutating_tools(workspace: Path, evidence: FileEvidence) -> list[Tool]:
         WriteFileTool(workspace, evidence),
         EditFileTool(workspace, evidence),
         DeleteFileTool(workspace, evidence),
+        DeleteDirectoryTool(workspace, evidence),
     ]
 
 
@@ -91,6 +92,7 @@ __all__ = [
     "ReadFileTool",
     "WriteFileTool",
     "EditFileTool",
+    "DeleteDirectoryTool",
     "DeleteFileTool",
     "ListDirTool",
     "SearchFilesTool",

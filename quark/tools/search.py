@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ..secrets import redact_secrets
 from .base import Tool
 from .workspace import ReadRoots, resolve_readable
 
@@ -140,7 +141,7 @@ class SearchFilesTool(Tool):
                 for lineno, line in enumerate(text.splitlines(), start=1):
                     haystack = line if case_sensitive else line.lower()
                     if needle in haystack:
-                        snippet = line.strip()
+                        snippet = redact_secrets(line.strip())
                         if len(snippet) > MAX_SNIPPET_CHARS:
                             snippet = snippet[:MAX_SNIPPET_CHARS] + "…"
                         results.append(f"{rel}:{lineno}: {snippet}")

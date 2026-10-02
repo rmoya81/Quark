@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Safer file changes: writes are atomic (temp file + rename, keeping permissions);
+  symlinks, special files and hard-linked files are refused; new
+  `delete_directory` tool (non-empty folders only after reading every file
+  inside). API keys and tokens are masked in search results and tool-output
+  previews.
 - Read before edit: `edit_file`, `delete_file`, and `write_file` over an
   existing file now require the model to have read that file with
   `read_file` in its current state; overwriting needs a complete read, and

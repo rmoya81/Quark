@@ -276,7 +276,7 @@ On the first turn (empty session), before the model generates anything, Quark se
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file` | ~545 | ~580 |
+| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file`, `delete_directory` | ~600 | ~635 |
 | `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~290 | ~325 |
 | `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~335 | ~370 |
 | `--progressive-tools`, after unlocking | same as default | ~545 | ~580 |
@@ -300,7 +300,7 @@ quark/
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)
     evidence.py          What the model has read, required before edits
-    fs.py                read_file / write_file / edit_file / delete_file / list_dir
+    fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
@@ -322,7 +322,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 
 - `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected. Read-only directories you add with `--read-dir` or `/read-dir` extend only what can be read, listed and searched.
 - `run_shell` executes arbitrary shell commands and is **off by default**. `--allow-shell` enables it with approval for every command; `--shell-mode auto` skips approval and should only be used when you trust the prompts/provider you're running against. See [Shell permissions](#shell-permissions).
-- `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is verified on disk. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+- `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is atomic (temp file + rename) and verified on disk. Symlinks, special files and files with other hard links are refused, `delete_directory` deletes non-empty folders only after every file inside was read in its current state, and API keys/tokens are masked in search results and tool-output previews. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 
 ## Development

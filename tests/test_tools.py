@@ -259,6 +259,7 @@ def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
     }
 
 
@@ -275,6 +276,7 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
         "run_shell",
     }
 
