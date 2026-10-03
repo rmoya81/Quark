@@ -241,3 +241,11 @@ def test_read_file_limit(tmp_path):
     (tmp_path / "a.txt").write_text("".join(f"{i}\n" for i in range(100)))
     out = default_registry(workspace=tmp_path).execute("read_file", {"path": "a.txt", "offset": 10, "limit": 5})
     assert out.startswith("9\n10\n11\n12\n13") and "offset=15" in out
+
+
+def test_session_messages_are_forward_and_backward_compatible():
+    message = Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a"})])
+    assert "invalid_arguments" not in message.to_dict()["tool_calls"][0]
+    data = message.to_dict()
+    data["tool_calls"][0]["added_later"] = True
+    assert Message.from_dict(data).tool_calls[0].arguments == {"path": "a"}

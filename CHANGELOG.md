@@ -87,6 +87,7 @@ All notable changes to this project are documented here. Format loosely follows
   real environment are unaffected.
 
 ### Fixed
+- Sessions load even when saved by a different Quark version: unknown fields are ignored, and unset ones are no longer written.
 - The TUI no longer erases text the model wrote before a tool call; it stays above the tool line, in order.
 - An error in the middle of a streamed reply is raised instead of being saved as the assistant's answer.
 - Truncated replies no longer run half-formed tool calls.
