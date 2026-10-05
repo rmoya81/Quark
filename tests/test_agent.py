@@ -125,13 +125,205 @@ def test_agent_unlocks_tools_progressively(tmp_path, monkeypatch):
     reply = agent.step("create note.txt with 'hi'")
 
     assert reply == "done"
-    assert provider.seen_tool_names[0] == {"read_file", "list_dir", "search_files", "request_more_tools"}
+    assert provider.seen_tool_names[0] == {"read_file", "list_dir", "search_files", "web_search", "request_more_tools"}
     assert provider.seen_tool_names[1] == {
         "read_file",
         "list_dir",
         "search_files",
+        "web_search",
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
     }
     assert (tmp_path / "note.txt").read_text() == "hi"
+
+
+class ModeRecordingProvider(FakeProvider):
+    def __init__(self, responses):
+        super().__init__(responses)
+        self.calls = []
+
+    def complete(self, messages, tools, system, on_delta=None):
+        self.calls.append({"tools": [t.name for t in tools], "system": system})
+        return super().complete(messages, tools, system, on_delta)
+
+
+def test_plan_mode_offers_only_read_only_tools(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    provider = ModeRecordingProvider([CompletionResult(content="plan")])
+    tools = default_registry(workspace=tmp_path, allow_shell=True)
+    agent = Agent(provider=provider, tools=tools, session=session, mode="plan")
+
+    agent.step("how would you fix it?")
+
+    assert set(provider.calls[0]["tools"]) == {"read_file", "list_dir", "search_files"}
+    assert "Plan mode" in provider.calls[0]["system"]
+
+
+def test_plan_mode_blocks_tools_outside_its_catalog(tmp_path, monkeypatch):
+    target = tmp_path / "a.txt"
+    target.write_text("hello\n")
+    session = make_session(tmp_path, monkeypatch)
+    calls = [
+        ToolCall(id="r", name="read_file", arguments={"path": "a.txt"}),
+        ToolCall(id="w", name="write_file", arguments={"path": "a.txt", "content": "bye"}),
+    ]
+    provider = FakeProvider([CompletionResult(content="", tool_calls=calls), CompletionResult(content="ok")])
+    agent = Agent(provider=provider, tools=default_registry(workspace=tmp_path), session=session, mode="plan")
+
+    agent.step("change it")
+
+    assert target.read_text() == "hello\n"
+    tool_outputs = [m.content for m in session.messages if m.role == "tool"]
+    assert tool_outputs[1] == "Error: write_file is not available in Plan mode"
+
+
+def test_build_mode_keeps_full_catalog_and_toggle_switches(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    provider = ModeRecordingProvider([CompletionResult(content="a"), CompletionResult(content="b")])
+    agent = Agent(provider=provider, tools=default_registry(workspace=tmp_path), session=session)
+
+    agent.step("one")
+    assert agent.toggle_mode() == "plan"
+    agent.step("two")
+
+    assert "write_file" in provider.calls[0]["tools"]
+    assert "Plan mode" not in provider.calls[0]["system"]
+    assert "write_file" not in provider.calls[1]["tools"]
+
+
+def _echo_agent(tmp_path, monkeypatch, responses):
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider(responses), tools=ToolRegistry([EchoTool()]), session=session)
+    return agent, session
+
+
+def test_too_many_tool_calls_in_one_response_runs_none(tmp_path, monkeypatch):
+    calls = [ToolCall(id=f"c{i}", name="echo", arguments={"text": str(i)}) for i in range(17)]
+    agent, session = _echo_agent(
+        tmp_path, monkeypatch, [CompletionResult(content="", tool_calls=calls), CompletionResult(content="ok")]
+    )
+
+    assert agent.step("go") == "ok"
+
+    outputs = [m for m in session.messages if m.role == "tool"]
+    assert len(outputs) == 17
+    assert all("at most 16" in m.content for m in outputs)
+    assert [m.tool_call_id for m in outputs] == [f"c{i}" for i in range(17)]
+
+
+def test_invalid_arguments_get_an_error_and_a_retry(tmp_path, monkeypatch):
+    bad = ToolCall.from_json("c1", "echo", '{"text": ')
+    good = ToolCall(id="c2", name="echo", arguments={"text": "hi"})
+    agent, session = _echo_agent(
+        tmp_path,
+        monkeypatch,
+        [
+            CompletionResult(content="", tool_calls=[bad]),
+            CompletionResult(content="", tool_calls=[good]),
+            CompletionResult(content="done"),
+        ],
+    )
+
+    assert agent.step("go") == "done"
+    outputs = [m.content for m in session.messages if m.role == "tool"]
+    assert "not a valid JSON object" in outputs[0]
+    assert outputs[1] == "echoed: hi"
+
+
+def test_repeated_invalid_calls_stop_the_turn(tmp_path, monkeypatch):
+    bad = [CompletionResult(content="", tool_calls=[ToolCall.from_json(f"c{i}", "echo", "[1]")]) for i in range(3)]
+    agent, _ = _echo_agent(tmp_path, monkeypatch, bad)
+
+    assert agent.step("go") == "Stopped: the model kept sending invalid tool calls."
+
+
+def test_identical_call_is_flagged_then_stops(tmp_path, monkeypatch):
+    rounds = [
+        CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"text": "x"})])
+        for i in range(3)
+    ]
+    agent, session = _echo_agent(tmp_path, monkeypatch, rounds)
+
+    reply = agent.step("go")
+
+    assert reply.startswith("Stopped: echo was called 3 times")
+    outputs = [m.content for m in session.messages if m.role == "tool"]
+    assert "repeated" not in outputs[0]
+    assert "[repeated:" in outputs[1]
+
+
+def test_tool_call_from_json():
+    assert ToolCall.from_json("a", "t", '{"x": 1}').arguments == {"x": 1}
+    assert ToolCall.from_json("a", "t", "").arguments == {}
+    assert ToolCall.from_json("a", "t", "nope").invalid_arguments == "nope"
+
+
+def test_long_tool_output_keeps_beginning_and_end(tmp_path, monkeypatch):
+    class BigTool(EchoTool):
+        def run(self, text: str) -> str:
+            return "S" + "x" * 100_000 + "E"
+
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(
+        [
+            CompletionResult(content="", tool_calls=[ToolCall(id="c", name="echo", arguments={"text": "a"})]),
+            CompletionResult(content="ok"),
+        ]
+    )
+    Agent(provider=provider, tools=ToolRegistry([BigTool()]), session=session).step("go")
+
+    output = [m.content for m in session.messages if m.role == "tool"][0]
+    assert output.startswith("S") and output.endswith("E")
+    assert len(output) < 65_000
+
+
+def test_on_tool_reports_before_and_after(tmp_path, monkeypatch):
+    events = []
+    agent, _ = _echo_agent(
+        tmp_path,
+        monkeypatch,
+        [
+            CompletionResult(content="", tool_calls=[ToolCall(id="c", name="echo", arguments={"text": "a"})]),
+            CompletionResult(content="ok"),
+        ],
+    )
+
+    agent.step("go", on_tool=lambda name, args, output: events.append((name, args, output)))
+
+    assert events == [("echo", {"text": "a"}, None), ("echo", {"text": "a"}, "echoed: a")]
+
+
+def test_cancel_keeps_partial_answer_and_valid_history(tmp_path, monkeypatch):
+    import threading
+
+    cancel = threading.Event()
+
+    class StreamingProvider(FakeProvider):
+        def complete(self, messages, tools, system, on_delta=None):
+            on_delta("partial ")
+            cancel.set()
+            on_delta("never shown")
+            return CompletionResult(content="partial never shown")
+
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=StreamingProvider([]), tools=ToolRegistry(), session=session)
+
+    reply = agent.step("go", cancel=cancel)
+
+    assert reply == "partial\n[stopped by the user]"
+    assert [m.role for m in session.messages] == ["user", "assistant"]
+
+
+def test_stop_paths_end_history_on_an_assistant_message(tmp_path, monkeypatch):
+    rounds = [
+        CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"text": "x"})])
+        for i in range(3)
+    ]
+    agent, session = _echo_agent(tmp_path, monkeypatch, rounds)
+
+    agent.step("go")
+
+    assert session.messages[-1].role == "assistant"
+    assert session.messages[-1].content.startswith("Stopped:")

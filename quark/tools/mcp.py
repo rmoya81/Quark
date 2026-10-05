@@ -1,0 +1,316 @@
+from __future__ import annotations
+
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from ..config import subprocess_env
+from .approval import ApprovalCallback, approve_all, stdin_approver
+from .base import Tool
+from .evidence import FileEvidence
+
+PROTOCOL_VERSION = "2025-06-18"
+MAX_TOOLS = 32
+MAX_SCHEMA_CHARS = 8 * 1024
+MAX_TOTAL_DEFINITION_CHARS = 64 * 1024
+MAX_INSTRUCTIONS_CHARS = 8 * 1024
+MAX_RESULT_CHARS = 48_000
+STARTUP_TIMEOUT = 30
+CALL_TIMEOUT = 120
+
+MCP_QUESTION = "Call MCP tool?"
+
+
+class McpError(Exception):
+    pass
+
+
+class _StdioTransport:
+    """Newline-delimited JSON-RPC over a child process's stdin/stdout."""
+
+    def __init__(self, command: str, args: list[str], cwd: str | None, env: dict[str, str] | None):
+        self.process = subprocess.Popen(
+            [command, *args],
+            cwd=cwd,
+            env=subprocess_env(env),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            encoding="utf-8",
+        )
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self) -> None:
+        for line in self.process.stdout:
+            self._lines.put(line)
+        self._lines.put(None)
+
+    def send(self, message: dict) -> None:
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+
+    def request(self, message: dict, timeout: float) -> dict:
+        self.send(message)
+        while True:
+            try:
+                line = self._lines.get(timeout=timeout)
+            except queue.Empty:
+                raise McpError(f"no response within {timeout:.0f}s") from None
+            if line is None:
+                raise McpError("the server exited")
+            try:
+                incoming = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if incoming.get("id") == message["id"] and "method" not in incoming:
+                return incoming
+            if "method" in incoming and "id" in incoming:
+                # A request from the server (e.g. ping); answer so it doesn't wait on us.
+                reply = {"jsonrpc": "2.0", "id": incoming["id"]}
+                if incoming["method"] == "ping":
+                    reply["result"] = {}
+                else:
+                    reply["error"] = {"code": -32601, "message": "Method not supported by Quark"}
+                self.send(reply)
+
+    def close(self) -> None:
+        if self.process.poll() is None:
+            self.process.terminate()
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.process.kill()
+
+
+class _HttpTransport:
+    """Streamable HTTP: each JSON-RPC message is a POST answered with JSON or SSE."""
+
+    def __init__(self, url: str, headers: dict[str, str] | None):
+        self.url = url
+        self.headers = {
+            "Accept": "application/json, text/event-stream",
+            "Content-Type": "application/json",
+            **(headers or {}),
+        }
+
+    def send(self, message: dict) -> None:
+        httpx.post(self.url, json=message, headers=self.headers, timeout=STARTUP_TIMEOUT)
+
+    def request(self, message: dict, timeout: float) -> dict:
+        with httpx.stream("POST", self.url, json=message, headers=self.headers, timeout=timeout) as response:
+            response.raise_for_status()
+            session_id = response.headers.get("mcp-session-id")
+            if session_id:
+                self.headers["Mcp-Session-Id"] = session_id
+            if response.headers.get("content-type", "").startswith("text/event-stream"):
+                for line in response.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    incoming = json.loads(line[len("data:"):].strip())
+                    if incoming.get("id") == message["id"] and "method" not in incoming:
+                        return incoming
+                raise McpError("the server's event stream ended without a response")
+            response.read()
+            return response.json()
+
+    def close(self) -> None:
+        pass
+
+
+class McpServer:
+    def __init__(self, name: str, settings: dict[str, Any]):
+        self.name = name
+        if "command" in settings:
+            self.transport = _StdioTransport(
+                settings["command"], settings.get("args", []), settings.get("cwd"), settings.get("env")
+            )
+        elif "url" in settings:
+            self.transport = _HttpTransport(settings["url"], settings.get("headers"))
+        else:
+            raise McpError("needs either 'command' or 'url'")
+        self._next_id = 0
+        self._lock = threading.Lock()
+        self.instructions = ""
+
+    def call(self, method: str, params: dict | None = None, timeout: float = CALL_TIMEOUT) -> dict:
+        with self._lock:
+            self._next_id += 1
+            message = {"jsonrpc": "2.0", "id": self._next_id, "method": method, "params": params or {}}
+            response = self.transport.request(message, timeout)
+        if "error" in response:
+            raise McpError(response["error"].get("message", str(response["error"])))
+        return response.get("result", {})
+
+    def start(self) -> list[dict]:
+        result = self.call(
+            "initialize",
+            {
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {},
+                "clientInfo": {"name": "quark", "version": "1"},
+            },
+            timeout=STARTUP_TIMEOUT,
+        )
+        self.instructions = result.get("instructions") or ""
+        if isinstance(self.transport, _HttpTransport):
+            self.transport.headers["MCP-Protocol-Version"] = result.get("protocolVersion", PROTOCOL_VERSION)
+        self.transport.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+        tools: list[dict] = []
+        cursor = None
+        while True:
+            page = self.call("tools/list", {"cursor": cursor} if cursor else {}, timeout=STARTUP_TIMEOUT)
+            tools.extend(page.get("tools", []))
+            cursor = page.get("nextCursor")
+            if not cursor or len(tools) >= MAX_TOOLS:
+                return tools
+
+    def close(self) -> None:
+        self.transport.close()
+
+
+def _tool_name(server: str, tool: str) -> str:
+    name = re.sub(r"[^a-zA-Z0-9_-]", "_", f"mcp__{server}__{tool}")
+    return name[:64]
+
+
+def _format_result(result: dict) -> str:
+    parts: list[str] = []
+    for item in result.get("content", []):
+        kind = item.get("type")
+        if kind == "text":
+            parts.append(item.get("text", ""))
+        elif kind == "resource":
+            resource = item.get("resource", {})
+            parts.append(resource.get("text") or f"[resource {resource.get('uri', '')}]")
+        elif kind in ("image", "audio"):
+            parts.append(f"[{kind} omitted: {item.get('mimeType', 'unknown type')}]")
+        elif kind == "resource_link":
+            parts.append(f"[resource {item.get('uri', '')}]")
+    if not parts and "structuredContent" in result:
+        parts.append(json.dumps(result["structuredContent"]))
+    text = "\n".join(parts) or "(no content)"
+    if len(text) > MAX_RESULT_CHARS:
+        half = MAX_RESULT_CHARS // 2
+        text = f"{text[:half]}\n[... {len(text) - 2 * half} characters omitted ...]\n{text[-half:]}"
+    return f"Error: {text}" if result.get("isError") else text
+
+
+class McpTool(Tool):
+    approval_question = MCP_QUESTION
+
+    def __init__(
+        self,
+        server: McpServer,
+        definition: dict,
+        confirm: ApprovalCallback,
+        evidence: FileEvidence,
+    ):
+        self.server = server
+        self.remote_name = definition["name"]
+        self.name = _tool_name(server.name, self.remote_name)
+        self.description = f"[MCP {server.name}] {definition.get('description') or self.remote_name}"[:1024]
+        self.parameters = definition.get("inputSchema") or {"type": "object", "properties": {}}
+        self.confirm = confirm
+        self.evidence = evidence
+
+    def run(self, **arguments: Any) -> str:
+        detail = f"{self.server.name}.{self.remote_name} {json.dumps(arguments)[:200]}"
+        if not self.confirm(detail):
+            return f"Error: MCP call {self.server.name}.{self.remote_name} was rejected by the user"
+        # An MCP server may change files, so nothing read before can be trusted.
+        self.evidence.clear()
+        try:
+            return _format_result(self.server.call("tools/call", {"name": self.remote_name, "arguments": arguments}))
+        except (McpError, httpx.HTTPError) as exc:
+            return f"Error: MCP server {self.server.name} failed: {exc}"
+
+
+class McpManager:
+    def __init__(self) -> None:
+        self.servers: list[McpServer] = []
+        self.tools: list[McpTool] = []
+        self.warnings: list[str] = []
+
+    def instructions(self) -> str:
+        blocks = [f"[{s.name}]\n{s.instructions.strip()}" for s in self.servers if s.instructions.strip()]
+        text = "\n\n".join(blocks)
+        return text[:MAX_INSTRUCTIONS_CHARS]
+
+    def close(self) -> None:
+        for server in self.servers:
+            server.close()
+
+
+def load_mcp(
+    config_path: Path,
+    mode: str,
+    evidence: FileEvidence,
+    confirm: ApprovalCallback | None = None,
+) -> McpManager:
+    """Starts every configured server and wraps its tools, within the size limits.
+    A server that fails is skipped with a warning instead of stopping Quark."""
+    manager = McpManager()
+    if mode == "off" or not config_path.is_file():
+        return manager
+    try:
+        servers = json.loads(config_path.read_text(encoding="utf-8")).get("mcpServers", {})
+    except (json.JSONDecodeError, AttributeError) as exc:
+        manager.warnings.append(f"{config_path}: not valid MCP configuration ({exc})")
+        return manager
+
+    if mode == "auto":
+        confirm = approve_all
+    elif confirm is None:
+        confirm = stdin_approver(MCP_QUESTION, "--mcp-mode auto")
+
+    # Servers start in parallel, so one slow server doesn't add its timeout to every other one.
+    def start(name: str, settings: dict):
+        server = None
+        try:
+            server = McpServer(name, settings)
+            return server, server.start(), None
+        except Exception as exc:  # noqa: BLE001 - one broken server shouldn't stop the others
+            if server is not None:
+                server.close()
+            return None, None, exc
+
+    with ThreadPoolExecutor(max_workers=max(1, min(8, len(servers)))) as pool:
+        started = list(pool.map(lambda item: start(*item), servers.items()))
+
+    total_chars = 0
+    for name, (server, definitions, error) in zip(servers, started):
+        if error is not None:
+            manager.warnings.append(f"MCP server {name} skipped: {error}")
+            continue
+        manager.servers.append(server)
+        for definition in definitions:
+            if len(manager.tools) >= MAX_TOOLS:
+                manager.warnings.append(f"Only the first {MAX_TOOLS} MCP tools are offered.")
+                return manager
+            size = len(json.dumps(definition))
+            if len(json.dumps(definition.get("inputSchema", {}))) > MAX_SCHEMA_CHARS:
+                manager.warnings.append(f"MCP tool {name}.{definition.get('name')} skipped: schema over 8KB")
+                continue
+            if total_chars + size > MAX_TOTAL_DEFINITION_CHARS:
+                manager.warnings.append(f"MCP tool {name}.{definition.get('name')} skipped: definitions over 64KB")
+                continue
+            total_chars += size
+            manager.tools.append(McpTool(server, definition, confirm, evidence))
+    return manager
+
+
+def print_warnings(manager: McpManager) -> None:
+    for warning in manager.warnings:
+        print(f"Warning: {warning}", file=sys.stderr)

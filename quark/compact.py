@@ -5,20 +5,68 @@ from .providers.base import Provider
 
 DEFAULT_COMPACT_THRESHOLD = 20_000
 KEEP_RECENT_TURNS = 3
+KEEP_RECENT_TOKENS = 20_000
+MAX_OUTPUT_RESERVE = 16_384
 CHARS_PER_TOKEN = 4
+MAX_TOOL_OUTPUT_CHARS = 64_000
+SUMMARY_TOOL_OUTPUT_CHARS = 2_000
+TRIMMED_TOOL_OUTPUT_CHARS = 1_000
 
 SUMMARY_SYSTEM_PROMPT = (
-    "Summarize the following conversation between a user and an AI coding agent in a few "
-    "sentences. Keep any decisions, file paths, names, or facts that matter for continuing "
-    "the conversation. Be concise."
+    "Summarize the following conversation between a user and an AI coding agent so the "
+    "agent can continue the work from the summary alone. Keep: file paths and what was "
+    "learned or changed in each, decisions and their reasons, the user's preferences and "
+    "instructions, unfinished work and next steps, and what was verified (tests run, "
+    "results) versus only assumed. Be concise; use short bullet points."
 )
+
+
+# Images cost roughly this many tokens each, whatever their file size.
+IMAGE_TOKENS = 1500
+
+
+def threshold_for_window(context_window: int) -> int:
+    """History budget for a model's context window: leave room for the reply."""
+    return context_window - min(MAX_OUTPUT_RESERVE, context_window // 4)
+
+
+def keep_recent_tokens_for(threshold: int) -> int:
+    return min(KEEP_RECENT_TOKENS, max(threshold // 4, 1))
+
+
+def head_and_tail(text: str, limit: int) -> str:
+    """Keeps the beginning and end of `text` within `limit` characters, marking the cut."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    omitted = len(text) - 2 * half
+    return f"{text[:half]}\n[... {omitted} characters omitted ...]\n{text[-half:]}"
+
+
+def trim_old_tool_outputs(messages: list[Message], threshold: int, keep_last: int) -> list[Message]:
+    """Under context pressure, shortens tool results older than the last `keep_last`
+    messages to their beginning and end. Pairing with tool calls is untouched."""
+    if estimate_tokens(messages) <= threshold:
+        return messages
+    cutoff = len(messages) - keep_last
+    trimmed: list[Message] = []
+    changed = False
+    for i, m in enumerate(messages):
+        if i < cutoff and m.role == "tool" and len(m.content) > TRIMMED_TOOL_OUTPUT_CHARS:
+            shorter = head_and_tail(m.content, TRIMMED_TOOL_OUTPUT_CHARS)
+            # Already-trimmed outputs stay byte-identical, which keeps the provider's prompt cache valid.
+            if len(shorter) < len(m.content) - 200:
+                m = Message(role=m.role, content=shorter, tool_call_id=m.tool_call_id, name=m.name)
+                changed = True
+        trimmed.append(m)
+    return trimmed if changed else messages
 
 
 def estimate_tokens(messages: list[Message]) -> int:
     """Rough token estimate (~4 chars/token). Avoids a tokenizer dependency."""
     total_chars = 0
     for msg in messages:
-        total_chars += len(msg.content)
+        total_chars += len(msg.content) + IMAGE_TOKENS * CHARS_PER_TOKEN * len(msg.images)
         for tc in msg.tool_calls:
             total_chars += len(tc.name) + len(str(tc.arguments))
     return total_chars // CHARS_PER_TOKEN
@@ -45,8 +93,20 @@ def _render_for_summary(messages: list[Message]) -> str:
             for tc in m.tool_calls:
                 lines.append(f"Assistant called {tc.name}({tc.arguments})")
         elif m.role == "tool":
-            lines.append(f"Tool {m.name} returned: {m.content}")
+            lines.append(f"Tool {m.name} returned: {head_and_tail(m.content, SUMMARY_TOOL_OUTPUT_CHARS)}")
     return "\n".join(lines)
+
+
+def _summarize(messages: list[Message], provider: Provider, focus: str = "") -> str:
+    transcript = _render_for_summary(messages)
+    if focus:
+        transcript += f"\n\nThe user asks the summary to focus on: {focus}"
+    result = provider.complete(
+        messages=[Message(role="user", content=transcript)],
+        tools=[],
+        system=SUMMARY_SYSTEM_PROMPT,
+    )
+    return result.content
 
 
 def maybe_compact(
@@ -54,6 +114,7 @@ def maybe_compact(
     provider: Provider,
     threshold: int = DEFAULT_COMPACT_THRESHOLD,
     keep_recent_turns: int = KEEP_RECENT_TURNS,
+    keep_recent_tokens: int | None = None,
 ) -> list[Message]:
     """Summarize older turns into the first kept message once history exceeds `threshold`.
 
@@ -70,32 +131,34 @@ def maybe_compact(
     # boundaries[-1] is the end of the last turn; to keep the last `keep_recent_turns`
     # turns we cut right where the turn before those ends.
     cut = boundaries[-(keep_recent_turns + 1)]
+    if keep_recent_tokens is not None:
+        # Large recent turns shouldn't survive just because they're recent: move the
+        # cut later until the kept tail fits, always keeping the last turn.
+        for boundary in boundaries[:-1]:
+            if boundary > cut and estimate_tokens(messages[cut:]) > keep_recent_tokens:
+                cut = boundary
     to_summarize, recent = messages[:cut], messages[cut:]
 
-    transcript = _render_for_summary(to_summarize)
-    if not transcript or not recent:
+    if not _render_for_summary(to_summarize) or not recent:
         return messages
 
-    result = provider.complete(
-        messages=[Message(role="user", content=transcript)],
-        tools=[],
-        system=SUMMARY_SYSTEM_PROMPT,
-    )
+    summary = _summarize(to_summarize, provider)
 
     # Fold the summary into the first kept message's content rather than inserting a
     # new one, so the role sequence (and alternation) is exactly unchanged.
     first = recent[0]
     merged_first = Message(
         role=first.role,
-        content=f"[Earlier conversation summary]\n{result.content}\n\n---\n\n{first.content}",
+        content=f"[Earlier conversation summary]\n{summary}\n\n---\n\n{first.content}",
         tool_calls=first.tool_calls,
         tool_call_id=first.tool_call_id,
         name=first.name,
+        images=first.images,
     )
     return [merged_first, *recent[1:]]
 
 
-def compact_now(messages: list[Message], provider: Provider) -> list[Message]:
+def compact_now(messages: list[Message], provider: Provider, focus: str = "") -> list[Message]:
     """Force-summarize the whole conversation immediately, regardless of threshold.
 
     Used by the TUI's /compact command. Unlike `maybe_compact`, which only folds
@@ -107,13 +170,8 @@ def compact_now(messages: list[Message], provider: Provider) -> list[Message]:
     if not messages:
         return messages
 
-    transcript = _render_for_summary(messages)
-    if not transcript:
+    if not _render_for_summary(messages):
         return messages
 
-    result = provider.complete(
-        messages=[Message(role="user", content=transcript)],
-        tools=[],
-        system=SUMMARY_SYSTEM_PROMPT,
-    )
-    return [Message(role="assistant", content=f"[Conversation summary]\n{result.content}")]
+    summary = _summarize(messages, provider, focus)
+    return [Message(role="assistant", content=f"[Conversation summary]\n{summary}")]

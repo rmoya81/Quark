@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+import json
+from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 
@@ -9,6 +10,18 @@ class ToolCall:
     id: str
     name: str
     arguments: dict[str, Any] = field(default_factory=dict)
+    # Set when the streamed arguments weren't valid JSON; the call is never run.
+    invalid_arguments: str | None = None
+
+    @classmethod
+    def from_json(cls, id: str, name: str, raw: str) -> "ToolCall":
+        try:
+            arguments = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            return cls(id=id, name=name, invalid_arguments=raw)
+        if not isinstance(arguments, dict):
+            return cls(id=id, name=name, invalid_arguments=raw)
+        return cls(id=id, name=name, arguments=arguments)
 
 
 @dataclass
@@ -18,17 +31,27 @@ class Message:
     tool_calls: list[ToolCall] = field(default_factory=list)
     tool_call_id: str | None = None
     name: str | None = None
+    # Images attached to a user message: {"media_type": "image/png", "data": <base64>}.
+    images: list[dict[str, str]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        # Leave out unset optional fields so older Quark versions can still read the session.
+        for tc in data["tool_calls"]:
+            if tc.get("invalid_arguments") is None:
+                tc.pop("invalid_arguments", None)
+        return data
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Message":
-        tool_calls = [ToolCall(**tc) for tc in data.get("tool_calls", [])]
+        # Ignore fields this version doesn't know, e.g. from a session saved by a newer Quark.
+        known = {f.name for f in fields(ToolCall)}
+        tool_calls = [ToolCall(**{k: v for k, v in tc.items() if k in known}) for tc in data.get("tool_calls", [])]
         return cls(
             role=data["role"],
             content=data.get("content", ""),
             tool_calls=tool_calls,
             tool_call_id=data.get("tool_call_id"),
             name=data.get("name"),
+            images=list(data.get("images", [])),
         )

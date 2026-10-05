@@ -73,7 +73,7 @@ def test_anthropic_complete_streams_text_and_tool_use(monkeypatch):
         captured["json"] = json
         return FakeStreamResponse(ANTHROPIC_STREAM_LINES)
 
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (fake_stream)(*a, **k))
 
     provider = AnthropicProvider(api_key="key", model="claude-sonnet-5")
     messages = [Message(role="user", content="read a.txt")]
@@ -132,7 +132,7 @@ def test_openai_complete_streams_tool_calls(monkeypatch):
         captured["json"] = json
         return FakeStreamResponse(OPENAI_STREAM_LINES)
 
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (fake_stream)(*a, **k))
 
     provider = OpenAIProvider(api_key="key", model="gpt-4o")
     messages = [Message(role="user", content="read a.txt")]
@@ -162,7 +162,7 @@ def test_openai_complete_streams_text(monkeypatch):
     def fake_stream(method, url, headers=None, json=None, timeout=None):
         return FakeStreamResponse(lines)
 
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (fake_stream)(*a, **k))
 
     provider = OpenAIProvider(api_key="key", model="gpt-4o")
     deltas = []
@@ -200,7 +200,7 @@ class FakeErrorStreamResponse:
 
 
 def test_anthropic_reads_error_body_before_raising(monkeypatch):
-    monkeypatch.setattr(httpx, "stream", lambda *a, **k: FakeErrorStreamResponse(401))
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (lambda *a, **k: FakeErrorStreamResponse(401))(*a, **k))
 
     provider = AnthropicProvider(api_key="bad", model="claude-sonnet-5")
     try:
@@ -211,7 +211,7 @@ def test_anthropic_reads_error_body_before_raising(monkeypatch):
 
 
 def test_openai_reads_error_body_before_raising(monkeypatch):
-    monkeypatch.setattr(httpx, "stream", lambda *a, **k: FakeErrorStreamResponse(401))
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (lambda *a, **k: FakeErrorStreamResponse(401))(*a, **k))
 
     provider = OpenAIProvider(api_key="bad", model="gpt-4o")
     try:
@@ -228,7 +228,7 @@ def test_openai_provider_uses_custom_base_url(monkeypatch):
         captured["url"] = url
         return FakeStreamResponse(["data: [DONE]"])
 
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (fake_stream)(*a, **k))
 
     provider = OpenAIProvider(api_key="unused", model="llama3.2", base_url="http://localhost:11434/v1")
     provider.complete(messages=[Message(role="user", content="hi")], tools=[], system="sys")
@@ -243,7 +243,7 @@ def test_openai_provider_strips_trailing_slash_from_base_url(monkeypatch):
         captured["url"] = url
         return FakeStreamResponse(["data: [DONE]"])
 
-    monkeypatch.setattr(httpx, "stream", fake_stream)
+    monkeypatch.setattr(httpx.Client, "stream", lambda self, *a, **k: (fake_stream)(*a, **k))
 
     provider = OpenAIProvider(api_key="unused", model="llama3.2", base_url="http://localhost:11434/v1/")
     provider.complete(messages=[Message(role="user", content="hi")], tools=[], system="sys")

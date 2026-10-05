@@ -3,6 +3,125 @@
 All notable changes to this project are documented here. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+- `web_search` tool (DuckDuckGo by default; `QUARK_WEB_BACKEND=brave` or `searxng`, with `QUARK_WEB_BRAVE_KEY` for Brave): included from a clean start in `progressive` mode and in the default registry, and returns parsed titles, URLs and snippets.
+- Retries with backoff for overloaded, rate-limited and dropped requests (honours `retry-after`, never after output has started).
+- `--max-tokens` (also `QUARK_MAX_TOKENS`, `max_tokens` in config); Anthropic now allows 32,000 output tokens instead of 4,096.
+- Anthropic prompt caching on every request; failed tool results are flagged with `is_error`.
+- Ollama: the context size the server really loaded is detected and compaction adapts, with a hint about `OLLAMA_CONTEXT_LENGTH`.
+- `read_file` takes a `limit` on lines.
+- Tool limits closer to MinAgent: `read_file` continues very long lines with `column`, refuses files over 10 MiB and detects files changing mid-read; `list_dir` takes a `limit` and marks symlinks; `search_files` takes a `limit`, reports columns, and stops after 15 s, 64 MiB or Esc with partial results.
+- Image paths written without `@` (including absolute paths outside the workspace) are attached as images; `--no-images` / `QUARK_IMAGES=0` for text-only models.
+- TUI: model selector for `/model`, `/exit`, `/` command suggestions, and queued messages keep the mode they were sent in (`Running: Plan` in the header).
+- `quark eval --live` reports provider token usage next to the estimates.
+- TUI input: multiline (Ctrl+J, pasted text), history with ↑/↓, and messages queued while a reply runs.
+- Image input with `@file.png` for models that accept images.
+- Model reasoning shown in gray in the TUI; provider-reported token usage in the header.
+- `/model` lists the provider's models (TUI and `quark chat`) and adopts the catalog's context window and image support.
+- Safer file changes: writes are atomic (temp file + rename, keeping permissions);
+  symlinks, special files and hard-linked files are refused; new
+  `delete_directory` tool (non-empty folders only after reading every file
+  inside). API keys and tokens are masked in search results and tool-output
+  previews.
+- Read before edit: `edit_file`, `delete_file`, and `write_file` over an
+  existing file now require the model to have read that file with
+  `read_file` in its current state; overwriting needs a complete read, and
+  `edit_file`'s `old_text` must lie in the part that was read. Files
+  changed on disk after being read must be read again, and an approved
+  `run_shell` command forgets everything read so far. Creating new files
+  is unaffected.
+- `--shell-mode off|ask|auto` (also `QUARK_SHELL_MODE` and `shell_mode` in
+  the saved config) for `run_shell`. `--allow-shell` is `ask`; `auto` runs
+  commands without approval.
+- `quark tui` asks for approval of each shell command in a dialog instead of
+  the terminal prompt, which couldn't work while the TUI owns the terminal.
+- Build and Plan modes. Plan offers only `read_file`, `list_dir` and
+  `search_files`, refuses any other tool call before it runs, and tells the
+  model to propose changes instead of making them. Switch with Tab or
+  `/plan`/`/build` in the TUI, `/plan`/`/build` in the REPL, or start with
+  `--plan`.
+- Loop guards: at most 16 tool calls per response (more are all rejected,
+  none run); tool calls with invalid JSON arguments get an error instead of
+  crashing the turn, which stops after two corrections; an identical call
+  with an identical result is flagged the second time and stops the turn
+  the third.
+- `--context-window` (also `QUARK_CONTEXT_WINDOW`, `context_window` in the
+  saved config): compaction budget derived from the model's real context
+  limit, leaving room for the reply.
+- Compaction within a turn: older tool results are shortened to their
+  beginning and end once the budget is exceeded. Single tool results over
+  64,000 characters keep their beginning and end.
+- `/compact [focus]` in the TUI steers the summary and reports history and
+  total context tokens before and after; the TUI header shows the estimate.
+- The TUI shows each tool call inside the reply as it runs, with its
+  outcome; Esc stops a streaming reply and keeps the partial answer.
+- `@path` attaches workspace files to a message (up to 8, through
+  `read_file`), in the TUI and the REPL; the TUI suggests paths as you type.
+- `/init [focus]` in the TUI and the REPL: the model investigates the
+  workspace read-only and Quark saves the result as `QUARK.md` (or the
+  existing `AGENTS.md`), refusing to save if nothing was read or the file
+  changed meanwhile.
+- Skills: `--skills-mode off|ask|auto` (default off) discovers
+  `SKILL.md` folders in `~/.quark/skills`, `skills/` and `.agents/skills/`
+  and offers a `load_skill` tool for their instructions and bundled files.
+- MCP: `--mcp-mode off|ask|auto` (default off) starts the servers in
+  `~/.quark/mcp.json` (stdio or Streamable HTTP) and offers their tools,
+  within size limits; executed calls forget read evidence.
+- `quark eval --live`: five reproducible tasks (targeted edit, read
+  continuation, Plan boundaries, recovery after an external edit, `/init`)
+  run against the configured model in temporary workspaces, reported as
+  JSON.
+- Read-only directories: `--read-dir DIR` (repeatable, also
+  `QUARK_READ_DIRS` and `read_dirs` in the saved config) and `/read-dir
+  [add|remove PATH]` in the TUI and REPL let the model read, list and search
+  files outside the workspace without being able to change them.
+- `read_file` accepts an `offset` (1-based line) so long files can be read
+  in parts; truncated reads say which offset continues them.
+
+### Security
+- A project's `./.env` can now only set API keys and a few harmless
+  preferences. Settings that grant capabilities (`QUARK_SHELL_MODE`,
+  `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_READ_DIRS`) or redirect API
+  keys (`QUARK_BASE_URL`) are ignored with a warning; `~/.quark/.env` and the
+  real environment are unaffected.
+
+### Fixed
+- Sessions load even when saved by a different Quark version: unknown fields are ignored, and unset ones are no longer written.
+- The TUI no longer erases text the model wrote before a tool call; it stays above the tool line, in order.
+- An error in the middle of a streamed reply is raised instead of being saved as the assistant's answer.
+- Truncated replies no longer run half-formed tool calls.
+- Compaction keeps images attached to the first kept message, and trimming old tool output no longer rewrites history on every request, which kept invalidating the prompt cache.
+- The `quark chat` REPL survives Ctrl+C and provider errors in a turn.
+- A `run_shell` timeout killed only the shell, leaving the processes it had
+  started running. The whole process group is now killed, and Esc stops a
+  running command the same way.
+- Model requests gave up after 120 seconds without bytes, too short for slow
+  local models. The default is now one hour (`--request-timeout`).
+
+### Changed
+- Sessions are per workspace (`~/.quark/sessions/<folder>-<hash>/`), saved atomically with `600` permissions after every round; a corrupt file is set aside instead of crashing, and session names are validated. Old global sessions are left in place but not listed.
+- `run_shell` and MCP servers no longer inherit provider API keys or `.env` values; MCP servers start in parallel; the `run_shell` default timeout is 120 s.
+- Default Anthropic model is `claude-sonnet-5-5`.
+- The TUI repaints streamed text at most every 80 ms instead of on every token.
+- `edit_file` and `write_file` read the file back after writing and only
+  report success if it holds exactly the requested content. Files are
+  written as UTF-8 regardless of the system locale.
+- Compaction counts the system prompt and tool schemas, keeps recent turns
+  only while they fit ~20,000 tokens (always the last one), and asks for a
+  more structured summary (paths, decisions, preferences, open work,
+  verification).
+- Turns that stop early (limits, repeated calls, cancellation) now end with
+  an assistant message, so the next message keeps a valid history.
+- `QUARK.md`/`AGENTS.md` is reread before every request (capped at 64KB)
+  instead of once at startup.
+- A turn may now take up to 32 rounds of tool calls (was 10), since reading
+  before editing needs more of them.
+- In `ask` mode with no terminal to ask (piped input, CI), shell commands
+  are now rejected instead of silently approved. Use `--shell-mode auto`
+  for scripted runs that need the shell.
+
 ## [0.3.0] - 2026-10-01
 
 ### Added

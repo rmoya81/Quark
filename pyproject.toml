@@ -23,7 +23,7 @@ classifiers = [
 ]
 dependencies = [
     "httpx>=0.27",
-    "textual>=0.80",
+    "textual>=1.0",
 ]
 
 [project.urls]

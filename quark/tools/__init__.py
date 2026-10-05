@@ -3,49 +3,87 @@ from __future__ import annotations
 from pathlib import Path
 
 from .base import Tool, ToolRegistry, ToolSpec
-from .fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
+from .evidence import FileEvidence
+from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
-from .shell import ApprovalCallback, RunShellTool
-from .workspace import WorkspaceError
+from .web import WebSearchTool
+from .approval import ApprovalCallback, approve_all
+from .shell import RunShellTool
+from .skills import LoadSkillTool, build_skill_tool
+from .workspace import ReadRoots, WorkspaceError
 
 
-def _mutating_tools(workspace: Path) -> list[Tool]:
-    return [WriteFileTool(workspace), EditFileTool(workspace), DeleteFileTool(workspace)]
+def _mutating_tools(workspace: Path, evidence: FileEvidence) -> list[Tool]:
+    return [
+        WriteFileTool(workspace, evidence),
+        EditFileTool(workspace, evidence),
+        DeleteFileTool(workspace, evidence),
+        DeleteDirectoryTool(workspace, evidence),
+    ]
 
 
-def _read_only_tools(workspace: Path) -> list[Tool]:
-    return [ReadFileTool(workspace), ListDirTool(workspace), SearchFilesTool(workspace)]
+def _read_only_tools(workspace: Path, evidence: FileEvidence, roots: ReadRoots) -> list[Tool]:
+    return [
+        ReadFileTool(workspace, evidence, roots),
+        ListDirTool(workspace, roots),
+        SearchFilesTool(workspace, roots),
+    ]
 
 
 def default_registry(
     workspace: Path | None = None,
     allow_shell: bool = False,
+    shell_auto: bool = False,
     minimal: bool = False,
     progressive: bool = False,
     shell_confirm: ApprovalCallback | None = None,
+    skills_mode: str = "off",
+    user_dir: Path | None = None,
+    read_dirs: list[Path] | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
+    evidence = FileEvidence()
+    roots = ReadRoots(read_dirs)
+    if shell_auto:
+        shell_confirm = approve_all
 
     if minimal:
         # Read-only subset, no escape hatch: cheapest footprint, no mutation risk at all.
-        tools: list[Tool] = _read_only_tools(workspace)
+        tools: list[Tool] = _read_only_tools(workspace, evidence, roots)
     elif progressive:
         # Start cheap; the model can unlock write/edit/delete itself if it needs them.
-        tools = _read_only_tools(workspace)
-        registry = ToolRegistry(tools)
+        tools = [*_read_only_tools(workspace, evidence, roots), WebSearchTool()]
+        registry = ToolRegistry(tools, evidence, roots)
         registry.register(
-            RequestMoreToolsTool(registry, build_extra_tools=lambda: _mutating_tools(workspace))
+            RequestMoreToolsTool(
+                registry, build_extra_tools=lambda: _mutating_tools(workspace, evidence)
+            )
         )
         if allow_shell:
-            registry.register(RunShellTool(workspace, confirm=shell_confirm))
+            registry.register(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
+        _register_extensions(registry, workspace, skills_mode, user_dir)
         return registry
     else:
-        tools = [*_read_only_tools(workspace), *_mutating_tools(workspace)]
+        tools = [
+            *_read_only_tools(workspace, evidence, roots),
+            *_mutating_tools(workspace, evidence),
+            WebSearchTool(),
+        ]
 
     if allow_shell:
-        tools.append(RunShellTool(workspace, confirm=shell_confirm))
-    return ToolRegistry(tools)
+        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
+    registry = ToolRegistry(tools, evidence, roots)
+    _register_extensions(registry, workspace, skills_mode, user_dir)
+    return registry
+
+
+def _register_extensions(
+    registry: ToolRegistry, workspace: Path, skills_mode: str, user_dir: Path | None
+) -> None:
+    skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
+    if skill_tool is not None:
+        registry.register(skill_tool)
 
 
 __all__ = [
@@ -53,14 +91,18 @@ __all__ = [
     "ToolRegistry",
     "ToolSpec",
     "WorkspaceError",
+    "ReadRoots",
+    "FileEvidence",
     "ApprovalCallback",
     "ReadFileTool",
     "WriteFileTool",
     "EditFileTool",
+    "DeleteDirectoryTool",
     "DeleteFileTool",
     "ListDirTool",
     "SearchFilesTool",
     "RunShellTool",
+    "LoadSkillTool",
     "RequestMoreToolsTool",
     "default_registry",
 ]

@@ -183,3 +183,66 @@ def test_compact_now_result_alternates_safely_with_next_user_message():
     result = compact_now(messages, provider)
 
     assert result[-1].role == "assistant"
+
+
+def test_head_and_tail_keeps_both_ends():
+    from quark.compact import head_and_tail
+
+    text = "A" * 50 + "B" * 50
+    out = head_and_tail(text, 20)
+    assert out.startswith("A" * 10) and out.endswith("B" * 10)
+    assert "80 characters omitted" in out
+    assert head_and_tail("short", 20) == "short"
+
+
+def test_threshold_for_window_reserves_reply_room():
+    from quark.compact import threshold_for_window
+
+    assert threshold_for_window(200_000) == 200_000 - 16_384
+    assert threshold_for_window(8_000) == 6_000
+
+
+def test_maybe_compact_moves_cut_to_fit_recent_token_budget():
+    big = complete_turn("q" * 4000, "a" * 4000)
+    messages = complete_turn("old", "old reply") + big + big + complete_turn("last", "reply")
+    provider = FakeProvider([CompletionResult(content="summary")])
+
+    result = maybe_compact(messages, provider, threshold=0, keep_recent_turns=3, keep_recent_tokens=100)
+
+    assert len(result) == 2
+    assert result[0].content.startswith("[Earlier conversation summary]\nsummary")
+    assert result[0].content.endswith("last")
+
+
+def test_trim_old_tool_outputs_only_under_pressure_and_keeps_recent():
+    from quark.compact import trim_old_tool_outputs
+
+    messages = [
+        Message(role="user", content="go"),
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file")]),
+        Message(role="tool", content="x" * 5000, tool_call_id="1", name="read_file"),
+        Message(role="assistant", tool_calls=[ToolCall(id="2", name="read_file")]),
+        Message(role="tool", content="y" * 5000, tool_call_id="2", name="read_file"),
+    ]
+
+    assert trim_old_tool_outputs(messages, threshold=1_000_000, keep_last=2) == messages
+
+    trimmed = trim_old_tool_outputs(messages, threshold=0, keep_last=2)
+    assert len(trimmed[2].content) < 1100 and trimmed[2].tool_call_id == "1"
+    assert trimmed[4].content == "y" * 5000
+
+
+def test_summary_transcript_shortens_tool_outputs_and_passes_focus():
+    provider = FakeProvider([CompletionResult(content="s")])
+    messages = [
+        Message(role="user", content="go"),
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file")]),
+        Message(role="tool", content="z" * 10_000, tool_call_id="1", name="read_file"),
+        Message(role="assistant", content="done"),
+    ]
+
+    compact_now(messages, provider, focus="the parser")
+
+    sent = provider.calls[0][0].content
+    assert len(sent) < 3_000
+    assert "focus on: the parser" in sent

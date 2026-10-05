@@ -1,19 +1,243 @@
 from __future__ import annotations
 
+import functools
+import threading
+import time
+
 from textual import work
 from textual.app import App, ComposeResult
-from textual.containers import Vertical, VerticalScroll
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.suggester import Suggester
 from textual.widget import Widget
-from textual.widgets import Footer, Header, Input, Markdown, Static
+from textual.events import Key
+from textual.message import Message as TextualMessage
+from textual.widgets import Button, Footer, Header, Markdown, OptionList, Static, TextArea
+from textual.widgets.option_list import Option
 
 from .agent import Agent
-from .compact import compact_now
+from .attachments import complete_mention, index_workspace
+from .commands import apply_model, read_dir_command, resolve_model
+from .compact import compact_now, estimate_tokens
+from .init_project import InitError, generate_guide
+from .tools.approval import approve_all
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
-WELCOME_TEXT = "Ask Quark anything. Ctrl+C to quit. Commands: /model, /compact, /new."
+WELCOME_TEXT = (
+    "Ask Quark anything. @file attaches a file or image (→ accepts the suggestion), Ctrl+J "
+    "adds a line, ↑/↓ browse history, Tab switches Build/Plan, Esc stops a reply and drops "
+    "queued messages, Ctrl+C quits. "
+    "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir, /exit."
+)
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir", "/exit")
+MAX_HISTORY = 200
+STREAM_REFRESH_SECONDS = 0.08
+MAX_PROMPT_LINES = 8
+# Commands that are safe while a reply is running.
+BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/exit")
+MODE_PLACEHOLDERS = {
+    "build": "Build › ask Quark… (Tab: Plan mode)",
+    "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
+}
+
+
+class ApprovalScreen(ModalScreen[bool]):
+    CSS = """
+    ApprovalScreen {
+        align: center middle;
+    }
+    #dialog {
+        width: 80%;
+        height: auto;
+        border: round $warning;
+        background: $surface;
+        padding: 1 2;
+    }
+    #buttons {
+        height: auto;
+        margin: 1 0 0 0;
+    }
+    """
+
+    BINDINGS = [("y", "approve", "Run"), ("n,escape", "reject", "Reject")]
+
+    def __init__(self, question: str, detail: str):
+        super().__init__()
+        self.question = question
+        self.detail = detail
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="dialog"):
+            yield Static(self.question, classes="label")
+            yield Static(self.detail, markup=False)
+            with Horizontal(id="buttons"):
+                yield Button("Allow (y)", id="approve", variant="warning")
+                yield Button("Reject (n)", id="reject")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "approve")
+
+    def action_approve(self) -> None:
+        self.dismiss(True)
+
+    def action_reject(self) -> None:
+        self.dismiss(False)
+
+
+class ModelPicker(ModalScreen["str | None"]):
+    """↑/↓ to choose a model from the provider's catalog, Enter to switch, Esc to close."""
+
+    CSS = """
+    ModelPicker {
+        align: center middle;
+    }
+    #models {
+        width: 80%;
+        max-height: 80%;
+        border: round $primary;
+        background: $surface;
+    }
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, models: list[dict], current: str):
+        super().__init__()
+        self.models = models
+        self.current = current
+
+    def compose(self) -> ComposeResult:
+        options = []
+        for model in self.models:
+            extra = f"  ({model['context_window']:,} tokens)" if model.get("context_window") else ""
+            mark = "  ← current" if model["id"] == self.current else ""
+            options.append(Option(f"{model['id']}{extra}{mark}", id=model["id"]))
+        yield OptionList(*options, id="models")
+
+    def on_mount(self) -> None:
+        picker = self.query_one(OptionList)
+        ids = [m["id"] for m in self.models]
+        if self.current in ids:
+            picker.highlighted = ids.index(self.current)
+        picker.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class PromptArea(TextArea):
+    """Chat input: Enter sends, Ctrl+J adds a line (pasted text keeps its lines), ↑/↓ on the
+    first/last line browse the history, → at the end accepts an @file suggestion."""
+
+    class Submitted(TextualMessage):
+        def __init__(self, value: str):
+            super().__init__()
+            self.value = value
+
+    def __init__(self, suggester: "MentionSuggester | None" = None, **kwargs):
+        super().__init__(show_line_numbers=False, soft_wrap=True, tab_behavior="focus", **kwargs)
+        self.suggester = suggester
+        self.mention: str | None = None
+        self.sent: list[str] = []
+        self._history_pos: int | None = None
+        self._draft = ""
+
+    @property
+    def value(self) -> str:
+        return self.text
+
+    @value.setter
+    def value(self, text: str) -> None:
+        self.load_text(text)
+        self.move_cursor(self.document.end)
+
+    def remember(self, text: str) -> None:
+        if text and (not self.sent or self.sent[-1] != text):
+            self.sent.append(text)
+            del self.sent[:-MAX_HISTORY]
+        self._history_pos = None
+
+    def _show_history(self, position: int | None) -> None:
+        self._history_pos = position
+        self.value = self._draft if position is None else self.sent[position]
+
+    async def _on_key(self, event: Key) -> None:
+        row, col = self.cursor_location
+        last_row = self.document.line_count - 1
+        if event.key == "enter":
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.Submitted(self.text))
+            return
+        if event.key in ("ctrl+j", "shift+enter"):
+            event.stop()
+            event.prevent_default()
+            self.insert("\n")
+            return
+        if event.key == "up" and row == 0 and self.sent and not self.selected_text:
+            event.stop()
+            event.prevent_default()
+            if self._history_pos is None:
+                self._draft = self.text
+                self._show_history(len(self.sent) - 1)
+            elif self._history_pos > 0:
+                self._show_history(self._history_pos - 1)
+            return
+        if event.key == "down" and row == last_row and self._history_pos is not None:
+            event.stop()
+            event.prevent_default()
+            self._show_history(self._history_pos + 1 if self._history_pos + 1 < len(self.sent) else None)
+            return
+        if event.key == "right" and self.mention and (row, col) == self.document.end:
+            event.stop()
+            event.prevent_default()
+            head = self.text.rsplit("\n", 1)[0] + "\n" if "\n" in self.text else ""
+            self.value = head + self.mention
+            return
+        await super()._on_key(event)
+
+
+class MentionSuggester(Suggester):
+    """Completes a trailing @fragment to a workspace file path. The index is built on
+    first use and stays local."""
+
+    def __init__(self, workspace):
+        super().__init__(use_cache=False, case_sensitive=True)
+        self.workspace = workspace
+        self._paths: list[str] | None = None
+
+    async def get_suggestion(self, value: str) -> str | None:
+        if value.startswith("/") and " " not in value and len(value) > 1:
+            return next((c for c in SLASH_COMMANDS if c.startswith(value.lower()) and c != value), None)
+        head, _, token = value.rpartition(" ")
+        if not token.startswith("@") or len(token) < 2:
+            return None
+        if self._paths is None:
+            self._paths = index_workspace(self.workspace)
+        match = complete_mention(token[1:], self._paths)
+        if match is None:
+            return None
+        return f"{head} @{match}" if head else f"@{match}"
+
+
+def describe_call(name: str, arguments: dict) -> str:
+    args = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
+    if len(args) > 80:
+        args = args[:77] + "..."
+    return f"{name}({args})"
+
+
+def describe_result(output: str) -> str:
+    first = output.strip().splitlines()[0] if output.strip() else ""
+    if output.startswith("Error"):
+        return f"✗ {first[:120]}"
+    return f"✓ {len(output):,} chars"
 
 
 class QuarkTUI(App):
@@ -55,92 +279,266 @@ class QuarkTUI(App):
         color: $text-muted;
         text-style: bold;
     }
+    .tool {
+        color: $text-muted;
+    }
+    .reasoning {
+        color: $text-disabled;
+        text-style: italic;
+    }
     #prompt {
+        height: auto;
+        min-height: 3;
+        max-height: 12;
+    }
+    #hint {
+        height: auto;
+        color: $text-muted;
+        padding: 0 1;
+    }
+    #bottom {
         dock: bottom;
+        height: auto;
     }
     """
 
-    BINDINGS = [("ctrl+c", "quit", "Quit")]
+    BINDINGS = [
+        ("ctrl+c", "quit", "Quit"),
+        ("escape", "cancel", "Stop"),
+        Binding("tab", "toggle_mode", "Build/Plan", priority=True),
+    ]
 
     def __init__(self, agent: Agent, provider_label: str):
         super().__init__()
         self.agent = agent
         self.provider_label = provider_label
+        self._cancel: threading.Event | None = None
+        self._busy = False
+        self._queue: list[tuple[str, str]] = []  # (text, mode it was sent in)
+        self._models: list[dict] = []
+        self._running_mode: str | None = None
+        # The default stdin prompts can't work while Textual owns the terminal.
+        for tool in agent.tools.all():
+            question = getattr(tool, "approval_question", None)
+            if question and tool.confirm is not approve_all:
+                tool.confirm = functools.partial(self._confirm, question)
+
+    def _confirm(self, question: str, detail: str) -> bool:
+        """Called from the agent's worker thread; blocks it until the user answers."""
+        answered = threading.Event()
+        result: list[bool] = []
+
+        def on_answer(approved: bool | None) -> None:
+            result.append(bool(approved))
+            answered.set()
+
+        self.call_from_thread(self.push_screen, ApprovalScreen(question, detail), on_answer)
+        answered.wait()
+        return result[0]
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon=HEADER_ICON)
         yield VerticalScroll(id="log")
-        yield Input(placeholder="Ask Quark… (Ctrl+C to quit)", id="prompt")
+        read_file = self.agent.tools.get("read_file")
+        suggester = MentionSuggester(read_file.workspace) if read_file is not None else None
+        with Vertical(id="bottom"):
+            yield Static("", id="hint", markup=False)
+            yield PromptArea(suggester=suggester, placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
         yield Footer()
 
     def on_mount(self) -> None:
         self.title = "Quark"
-        self.sub_title = self.provider_label
+        self._refresh_mode()
         self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
-        self.query_one("#prompt", Input).focus()
+        self._mount_history()
+        self.query_one("#prompt", PromptArea).focus()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    def _mount_history(self) -> None:
+        """Render messages already stored in the session (e.g. written from
+        Telegram) as read-only bubbles, so the TUI opens showing recent history."""
+        for m in list(self.agent.session.messages)[-15:]:
+            if m.role in ("user", "assistant") and m.content.strip():
+                self._add_message(m.role, m.content)
+
+    async def on_text_area_changed(self, event: TextArea.Changed) -> None:
+        prompt = self.query_one("#prompt", PromptArea)
+        if event.text_area is not prompt:
+            return
+        prompt.styles.height = min(prompt.document.line_count, MAX_PROMPT_LINES) + 2
+        last_line = prompt.text.rsplit("\n", 1)[-1]
+        prompt.mention = None
+        prompt.suggestion = ""
+        if prompt.suggester is not None:
+            prompt.mention = await prompt.suggester.get_suggestion(last_line)
+            if prompt.mention and prompt.mention.startswith(last_line):
+                prompt.suggestion = prompt.mention[len(last_line) :]
+        self._refresh_hint()
+
+    def _refresh_hint(self) -> None:
+        prompt = self.query_one("#prompt", PromptArea)
+        parts = []
+        if prompt.mention:
+            parts.append(f"→ {prompt.mention.rsplit(' ', 1)[-1]}")
+        if self._queue:
+            parts.append(f"{len(self._queue)} message(s) queued (Esc drops them)")
+        self.query_one("#hint", Static).update("   ".join(parts))
+
+    def on_prompt_area_submitted(self, event: PromptArea.Submitted) -> None:
         text = event.value.strip()
         if not text:
             return
-        prompt = self.query_one("#prompt", Input)
+        prompt = self.query_one("#prompt", PromptArea)
+        prompt.remember(text)
         prompt.value = ""
 
         if text.startswith("/"):
+            if self._busy and text.split()[0].lower() not in BUSY_COMMANDS:
+                self._add_message("system", "Wait for the current reply to finish (or press Esc) to use that command.")
+                return
             self._handle_command(text)
             return
 
-        prompt.disabled = True
-        self._add_message("user", text)
-        self._run_step(text)
+        if self._busy:
+            self._queue.append((text, self.agent.mode))
+            self._refresh_hint()
+            return
+        self._start_message(text, self.agent.mode)
+
+    def _start_message(self, text: str, mode: str) -> None:
+        self._busy = True
+        self._running_mode = mode
+        bubble, _ = self._add_message("user", text)
+        if mode != self.agent.mode:
+            bubble.query_one(".label", Static).update(f"You · {mode.capitalize()}")
+        self._refresh_mode()
+        self._run_step(text, mode)
+
+    def action_cancel(self) -> None:
+        self._queue.clear()
+        self._refresh_hint()
+        if self._cancel is not None:
+            self._cancel.set()
+
+    def action_toggle_mode(self) -> None:
+        if isinstance(self.screen, ModalScreen):
+            self.screen.focus_next()
+            return
+        # The running step keeps its mode; the switch applies to the next message.
+        self.agent.toggle_mode()
+        self._refresh_mode()
+
+    def _refresh_mode(self) -> None:
+        running = ""
+        if self._running_mode and self._running_mode != self.agent.mode:
+            running = f" (Running: {self._running_mode.capitalize()})"
+        self.sub_title = (
+            f"{self.agent.mode.capitalize()}{running} · {self.provider_label} · "
+            f"{'~' if self.agent.context_is_estimated() else ''}{self.agent.context_tokens():,} tokens"
+        )
+        self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
 
     def _handle_command(self, text: str) -> None:
         command, _, argument = text.partition(" ")
         command = command.lower()
         argument = argument.strip()
 
-        if command == "/model":
+        if command == "/exit":
+            self.exit()
+        elif command == "/model":
             self._cmd_model(argument)
         elif command == "/compact":
-            self._cmd_compact()
+            self._cmd_compact(argument)
         elif command == "/new":
             self._cmd_new()
+        elif command == "/read-dir":
+            self._add_message("system", read_dir_command(self.agent.tools.read_roots, argument))
+            self._refresh_mode()
+        elif command == "/init":
+            if self.agent.mode == "plan":
+                self._add_message("system", "`/init` writes a file, so it's not available in Plan mode.")
+            else:
+                self._busy = True
+                self._cmd_init(argument)
+        elif command in ("/plan", "/build"):
+            self.agent.mode = command[1:]
+            self._refresh_mode()
+            self._add_message("system", f"{self.agent.mode.capitalize()} mode.")
         else:
             self._add_message(
                 "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
             )
 
     def _cmd_model(self, argument: str) -> None:
-        if not argument:
-            self._add_message("system", f"Current model: `{self.agent.provider.model}`")
+        if not argument or argument == "list":
+            self._list_models()
             return
-        old_model = self.agent.provider.model
-        self.agent.provider.model = argument
+        try:
+            model = resolve_model(self._models, argument)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
+        try:
+            message = apply_model(self.agent, self._models, model)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
         provider_prefix = self.provider_label.split("/", 1)[0]
-        self.provider_label = f"{provider_prefix}/{argument}"
-        self.sub_title = self.provider_label
-        self._add_message("system", f"Model changed: `{old_model}` → `{argument}`")
+        self.provider_label = f"{provider_prefix}/{model}"
+        self._refresh_mode()
+        self._add_message("system", message)
+
+    @work(thread=True)
+    def _list_models(self) -> None:
+        current = self.agent.provider.model
+        try:
+            models = self.agent.provider.list_models()
+        except Exception as exc:  # noqa: BLE001 - offline or no /models endpoint
+            self.call_from_thread(
+                self._add_message,
+                "system",
+                f"Current model: `{current}`. Couldn't list models ({exc}); use `/model <name>`.",
+            )
+            return
+        self._models = models
+        if not models:
+            self.call_from_thread(self._add_message, "system", f"Current model: `{current}`. The catalog is empty.")
+            return
+
+        def on_pick(model: str | None) -> None:
+            if model and model != current:
+                self._cmd_model(model)
+
+        self.call_from_thread(self.push_screen, ModelPicker(models, current), on_pick)
 
     def _cmd_new(self) -> None:
         self.agent.session.clear()
+        self.agent.invalidate_usage()
+        self.agent.tools.evidence.clear()
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
         log.mount(Static(WELCOME_TEXT, classes="welcome"))
+        self._refresh_mode()
         self._add_message("system", "Started a new session. Previous history cleared.")
 
     @work(thread=True)
-    def _cmd_compact(self) -> None:
+    def _cmd_compact(self, focus: str = "") -> None:
         _, content = self.call_from_thread(self._add_message, "system", "_Compacting conversation…_")
         messages = self.agent.session.messages
         if not messages:
             self.call_from_thread(content.update, "Nothing to compact — the conversation is empty.")
             return
         try:
-            before = len(messages)
-            self.agent.session.messages = compact_now(messages, self.agent.provider)
+            before, before_total = estimate_tokens(messages), self.agent.context_tokens()
+            self.agent.session.messages = compact_now(messages, self.agent.provider, focus)
             self.agent.session.save()
-            after = len(self.agent.session.messages)
-            self.call_from_thread(content.update, f"Compacted conversation: {before} messages → {after}.")
+            self.agent.invalidate_usage()
+            after, after_total = estimate_tokens(self.agent.session.messages), self.agent.context_tokens()
+            self.call_from_thread(
+                content.update,
+                f"Compacted conversation: history ~{before:,} → ~{after:,} tokens, "
+                f"total context ~{before_total:,} → ~{after_total:,}.",
+            )
+            self.call_from_thread(self._refresh_mode)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(content.update, f"Error compacting: {exc}")
 
@@ -163,30 +561,120 @@ class QuarkTUI(App):
         log.scroll_end(animate=False)
         return bubble, content
 
-    @work(thread=True)
-    def _run_step(self, text: str) -> None:
-        bubble, reply = self.call_from_thread(self._add_message, "assistant", THINKING_TEXT)
-        buffer: list[str] = []
-        started = False
+    def _tool_reporter(self, bubble: Widget, before: Widget):
+        """Shows each tool call as a line in `bubble`, updated with its outcome."""
+        lines: list[Static] = []
 
-        def on_delta(chunk: str) -> None:
-            nonlocal started
-            if not started:
-                buffer.clear()
-                started = True
-            buffer.append(chunk)
-            self.call_from_thread(reply.update, "".join(buffer))
+        def on_tool(name: str, arguments: dict, output: str | None) -> None:
+            label = describe_call(name, arguments)
+            if output is None:
+                line = Static(f"▸ {label}", classes="tool", markup=False)
+                lines.append(line)
+                self.call_from_thread(bubble.mount, line, before=before)
+            else:
+                self.call_from_thread(lines[-1].update, f"{label}  {describe_result(output)}")
             self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
 
+        return on_tool
+
+    @work(thread=True)
+    def _run_step(self, text: str, mode: str) -> None:
+        bubble, reply = self.call_from_thread(self._add_message, "assistant", THINKING_TEXT)
+        buffer: list[str] = []
+        report_tool = self._tool_reporter(bubble, reply)
+
+        log = self.query_one("#log", VerticalScroll)
+        last_paint = [0.0]
+
+        def due() -> bool:
+            # Re-rendering the whole Markdown on every chunk is O(n^2) and stalls the stream.
+            now = time.monotonic()
+            if now - last_paint[0] < STREAM_REFRESH_SECONDS:
+                return False
+            last_paint[0] = now
+            return True
+
+        def paint(widget: Widget, text: str) -> None:
+            widget.update(text)
+            log.scroll_end(animate=False)
+
+        def on_delta(chunk: str) -> None:
+            buffer.append(chunk)
+            if due():
+                self.call_from_thread(paint, reply, "".join(buffer))
+
+        reasoning: list[str] = []
+        thought: list[Static] = []
+
+        def on_reasoning(chunk: str) -> None:
+            reasoning.append(chunk)
+            if not thought:
+                widget = Static("", classes="reasoning", markup=False)
+                thought.append(widget)
+                self.call_from_thread(bubble.mount, widget, before=reply)
+            if due():
+                self.call_from_thread(paint, thought[0], "".join(reasoning))
+
+        def on_tool(name: str, arguments: dict, output: str | None) -> None:
+            # Text streamed before a tool call stays in place, above the tool line, in order.
+            if buffer:
+                kept = Markdown("".join(buffer), classes="content")
+                self.call_from_thread(bubble.mount, kept, before=reply)
+            buffer.clear()
+            if thought and reasoning:
+                self.call_from_thread(thought[0].update, "".join(reasoning))
+            reasoning.clear()
+            thought.clear()
+            self.call_from_thread(reply.update, THINKING_TEXT)
+            report_tool(name, arguments, output)
+
+        self._cancel = threading.Event()
         try:
-            self.agent.step(text, on_delta=on_delta)
+            answer = self.agent.step(
+                text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
+            )
+            self.call_from_thread(reply.update, answer)
+            for notice in self.agent.pop_notices():
+                self.call_from_thread(self._add_message, "system", notice)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
             self.call_from_thread(reply.update, f"Error: {exc}")
             self.call_from_thread(bubble.add_class, "error")
         finally:
+            if thought and reasoning:
+                self.call_from_thread(thought[0].update, "".join(reasoning))
+            self._cancel = None
+            self.call_from_thread(self._unlock_prompt)
+
+    @work(thread=True)
+    def _cmd_init(self, focus: str) -> None:
+        bubble, content = self.call_from_thread(
+            self._add_message, "system", "_Investigating the project to write its guide…_"
+        )
+        self._cancel = threading.Event()
+        try:
+            path = generate_guide(
+                self.agent, focus, on_tool=self._tool_reporter(bubble, content), cancel=self._cancel
+            )
+            self.call_from_thread(
+                content.update, f"Saved `{path.name}`. It's included in the context from the next message."
+            )
+        except InitError as exc:
+            self.call_from_thread(content.update, str(exc))
+        except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
+            self.call_from_thread(content.update, f"Error: {exc}")
+            self.call_from_thread(bubble.add_class, "error")
+        finally:
+            self._cancel = None
             self.call_from_thread(self._unlock_prompt)
 
     def _unlock_prompt(self) -> None:
-        prompt = self.query_one("#prompt", Input)
-        prompt.disabled = False
-        prompt.focus()
+        self._refresh_mode()
+        self._busy = False
+        self._running_mode = None
+        if self._queue:
+            text, mode = self._queue.pop(0)
+            self._refresh_hint()
+            self._start_message(text, mode)
+            return
+        self._refresh_hint()
+        self.query_one("#prompt", PromptArea).focus()

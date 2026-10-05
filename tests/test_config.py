@@ -1,3 +1,5 @@
+import pytest
+
 from quark import config
 
 
@@ -169,7 +171,7 @@ def test_resolve_model_only_uses_saved_model_for_matching_provider():
 
     assert config.resolve_model("ollama") == "qwen2.5"
     # saved model is for ollama; a different provider must not inherit it
-    assert config.resolve_model("anthropic") == "claude-sonnet-5"
+    assert config.resolve_model("anthropic") == "claude-sonnet-5-5"
 
 
 def test_resolve_workspace_saved_config(monkeypatch):
@@ -212,3 +214,48 @@ def test_resolve_compact_threshold_saved_config():
     config.save_config({"compact_threshold": 777})
     assert config.resolve_compact_threshold() == 777
     assert config.resolve_compact_threshold(override=0) == 0
+
+
+def test_resolve_shell_mode_defaults_off(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_MODE", raising=False)
+    monkeypatch.delenv("QUARK_ALLOW_SHELL", raising=False)
+    assert config.resolve_shell_mode() == "off"
+
+
+def test_resolve_shell_mode_allow_shell_means_ask(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_MODE", raising=False)
+    assert config.resolve_shell_mode(allow_shell=True) == "ask"
+    config.save_config({"allow_shell": True})
+    assert config.resolve_shell_mode() == "ask"
+
+
+def test_resolve_shell_mode_precedence(monkeypatch):
+    config.save_config({"shell_mode": "ask"})
+    assert config.resolve_shell_mode() == "ask"
+    monkeypatch.setenv("QUARK_SHELL_MODE", "auto")
+    assert config.resolve_shell_mode() == "auto"
+    assert config.resolve_shell_mode(override="off") == "off"
+
+
+def test_resolve_shell_mode_rejects_unknown(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "yolo")
+    with pytest.raises(ValueError):
+        config.resolve_shell_mode()
+
+
+def test_context_window_sets_compact_threshold(monkeypatch):
+    monkeypatch.delenv("QUARK_COMPACT_THRESHOLD", raising=False)
+    monkeypatch.delenv("QUARK_CONTEXT_WINDOW", raising=False)
+    assert config.resolve_context_window() is None
+    assert config.resolve_compact_threshold() == 20_000
+
+    monkeypatch.setenv("QUARK_CONTEXT_WINDOW", "128000")
+    window = config.resolve_context_window()
+    assert window == 128_000
+    assert config.resolve_compact_threshold(context_window=window) == 128_000 - 16_384
+    assert config.resolve_compact_threshold(5_000, context_window=window) == 5_000
+
+
+def test_context_window_must_be_positive(monkeypatch):
+    with pytest.raises(ValueError):
+        config.resolve_context_window(0)

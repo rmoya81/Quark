@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
+from typing import Callable
 
 DEFAULT_MODELS = {
-    "anthropic": "claude-sonnet-5",
+    "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o",
     "ollama": "llama3.2",
 }
@@ -30,6 +32,7 @@ TRUTHY = {"1", "true", "yes", "on"}
 CONFIG_DIR = Path.home() / ".quark"
 SAVED_CONFIG_PATH = CONFIG_DIR / "config.json"
 GLOBAL_ENV_PATH = CONFIG_DIR / ".env"
+MCP_CONFIG_PATH = CONFIG_DIR / "mcp.json"
 
 
 def load_saved_config() -> dict:
@@ -46,17 +49,70 @@ def save_config(data: dict) -> None:
     SAVED_CONFIG_PATH.write_text(json.dumps(data, indent=2) + "\n")
 
 
-def load_dotenv(path: Path = Path(".env")) -> None:
+# A project's .env can come with a repository you don't control, so it may only supply
+# API keys and harmless preferences. Anything that grants capabilities (the shell, MCP,
+# skills, extra readable folders) or redirects where keys are sent (QUARK_BASE_URL)
+# must come from the real environment or from ~/.quark.
+PROJECT_ENV_ALLOWED = frozenset(
+    {
+        "QUARK_PROVIDER",
+        "QUARK_COMPACT_THRESHOLD",
+        "QUARK_CONTEXT_WINDOW",
+        "QUARK_MINIMAL_TOOLS",
+        "QUARK_PROGRESSIVE_TOOLS",
+    }
+)
+
+
+# Names Quark set from a .env file; subprocesses (run_shell, MCP servers) don't inherit them.
+LOADED_ENV_NAMES: set[str] = set()
+
+
+def subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment for commands the model runs: without provider API keys or anything
+    Quark loaded from a .env file, so `env` or `printenv` can't hand them to the model."""
+    hidden = LOADED_ENV_NAMES | set(API_KEY_ENV_VARS.values())
+    env = {key: value for key, value in os.environ.items() if key not in hidden}
+    env.update(extra or {})
+    return env
+
+
+def _project_env_allows(key: str) -> bool:
+    return key.endswith("_API_KEY") or key in PROJECT_ENV_ALLOWED
+
+
+def load_dotenv(path: Path = Path(".env"), allowed: Callable[[str], bool] | None = None) -> list[str]:
+    """Sets variables from `path` that aren't already set. With `allowed`, other keys are
+    skipped and returned so the caller can say so."""
+    skipped: list[str] = []
     if not path.is_file():
-        return
-    for line in path.read_text().splitlines():
+        return skipped
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
         key = key.strip()
         value = value.strip().strip('"').strip("'")
-        os.environ.setdefault(key, value)
+        if allowed is not None and not allowed(key):
+            skipped.append(key)
+            continue
+        if key not in os.environ:
+            os.environ[key] = value
+            LOADED_ENV_NAMES.add(key)
+    return skipped
+
+
+def load_environment() -> None:
+    """The project's .env (restricted, see PROJECT_ENV_ALLOWED) first, then ~/.quark/.env."""
+    skipped = load_dotenv(Path(".env"), allowed=_project_env_allows)
+    if skipped:
+        print(
+            f"Ignored {', '.join(skipped)} from ./.env: a project's .env may only set API keys "
+            f"and basic preferences. Put them in ~/.quark/.env or the environment instead.",
+            file=sys.stderr,
+        )
+    load_dotenv(GLOBAL_ENV_PATH)
 
 
 def resolve_provider(override: str | None = None) -> str:
@@ -118,6 +174,28 @@ def resolve_allow_shell(override: bool | None = None) -> bool:
     return _resolve_bool_flag("QUARK_ALLOW_SHELL", "allow_shell", override)
 
 
+SHELL_MODES = ("off", "ask", "auto")
+
+
+def resolve_shell_mode(override: str | None = None, allow_shell: bool | None = None) -> str:
+    """`off` hides run_shell, `ask` approves each command, `auto` runs without asking.
+    --allow-shell / QUARK_ALLOW_SHELL / a saved allow_shell mean `ask`."""
+    if override:
+        mode = override
+    elif allow_shell:
+        mode = "ask"
+    elif os.environ.get("QUARK_SHELL_MODE", "").strip():
+        mode = os.environ["QUARK_SHELL_MODE"].strip().lower()
+    elif os.environ.get("QUARK_ALLOW_SHELL", "").strip().lower() in TRUTHY:
+        mode = "ask"
+    else:
+        saved = load_saved_config()
+        mode = saved.get("shell_mode") or ("ask" if saved.get("allow_shell") else "off")
+    if mode not in SHELL_MODES:
+        raise ValueError(f"Invalid shell mode '{mode}'; use one of: {', '.join(SHELL_MODES)}")
+    return mode
+
+
 def resolve_minimal_tools(override: bool | None = None) -> bool:
     if override is not None:
         return override
@@ -134,8 +212,85 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     return load_saved_config().get("tool_mode") == "progressive"
 
 
-def resolve_compact_threshold(override: int | None = None) -> int:
-    from .compact import DEFAULT_COMPACT_THRESHOLD
+def resolve_max_tokens(override: int | None = None) -> int | None:
+    """Cap on each reply's output tokens (--max-tokens, QUARK_MAX_TOKENS, or max_tokens in the config)."""
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_MAX_TOKENS", "").strip():
+        value = int(os.environ["QUARK_MAX_TOKENS"])
+    else:
+        saved = load_saved_config().get("max_tokens")
+        if saved is None:
+            return None
+        value = int(saved)
+    if value <= 0:
+        raise ValueError("--max-tokens must be a positive number of tokens")
+    return value
+
+
+def resolve_images(override: bool | None = None) -> bool:
+    """Whether the model accepts images (--no-images, QUARK_IMAGES=0, or images: false in the config)."""
+    if override is not None:
+        return override
+    raw = os.environ.get("QUARK_IMAGES", "").strip().lower()
+    if raw:
+        return raw not in {"0", "false", "no", "off"}
+    return bool(load_saved_config().get("images", True))
+
+
+def resolve_context_window(override: int | None = None) -> int | None:
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_CONTEXT_WINDOW", "").strip():
+        value = int(os.environ["QUARK_CONTEXT_WINDOW"])
+    else:
+        saved = load_saved_config().get("context_window")
+        if saved is None:
+            return None
+        value = int(saved)
+    if value <= 0:
+        raise ValueError("The context window must be a positive number of tokens")
+    return value
+
+
+def resolve_extension_mode(env_var: str, config_key: str, override: str | None = None) -> str:
+    """off/ask/auto for skills and MCP; off unless chosen."""
+    mode = override or os.environ.get(env_var, "").strip().lower() or load_saved_config().get(config_key) or "off"
+    if mode not in SHELL_MODES:
+        raise ValueError(f"Invalid {config_key} '{mode}'; use one of: {', '.join(SHELL_MODES)}")
+    return mode
+
+
+def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
+    """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
+    separated), else read_dirs in the saved config."""
+    if override:
+        return override
+    env_value = os.environ.get("QUARK_READ_DIRS", "").strip()
+    if env_value:
+        return [p for p in env_value.split(os.pathsep) if p.strip()]
+    return list(load_saved_config().get("read_dirs") or [])
+
+
+DEFAULT_REQUEST_TIMEOUT = 3600
+
+
+def resolve_request_timeout(override: float | None = None) -> float:
+    """Seconds to wait for the model's next bytes: generous, since a local model may
+    take minutes to read a long prompt before its first token."""
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_REQUEST_TIMEOUT", "").strip():
+        value = float(os.environ["QUARK_REQUEST_TIMEOUT"])
+    else:
+        value = float(load_saved_config().get("request_timeout") or DEFAULT_REQUEST_TIMEOUT)
+    if value <= 0:
+        raise ValueError("The request timeout must be a positive number of seconds")
+    return value
+
+
+def resolve_compact_threshold(override: int | None = None, context_window: int | None = None) -> int:
+    from .compact import DEFAULT_COMPACT_THRESHOLD, threshold_for_window
 
     if override is not None:
         return override
@@ -145,12 +300,20 @@ def resolve_compact_threshold(override: int | None = None) -> int:
     saved = load_saved_config().get("compact_threshold")
     if saved is not None:
         return int(saved)
+    if context_window is not None:
+        return threshold_for_window(context_window)
     return DEFAULT_COMPACT_THRESHOLD
+
+
+MAX_PROJECT_CONTEXT_CHARS = 64 * 1024
 
 
 def load_project_context(workspace: Path) -> str | None:
     for filename in CONTEXT_FILENAMES:
         candidate = workspace / filename
         if candidate.is_file():
-            return candidate.read_text().strip()
+            text = candidate.read_text(encoding="utf-8", errors="replace").strip()
+            if len(text) > MAX_PROJECT_CONTEXT_CHARS:
+                text = text[:MAX_PROJECT_CONTEXT_CHARS] + f"\n[{filename} truncated]"
+            return text
     return None

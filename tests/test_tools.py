@@ -1,13 +1,14 @@
 import pytest
 
 from quark.tools import default_registry
+from quark.tools.evidence import FileEvidence
 from quark.tools.fs import DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from quark.tools.shell import RunShellTool
 from quark.tools.workspace import WorkspaceError, resolve_within
 
 
 def test_shell_tool_runs_command(tmp_path):
-    output = RunShellTool(tmp_path).run(command="echo hello")
+    output = RunShellTool(tmp_path, confirm=lambda command: True).run(command="echo hello")
     assert "hello" in output
     assert "[exit code 0]" in output
 
@@ -15,19 +16,29 @@ def test_shell_tool_runs_command(tmp_path):
 def test_shell_tool_runs_in_workspace_cwd(tmp_path):
     (tmp_path / "marker.txt").write_text("here")
 
-    output = RunShellTool(tmp_path).run(command="ls")
+    output = RunShellTool(tmp_path, confirm=lambda command: True).run(command="ls")
 
     assert "marker.txt" in output
 
 
-def test_shell_tool_auto_approves_when_not_a_tty(tmp_path, monkeypatch):
-    # The default confirm callback only prompts on a real tty; under pytest
-    # stdin isn't one, so commands should run without blocking on input().
+def test_shell_tool_rejects_when_not_a_tty(tmp_path, monkeypatch):
+    # Nobody can answer the approval prompt without a tty, so ask mode must refuse.
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
 
-    output = RunShellTool(tmp_path).run(command="echo hello")
+    output = RunShellTool(tmp_path).run(command="touch made.txt")
+
+    assert output.startswith("Error: command rejected")
+    assert not (tmp_path / "made.txt").exists()
+
+
+def test_shell_auto_mode_runs_without_asking(tmp_path, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    registry = default_registry(workspace=tmp_path, allow_shell=True, shell_auto=True)
+
+    output = registry.execute("run_shell", {"command": "echo hello"})
 
     assert "hello" in output
+    assert "approval" not in registry.get("run_shell").description
 
 
 def test_shell_tool_runs_when_confirm_approves(tmp_path):
@@ -100,8 +111,10 @@ def test_read_file_truncates_long_content(tmp_path, monkeypatch):
 def test_edit_file_replaces_unique_text(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\ny = 2\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 42")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="x = 1", new_text="x = 42")
 
     assert "Edited" in result
     assert target.read_text() == "x = 42\ny = 2\n"
@@ -110,18 +123,22 @@ def test_edit_file_replaces_unique_text(tmp_path):
 def test_edit_file_requires_unique_match(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\nx = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="x = 1", new_text="x = 2")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="x = 1", new_text="x = 2")
 
-    assert "Error" in result
+    assert "must be unique" in result
     assert target.read_text() == "x = 1\nx = 1\n"
 
 
 def test_edit_file_missing_old_text(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
 
-    result = EditFileTool(tmp_path).run(path="code.py", old_text="nope", new_text="x = 2")
+    result = EditFileTool(tmp_path, evidence).run(path="code.py", old_text="nope", new_text="x = 2")
 
     assert "not found" in result
 
@@ -129,8 +146,10 @@ def test_edit_file_missing_old_text(tmp_path):
 def test_delete_file(tmp_path):
     target = tmp_path / "gone.txt"
     target.write_text("bye")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="gone.txt")
 
-    result = DeleteFileTool(tmp_path).run(path="gone.txt")
+    result = DeleteFileTool(tmp_path, evidence).run(path="gone.txt")
 
     assert "Deleted" in result
     assert not target.exists()
@@ -224,7 +243,7 @@ def test_minimal_registry_can_still_include_shell(tmp_path):
 
 def test_progressive_registry_starts_minimal_with_unlock_tool(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "request_more_tools"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "web_search", "request_more_tools"}
 
 
 def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
@@ -237,9 +256,12 @@ def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
         "read_file",
         "list_dir",
         "search_files",
+        "web_search",
+        "web_search",
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
     }
 
 
@@ -253,9 +275,12 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
         "read_file",
         "list_dir",
         "search_files",
+        "web_search",
+        "web_search",
         "write_file",
         "edit_file",
         "delete_file",
+        "delete_directory",
         "run_shell",
     }
 

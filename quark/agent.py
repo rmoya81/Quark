@@ -1,17 +1,58 @@
 from __future__ import annotations
 
-from .compact import DEFAULT_COMPACT_THRESHOLD, maybe_compact
+import json
+import threading
+from typing import Callable
+
+from .compact import (
+    CHARS_PER_TOKEN,
+    DEFAULT_COMPACT_THRESHOLD,
+    MAX_TOOL_OUTPUT_CHARS,
+    estimate_tokens,
+    head_and_tail,
+    keep_recent_tokens_for,
+    threshold_for_window,
+    maybe_compact,
+    trim_old_tool_outputs,
+)
+from .attachments import expand_with_images
 from .message import Message
+from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
 from .tools.base import ToolRegistry
+from .tools.cancel import current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are Quark, a lightweight AI agent. Use the available tools when they "
     "help you complete the user's request, then reply concisely."
 )
 
-MAX_TOOL_ITERATIONS = 10
+PLAN_PROMPT = (
+    "Plan mode: you can only read, list and search files. Investigate what's relevant, "
+    "then answer or propose changes: steps, affected files, interfaces and expected "
+    "behavior. Don't write complete implementations or full patches; nothing is changed "
+    "until the user switches to Build mode."
+)
+
+READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files"})
+MODES = ("build", "plan")
+
+MAX_TOOL_ITERATIONS = 32
+MAX_TOOL_CALLS_PER_RESPONSE = 16
+MAX_INVALID_ROUNDS = 2
+MAX_IDENTICAL_RESULTS = 3
+
+CANCELLED_TEXT = "[stopped by the user]"
+TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
+TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "length"})
+
+# Called before (output=None) and after each tool call runs.
+OnTool = Callable[[str, dict, "str | None"], None]
+
+
+class Cancelled(Exception):
+    pass
 
 
 class Agent:
@@ -22,41 +63,270 @@ class Agent:
         session: Session,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
         compact_threshold: int = DEFAULT_COMPACT_THRESHOLD,
+        mode: str = "build",
+        context_loader: Callable[[], str | None] | None = None,
     ):
         self.provider = provider
         self.tools = tools
         self.session = session
         self.system_prompt = system_prompt
         self.compact_threshold = compact_threshold
+        self.mode = mode
+        self.context_loader = context_loader
+        self.running_mode: str | None = None
+        # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
+        self.notices: list[str] = []
+        self._checked_server_context = False
+        # Tokens the provider reported for the last request, and how many messages it covered.
+        self._reported_tokens: int | None = None
+        self._reported_len = 0
 
-    def step(self, user_input: str, on_delta: OnDelta | None = None) -> str:
-        if self.compact_threshold > 0:
-            self.session.messages = maybe_compact(
-                self.session.messages, self.provider, self.compact_threshold
+    def toggle_mode(self) -> str:
+        self.mode = "plan" if self.mode == "build" else "build"
+        return self.mode
+
+    def full_system_prompt(self) -> str:
+        """The system prompt plus the project guide, reread so edits (or /init) apply at once."""
+        prompt = self.system_prompt
+        roots = list(self.tools.read_roots)
+        if roots:
+            listing = "\n".join(f"- {root}" for root in roots)
+            prompt += (
+                "\n\nRead-only directories outside the workspace (read_file, list_dir and "
+                f"search_files only; use absolute paths):\n{listing}"
+            )
+        context = self.context_loader() if self.context_loader else None
+        if context:
+            prompt += f"\n\nProject context:\n{context}"
+        return prompt
+
+    def overhead_tokens(self) -> int:
+        """System prompt plus tool schemas, sent with every request."""
+        specs = json.dumps([[s.name, s.description, s.parameters] for s in self.tools.specs()])
+        return (len(self.full_system_prompt()) + len(specs)) // CHARS_PER_TOKEN
+
+    def context_tokens(self) -> int:
+        """Provider-reported usage for the last request plus an estimate for what was added since."""
+        messages = self.session.messages
+        if self._reported_tokens is not None and len(messages) >= self._reported_len:
+            return self._reported_tokens + estimate_tokens(messages[self._reported_len :])
+        return estimate_tokens(messages) + self.overhead_tokens()
+
+    def context_is_estimated(self) -> bool:
+        return self._reported_tokens is None or len(self.session.messages) < self._reported_len
+
+    def pop_notices(self) -> list[str]:
+        notices, self.notices = self.notices, []
+        return notices
+
+    def _check_server_context(self) -> None:
+        """Once per model: if the server runs it with less context than Quark plans to use,
+        compact earlier and tell the user, instead of letting the server silently drop history."""
+        if self._checked_server_context:
+            return
+        self._checked_server_context = True
+        window = getattr(self.provider, "server_context_window", lambda: None)()
+        if not window:
+            return
+        threshold = threshold_for_window(window)
+        if self.compact_threshold <= 0 or threshold < self.compact_threshold:
+            self.compact_threshold = threshold
+            self.notices.append(
+                f"The server runs {self.provider.model} with a {window:,}-token context, so Quark now "
+                f"compacts history at ~{threshold:,} tokens. For more room, start Ollama with "
+                "OLLAMA_CONTEXT_LENGTH=32768 (or larger) if your memory allows."
             )
 
-        self.session.append(Message(role="user", content=user_input))
+    def has_images(self) -> bool:
+        return any(m.images for m in self.session.messages)
+
+    def invalidate_usage(self) -> None:
+        self._reported_tokens = None
+
+    def _finish(self, text: str) -> str:
+        # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
+        self.session.append(Message(role="assistant", content=text))
+        self.session.save()
+        return text
+
+    def step(
+        self,
+        user_input: str,
+        on_delta: OnDelta | None = None,
+        on_tool: OnTool | None = None,
+        cancel: threading.Event | None = None,
+        on_reasoning: OnDelta | None = None,
+        mode: str | None = None,
+    ) -> str:
+        """Runs one user turn. `mode` overrides the current mode for this turn only, so a queued
+        message keeps the mode it was sent in."""
+        # Reload messages added to the on-disk session by other Quark instances
+        # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
+        self.session.load()
+        token = current_cancel.set(cancel)
+        self.provider.on_reasoning = on_reasoning
+        self.running_mode = mode or self.mode
+        try:
+            return self._step(user_input, on_delta, on_tool, cancel)
+        finally:
+            current_cancel.reset(token)
+            self.provider.on_reasoning = None
+            self.running_mode = None
+
+    def _step(
+        self,
+        user_input: str,
+        on_delta: OnDelta | None,
+        on_tool: OnTool | None,
+        cancel: threading.Event | None,
+    ) -> str:
+        # A huge QUARK.md shouldn't leave history with no room at all.
+        budget = max(self.compact_threshold - self.overhead_tokens(), self.compact_threshold // 4)
+        if self.compact_threshold > 0:
+            compacted = maybe_compact(
+                self.session.messages,
+                self.provider,
+                budget,
+                keep_recent_tokens=keep_recent_tokens_for(budget),
+            )
+            if compacted is not self.session.messages:
+                self.invalidate_usage()
+            self.session.messages = compacted
+
+        text, images = expand_with_images(
+            user_input, self.tools, images_ok=getattr(self.provider, "supports_images", True)
+        )
+        self.session.append(Message(role="user", content=text, images=images))
+
+        # Captured once so switching modes mid-turn only affects the next message.
+        plan = (self.running_mode or self.mode) == "plan"
+        system = self.full_system_prompt()
+        if plan:
+            system = f"{system}\n\n{PLAN_PROMPT}"
+
+        invalid_rounds = 0
+        seen_results: dict[str, int] = {}
+        partial: list[str] = []
+
+        def on_chunk(text: str) -> None:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            partial.append(text)
+            if on_delta:
+                on_delta(text)
 
         for _ in range(MAX_TOOL_ITERATIONS):
-            result = self.provider.complete(
-                messages=self.session.messages,
-                tools=self.tools.specs(),
-                system=self.system_prompt,
-                on_delta=on_delta,
-            )
+            if cancel is not None and cancel.is_set():
+                return self._finish(CANCELLED_TEXT)
+            if self.compact_threshold > 0:
+                last_assistant = max(
+                    i for i, m in enumerate(self.session.messages) if m.role != "tool"
+                )
+                trimmed = trim_old_tool_outputs(
+                    self.session.messages, budget, len(self.session.messages) - last_assistant
+                )
+                if trimmed is not self.session.messages and trimmed != self.session.messages:
+                    self.invalidate_usage()
+                self.session.messages = trimmed
+            specs = self.tools.specs()
+            if plan:
+                specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
+            partial.clear()
+            try:
+                result = self.provider.complete(
+                    messages=self.session.messages,
+                    tools=specs,
+                    system=system,
+                    on_delta=on_chunk,
+                )
+            except Cancelled:
+                return self._finish(f"{''.join(partial).rstrip()}\n{CANCELLED_TEXT}".lstrip())
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
+            self._check_server_context()
+            usage = getattr(result, "usage", None)
+            if usage:
+                self._reported_tokens = usage["input"] + usage["output"]
+                self._reported_len = len(self.session.messages)
 
+            truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS
             if not result.tool_calls:
+                if truncated:
+                    self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
+                    self.session.save()
+                    return self.session.messages[-1].content
                 self.session.save()
                 return result.content
 
-            for tool_call in result.tool_calls:
-                output = self.tools.execute(tool_call.name, tool_call.arguments)
+            calls = result.tool_calls
+            if truncated:
+                # The last call's arguments were cut off; running any of them could act on half a request.
+                invalid_rounds += 1
+                for tool_call in calls:
+                    self.session.append(
+                        Message(
+                            role="tool",
+                            content=(
+                                "Error: your reply hit the output token limit before this call was complete, "
+                                "so no call in it was run. Send smaller calls (e.g. write a short file, then "
+                                "add to it with edit_file)."
+                            ),
+                            tool_call_id=tool_call.id,
+                            name=tool_call.name,
+                        )
+                    )
+                self.session.save()
+                if invalid_rounds > MAX_INVALID_ROUNDS:
+                    return self._finish("Stopped: the model's replies kept hitting the output token limit.")
+                continue
+            too_many = len(calls) > MAX_TOOL_CALLS_PER_RESPONSE
+            if too_many or any(tc.invalid_arguments is not None for tc in calls):
+                invalid_rounds += 1
+            stop_reason = None
+
+            for tool_call in calls:
+                if too_many:
+                    output = (
+                        f"Error: {len(calls)} tool calls in one response; at most "
+                        f"{MAX_TOOL_CALLS_PER_RESPONSE} are allowed, so none were run"
+                    )
+                elif tool_call.invalid_arguments is not None:
+                    output = (
+                        f"Error: the arguments for {tool_call.name} were not a valid JSON "
+                        "object, so it was not run; send the call again with valid arguments"
+                    )
+                elif plan and tool_call.name not in READ_ONLY_TOOLS:
+                    output = f"Error: {tool_call.name} is not available in Plan mode"
+                else:
+                    if on_tool:
+                        on_tool(tool_call.name, tool_call.arguments, None)
+                    output = head_and_tail(
+                        self.tools.execute(tool_call.name, tool_call.arguments), MAX_TOOL_OUTPUT_CHARS
+                    )
+                    if on_tool:
+                        on_tool(tool_call.name, tool_call.arguments, redact_secrets(output))
+                    key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
+                    seen_results[key] = seen_results.get(key, 0) + 1
+                    if seen_results[key] == MAX_IDENTICAL_RESULTS:
+                        stop_reason = (
+                            f"Stopped: {tool_call.name} was called {MAX_IDENTICAL_RESULTS} times "
+                            "with the same arguments and got the same result."
+                        )
+                    elif seen_results[key] > 1:
+                        output += (
+                            "\n[repeated: this exact call already returned this result; "
+                            "use it instead of calling again]"
+                        )
                 self.session.append(
                     Message(role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name)
                 )
 
-        self.session.save()
-        return "Reached the maximum number of tool iterations without a final answer."
+            # Saved every round, so a failure later in the turn doesn't lose the record of edits made.
+            self.session.save()
+            if invalid_rounds > MAX_INVALID_ROUNDS:
+                stop_reason = "Stopped: the model kept sending invalid tool calls."
+            if stop_reason:
+                return self._finish(stop_reason)
+
+        return self._finish("Reached the maximum number of tool iterations without a final answer.")

@@ -44,7 +44,8 @@ def make_app(tmp_path, monkeypatch, responses=None):
 # Agent.step() itself already has thorough, non-flaky coverage in
 # tests/test_agent.py and tests/test_compact.py.
 async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
-    from textual.widgets import Footer, Header, Input
+    from textual.widgets import Footer, Header
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -66,7 +67,7 @@ async def test_tui_mounts_and_shows_user_message(tmp_path, monkeypatch):
 
 
 async def test_tui_model_command_shows_current_model_with_no_argument(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -83,7 +84,7 @@ async def test_tui_model_command_shows_current_model_with_no_argument(tmp_path, 
 
 
 async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -96,13 +97,13 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
         assert prompt.value == ""
         assert app.agent.provider.model == "gpt-5"
         assert app.provider_label == "fake/gpt-5"
-        assert app.sub_title == "fake/gpt-5"
+        assert app.sub_title.startswith("Build · fake/gpt-5 · ~")
         system_content = app.query_one(".bubble.system .content")
         assert "gpt-5" in system_content.source
 
 
 async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -112,6 +113,7 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
         await pilot.press("enter")
         await pilot.pause()
         assert len(app.query(".bubble.user")) == 1
+        assert await _wait_for(pilot, lambda: not app._busy)
         assert len(app.agent.session.messages) > 0
 
         await pilot.press(*"/new")
@@ -124,7 +126,7 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
 
 
 async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(
         tmp_path,
@@ -136,7 +138,7 @@ async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
         prompt = app.query_one("#prompt", Input)
         await pilot.press(*"hola")
         await pilot.press("enter")
-        await pilot.pause()
+        assert await _wait_for(pilot, lambda: not app._busy)
         assert len(app.agent.session.messages) == 2  # user turn + assistant reply
 
         await pilot.press(*"/compact")
@@ -148,12 +150,12 @@ async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
         system_bubbles = app.query(".bubble.system")
         assert len(system_bubbles) == 1
         system_content = app.query_one(".bubble.system .content")
-        assert "2 messages" in system_content.source
-        assert "1" in system_content.source
+        assert "Compacted conversation: history ~" in system_content.source
+        assert "total context ~" in system_content.source
 
 
 async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch, responses=[])
 
@@ -169,7 +171,7 @@ async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkey
 
 
 async def test_tui_unknown_command_shows_help(tmp_path, monkeypatch):
-    from textual.widgets import Input
+    from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
 
@@ -194,5 +196,201 @@ def test_tui_import_error_without_textual_gives_friendly_message(monkeypatch):
     # module already cached there from other tests in this file.
     monkeypatch.setitem(sys.modules, "quark.tui", None)
 
-    with pytest.raises(RuntimeError, match=r"pip install 'quark-ai\[tui\]'"):
+    with pytest.raises(RuntimeError, match=r"pip install textual"):
         cli.run_tui(argparse.Namespace())
+
+
+@pytest.mark.asyncio
+async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI, ApprovalScreen
+
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=tmp_path, allow_shell=True),
+        session=session,
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    shell = agent.tools.get("run_shell")
+    results = []
+
+    async with app.run_test() as pilot:
+        import threading
+
+        worker = threading.Thread(target=lambda: results.append(shell.run(command="touch made.txt")))
+        worker.start()
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if isinstance(app.screen, ApprovalScreen):
+                break
+        assert isinstance(app.screen, ApprovalScreen)
+        await pilot.press("n")
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if results:
+                break
+        worker.join(timeout=5)
+
+    assert results[0].startswith("Error: command rejected")
+    assert not (tmp_path / "made.txt").exists()
+
+
+@pytest.mark.asyncio
+async def test_tui_tab_toggles_plan_mode(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt")
+        await pilot.press(*"draft")
+        await pilot.press("tab")
+        await pilot.pause()
+
+        assert app.agent.mode == "plan"
+        assert app.sub_title.startswith("Plan")
+        assert prompt.placeholder.startswith("Plan")
+        assert prompt.value == "draft"
+
+        await pilot.press("tab")
+        await pilot.pause()
+        assert app.agent.mode == "build"
+
+
+@pytest.mark.asyncio
+async def test_tui_plan_and_build_commands(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press(*"/plan")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.agent.mode == "plan"
+
+        await pilot.press(*"/build")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.agent.mode == "build"
+
+
+async def _wait_for(pilot, condition, tries=60):
+    for _ in range(tries):
+        await pilot.pause(0.05)
+        if condition():
+            return True
+    return False
+
+
+@pytest.mark.asyncio
+async def test_tui_shows_tool_calls_in_the_reply(tmp_path, monkeypatch):
+    from quark.message import ToolCall
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI
+
+    (tmp_path / "a.txt").write_text("hello")
+    responses = [
+        CompletionResult(content="", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a.txt"})]),
+        CompletionResult(content="it says hello"),
+    ]
+    agent = Agent(
+        provider=FakeProvider(responses),
+        tools=default_registry(workspace=tmp_path),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"what's in it")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+
+        tool_line = str(app.query_one(".bubble.assistant .tool").render())
+        assert "read_file(path='a.txt')" in tool_line
+        assert "✓" in tool_line
+
+
+@pytest.mark.asyncio
+async def test_tui_escape_stops_a_reply(tmp_path, monkeypatch):
+    import threading
+
+    from quark.tui import QuarkTUI
+
+    started = threading.Event()
+
+    class SlowProvider(FakeProvider):
+        def complete(self, messages, tools, system, on_delta=None):
+            on_delta("partial")
+            started.set()
+            for _ in range(100):
+                threading.Event().wait(0.02)
+                on_delta(".")
+            return CompletionResult(content="never")
+
+    agent = Agent(provider=SlowProvider([]), tools=ToolRegistry(), session=make_session(tmp_path, monkeypatch))
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"go")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, started.is_set)
+        await pilot.press("escape")
+        assert await _wait_for(pilot, lambda: not app._busy)
+
+    assert agent.session.messages[-1].content.endswith("[stopped by the user]")
+
+
+@pytest.mark.asyncio
+async def test_tui_init_is_blocked_in_plan_mode(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press("tab")
+        await pilot.press(*"/init")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert "not available in Plan mode" in app.query_one(".bubble.system .content").source
+
+
+@pytest.mark.asyncio
+async def test_mention_suggester_completes_paths(tmp_path):
+    from quark.tui import MentionSuggester
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "guide.md").write_text("")
+    suggester = MentionSuggester(tmp_path)
+
+    assert await suggester.get_suggestion("see @gui") == "see @docs/guide.md"
+    assert await suggester.get_suggestion("see gui") is None
+
+
+@pytest.mark.asyncio
+async def test_tui_read_dir_command(tmp_path, monkeypatch):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        await pilot.press(*f"/read-dir add {docs}")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert list(app.agent.tools.read_roots) == [docs.resolve()]
+        assert "can now read" in app.query_one(".bubble.system .content").source
+
+
+async def test_tui_keeps_text_streamed_before_a_tool_call(tmp_path, monkeypatch):
+    from textual.widgets import Markdown
+
+    from quark.message import ToolCall
+    from quark.tui import PromptArea
+
+    responses = [
+        CompletionResult(content="Voy a mirar el archivo.", tool_calls=[ToolCall(id="1", name="nope", arguments={})]),
+        CompletionResult(content="Respuesta final."),
+    ]
+    app = make_app(tmp_path, monkeypatch, responses)
+
+    async with app.run_test() as pilot:
+        app.query_one("#prompt", PromptArea).focus()
+        await pilot.press(*"hola", "enter")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+
+        texts = [w.source for w in app.query(".bubble.assistant Markdown").results(Markdown)]
+        assert texts == ["Voy a mirar el archivo.", "Respuesta final."]

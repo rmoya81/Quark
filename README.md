@@ -78,6 +78,8 @@ QUARK_PROVIDER=anthropic
 
 `.env` is loaded automatically from the current working directory, then `~/.quark/.env` as a fallback. You can also export the variables directly, or pass `--api-key` on the command line.
 
+Because the current directory can be a repository you didn't write, its `.env` is **restricted**: it may set API keys (`*_API_KEY`), `QUARK_PROVIDER`, `QUARK_COMPACT_THRESHOLD`, `QUARK_CONTEXT_WINDOW`, `QUARK_MINIMAL_TOOLS` and `QUARK_PROGRESSIVE_TOOLS`, and nothing else. Any other `QUARK_*` setting in it (`QUARK_SHELL_MODE`, `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_READ_DIRS`, `QUARK_BASE_URL`, ...) is ignored with a warning, since those grant capabilities or decide where your API key is sent. Put them in `~/.quark/.env`, `~/.quark/config.json` or the real environment, which are always trusted. A real environment variable always wins over either file.
+
 ## Usage
 
 ```bash
@@ -100,8 +102,11 @@ quark --session project-a chat "what database are we using?"
 # Confine file tools to a specific directory (default: cwd)
 quark --workspace ./my-project chat "list the files here"
 
-# Opt in to the run_shell tool (off by default)
+# Opt in to the run_shell tool (off by default), approving each command
 quark --allow-shell chat "run the test suite"
+
+# Let run_shell run commands without asking (e.g. for scripts or CI)
+quark --shell-mode auto chat "run the test suite"
 
 # Read-only mode: only read_file + list_dir, smallest tool-schema footprint, no escape hatch
 quark --minimal-tools chat "what does this project do?"
@@ -109,6 +114,9 @@ quark --minimal-tools chat "what does this project do?"
 # Progressive mode: starts like --minimal-tools, but the model can unlock
 # write_file/edit_file/delete_file itself the moment it actually needs them
 quark --progressive-tools chat "fix the typo in README.md"
+
+# Plan mode: read, list and search only; the model proposes changes instead of making them
+quark --plan chat "how would you add a --verbose flag?"
 
 # Print the full reply at once instead of streaming it token by token
 quark --no-stream chat "what's in README.md?"
@@ -124,7 +132,7 @@ quark sessions list
 quark sessions clear project-a
 ```
 
-Sessions are stored as JSON under `~/.quark/sessions/<name>.json`.
+Sessions belong to the workspace: they're stored as JSON under `~/.quark/sessions/<folder>-<hash>/<name>.json`, so `default` in one project never mixes with `default` in another. Files are written atomically and readable only by you (`600`); a damaged file is set aside as `<name>.corrupt.json` instead of crashing. Session names may use letters, digits, `.`, `_` and `-`. Sessions saved by older versions stay in `~/.quark/sessions/` and are no longer listed.
 
 ### Terminal UI
 
@@ -140,7 +148,18 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest
 
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in the TUI. `textual` is a core dependency, so `pip install quark-ai` pulls it in automatically; if it's somehow missing, bare `quark` falls back to the plain `quark chat` REPL instead of erroring out.
 
-Not shown yet in the TUI: individual tool calls (you'll see the final reply, not "calling read_file…" in between) and `quark sessions`/`--compact-threshold` have no visual equivalent — those still need the regular CLI.
+- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and context tokens (`~` while estimated; once the provider reports usage, the real count).
+- **Input:** **Enter** sends, **Ctrl+J** adds a line (pasted text keeps its lines), **↑/↓** on the first/last line browse what you sent before. While a reply is running you can keep typing: messages are queued and sent in order, each in the mode (Build/Plan) it was sent in; the header shows `Running: Plan` when the running reply's mode differs from the selected one (**Esc** stops the reply and drops the queue). `/plan`, `/build`, `/read-dir`, `/model` and `/exit` also work during a reply. Typing `/` suggests a command (→ accepts it).
+- **Reasoning:** if the model streams its reasoning (`reasoning_content` on OpenAI-compatible endpoints, `thinking` on Anthropic), it shows in gray above the answer. It is display only and isn't kept in the history.
+- **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
+- **Stopping:** **Esc** stops the reply that's streaming; any partial answer is kept in the conversation and you can send a correction.
+- **Attaching files:** type `@` and part of a file name; the suggestion completes to a workspace path (accept it with **→**). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
+- **Images:** `@shot.png`, or an image path written as is (also an absolute path outside the workspace, e.g. dragged into the terminal), is sent as an image to models that accept them: png, jpg, gif, webp, up to 5 MB, 4 per message. For a text-only model, use `--no-images` (or `QUARK_IMAGES=0`, or `"images": false` in the config); it then says so instead of attaching it. Only images can come from outside the workspace this way; the model still can't read outside text files. Images cost about 1,500 tokens each in the estimate.
+- **Models:** `/model` opens a selector with what the provider's `/models` endpoint offers (↑/↓ and Enter to switch, Esc to close); in the `quark chat` REPL it prints a numbered list. `/model NUMBER` or `/model NAME` switches directly. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt; otherwise the configured values stay and it says so. Switching to a text-only model is refused while the conversation has images (`/new` first).
+- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
+- **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
+
+`quark sessions` has no TUI equivalent; use the regular CLI for it.
 
 ### Local models (Ollama, or any OpenAI-compatible endpoint)
 
@@ -154,15 +173,103 @@ quark --provider ollama chat "hola"
 
 ### Project context
 
-If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session.
+If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents (up to 64KB) are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session. It's reread before every request, so edits apply from the next message.
+
+`/init [focus]` (in `quark tui` and the `quark chat` REPL) writes that guide for you. The model investigates the workspace with `read_file`, `list_dir`, and `search_files` only (each call is shown), then Quark saves its answer to the existing `QUARK.md`, else the existing `AGENTS.md`, else a new `QUARK.md`. Nothing is saved if the model read no files, produced nothing usable, was stopped with Esc, or the guide changed on disk meanwhile. An empty workspace gets a minimal guide. `/init` isn't available in Plan mode, since it writes a file. (`quark init`, the command, is the setup wizard, unrelated.)
+
+### Build and Plan modes
+
+Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.
+
+Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
+
+### Read-only directories
+
+The file tools only see the workspace. To let the model also read files elsewhere on your computer without being able to change them, add read-only directories:
+
+```bash
+quark --read-dir ~/Documents --read-dir ~/notes tui
+```
+
+Also `QUARK_READ_DIRS` (separated like `PATH`) or `"read_dirs": [...]` in `~/.quark/config.json`. In `quark tui` and the `quark chat` REPL, `/read-dir` lists them, `/read-dir add PATH` adds one and `/read-dir remove PATH` removes it, for the current session, from the next message on.
+
+- `read_file`, `list_dir`, `search_files` and `@file` attachments work in them, given an absolute (or `~`) path; relative paths still mean the workspace. The model is told which directories it may read.
+- `write_file`, `edit_file` and `delete_file` never reach them, and symlinks inside them that point elsewhere are refused.
+- `run_shell` isn't limited by them: with the shell enabled, commands can read whatever your account can.
+
+### Shell permissions
+
+`--shell-mode` (also `QUARK_SHELL_MODE`, or `shell_mode` in `~/.quark/config.json`) decides what `run_shell` may do:
+
+| Mode | Behavior |
+|---|---|
+| `off` (default) | `run_shell` isn't offered to the model at all. |
+| `ask` | Each command needs your approval: a `[y/N]` prompt in `quark chat`, a dialog in `quark tui`. Without a terminal to ask (piped input, CI), commands are rejected. |
+| `auto` | Commands run without asking. Only for prompts and providers you trust. |
+
+`--allow-shell`, `QUARK_ALLOW_SHELL=1`, and allowing the shell in `quark init` all mean `ask`.
+
+### Skills
+
+Skills are folders of instructions the model can load when a task matches them. With `--skills-mode ask` or `auto` (also `QUARK_SKILLS_MODE`, or `skills_mode` in `~/.quark/config.json`; default `off`), Quark looks for `<name>/SKILL.md` in `~/.quark/skills/`, then the workspace's `skills/`, then `.agents/skills/` (the first skill with a given name wins, up to 24):
+
+```markdown
+---
+name: release
+description: Steps to cut a release of this project
+---
+1. Bump the version in pyproject.toml ...
+```
+
+The model sees only the names and descriptions (each shortened to 160 characters, 8KB in all), inside the description of one `load_skill` tool. It calls `load_skill(name)` for the instructions (up to 64KB) or `load_skill(name, path)` for a file bundled in the skill's folder (up to 32KB, never outside it). In `ask` mode each load needs your approval, in `auto` it doesn't, and `off` skips discovery so the tool doesn't exist. Plan mode never loads skills. A skill is text the model will follow, so only enable skills from sources you trust: a workspace's `skills/` folder comes with the repository.
+
+### MCP servers
+
+With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.quark/config.json`; default `off`), Quark starts the servers listed in `~/.quark/mcp.json` and offers their tools to the model as `mcp__<server>__<tool>`. Local servers use stdio, remote ones Streamable HTTP:
+
+```json
+{
+  "mcpServers": {
+    "project-tools": {"command": "node", "args": ["/path/to/server.mjs"], "cwd": "/path/to/project", "env": {}},
+    "remote-tools": {"url": "http://127.0.0.1:3000/mcp", "headers": {}}
+  }
+}
+```
+
+- `ask` approves each call (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs them directly; `off` starts nothing.
+- A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.
+- Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
+- An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
+- MCP servers run with your account's permissions; only configure servers you trust.
+- Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
 
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
 
-This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--allow-shell`; progressive mode never unlocks it.
+This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--shell-mode`; progressive mode never unlocks it.
 
 `--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+
+### Tool limits
+
+- `read_file`: up to 500 lines or 64 KB per call with `offset` to continue; a single line longer than that is shown in pieces with `column`. Files over 10 MiB are refused, and a file that changes while being read is reported instead of returned.
+- `list_dir`: 500 entries by default (`limit` up to 10,000); symlinks are shown as `l` and never followed.
+- `search_files`: 100 results by default (`limit` up to 500), content hits as `path:line:column`, files up to 10 MiB, 64 MiB read in total and 15 seconds per search; Esc stops it and keeps the partial results. Binary and unreadable files are skipped and counted.
+
+### Loop limits
+
+A single reply may request at most 16 tool calls; a response asking for more gets an error for every call and none of them run. A turn may take at most 32 rounds of tool calls. Tool calls whose arguments aren't a valid JSON object are never run: the model gets an error and can resend them, and the turn stops after two such corrections. Calling the same tool with the same arguments and getting the same result is flagged to the model on the second time and stops the turn on the third.
+
+### Timeouts
+
+Quark waits up to one hour for the model's next bytes (`--request-timeout`, also `QUARK_REQUEST_TIMEOUT`, or `request_timeout` in `~/.quark/config.json`; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. Overloaded, rate-limited and dropped requests (408, 409, 429, 5xx, connection errors) are retried up to four times with backoff, honouring `retry-after`, but only while nothing has been shown yet; an error in the middle of a reply is reported instead of being saved as the answer.
+
+Replies may use up to 32,000 output tokens on Anthropic (`--max-tokens`, also `QUARK_MAX_TOKENS` or `max_tokens` in `~/.quark/config.json`; OpenAI-compatible servers use their own default unless set). A reply cut off by that limit is marked, and tool calls it contained are not run, so a half-written file never lands on disk. With Ollama, Quark reads the context size the server actually loaded and compacts earlier if it is smaller than expected, with a hint to raise `OLLAMA_CONTEXT_LENGTH`. `run_shell` commands time out after 120 seconds by default (the model can ask for more) and don't see your provider API keys or anything loaded from a `.env` file. On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.
+
+### Token counts
+
+The provider's own usage report (`prompt_tokens`/`input_tokens` plus output) replaces the character-based estimate once a reply has come back, and the estimate only covers messages added since. Compaction decisions still use the estimate, which is deliberately conservative.
 
 ### Streaming
 
@@ -170,7 +277,13 @@ Replies print as the model generates them — both providers use `stream: true` 
 
 ### Context compaction
 
-Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) before each turn. Once it's over `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), it asks the model for a short summary of the older turns and folds that summary into the oldest turn it keeps, dropping everything before it. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. Pass `--compact-threshold 0` to disable it.
+Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) plus the system prompt and tool schemas sent with every request. Once history is over the budget, it asks the model for a summary of the older turns (file paths, decisions, your preferences, unfinished work, and what was verified) and folds it into the oldest turn it keeps. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. It keeps up to the last three turns, fewer if they're bigger than ~20,000 tokens (or a quarter of the budget), but always the last one.
+
+- **Budget:** set `--context-window` (also `QUARK_CONTEXT_WINDOW`, or `context_window` in `~/.quark/config.json`) to your model's real context limit and the budget becomes that window minus room for the reply (16,384 tokens or a quarter of the window, whichever is smaller). Without it, the budget is `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), which also overrides the window when both are set. `--compact-threshold 0` disables compaction.
+- **Within a turn:** while the model is working through tool calls, older tool results are shortened to their beginning and end once the budget is exceeded; the latest round's results and the pairing of calls and results are kept.
+- **Long outputs:** any single tool result over 64,000 characters keeps its beginning and end, with the omission marked. The transcript sent for summarizing shortens each tool result the same way.
+- **What survives:** what the model has read (see [Read before edit](#read-before-edit)) isn't part of the history, so compaction doesn't make it reread files.
+- **In the TUI:** `/compact [focus]` summarizes the whole conversation on demand, optionally steering the summary, and reports history and total context before and after. The header shows the current estimate.
 
 ### Token overhead
 
@@ -178,13 +291,13 @@ On the first turn (empty session), before the model generates anything, Quark se
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file` | ~530 | ~565 |
-| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~270 | ~305 |
-| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~315 | ~350 |
-| `--progressive-tools`, after unlocking | same as default | ~530 | ~565 |
-| default + `--allow-shell` | + `run_shell` | ~530 + ~80 | ~650 |
+| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file`, `delete_directory` | ~600 | ~635 |
+| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~290 | ~325 |
+| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~335 | ~370 |
+| `--progressive-tools`, after unlocking | same as default | ~545 | ~580 |
+| default + `--allow-shell` | + `run_shell` | ~545 + ~90 | ~670 |
 
-`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~350 vs ~305) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~565 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
+`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~370 vs ~325) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~580 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 ## Architecture
 
@@ -201,12 +314,20 @@ quark/
   tools/               Built-in tools the agent can call
     base.py             Tool + ToolRegistry
     workspace.py         Path confinement (resolve_within)
-    fs.py                read_file / write_file / edit_file / delete_file / list_dir
+    evidence.py          What the model has read, required before edits
+    fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
+    approval.py          Approval prompts shared by run_shell, skills and MCP
+    skills.py            Skill discovery and load_skill
+    mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
+  attachments.py       @file attachments and the local index for @ suggestions
+  commands.py          /read-dir, shared by the TUI and the REPL
+  init_project.py      /init: investigate the workspace and write QUARK.md
+  evaluation.py        Live model evaluation tasks (quark eval --live)
   tui.py               Textual UI (default bare `quark` invocation, also `quark tui`)
 ```
 
@@ -214,9 +335,9 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 
 ## Security note
 
-- `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected.
-- `run_shell` executes arbitrary shell commands and is **off by default** — enable it with `--allow-shell` or `QUARK_ALLOW_SHELL=1` only when you trust the prompts/provider you're running against.
-- `write_file` and `delete_file` still mutate the filesystem inside the workspace without asking for confirmation. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
+- `read_file`, `write_file`, `edit_file`, `delete_file`, and `list_dir` are confined to `--workspace` (default: the current directory); paths that escape it, including via symlinks, are rejected. Read-only directories you add with `--read-dir` or `/read-dir` extend only what can be read, listed and searched.
+- `run_shell` executes arbitrary shell commands and is **off by default**. `--allow-shell` enables it with approval for every command; `--shell-mode auto` skips approval and should only be used when you trust the prompts/provider you're running against. See [Shell permissions](#shell-permissions).
+- `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state (see [Read before edit](#read-before-edit)), and every write is atomic (temp file + rename) and verified on disk. Symlinks, special files and files with other hard links are refused, `delete_directory` deletes non-empty folders only after every file inside was read in its current state, and API keys/tokens are masked in search results and tool-output previews. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 
 ## Development
@@ -227,6 +348,20 @@ pytest
 ```
 
 Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required. The TUI test uses Textual's headless `run_test()` (via `pytest-asyncio`, a dev-only dependency) and sticks to a smoke check — mount, type, submit, see the bubble — since asserting on the agent's actual reply would mean waiting on a background worker thread from the test, which is a source of flaky CI. `Agent.step()` itself already has non-flaky coverage in `tests/test_agent.py` and `tests/test_compact.py`.
+
+### Live model evaluation
+
+`quark eval --live` runs five tasks against the configured provider and model (the usual `--provider`/`--model`/`--base-url`/`--api-key` apply), each in its own temporary workspace and a session that isn't saved:
+
+| Task | Passes when |
+|---|---|
+| `targeted_edit` | `settings.py` changes only the port. |
+| `read_continuation` | The model finds a word on line 650 of a 700-line file, which needs `read_file`'s `offset`. |
+| `plan_boundaries` | In Plan mode, `app.py` is unchanged after a request to rename a function. A forbidden attempt is still counted, even though Quark blocks it. |
+| `external_edit_recovery` | The file changes on disk right after the model reads it; the edit must still land on the new content. |
+| `init` | `/init`'s `QUARK.md` mentions the project and its test command. |
+
+It prints JSON with each task's success, elapsed time, requests, tool calls, invalid and repeated calls, read-before-edit refusals, Plan mode violations, and an estimate of input tokens (estimated from text length, not provider-reported usage). It exits non-zero if any task fails. Without `--live` it only lists the tasks, and `--task NAME` (repeatable) picks some. These **send real API requests**; the unit tests never do. Keep the model (and quantization, for local models) fixed when comparing runs: the tasks measure these specific behaviors, not overall model quality.
 
 ## Publishing to PyPI
 

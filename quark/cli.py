@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import argparse
+import atexit
+import json
 import sys
 from pathlib import Path
 
@@ -8,6 +10,7 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
+from .commands import model_command, read_dir_command
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
@@ -38,6 +41,32 @@ def build_parser() -> argparse.ArgumentParser:
             f"(default {OLLAMA_DEFAULT_BASE_URL}) or any other OpenAI-compatible endpoint."
         ),
     )
+    parser.add_argument(
+        "--request-timeout",
+        type=float,
+        default=None,
+        help=(
+            "Seconds to wait for the model's next bytes (default 3600, also QUARK_REQUEST_TIMEOUT, "
+            "or request_timeout in ~/.quark/config.json). Slow local models need more than a few minutes."
+        ),
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help=(
+            "Maximum output tokens per reply (also QUARK_MAX_TOKENS, or max_tokens in "
+            "~/.quark/config.json). Default: 32000 for Anthropic, the server's default otherwise."
+        ),
+    )
+    parser.add_argument(
+        "--no-images",
+        dest="images",
+        action="store_const",
+        const=False,
+        default=None,
+        help="The model is text-only: don't send @image attachments (also QUARK_IMAGES=0, or images: false in ~/.quark/config.json).",
+    )
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
@@ -46,10 +75,47 @@ def build_parser() -> argparse.ArgumentParser:
         help="Directory the file tools are confined to (default: from `quark init`, else current directory).",
     )
     parser.add_argument(
+        "--read-dir",
+        action="append",
+        default=None,
+        metavar="DIR",
+        help=(
+            "Extra directory the model may read, list and search but never change (repeatable). "
+            "Also QUARK_READ_DIRS, or read_dirs in ~/.quark/config.json; /read-dir changes it in a session."
+        ),
+    )
+    parser.add_argument(
         "--allow-shell",
         action="store_true",
         default=None,
-        help="Enable the run_shell tool (also QUARK_ALLOW_SHELL=1, or set in `quark init`).",
+        help="Enable the run_shell tool, asking before each command (same as --shell-mode ask).",
+    )
+    parser.add_argument(
+        "--shell-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "run_shell permissions: off (default, tool hidden), ask (approve each command), "
+            "auto (run without asking). Also QUARK_SHELL_MODE, or shell_mode in ~/.quark/config.json."
+        ),
+    )
+    parser.add_argument(
+        "--skills-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "Skills from ~/.quark/skills, ./skills and ./.agents/skills: off (default), ask "
+            "(approve each load) or auto. Also QUARK_SKILLS_MODE, or skills_mode in the saved config."
+        ),
+    )
+    parser.add_argument(
+        "--mcp-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "MCP servers from ~/.quark/mcp.json: off (default), ask (approve each call) or auto. "
+            "Also QUARK_MCP_MODE, or mcp_mode in the saved config."
+        ),
     )
     parser.add_argument(
         "--minimal-tools",
@@ -72,6 +138,14 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--plan",
+        action="store_true",
+        help=(
+            "Start in Plan mode: the model can only read, list and search files and "
+            "proposes changes instead of making them. Switch with /plan and /build."
+        ),
+    )
+    parser.add_argument(
         "--no-stream",
         action="store_true",
         help="Disable streaming output; print the full reply once it's ready.",
@@ -85,6 +159,16 @@ def build_parser() -> argparse.ArgumentParser:
             "also QUARK_COMPACT_THRESHOLD, or set in `quark init`). 0 disables compaction."
         ),
     )
+    parser.add_argument(
+        "--context-window",
+        type=int,
+        default=None,
+        help=(
+            "The model's context window in tokens (also QUARK_CONTEXT_WINDOW, or context_window "
+            "in ~/.quark/config.json). When set and no threshold is given, compaction starts "
+            "once history nears it, leaving room for the reply."
+        ),
+    )
 
     subparsers = parser.add_subparsers(dest="command")
 
@@ -94,7 +178,7 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser(
         "tui",
         help="Launch an interactive terminal UI (scrollable history, rendered markdown). "
-        "Requires the 'tui' extra: pip install 'quark-ai[tui]'.",
+        "Uses the 'textual' package, installed with Quark.",
     )
 
     subparsers.add_parser(
@@ -102,6 +186,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Interactive first-run setup (provider, model, workspace, tool mode). "
         "Saved to ~/.quark/config.json; re-run anytime to redo it.",
     )
+
+    eval_parser = subparsers.add_parser(
+        "eval",
+        help="Run reproducible behavior checks against the configured model (sends real API requests).",
+    )
+    eval_parser.add_argument(
+        "--live", action="store_true", help="Actually run the tasks; without it, only list them."
+    )
+    eval_parser.add_argument("--task", action="append", help="Run only this task (repeatable).")
 
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
@@ -113,33 +206,48 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def build_agent(args: argparse.Namespace) -> Agent:
-    config.load_dotenv()  # project-local .env (cwd), takes priority
-    config.load_dotenv(config.GLOBAL_ENV_PATH)  # then ~/.quark/.env from `quark init`, as a fallback
+    config.load_environment()
 
     provider_name = config.resolve_provider(args.provider)
     model = config.resolve_model(provider_name, args.model)
     api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
     provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
-    session = Session(args.session)
-
+    provider.timeout = config.resolve_request_timeout(args.request_timeout)
+    provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
+    provider.supports_images = config.resolve_images(getattr(args, "images", None))
     workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
-    allow_shell = config.resolve_allow_shell(args.allow_shell)
+    session = Session(args.session, workspace=workspace)
+    shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
     minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
     tools = default_registry(
         workspace=workspace,
-        allow_shell=allow_shell,
+        allow_shell=shell_mode != "off",
+        shell_auto=shell_mode == "auto",
+        skills_mode=config.resolve_extension_mode("QUARK_SKILLS_MODE", "skills_mode", args.skills_mode),
+        user_dir=config.CONFIG_DIR,
+        read_dirs=[Path(d) for d in config.resolve_read_dirs(args.read_dir)],
         minimal=minimal_tools,
         progressive=progressive_tools,
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
-    project_context = config.load_project_context(workspace)
-    if project_context:
-        system_prompt = f"{system_prompt}\n\nProject context ({workspace}):\n{project_context}"
 
-    compact_threshold = config.resolve_compact_threshold(args.compact_threshold)
+    mcp_mode = config.resolve_extension_mode("QUARK_MCP_MODE", "mcp_mode", args.mcp_mode)
+    if mcp_mode != "off" and not minimal_tools:
+        from .tools.mcp import load_mcp, print_warnings
+
+        mcp = load_mcp(config.MCP_CONFIG_PATH, mcp_mode, tools.evidence)
+        atexit.register(mcp.close)
+        print_warnings(mcp)
+        for tool in mcp.tools:
+            tools.register(tool)
+        if mcp.instructions():
+            system_prompt += f"\n\nMCP server guidance:\n{mcp.instructions()}"
+
+    context_window = config.resolve_context_window(args.context_window)
+    compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
     return Agent(
         provider=provider,
@@ -147,6 +255,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
         session=session,
         system_prompt=system_prompt,
         compact_threshold=compact_threshold,
+        mode="plan" if args.plan else "build",
+        context_loader=lambda: config.load_project_context(workspace),
     )
 
 
@@ -164,19 +274,68 @@ def run_chat(args: argparse.Namespace) -> int:
         print(reply if args.no_stream else "")
         return 0
 
-    print(f"Quark chat — session '{args.session}' ({provider_name}). Ctrl+D or 'exit' to quit.")
+    print(
+        f"Quark chat — session '{args.session}' ({provider_name}). "
+        "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
+        "folders, @file to attach a file, "
+        "Ctrl+D or 'exit' to quit."
+    )
+    models: list[dict] = []
     while True:
         try:
-            user_input = input("> ")
+            user_input = input("plan> " if agent.mode == "plan" else "> ")
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
-        if user_input.strip().lower() in {"exit", "quit"}:
+        command = user_input.strip().lower()
+        if command in {"exit", "quit", "/exit"}:
             return 0
-        if not user_input.strip():
+        if not command:
             continue
-        reply = agent.step(user_input, on_delta=on_delta)
+        if command in {"/plan", "/build"}:
+            agent.mode = command[1:]
+            print(f"{agent.mode.capitalize()} mode.")
+            continue
+        if command == "/read-dir" or command.startswith("/read-dir "):
+            print(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))
+            continue
+        if command == "/model" or command.startswith("/model "):
+            models, text = model_command(agent, models, user_input.strip()[len("/model"):])
+            print(text)
+            continue
+        if command == "/init" or command.startswith("/init "):
+            _run_init_command(agent, user_input.strip()[len("/init"):].strip())
+            continue
+        try:
+            reply = agent.step(user_input, on_delta=on_delta)
+        except KeyboardInterrupt:
+            print("\n[interrupted]")
+            continue
+        except Exception as exc:  # noqa: BLE001 - one failed request shouldn't end the session
+            print(f"\nError: {exc}", file=sys.stderr)
+            continue
         print(reply if args.no_stream else "")
+        for notice in agent.pop_notices():
+            print(f"Note: {notice}", file=sys.stderr)
+
+
+def _run_init_command(agent: Agent, focus: str) -> None:
+    from .init_project import InitError, generate_guide
+
+    if agent.mode == "plan":
+        print("/init writes a file, so it's not available in Plan mode.")
+        return
+
+    def show(name: str, arguments: dict, output: str | None) -> None:
+        if output is None:
+            print(f"  {name}({', '.join(f'{k}={v!r}' for k, v in arguments.items())})")
+
+    try:
+        path = generate_guide(agent, focus, on_tool=show)
+    except InitError as exc:
+        print(exc)
+        return
+    print(f"Saved {path.name}.")
 
 
 def run_tui(args: argparse.Namespace) -> int:
@@ -184,7 +343,7 @@ def run_tui(args: argparse.Namespace) -> int:
         from .tui import QuarkTUI
     except ImportError as exc:
         raise RuntimeError(
-            "The TUI needs the 'textual' package. Install it with: pip install 'quark-ai[tui]'"
+            "The TUI needs the 'textual' package. Reinstall Quark or run: pip install textual"
         ) from exc
 
     agent = build_agent(args)
@@ -192,6 +351,32 @@ def run_tui(args: argparse.Namespace) -> int:
     label = f"{provider_name}/{agent.provider.model}"
     QuarkTUI(agent=agent, provider_label=label).run()
     return 0
+
+
+def run_eval(args: argparse.Namespace) -> int:
+    from .evaluation import TASKS, run_evaluation
+
+    unknown = [name for name in args.task or [] if name not in TASKS]
+    if unknown:
+        raise ValueError(f"Unknown task(s): {', '.join(unknown)}. Available: {', '.join(TASKS)}")
+    if not args.live:
+        print("Tasks: " + ", ".join(TASKS))
+        print("Pass --live to run them against the configured provider (this sends real API requests).")
+        return 0
+
+    config.load_environment()
+    provider_name = config.resolve_provider(args.provider)
+    provider = get_provider(
+        provider_name,
+        api_key=config.resolve_api_key(provider_name, args.api_key),
+        model=config.resolve_model(provider_name, args.model),
+        base_url=config.resolve_base_url(args.base_url),
+    )
+    provider.timeout = config.resolve_request_timeout(args.request_timeout)
+    provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
+    report = run_evaluation(provider, args.task)
+    print(json.dumps(report, indent=2))
+    return 0 if report["passed"] == report["total"] else 1
 
 
 def run_default(args: argparse.Namespace) -> int:
@@ -202,7 +387,7 @@ def run_default(args: argparse.Namespace) -> int:
         import textual  # noqa: F401
     except ImportError:
         print(
-            "Tip: install the 'tui' extra for the full interactive UI: pip install 'quark-ai[tui]'",
+            "Tip: the full interactive UI needs the 'textual' package: pip install textual",
             file=sys.stderr,
         )
         args.message = []
@@ -219,7 +404,8 @@ def run_init() -> int:
 
 def run_sessions(args: argparse.Namespace) -> int:
     if args.sessions_command == "list":
-        names = Session.list_sessions()
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        names = Session.list_sessions(workspace)
         if not names:
             print("No saved sessions.")
         else:
@@ -227,7 +413,8 @@ def run_sessions(args: argparse.Namespace) -> int:
                 print(name)
         return 0
     if args.sessions_command == "clear":
-        Session(args.name).clear()
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        Session(args.name, workspace=workspace).clear()
         print(f"Cleared session '{args.name}'.")
         return 0
     print("Unknown sessions command. Use 'list' or 'clear'.")
@@ -259,6 +446,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "init":
             return run_init()
+        if args.command == "eval":
+            return run_eval(args)
         _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)

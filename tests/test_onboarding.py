@@ -22,7 +22,7 @@ def test_onboarding_anthropic_with_key(monkeypatch):
     result = onboarding.run_onboarding()
 
     assert result["provider"] == "anthropic"
-    assert result["model"] == "claude-sonnet-5"
+    assert result["model"] == "claude-sonnet-5-5"
     assert result["workspace"] == "."
     assert result["tool_mode"] == "progressive"
     assert result["allow_shell"] is False
