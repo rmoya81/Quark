@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `web_search` tool (DuckDuckGo by default; `QUARK_WEB_BACKEND=brave` or `searxng`, with `QUARK_WEB_BRAVE_KEY` for Brave): included from a clean start in `progressive` mode and in the default registry, and returns parsed titles, URLs and snippets.
 - Retries with backoff for overloaded, rate-limited and dropped requests (honours `retry-after`, never after output has started).
 - `--max-tokens` (also `QUARK_MAX_TOKENS`, `max_tokens` in config); Anthropic now allows 32,000 output tokens instead of 4,096.
 - Anthropic prompt caching on every request; failed tool results are flagged with `is_error`.

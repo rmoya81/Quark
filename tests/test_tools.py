@@ -243,7 +243,7 @@ def test_minimal_registry_can_still_include_shell(tmp_path):
 
 def test_progressive_registry_starts_minimal_with_unlock_tool(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "request_more_tools"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "web_search", "request_more_tools"}
 
 
 def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
@@ -256,6 +256,8 @@ def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
         "read_file",
         "list_dir",
         "search_files",
+        "web_search",
+        "web_search",
         "write_file",
         "edit_file",
         "delete_file",
@@ -273,6 +275,8 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
         "read_file",
         "list_dir",
         "search_files",
+        "web_search",
+        "web_search",
         "write_file",
         "edit_file",
         "delete_file",

@@ -7,6 +7,7 @@ from .evidence import FileEvidence
 from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestMoreToolsTool
 from .search import SearchFilesTool
+from .web import WebSearchTool
 from .approval import ApprovalCallback, approve_all
 from .shell import RunShellTool
 from .skills import LoadSkillTool, build_skill_tool
@@ -52,7 +53,7 @@ def default_registry(
         tools: list[Tool] = _read_only_tools(workspace, evidence, roots)
     elif progressive:
         # Start cheap; the model can unlock write/edit/delete itself if it needs them.
-        tools = _read_only_tools(workspace, evidence, roots)
+        tools = [*_read_only_tools(workspace, evidence, roots), WebSearchTool()]
         registry = ToolRegistry(tools, evidence, roots)
         registry.register(
             RequestMoreToolsTool(
@@ -64,7 +65,11 @@ def default_registry(
         _register_extensions(registry, workspace, skills_mode, user_dir)
         return registry
     else:
-        tools = [*_read_only_tools(workspace, evidence, roots), *_mutating_tools(workspace, evidence)]
+        tools = [
+            *_read_only_tools(workspace, evidence, roots),
+            *_mutating_tools(workspace, evidence),
+            WebSearchTool(),
+        ]
 
     if allow_shell:
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
