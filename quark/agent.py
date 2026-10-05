@@ -160,6 +160,9 @@ class Agent:
     ) -> str:
         """Runs one user turn. `mode` overrides the current mode for this turn only, so a queued
         message keeps the mode it was sent in."""
+        # Reload messages added to the on-disk session by other Quark instances
+        # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
+        self.session.load()
         token = current_cancel.set(cancel)
         self.provider.on_reasoning = on_reasoning
         self.running_mode = mode or self.mode

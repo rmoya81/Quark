@@ -350,7 +350,15 @@ class QuarkTUI(App):
         self.title = "Quark"
         self._refresh_mode()
         self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
+        self._mount_history()
         self.query_one("#prompt", PromptArea).focus()
+
+    def _mount_history(self) -> None:
+        """Render messages already stored in the session (e.g. written from
+        Telegram) as read-only bubbles, so the TUI opens showing recent history."""
+        for m in list(self.agent.session.messages)[-15:]:
+            if m.role in ("user", "assistant") and m.content.strip():
+                self._add_message(m.role, m.content)
 
     async def on_text_area_changed(self, event: TextArea.Changed) -> None:
         prompt = self.query_one("#prompt", PromptArea)
