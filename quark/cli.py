@@ -119,6 +119,17 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--subagents-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "spawn_agent tool, which delegates a bounded sub-task to a short-lived side agent in "
+            "its own git worktree (or a plain copy outside a git repo): off (default), ask "
+            "(approve each spawn) or auto. Also QUARK_SUBAGENTS_MODE, or subagents_mode in the "
+            "saved config."
+        ),
+    )
+    parser.add_argument(
         "--minimal-tools",
         action="store_true",
         default=None,
@@ -238,6 +249,10 @@ def build_agent(args: argparse.Namespace) -> Agent:
         read_dirs=[Path(d) for d in config.resolve_read_dirs(args.read_dir)],
         minimal=minimal_tools,
         progressive=progressive_tools,
+        subagents_mode=config.resolve_extension_mode(
+            "QUARK_SUBAGENTS_MODE", "subagents_mode", args.subagents_mode
+        ),
+        provider=provider,
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT

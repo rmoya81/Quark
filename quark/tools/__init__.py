@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .base import Tool, ToolRegistry, ToolSpec
 from .evidence import FileEvidence
@@ -11,7 +12,11 @@ from .web import WebSearchTool
 from .approval import ApprovalCallback, approve_all
 from .shell import RunShellTool
 from .skills import LoadSkillTool, build_skill_tool
+from .subagent import SpawnAgentTool, build_subagent_tool
 from .workspace import ReadRoots, WorkspaceError
+
+if TYPE_CHECKING:
+    from ..providers.base import Provider
 
 
 def _mutating_tools(workspace: Path, evidence: FileEvidence) -> list[Tool]:
@@ -41,6 +46,9 @@ def default_registry(
     skills_mode: str = "off",
     user_dir: Path | None = None,
     read_dirs: list[Path] | None = None,
+    subagents_mode: str = "off",
+    subagent_confirm: ApprovalCallback | None = None,
+    provider: Provider | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -62,7 +70,9 @@ def default_registry(
         )
         if allow_shell:
             registry.register(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
-        _register_extensions(registry, workspace, skills_mode, user_dir)
+        _register_extensions(
+            registry, workspace, skills_mode, user_dir, subagents_mode, subagent_confirm, provider
+        )
         return registry
     else:
         tools = [
@@ -74,16 +84,25 @@ def default_registry(
     if allow_shell:
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
     registry = ToolRegistry(tools, evidence, roots)
-    _register_extensions(registry, workspace, skills_mode, user_dir)
+    _register_extensions(registry, workspace, skills_mode, user_dir, subagents_mode, subagent_confirm, provider)
     return registry
 
 
 def _register_extensions(
-    registry: ToolRegistry, workspace: Path, skills_mode: str, user_dir: Path | None
+    registry: ToolRegistry,
+    workspace: Path,
+    skills_mode: str,
+    user_dir: Path | None,
+    subagents_mode: str = "off",
+    subagent_confirm: ApprovalCallback | None = None,
+    provider: Provider | None = None,
 ) -> None:
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
         registry.register(skill_tool)
+    subagent_tool = build_subagent_tool(workspace, provider, subagents_mode, confirm=subagent_confirm)
+    if subagent_tool is not None:
+        registry.register(subagent_tool)
 
 
 __all__ = [
@@ -103,6 +122,7 @@ __all__ = [
     "SearchFilesTool",
     "RunShellTool",
     "LoadSkillTool",
+    "SpawnAgentTool",
     "RequestMoreToolsTool",
     "default_registry",
 ]

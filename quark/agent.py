@@ -65,6 +65,7 @@ class Agent:
         compact_threshold: int = DEFAULT_COMPACT_THRESHOLD,
         mode: str = "build",
         context_loader: Callable[[], str | None] | None = None,
+        max_tool_iterations: int = MAX_TOOL_ITERATIONS,
     ):
         self.provider = provider
         self.tools = tools
@@ -72,6 +73,7 @@ class Agent:
         self.system_prompt = system_prompt
         self.compact_threshold = compact_threshold
         self.mode = mode
+        self.max_tool_iterations = max_tool_iterations
         self.context_loader = context_loader
         self.running_mode: str | None = None
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
@@ -215,7 +217,7 @@ class Agent:
             if on_delta:
                 on_delta(text)
 
-        for _ in range(MAX_TOOL_ITERATIONS):
+        for _ in range(self.max_tool_iterations):
             if cancel is not None and cancel.is_set():
                 return self._finish(CANCELLED_TEXT)
             if self.compact_threshold > 0:

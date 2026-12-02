@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `spawn_agent` tool (`--subagents-mode ask|auto`, off by default): delegates a bounded sub-task to a short-lived side agent working alone in its own isolated git worktree (or a plain copy outside a git repo), with no shell, skills, MCP or `spawn_agent` of its own; nothing it does reaches the real workspace until reviewed and merged by hand.
 - `quark usage [name]` (also `--all`): cumulative input/output tokens per provider/model for a saved session, with an estimated dollar cost from a small built-in price table (`quark/pricing.py`); unlisted or local (Ollama) models show the token counts with no guessed cost.
 - TUI: `@file` now opens a dropdown of fuzzy, ranked matches (↑/↓ to pick, Enter/→ to accept, Esc to dismiss) instead of completing to a single guess.
 - `web_search` tool (DuckDuckGo by default; `QUARK_WEB_BACKEND=brave` or `searxng`, with `QUARK_WEB_BRAVE_KEY` for Brave): included from a clean start in `progressive` mode and in the default registry, and returns parsed titles, URLs and snippets.

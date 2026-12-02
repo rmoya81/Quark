@@ -105,6 +105,9 @@ quark --workspace ./my-project chat "list the files here"
 # Opt in to the run_shell tool (off by default), approving each command
 quark --allow-shell chat "run the test suite"
 
+# Let the model delegate bounded sub-tasks to a short-lived side agent (off by default)
+quark --subagents-mode ask chat "add docstrings to every function in utils.py"
+
 # Let run_shell run commands without asking (e.g. for scripts or CI)
 quark --shell-mode auto chat "run the test suite"
 
@@ -245,6 +248,14 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 - `ask` approves each call (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs them directly; `off` starts nothing.
 - A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.
 - Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
+
+### Side agents
+
+With `--subagents-mode ask` or `auto` (also `QUARK_SUBAGENTS_MODE`, or `subagents_mode` in `~/.quark/config.json`; default `off`), Quark offers a `spawn_agent` tool so the model can delegate a bounded, self-contained sub-task — "add docstrings to every function in utils.py", "write unit tests for parser.py" — to a short-lived side agent instead of doing it inline.
+
+The side agent never sees this conversation and works alone in its own isolated copy of the workspace: a git worktree on a throwaway `quark-agent-<id>` branch when the workspace is a git repository, or a plain directory copy under your temp directory otherwise. It gets the same provider/model and the default (non-minimal) file tools, but no shell, no skills, no MCP servers, and no `spawn_agent` of its own — one level of delegation only — plus a lower tool-call budget (12 rounds) than a normal session, since it's meant for one sub-task, not an open-ended conversation.
+
+Nothing it does reaches your real workspace by itself. `spawn_agent` returns its final answer plus, if anything changed, where to find the isolated copy and the `git diff`/merge commands to review it (or to discard it); if a git worktree ends up with no changes, Quark removes it and its branch for you. A plain directory copy (no git) is left for you to inspect and clean up yourself. `ask` approves each spawn (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs it directly; `off` doesn't offer the tool at all.
 - An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
 - MCP servers run with your account's permissions; only configure servers you trust.
 - Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
@@ -326,9 +337,10 @@ quark/
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
     meta.py              request_more_tools (--progressive-tools)
-    approval.py          Approval prompts shared by run_shell, skills and MCP
+    approval.py          Approval prompts shared by run_shell, skills, MCP and side agents
     skills.py            Skill discovery and load_skill
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
+    subagent.py          spawn_agent: isolated git worktree / copy, and the side Agent run in it
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions
