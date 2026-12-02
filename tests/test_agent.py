@@ -327,3 +327,19 @@ def test_stop_paths_end_history_on_an_assistant_message(tmp_path, monkeypatch):
 
     assert session.messages[-1].role == "assistant"
     assert session.messages[-1].content.startswith("Stopped:")
+
+
+def test_step_records_provider_usage_on_the_session(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(
+        [
+            CompletionResult(content="a", usage={"input": 100, "output": 10}),
+            CompletionResult(content="b", usage={"input": 50, "output": 5}),
+        ]
+    )
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+
+    agent.step("one")
+    agent.step("two")
+
+    assert session.usage["fake/fake"] == {"input": 150, "output": 15, "requests": 2}

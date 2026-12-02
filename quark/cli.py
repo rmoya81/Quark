@@ -11,6 +11,7 @@ import httpx
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
 from .commands import model_command, read_dir_command
+from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
@@ -201,6 +202,13 @@ def build_parser() -> argparse.ArgumentParser:
     sessions_sub.add_parser("list", help="List saved sessions.")
     clear_parser = sessions_sub.add_parser("clear", help="Clear a saved session.")
     clear_parser.add_argument("name", nargs="?", default="default")
+
+    usage_parser = subparsers.add_parser(
+        "usage",
+        help="Token usage and an estimated cost per session, from the provider's own reported counts.",
+    )
+    usage_parser.add_argument("name", nargs="?", default=None, help="Session name (default: --session, or 'default').")
+    usage_parser.add_argument("--all", action="store_true", help="Every saved session in the workspace.")
 
     return parser
 
@@ -421,6 +429,48 @@ def run_sessions(args: argparse.Namespace) -> int:
     return 1
 
 
+def _print_usage(session: Session) -> None:
+    if not session.usage:
+        print(f"{session.name}: no recorded usage.")
+        return
+    print(f"{session.name}:")
+    total_cost = 0.0
+    any_cost = False
+    for key, entry in sorted(session.usage.items()):
+        provider_name, _, model = key.partition("/")
+        input_tokens, output_tokens, requests = entry["input"], entry["output"], entry["requests"]
+        cost = estimate_cost(model, input_tokens, output_tokens)
+        if cost is not None:
+            total_cost += cost
+            any_cost = True
+            cost_text = f"${cost:,.4f}"
+        elif provider_name == "ollama":
+            cost_text = "local, no cost"
+        else:
+            cost_text = "cost unknown"
+        print(
+            f"  {key}: {requests:,} request(s), {input_tokens:,} in + {output_tokens:,} out = "
+            f"{input_tokens + output_tokens:,} tokens ({cost_text})"
+        )
+    if any_cost:
+        print(f"  Estimated total: ${total_cost:,.4f} (rough estimate; prices can be out of date)")
+
+
+def run_usage(args: argparse.Namespace) -> int:
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    if args.all:
+        names = Session.list_sessions(workspace)
+        if not names:
+            print("No saved sessions.")
+            return 0
+        for name in names:
+            _print_usage(Session(name, workspace=workspace))
+        return 0
+    name = args.name or getattr(args, "session", None) or "default"
+    _print_usage(Session(name, workspace=workspace))
+    return 0
+
+
 def _maybe_run_onboarding(command: str | None) -> None:
     """First-ever `chat`/`tui` run with no saved config yet triggers the
     interactive wizard once, so the common flags don't need retyping every
@@ -444,6 +494,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "sessions":
             return run_sessions(args)
+        if args.command == "usage":
+            return run_usage(args)
         if args.command == "init":
             return run_init()
         if args.command == "eval":

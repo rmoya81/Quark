@@ -249,6 +249,9 @@ class Agent:
             if usage:
                 self._reported_tokens = usage["input"] + usage["output"]
                 self._reported_len = len(self.session.messages)
+                self.session.record_usage(
+                    f"{self.provider.name}/{self.provider.model}", usage["input"], usage["output"]
+                )
 
             truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS
             if not result.tool_calls:

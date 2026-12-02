@@ -112,3 +112,56 @@ def test_chat_subcommand_still_uses_plain_chat_loop(monkeypatch):
 
     assert exit_code == 0
     assert calls == ["chat"]
+
+
+def test_usage_command_prints_tokens_and_estimated_cost(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    session = Session("default", workspace=workspace)
+    session.record_usage("anthropic/claude-sonnet", 1_000_000, 100_000)
+    session.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "usage"])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "anthropic/claude-sonnet" in out
+    assert "1 request(s)" in out
+    assert "$" in out
+
+
+def test_usage_all_lists_every_session_in_the_workspace(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("a", workspace=workspace).save()
+    local = Session("b", workspace=workspace)
+    local.record_usage("ollama/llama3.2", 10, 5)
+    local.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "usage", "--all"])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "a: no recorded usage." in out
+    assert "b:" in out
+    assert "local, no cost" in out
+
+
+def test_usage_command_with_no_saved_usage(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("default", workspace=workspace).save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "usage"])
+
+    assert exit_code == 0
+    assert "no recorded usage" in capsys.readouterr().out

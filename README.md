@@ -130,9 +130,15 @@ quark init
 # Manage sessions
 quark sessions list
 quark sessions clear project-a
+
+# Token usage and an estimated cost for a session, from the provider's own reported counts
+quark usage project-a
+quark usage --all
 ```
 
 Sessions belong to the workspace: they're stored as JSON under `~/.quark/sessions/<folder>-<hash>/<name>.json`, so `default` in one project never mixes with `default` in another. Files are written atomically and readable only by you (`600`); a damaged file is set aside as `<name>.corrupt.json` instead of crashing. Session names may use letters, digits, `.`, `_` and `-`. Sessions saved by older versions stay in `~/.quark/sessions/` and are no longer listed.
+
+Each session also keeps a running total of the input/output tokens the provider reported for it, per provider/model (switching models with `/model` keeps both totals). `quark usage [name]` prints it with an estimated dollar cost, from a small, hand-maintained price table (`quark/pricing.py`) that only covers well-known Anthropic/OpenAI models and will drift out of date — treat the number as a ballpark, not a bill. Ollama and other unlisted models show the token counts with no guessed cost. `quark usage --all` covers every saved session in the workspace.
 
 ### Terminal UI
 
@@ -304,7 +310,8 @@ On the first turn (empty session), before the model generates anything, Quark se
 ```
 quark/
   message.py       Internal Message/ToolCall representation
-  session.py        Persistent, named conversation history
+  session.py        Persistent, named conversation history, and its cumulative token usage
+  pricing.py          Per-model $/1M-token table backing `quark usage`'s cost estimate
   agent.py           The chat + tool-calling loop
   compact.py          Token-threshold-based history summarization
   providers/          Provider abstraction (unified request/response shape)
