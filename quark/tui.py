@@ -17,7 +17,7 @@ from textual.widgets import Button, Footer, Header, Markdown, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .agent import Agent
-from .attachments import complete_mention, index_workspace
+from .attachments import index_workspace, rank_mentions
 from .commands import apply_model, read_dir_command, resolve_model
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
@@ -26,11 +26,12 @@ from .tools.approval import approve_all
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
-    "Ask Quark anything. @file attaches a file or image (→ accepts the suggestion), Ctrl+J "
-    "adds a line, ↑/↓ browse history, Tab switches Build/Plan, Esc stops a reply and drops "
-    "queued messages, Ctrl+C quits. "
+    "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
+    "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
+    "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
     "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir, /exit."
 )
+MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
 SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir", "/exit")
 MAX_HISTORY = 200
@@ -133,17 +134,30 @@ class ModelPicker(ModalScreen["str | None"]):
 
 class PromptArea(TextArea):
     """Chat input: Enter sends, Ctrl+J adds a line (pasted text keeps its lines), ↑/↓ on the
-    first/last line browse the history, → at the end accepts an @file suggestion."""
+    first/last line browse the history, → at the end accepts an @file suggestion. While the
+    @mention dropdown is open (`mention_active`), ↑/↓/Enter/Esc act on it instead."""
 
     class Submitted(TextualMessage):
         def __init__(self, value: str):
             super().__init__()
             self.value = value
 
+    class MentionNav(TextualMessage):
+        def __init__(self, delta: int):
+            super().__init__()
+            self.delta = delta
+
+    class MentionAccept(TextualMessage):
+        pass
+
+    class MentionDismiss(TextualMessage):
+        pass
+
     def __init__(self, suggester: "MentionSuggester | None" = None, **kwargs):
         super().__init__(show_line_numbers=False, soft_wrap=True, tab_behavior="focus", **kwargs)
         self.suggester = suggester
         self.mention: str | None = None
+        self.mention_active = False
         self.sent: list[str] = []
         self._history_pos: int | None = None
         self._draft = ""
@@ -170,6 +184,23 @@ class PromptArea(TextArea):
     async def _on_key(self, event: Key) -> None:
         row, col = self.cursor_location
         last_row = self.document.line_count - 1
+        if self.mention_active and event.key in ("up", "down"):
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.MentionNav(-1 if event.key == "up" else 1))
+            return
+        if self.mention_active and event.key == "escape":
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.MentionDismiss())
+            return
+        if self.mention_active and (
+            event.key == "enter" or (event.key == "right" and (row, col) == self.document.end)
+        ):
+            event.stop()
+            event.prevent_default()
+            self.post_message(self.MentionAccept())
+            return
         if event.key == "enter":
             event.stop()
             event.prevent_default()
@@ -194,12 +225,6 @@ class PromptArea(TextArea):
             event.prevent_default()
             self._show_history(self._history_pos + 1 if self._history_pos + 1 < len(self.sent) else None)
             return
-        if event.key == "right" and self.mention and (row, col) == self.document.end:
-            event.stop()
-            event.prevent_default()
-            head = self.text.rsplit("\n", 1)[0] + "\n" if "\n" in self.text else ""
-            self.value = head + self.mention
-            return
         await super()._on_key(event)
 
 
@@ -212,15 +237,21 @@ class MentionSuggester(Suggester):
         self.workspace = workspace
         self._paths: list[str] | None = None
 
+    def _index(self) -> list[str]:
+        if self._paths is None:
+            self._paths = index_workspace(self.workspace)
+        return self._paths
+
+    def matches(self, fragment: str, limit: int = MAX_MENTION_MATCHES) -> list[str]:
+        return rank_mentions(fragment, self._index(), limit=limit)
+
     async def get_suggestion(self, value: str) -> str | None:
         if value.startswith("/") and " " not in value and len(value) > 1:
             return next((c for c in SLASH_COMMANDS if c.startswith(value.lower()) and c != value), None)
         head, _, token = value.rpartition(" ")
         if not token.startswith("@") or len(token) < 2:
             return None
-        if self._paths is None:
-            self._paths = index_workspace(self.workspace)
-        match = complete_mention(token[1:], self._paths)
+        match = next(iter(self.matches(token[1:], limit=1)), None)
         if match is None:
             return None
         return f"{head} @{match}" if head else f"@{match}"
@@ -300,6 +331,13 @@ class QuarkTUI(App):
         dock: bottom;
         height: auto;
     }
+    #mentions {
+        height: auto;
+        max-height: 8;
+        border: round $primary;
+        background: $surface;
+        margin: 0 0 1 0;
+    }
     """
 
     BINDINGS = [
@@ -343,12 +381,14 @@ class QuarkTUI(App):
         suggester = MentionSuggester(read_file.workspace) if read_file is not None else None
         with Vertical(id="bottom"):
             yield Static("", id="hint", markup=False)
+            yield OptionList(id="mentions")
             yield PromptArea(suggester=suggester, placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
         yield Footer()
 
     def on_mount(self) -> None:
         self.title = "Quark"
         self._refresh_mode()
+        self.query_one("#mentions", OptionList).display = False
         self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
         self._mount_history()
         self.query_one("#prompt", PromptArea).focus()
@@ -368,16 +408,62 @@ class QuarkTUI(App):
         last_line = prompt.text.rsplit("\n", 1)[-1]
         prompt.mention = None
         prompt.suggestion = ""
+        matches: list[str] = []
         if prompt.suggester is not None:
             prompt.mention = await prompt.suggester.get_suggestion(last_line)
             if prompt.mention and prompt.mention.startswith(last_line):
                 prompt.suggestion = prompt.mention[len(last_line) :]
+            token = last_line.rpartition(" ")[-1]
+            if token.startswith("@") and len(token) > 1:
+                fragment = token[1:]
+                found = prompt.suggester.matches(fragment)
+                # Already a complete, existing path (e.g. just accepted from the dropdown):
+                # nothing left to narrow down, so don't reopen it on its own text.
+                matches = [] if fragment in found else found
+        self._show_mentions(matches)
         self._refresh_hint()
+
+    def _show_mentions(self, matches: list[str]) -> None:
+        options = self.query_one("#mentions", OptionList)
+        self.query_one("#prompt", PromptArea).mention_active = bool(matches)
+        if not matches:
+            options.display = False
+            return
+        options.clear_options()
+        options.add_options(Option(path, id=path) for path in matches)
+        options.highlighted = 0
+        options.display = True
+
+    def _accept_mention(self) -> None:
+        options = self.query_one("#mentions", OptionList)
+        if options.highlighted is None or options.option_count == 0:
+            return
+        path = options.get_option_at_index(options.highlighted).id
+        prompt = self.query_one("#prompt", PromptArea)
+        lines = prompt.text.split("\n")
+        head = "\n".join(lines[:-1]) + "\n" if len(lines) > 1 else ""
+        prefix = lines[-1].rsplit(" ", 1)[0] + " " if " " in lines[-1] else ""
+        prompt.value = f"{head}{prefix}@{path}"
+        self._show_mentions([])
+
+    def on_prompt_area_mention_nav(self, event: PromptArea.MentionNav) -> None:
+        options = self.query_one("#mentions", OptionList)
+        if options.option_count:
+            options.highlighted = ((options.highlighted or 0) + event.delta) % options.option_count
+
+    def on_prompt_area_mention_accept(self, event: PromptArea.MentionAccept) -> None:
+        self._accept_mention()
+
+    def on_prompt_area_mention_dismiss(self, event: PromptArea.MentionDismiss) -> None:
+        self._show_mentions([])
 
     def _refresh_hint(self) -> None:
         prompt = self.query_one("#prompt", PromptArea)
         parts = []
-        if prompt.mention:
+        if prompt.mention_active:
+            count = self.query_one("#mentions", OptionList).option_count
+            parts.append(f"↑↓ pick · Enter/→ accept · Esc close ({count} match{'es' if count != 1 else ''})")
+        elif prompt.mention:
             parts.append(f"→ {prompt.mention.rsplit(' ', 1)[-1]}")
         if self._queue:
             parts.append(f"{len(self._queue)} message(s) queued (Esc drops them)")

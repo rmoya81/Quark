@@ -394,3 +394,40 @@ async def test_tui_keeps_text_streamed_before_a_tool_call(tmp_path, monkeypatch)
 
         texts = [w.source for w in app.query(".bubble.assistant Markdown").results(Markdown)]
         assert texts == ["Voy a mirar el archivo.", "Respuesta final."]
+
+
+async def test_tui_mention_dropdown_lists_and_navigates_matches(tmp_path, monkeypatch):
+    from textual.widgets import OptionList
+
+    from quark.tools import default_registry
+    from quark.tui import PromptArea, QuarkTUI
+
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "parser.py").write_text("")
+    (tmp_path / "src" / "printer.py").write_text("")
+
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider([]), tools=default_registry(workspace=tmp_path), session=session)
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", PromptArea)
+        mentions = app.query_one("#mentions", OptionList)
+        assert mentions.display is False
+
+        await pilot.press(*"@p")
+        await pilot.pause()
+        assert mentions.display is True
+        assert mentions.option_count == 2
+        assert prompt.mention_active is True
+        first_highlight = mentions.highlighted
+
+        await pilot.press("down")
+        await pilot.pause()
+        assert mentions.highlighted != first_highlight
+
+        await pilot.press("enter")
+        await pilot.pause()
+        assert mentions.display is False
+        assert prompt.mention_active is False
+        assert prompt.text in ("@src/parser.py", "@src/printer.py")

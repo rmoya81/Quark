@@ -85,16 +85,46 @@ def index_workspace(workspace: Path, limit: int = MAX_INDEX_ENTRIES) -> list[str
     return paths
 
 
+def _fuzzy_score(fragment: str, path: str) -> float | None:
+    """Scores path as a case-insensitive subsequence match of fragment (fragment's
+    characters must appear, in order, somewhere in path). None if it doesn't match.
+    Higher is better: rewards a longer contiguous run of matched characters, a match
+    that starts inside the file name rather than its directory, an earlier start, and
+    a shorter overall path."""
+    hay = path.lower()
+    name_start = len(path) - len(path.rsplit("/", 1)[-1])
+    search_from = 0
+    first_pos = None
+    prev_pos = None
+    run = 0
+    longest_run = 0
+    for ch in fragment.lower():
+        pos = hay.find(ch, search_from)
+        if pos == -1:
+            return None
+        if first_pos is None:
+            first_pos = pos
+        run = run + 1 if prev_pos is not None and pos == prev_pos + 1 else 1
+        longest_run = max(longest_run, run)
+        prev_pos = pos
+        search_from = pos + 1
+    score = longest_run * 10 - (first_pos or 0) * 0.5 - len(path) * 0.01
+    if first_pos is not None and first_pos >= name_start:
+        score += 50
+    return score
+
+
+def rank_mentions(fragment: str, paths: list[str], limit: int = 8) -> list[str]:
+    """Ranks paths by fuzzy match against fragment (see `_fuzzy_score`), best first,
+    capped at `limit`. An empty fragment matches nothing."""
+    if not fragment:
+        return []
+    scored = ((_fuzzy_score(fragment, path), path) for path in paths)
+    ranked = sorted((item for item in scored if item[0] is not None), key=lambda item: (-item[0], item[1]))
+    return [path for _, path in ranked[:limit]]
+
+
 def complete_mention(fragment: str, paths: list[str]) -> str | None:
-    """Best path for an @fragment: a path starting with it, else a file name starting
-    with it, else a path containing it."""
-    fragment = fragment.lower()
-    for test in (
-        lambda p: p.lower().startswith(fragment),
-        lambda p: p.rsplit("/", 1)[-1].lower().startswith(fragment),
-        lambda p: fragment in p.lower(),
-    ):
-        for path in paths:
-            if test(path):
-                return path
-    return None
+    """Best path for an @fragment, by fuzzy subsequence match (see `rank_mentions`)."""
+    matches = rank_mentions(fragment, paths, limit=1)
+    return matches[0] if matches else None
