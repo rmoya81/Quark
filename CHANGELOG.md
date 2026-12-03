@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
 ### Added
 - `.github/workflows/release.yml`: a version bump merged to `main` now tags the release, cuts the
   GitHub Release (with that version's changelog section as its notes) and triggers the existing
