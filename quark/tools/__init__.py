@@ -49,6 +49,8 @@ def default_registry(
     subagents_mode: str = "off",
     subagent_confirm: ApprovalCallback | None = None,
     provider: Provider | None = None,
+    plugins_mode: str = "off",
+    plugin_confirm: ApprovalCallback | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -71,7 +73,15 @@ def default_registry(
         if allow_shell:
             registry.register(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
         _register_extensions(
-            registry, workspace, skills_mode, user_dir, subagents_mode, subagent_confirm, provider
+            registry,
+            workspace,
+            skills_mode,
+            user_dir,
+            subagents_mode,
+            subagent_confirm,
+            provider,
+            plugins_mode,
+            plugin_confirm,
         )
         return registry
     else:
@@ -84,7 +94,17 @@ def default_registry(
     if allow_shell:
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
     registry = ToolRegistry(tools, evidence, roots)
-    _register_extensions(registry, workspace, skills_mode, user_dir, subagents_mode, subagent_confirm, provider)
+    _register_extensions(
+        registry,
+        workspace,
+        skills_mode,
+        user_dir,
+        subagents_mode,
+        subagent_confirm,
+        provider,
+        plugins_mode,
+        plugin_confirm,
+    )
     return registry
 
 
@@ -96,6 +116,8 @@ def _register_extensions(
     subagents_mode: str = "off",
     subagent_confirm: ApprovalCallback | None = None,
     provider: Provider | None = None,
+    plugins_mode: str = "off",
+    plugin_confirm: ApprovalCallback | None = None,
 ) -> None:
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
@@ -103,6 +125,14 @@ def _register_extensions(
     subagent_tool = build_subagent_tool(workspace, provider, subagents_mode, confirm=subagent_confirm)
     if subagent_tool is not None:
         registry.register(subagent_tool)
+    # Deferred: quark.plugins imports quark.tools.approval/base, which would otherwise
+    # cycle with this module (quark.tools) when quark.plugins is imported first.
+    from ..plugins import build_plugin_tools
+
+    for plugin_tool in build_plugin_tools(
+        workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
+    ):
+        registry.register(plugin_tool)
 
 
 __all__ = [

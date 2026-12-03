@@ -78,7 +78,7 @@ QUARK_PROVIDER=anthropic
 
 `.env` is loaded automatically from the current working directory, then `~/.quark/.env` as a fallback. You can also export the variables directly, or pass `--api-key` on the command line.
 
-Because the current directory can be a repository you didn't write, its `.env` is **restricted**: it may set API keys (`*_API_KEY`), `QUARK_PROVIDER`, `QUARK_COMPACT_THRESHOLD`, `QUARK_CONTEXT_WINDOW`, `QUARK_MINIMAL_TOOLS` and `QUARK_PROGRESSIVE_TOOLS`, and nothing else. Any other `QUARK_*` setting in it (`QUARK_SHELL_MODE`, `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_READ_DIRS`, `QUARK_BASE_URL`, ...) is ignored with a warning, since those grant capabilities or decide where your API key is sent. Put them in `~/.quark/.env`, `~/.quark/config.json` or the real environment, which are always trusted. A real environment variable always wins over either file.
+Because the current directory can be a repository you didn't write, its `.env` is **restricted**: it may set API keys (`*_API_KEY`), `QUARK_PROVIDER`, `QUARK_COMPACT_THRESHOLD`, `QUARK_CONTEXT_WINDOW`, `QUARK_MINIMAL_TOOLS` and `QUARK_PROGRESSIVE_TOOLS`, and nothing else. Any other `QUARK_*` setting in it (`QUARK_SHELL_MODE`, `QUARK_MCP_MODE`, `QUARK_SKILLS_MODE`, `QUARK_SUBAGENTS_MODE`, `QUARK_PLUGINS_MODE`, `QUARK_READ_DIRS`, `QUARK_BASE_URL`, ...) is ignored with a warning, since those grant capabilities or decide where your API key is sent. Put them in `~/.quark/.env`, `~/.quark/config.json` or the real environment, which are always trusted. A real environment variable always wins over either file.
 
 ## Usage
 
@@ -107,6 +107,9 @@ quark --allow-shell chat "run the test suite"
 
 # Let the model delegate bounded sub-tasks to a short-lived side agent (off by default)
 quark --subagents-mode ask chat "add docstrings to every function in utils.py"
+
+# Load your own Python plugins from ~/.quark/plugins/ or ./.agents/plugins/ (off by default)
+quark --plugins-mode ask chat "use the word_count tool on README.md"
 
 # Let run_shell run commands without asking (e.g. for scripts or CI)
 quark --shell-mode auto chat "run the test suite"
@@ -248,6 +251,9 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 - `ask` approves each call (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs them directly; `off` starts nothing.
 - A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.
 - Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
+- An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
+- MCP servers run with your account's permissions; only configure servers you trust.
+- Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
 
 ### Side agents
 
@@ -256,9 +262,34 @@ With `--subagents-mode ask` or `auto` (also `QUARK_SUBAGENTS_MODE`, or `subagent
 The side agent never sees this conversation and works alone in its own isolated copy of the workspace: a git worktree on a throwaway `quark-agent-<id>` branch when the workspace is a git repository, or a plain directory copy under your temp directory otherwise. It gets the same provider/model and the default (non-minimal) file tools, but no shell, no skills, no MCP servers, and no `spawn_agent` of its own — one level of delegation only — plus a lower tool-call budget (12 rounds) than a normal session, since it's meant for one sub-task, not an open-ended conversation.
 
 Nothing it does reaches your real workspace by itself. `spawn_agent` returns its final answer plus, if anything changed, where to find the isolated copy and the `git diff`/merge commands to review it (or to discard it); if a git worktree ends up with no changes, Quark removes it and its branch for you. A plain directory copy (no git) is left for you to inspect and clean up yourself. `ask` approves each spawn (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs it directly; `off` doesn't offer the tool at all.
-- An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
-- MCP servers run with your account's permissions; only configure servers you trust.
-- Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
+
+### Plugins
+
+With `--plugins-mode ask` or `auto` (also `QUARK_PLUGINS_MODE`, or `plugins_mode` in `~/.quark/config.json`; default `off`), Quark loads Python plugins: `*.py` files directly under `~/.quark/plugins/` or the workspace's `.agents/plugins/` (first match per filename wins), each defining a module-level `PLUGIN = MyPlugin()` that contributes its own `Tool` subclasses — for when a skill (text) or an MCP server (a separate process) isn't enough and you're willing to write Python that runs inside Quark itself:
+
+```python
+# ~/.quark/plugins/word_count.py
+from quark.plugins import Plugin
+from quark.tools.base import Tool
+
+class WordCountTool(Tool):
+    name = "word_count"
+    description = "Count words in a string."
+    parameters = {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}
+
+    def run(self, text: str) -> str:
+        return str(len(text.split()))
+
+class WordCountPlugin(Plugin):
+    name = "word-count"
+
+    def tools(self, workspace):
+        return [WordCountTool()]
+
+PLUGIN = WordCountPlugin()
+```
+
+A plugin's code runs in Quark's own process with its full permissions the instant the file is imported — unlike a skill or an MCP call, there's no per-call approval the model can be asked for, since importing *is* running it. `ask` mode only lists candidate files by name (nothing is imported yet) and asks once before importing any of them; `auto` imports them directly; `off` doesn't even look. Only enable this for plugins you wrote yourself or fully trust. A plugin that fails to import, or doesn't define a valid `PLUGIN`, is skipped with a warning instead of stopping Quark; at most 16 plugin files are loaded.
 
 ### Progressive tool disclosure
 
@@ -354,6 +385,7 @@ quark/
     skills.py            Skill discovery and load_skill
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
     subagent.py          spawn_agent: isolated git worktree / copy, and the side Agent run in it
+  plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins)
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions

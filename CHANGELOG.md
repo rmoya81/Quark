@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Typed Python plugins (`--plugins-mode ask|auto`, off by default): a `*.py` file under `~/.quark/plugins/` or `./.agents/plugins/` defining a module-level `PLUGIN = MyPlugin()` can register its own `Tool` subclasses. `ask` lists candidate files by name and asks once before importing any of them, since a plugin's code runs in Quark's own process the moment it's imported, with no per-call approval possible.
 - `scripts/bench_startup.py` and a new README "Startup time" section: real, reproducible numbers for `quark chat`/`quark tui` cold-start cost and the default system prompt's token count (no network, no API key).
 - Compaction: an older `read_file`/`list_dir` result is now collapsed outright once the same path is read or listed again later, before falling back to token-threshold trimming or an LLM summary — it's not just redundant, it could be stale.
 - `spawn_agent` tool (`--subagents-mode ask|auto`, off by default): delegates a bounded sub-task to a short-lived side agent working alone in its own isolated git worktree (or a plain copy outside a git repo), with no shell, skills, MCP or `spawn_agent` of its own; nothing it does reaches the real workspace until reviewed and merged by hand.

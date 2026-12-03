@@ -130,6 +130,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--plugins-mode",
+        default=None,
+        choices=list(config.SHELL_MODES),
+        help=(
+            "Python plugins (*.py under ~/.quark/plugins/ or ./.agents/plugins/, each registering "
+            "its own Tool subclasses): off (default), ask (approve by filename before importing "
+            "any of them) or auto. A plugin's code runs in Quark's own process the moment it's "
+            "imported, with no per-call approval possible, so only enable this for plugins you "
+            "wrote or fully trust. Also QUARK_PLUGINS_MODE, or plugins_mode in the saved config."
+        ),
+    )
+    parser.add_argument(
         "--minimal-tools",
         action="store_true",
         default=None,
@@ -253,6 +265,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
             "QUARK_SUBAGENTS_MODE", "subagents_mode", args.subagents_mode
         ),
         provider=provider,
+        plugins_mode=config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode),
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
