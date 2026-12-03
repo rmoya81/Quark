@@ -46,8 +46,12 @@ import importlib.util
 import sys
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .tools.approval import ApprovalCallback, stdin_approver
+
+if TYPE_CHECKING:
+    from .session import Session
 from .tools.base import Tool
 
 PLUGIN_QUESTION = "Load plugins?"
@@ -116,6 +120,27 @@ class Plugin(ABC):
         plugin's name (see `system_prompt_from_plugins()`). None (the default) adds
         nothing — most plugins only need `tools()`."""
         return None
+
+    # Lifecycle hooks — all optional, all no-ops by default. Observation points, not
+    # interception: none of these can change, cancel or replace what's happening
+    # (contrast a plugin's own Tool, which the model chooses to call and whose
+    # output genuinely feeds back into the conversation). Called from Agent.step()'s
+    # own thread; a long-running hook delays the turn, and an exception is caught
+    # and logged by fire_hook() rather than stopping the agent — see its docstring.
+
+    def on_turn_start(self, session: "Session") -> None:
+        """Called once at the start of Agent.step(), before the model is asked anything."""
+
+    def on_turn_end(self, session: "Session", result: str) -> None:
+        """Called once at the end of Agent.step(), with its final reply text (the
+        same string step() returns, including a cancelled/truncated/stopped one)."""
+
+    def on_tool_call(self, name: str, arguments: dict) -> None:
+        """Called just before a tool runs (after approval, if the tool needs it)."""
+
+    def on_tool_result(self, name: str, arguments: dict, output: str) -> None:
+        """Called just after a tool runs, with its (already truncated, secret-redacted)
+        output — the same string that goes into the tool-result message."""
 
 
 def plugin_roots(workspace: Path, user_dir: Path) -> list[Path]:
@@ -214,6 +239,19 @@ def system_prompt_from_plugins(plugins: list[Plugin], workspace: Path) -> str:
         if text:
             sections.append(f"{plugin.name} plugin guidance:\n{text}")
     return "\n\n".join(sections)
+
+
+def fire_hook(plugins: list[Plugin], hook_name: str, *args, **kwargs) -> None:
+    """Calls `hook_name` (one of Plugin's on_* lifecycle methods) on every plugin in
+    `plugins`, e.g. `fire_hook(agent.tools.plugins, "on_turn_start", agent.session)`.
+    Each call runs in its own try/except, matching `tools_from_plugins()` — one
+    plugin's broken hook is logged and skipped, never lets a hook stop the agent or
+    affect another plugin's hook."""
+    for plugin in plugins:
+        try:
+            getattr(plugin, hook_name)(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook '{hook_name}' failed: {exc}", file=sys.stderr)
 
 
 def build_plugin_tools(

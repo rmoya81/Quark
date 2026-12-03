@@ -21,6 +21,7 @@ from .compact import (
 )
 from .attachments import expand_with_images
 from .message import Message
+from .plugins import fire_hook
 from .pricing import session_usage_cost
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
@@ -192,8 +193,11 @@ class Agent:
         token = current_cancel.set(cancel)
         self.provider.on_reasoning = on_reasoning
         self.running_mode = mode or self.mode
+        fire_hook(self.tools.plugins, "on_turn_start", self.session)
         try:
-            return self._step(user_input, on_delta, on_tool, cancel)
+            result = self._step(user_input, on_delta, on_tool, cancel)
+            fire_hook(self.tools.plugins, "on_turn_end", self.session, result)
+            return result
         finally:
             current_cancel.reset(token)
             self.provider.on_reasoning = None
@@ -332,11 +336,14 @@ class Agent:
                 else:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, None)
+                    fire_hook(self.tools.plugins, "on_tool_call", tool_call.name, tool_call.arguments)
                     output = head_and_tail(
                         self.tools.execute(tool_call.name, tool_call.arguments), MAX_TOOL_OUTPUT_CHARS
                     )
+                    redacted = redact_secrets(output)
                     if on_tool:
-                        on_tool(tool_call.name, tool_call.arguments, redact_secrets(output))
+                        on_tool(tool_call.name, tool_call.arguments, redacted)
+                    fire_hook(self.tools.plugins, "on_tool_result", tool_call.name, tool_call.arguments, redacted)
                     key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
                     seen_results[key] = seen_results.get(key, 0) + 1
                     if seen_results[key] == MAX_IDENTICAL_RESULTS:

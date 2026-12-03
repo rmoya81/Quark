@@ -3,6 +3,7 @@ import pytest
 from quark.plugins import (
     Plugin,
     build_plugin_tools,
+    fire_hook,
     list_plugin_files,
     load_plugin,
     load_plugins,
@@ -280,3 +281,76 @@ def test_default_registry_registers_and_runs_plugin_tools(tmp_path):
     registry = default_registry(workspace=workspace, plugins_mode="auto", user_dir=tmp_path / "home")
 
     assert registry.execute("plugin_echo", {"text": "hi"}) == "echo: hi"
+
+
+class RecordingPlugin(Plugin):
+    name = "recording-plugin"
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def tools(self, workspace):
+        return []
+
+    def on_turn_start(self, session):
+        self.calls.append(("on_turn_start", session))
+
+    def on_turn_end(self, session, result):
+        self.calls.append(("on_turn_end", session, result))
+
+    def on_tool_call(self, name, arguments):
+        self.calls.append(("on_tool_call", name, arguments))
+
+    def on_tool_result(self, name, arguments, output):
+        self.calls.append(("on_tool_result", name, arguments, output))
+
+
+class BrokenHookPlugin(Plugin):
+    name = "broken-hook-plugin"
+
+    def tools(self, workspace):
+        return []
+
+    def on_turn_start(self, session):
+        raise RuntimeError("boom")
+
+
+def test_plugin_lifecycle_hooks_default_to_no_ops():
+    class MinimalPlugin(Plugin):
+        name = "minimal"
+
+        def tools(self, workspace):
+            return []
+
+    plugin = MinimalPlugin()
+    # None of these should raise, and none return anything meaningful.
+    plugin.on_turn_start(session=None)
+    plugin.on_turn_end(session=None, result="x")
+    plugin.on_tool_call(name="t", arguments={})
+    plugin.on_tool_result(name="t", arguments={}, output="o")
+
+
+def test_fire_hook_calls_the_named_hook_on_every_plugin():
+    plugin = RecordingPlugin()
+
+    fire_hook([plugin], "on_turn_start", "the-session")
+    fire_hook([plugin], "on_turn_end", "the-session", "the-result")
+    fire_hook([plugin], "on_tool_call", "read_file", {"path": "a.py"})
+    fire_hook([plugin], "on_tool_result", "read_file", {"path": "a.py"}, "contents")
+
+    assert plugin.calls == [
+        ("on_turn_start", "the-session"),
+        ("on_turn_end", "the-session", "the-result"),
+        ("on_tool_call", "read_file", {"path": "a.py"}),
+        ("on_tool_result", "read_file", {"path": "a.py"}, "contents"),
+    ]
+
+
+def test_fire_hook_one_broken_plugin_does_not_stop_the_rest(capsys):
+    broken = BrokenHookPlugin()
+    good = RecordingPlugin()
+
+    fire_hook([broken, good], "on_turn_start", "s")
+
+    assert good.calls == [("on_turn_start", "s")]
+    assert "boom" in capsys.readouterr().err

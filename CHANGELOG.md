@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Plugins can now observe a turn as it happens, not just contribute tools or system-prompt
+  text: four optional lifecycle hooks on `Plugin` — `on_turn_start(session)`/
+  `on_turn_end(session, result)` around each `Agent.step()` call, and
+  `on_tool_call(name, arguments)`/`on_tool_result(name, arguments, output)` around each tool
+  run inside it. All no-ops by default (existing plugins unaffected); observation only, a hook
+  can't change, cancel or replace what's happening. `fire_hook(plugins, hook_name, *args,
+  **kwargs)` calls a named hook on every plugin, each in its own try/except, matching the
+  existing `tools_from_plugins()`/`system_prompt_from_plugins()` error-isolation style.
 - Plugins can now add to the agent's system prompt, not just contribute tools:
   `Plugin.system_prompt(self, workspace) -> str | None` (optional, additive — existing
   plugins with only `tools()` are unaffected). `load_plugins()`/`tools_from_plugins()`

@@ -1,5 +1,6 @@
 from quark.agent import Agent
 from quark.message import ToolCall
+from quark.plugins import Plugin
 from quark.providers.base import CompletionResult, Provider
 from quark.session import Session
 from quark.tools import default_registry
@@ -362,3 +363,100 @@ def test_explicit_compact_disable_survives_server_context_check(tmp_path, monkey
     agent.step("hello")
 
     assert agent.compact_threshold == 0
+
+
+class RecordingPlugin(Plugin):
+    name = "recording-plugin"
+
+    def __init__(self):
+        self.calls: list[tuple] = []
+
+    def tools(self, workspace):
+        return []
+
+    def on_turn_start(self, session):
+        self.calls.append(("on_turn_start", session))
+
+    def on_turn_end(self, session, result):
+        self.calls.append(("on_turn_end", session, result))
+
+    def on_tool_call(self, name, arguments):
+        self.calls.append(("on_tool_call", name, arguments))
+
+    def on_tool_result(self, name, arguments, output):
+        self.calls.append(("on_tool_result", name, arguments, output))
+
+
+def _registry_with_plugin(tools, plugin):
+    registry = ToolRegistry(tools)
+    registry.plugins = [plugin]
+    return registry
+
+
+def test_turn_hooks_fire_around_a_toolless_step(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    plugin = RecordingPlugin()
+    provider = FakeProvider([CompletionResult(content="hello back")])
+    agent = Agent(provider=provider, tools=_registry_with_plugin([], plugin), session=session)
+
+    reply = agent.step("hi")
+
+    assert reply == "hello back"
+    assert plugin.calls == [("on_turn_start", session), ("on_turn_end", session, "hello back")]
+
+
+def test_tool_hooks_fire_around_each_tool_call(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    plugin = RecordingPlugin()
+    tool_call = ToolCall(id="call-1", name="echo", arguments={"text": "ping"})
+    provider = FakeProvider(
+        [
+            CompletionResult(content="", tool_calls=[tool_call]),
+            CompletionResult(content="done"),
+        ]
+    )
+    agent = Agent(provider=provider, tools=_registry_with_plugin([EchoTool()], plugin), session=session)
+
+    reply = agent.step("use the tool")
+
+    assert reply == "done"
+    assert plugin.calls == [
+        ("on_turn_start", session),
+        ("on_tool_call", "echo", {"text": "ping"}),
+        ("on_tool_result", "echo", {"text": "ping"}, "echoed: ping"),
+        ("on_turn_end", session, "done"),
+    ]
+
+
+def test_turn_end_hook_sees_a_stopped_result(tmp_path, monkeypatch):
+    plugin = RecordingPlugin()
+    rounds = [
+        CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"text": "x"})])
+        for i in range(3)
+    ]
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider(rounds), tools=_registry_with_plugin([EchoTool()], plugin), session=session)
+
+    reply = agent.step("go")
+
+    assert plugin.calls[-1] == ("on_turn_end", session, reply)
+
+
+def test_a_broken_hook_does_not_stop_the_turn(tmp_path, monkeypatch, capsys):
+    class BrokenHookPlugin(Plugin):
+        name = "broken-hook-plugin"
+
+        def tools(self, workspace):
+            return []
+
+        def on_turn_start(self, session):
+            raise RuntimeError("boom")
+
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider([CompletionResult(content="hello back")])
+    agent = Agent(provider=provider, tools=_registry_with_plugin([], BrokenHookPlugin()), session=session)
+
+    reply = agent.step("hi")
+
+    assert reply == "hello back"
+    assert "boom" in capsys.readouterr().err
