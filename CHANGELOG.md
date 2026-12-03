@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-03
+
 ### Added
 - Typed Python plugins (`--plugins-mode ask|auto`, off by default): a `*.py` file under `~/.quark/plugins/` or `./.agents/plugins/` defining a module-level `PLUGIN = MyPlugin()` can register its own `Tool` subclasses. `ask` lists candidate files by name and asks once before importing any of them, since a plugin's code runs in Quark's own process the moment it's imported, with no per-call approval possible.
 - `scripts/bench_startup.py` and a new README "Startup time" section: real, reproducible numbers for `quark chat`/`quark tui` cold-start cost and the default system prompt's token count (no network, no API key).
