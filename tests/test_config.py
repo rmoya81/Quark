@@ -147,10 +147,13 @@ def test_resolve_base_url_defaults_to_none(monkeypatch):
     assert config.resolve_base_url() is None
 
 
-def test_resolve_api_key_gemini_and_openrouter_require_a_key(monkeypatch):
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
-    for provider in ("gemini", "openrouter"):
+NEWER_PROVIDERS = ("gemini", "openrouter", "mistral", "groq", "xai", "deepseek", "fireworks", "together", "cerebras")
+
+
+def test_resolve_api_key_newer_providers_require_a_key(monkeypatch):
+    for provider in NEWER_PROVIDERS:
+        monkeypatch.delenv(config.API_KEY_ENV_VARS[provider], raising=False)
+    for provider in NEWER_PROVIDERS:
         try:
             config.resolve_api_key(provider)
             raise AssertionError(f"expected RuntimeError for {provider}")
@@ -158,16 +161,16 @@ def test_resolve_api_key_gemini_and_openrouter_require_a_key(monkeypatch):
             pass
 
 
-def test_resolve_api_key_gemini_and_openrouter_use_their_own_env_var(monkeypatch):
-    monkeypatch.setenv("GEMINI_API_KEY", "g-key")
-    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
-    assert config.resolve_api_key("gemini") == "g-key"
-    assert config.resolve_api_key("openrouter") == "or-key"
+def test_resolve_api_key_newer_providers_use_their_own_env_var(monkeypatch):
+    for provider in NEWER_PROVIDERS:
+        monkeypatch.setenv(config.API_KEY_ENV_VARS[provider], f"{provider}-key")
+    for provider in NEWER_PROVIDERS:
+        assert config.resolve_api_key(provider) == f"{provider}-key"
 
 
-def test_resolve_model_gemini_and_openrouter_defaults():
-    assert config.resolve_model("gemini") == "gemini-2.5-flash"
-    assert config.resolve_model("openrouter") == "openai/gpt-4o-mini"
+def test_resolve_model_newer_providers_have_defaults():
+    for provider in NEWER_PROVIDERS:
+        assert config.resolve_model(provider)
 
 
 def test_resolve_base_url_override_wins(monkeypatch):

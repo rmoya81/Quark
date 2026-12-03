@@ -75,6 +75,25 @@ def test_onboarding_openrouter_with_key(monkeypatch):
     assert "OPENROUTER_API_KEY=or-test-key" in env_content
 
 
+def test_onboarding_newer_providers_with_key(monkeypatch):
+    # choices 6-12: mistral, groq, xai, deepseek, fireworks, together, cerebras
+    for choice, (name, _) in onboarding.PROVIDER_CHOICES.items():
+        if int(choice) < 6:
+            continue
+        env_var = config.API_KEY_ENV_VARS[name]
+        answers = [choice, f"{name}-test-key", "", ".", "3", "n"]
+        monkeypatch.setattr("builtins.input", _fake_input(answers))
+        monkeypatch.delenv(env_var, raising=False)
+
+        result = onboarding.run_onboarding()
+
+        assert result["provider"] == name
+        assert result["model"] == config.DEFAULT_MODELS[name]
+        env_content = config.GLOBAL_ENV_PATH.read_text()
+        assert f"{env_var}={name}-test-key" in env_content
+        config.GLOBAL_ENV_PATH.unlink()
+
+
 def test_onboarding_ollama_with_detected_models(monkeypatch):
     def fake_get(url, timeout=None):
         assert url.endswith("/api/tags")

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- 7 more providers, all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible
+  endpoint — no new provider code: `--provider mistral`, `groq`, `xai`, `deepseek`, `fireworks`,
+  `together`, `cerebras` (`MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`,
+  `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `CEREBRAS_API_KEY`). 12 providers built in now. Offered
+  in `quark init`'s provider picker too.
 - Documentation site redesign: a real landing page (hero, feature cards, a GIF of the actual
   terminal UI) instead of the README dumped as one long page, split into separate
   Getting started / Configuration & tools / Architecture & development pages (still sourced from

@@ -1,6 +1,7 @@
 import json
 
 import httpx
+import pytest
 
 from quark.message import Message, ToolCall
 from quark.providers import OLLAMA_DEFAULT_BASE_URL, get_provider
@@ -280,33 +281,36 @@ def test_get_provider_ollama_respects_base_url_override():
     assert provider.base_url == "http://192.168.1.50:11434/v1"
 
 
-def test_get_provider_gemini_defaults():
-    from quark.providers import GEMINI_DEFAULT_BASE_URL
+@pytest.mark.parametrize(
+    "name,base_url_const",
+    [
+        ("gemini", "GEMINI_DEFAULT_BASE_URL"),
+        ("openrouter", "OPENROUTER_DEFAULT_BASE_URL"),
+        ("mistral", "MISTRAL_DEFAULT_BASE_URL"),
+        ("groq", "GROQ_DEFAULT_BASE_URL"),
+        ("xai", "XAI_DEFAULT_BASE_URL"),
+        ("deepseek", "DEEPSEEK_DEFAULT_BASE_URL"),
+        ("fireworks", "FIREWORKS_DEFAULT_BASE_URL"),
+        ("together", "TOGETHER_DEFAULT_BASE_URL"),
+        ("cerebras", "CEREBRAS_DEFAULT_BASE_URL"),
+    ],
+)
+def test_get_provider_openai_compatible_defaults(name, base_url_const):
+    import quark.providers as providers
 
-    provider = get_provider("gemini", api_key="key", model="gemini-2.5-flash")
+    expected_base_url = getattr(providers, base_url_const)
+    provider = get_provider(name, api_key="key", model="m")
 
     assert isinstance(provider, OpenAIProvider)
-    assert provider.name == "gemini"
-    assert provider.base_url == GEMINI_DEFAULT_BASE_URL.rstrip("/")
+    assert provider.name == name
+    assert provider.base_url == expected_base_url.rstrip("/")
 
 
-def test_get_provider_gemini_respects_base_url_override():
-    provider = get_provider("gemini", api_key="key", model="m", base_url="https://my-proxy/v1")
-    assert provider.base_url == "https://my-proxy/v1"
-
-
-def test_get_provider_openrouter_defaults():
-    from quark.providers import OPENROUTER_DEFAULT_BASE_URL
-
-    provider = get_provider("openrouter", api_key="key", model="openai/gpt-4o-mini")
-
-    assert isinstance(provider, OpenAIProvider)
-    assert provider.name == "openrouter"
-    assert provider.base_url == OPENROUTER_DEFAULT_BASE_URL.rstrip("/")
-
-
-def test_get_provider_openrouter_respects_base_url_override():
-    provider = get_provider("openrouter", api_key="key", model="m", base_url="https://my-proxy/v1")
+@pytest.mark.parametrize(
+    "name", ["gemini", "openrouter", "mistral", "groq", "xai", "deepseek", "fireworks", "together", "cerebras"]
+)
+def test_get_provider_openai_compatible_respects_base_url_override(name):
+    provider = get_provider(name, api_key="key", model="m", base_url="https://my-proxy/v1")
     assert provider.base_url == "https://my-proxy/v1"
 
 
