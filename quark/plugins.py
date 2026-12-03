@@ -28,6 +28,11 @@ A plugin is a `*.py` file directly under `~/.quark/plugins/` or the workspace's
 
     PLUGIN = MyPlugin()
 
+A plugin can also override `system_prompt(self, workspace) -> str | None` to add its
+own instructions to the agent's system prompt (e.g. how/when the model should use the
+tools it just contributed) — most plugins only need `tools()`; this is for the rarer
+case where a bare tool description isn't enough context for the model to use it well.
+
 A plugin's code runs in Quark's own process with its full permissions the instant the
 file is imported — unlike a skill or an MCP call, there's no per-call approval the
 model can be asked for, since importing *is* running it. That's why --plugins-mode is
@@ -106,6 +111,12 @@ class Plugin(ABC):
     def tools(self, workspace: Path) -> list[Tool]:
         """Additional Tool instances this plugin contributes."""
 
+    def system_prompt(self, workspace: Path) -> str | None:
+        """Extra instructions appended to the agent's system prompt, under this
+        plugin's name (see `system_prompt_from_plugins()`). None (the default) adds
+        nothing — most plugins only need `tools()`."""
+        return None
+
 
 def plugin_roots(workspace: Path, user_dir: Path) -> list[Path]:
     return [user_dir / "plugins", workspace / ".agents" / "plugins"]
@@ -151,13 +162,13 @@ def load_plugin(path: Path) -> Plugin | None:
         return None
 
 
-def build_plugin_tools(
-    workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None
-) -> list[Tool]:
+def load_plugins(workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None) -> list[Plugin]:
     """off: nothing is even looked for. ask/auto: finds candidate files first (safe,
     no import yet); `ask` then asks for approval by filename before importing any of
-    them; `auto` imports them directly. Each plugin's `tools()` is called inside its
-    own try/except, so one plugin failing to provide tools doesn't drop the rest."""
+    them; `auto` imports them directly. Importing is the only step with side effects
+    (see the module docstring) — everything after this is just calling methods on
+    the `Plugin` instances it returns, e.g. with `tools_from_plugins()` or
+    `system_prompt_from_plugins()`."""
     if mode == "off":
         return []
     files = list_plugin_files(plugin_roots(workspace, user_dir))
@@ -167,14 +178,50 @@ def build_plugin_tools(
         confirm = confirm or stdin_approver(PLUGIN_QUESTION, "--plugins-mode auto")
         if not confirm(", ".join(path.name for path in files)):
             return []
-
-    tools: list[Tool] = []
+    plugins = []
     for path in files:
         plugin = load_plugin(path)
-        if plugin is None:
-            continue
+        if plugin is not None:
+            plugins.append(plugin)
+    return plugins
+
+
+def tools_from_plugins(plugins: list[Plugin], workspace: Path) -> list[Tool]:
+    """Every tool every plugin in `plugins` contributes. Each plugin's `tools()` runs
+    in its own try/except, so one plugin failing to provide tools doesn't drop the
+    rest."""
+    tools: list[Tool] = []
+    for plugin in plugins:
         try:
             tools.extend(plugin.tools(workspace))
         except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
-            print(f"Plugin '{plugin.name or path.stem}' failed to provide tools: {exc}", file=sys.stderr)
+            print(f"Plugin '{plugin.name}' failed to provide tools: {exc}", file=sys.stderr)
     return tools
+
+
+def system_prompt_from_plugins(plugins: list[Plugin], workspace: Path) -> str:
+    """Every plugin's `system_prompt()` that returned something, joined under its
+    plugin name, e.g. for the agent's system prompt (see `Agent.full_system_prompt()`).
+    Empty string if no plugin has any (the common case). Each plugin's call runs in
+    its own try/except, matching `tools_from_plugins()`."""
+    sections = []
+    for plugin in plugins:
+        try:
+            text = plugin.system_prompt(workspace)
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide a system prompt: {exc}", file=sys.stderr)
+            continue
+        if text:
+            sections.append(f"{plugin.name} plugin guidance:\n{text}")
+    return "\n\n".join(sections)
+
+
+def build_plugin_tools(
+    workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None
+) -> list[Tool]:
+    """Shorthand for `tools_from_plugins(load_plugins(...), workspace)` — loads every
+    plugin `mode` allows and returns just the tools, discarding the `Plugin`
+    instances. Kept for callers that only want tools; `_register_extensions()` uses
+    `load_plugins()` directly instead, since it also needs each plugin's
+    `system_prompt()`."""
+    return tools_from_plugins(load_plugins(workspace, user_dir, mode, confirm=confirm), workspace)

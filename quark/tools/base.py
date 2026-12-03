@@ -37,6 +37,10 @@ class ToolRegistry:
     ):
         self.evidence = evidence if evidence is not None else FileEvidence()
         self.read_roots = read_roots if read_roots is not None else ReadRoots()
+        # Populated by default_registry()/_register_extensions() when plugins_mode
+        # isn't "off", so a caller building the system prompt can read each loaded
+        # plugin's system_prompt() without importing/approving plugins again.
+        self.plugins: list = []
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)

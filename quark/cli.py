@@ -341,6 +341,12 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+    if tools.plugins:
+        from .plugins import system_prompt_from_plugins
+
+        plugin_guidance = system_prompt_from_plugins(tools.plugins, workspace)
+        if plugin_guidance:
+            system_prompt += f"\n\n{plugin_guidance}"
 
     mcp_mode = config.resolve_extension_mode("QUARK_MCP_MODE", "mcp_mode", args.mcp_mode)
     if mcp_mode != "off" and not minimal_tools:

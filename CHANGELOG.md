@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Plugins can now add to the agent's system prompt, not just contribute tools:
+  `Plugin.system_prompt(self, workspace) -> str | None` (optional, additive — existing
+  plugins with only `tools()` are unaffected). `load_plugins()`/`tools_from_plugins()`
+  split out of `build_plugin_tools()` (still there, as a shorthand) so a caller can get
+  at the loaded `Plugin` instances; `default_registry()`'s result now exposes them as
+  `registry.plugins`.
 - Documentation site redesign: a real landing page (hero, feature cards, a GIF of the actual
   terminal UI) instead of the README dumped as one long page, split into separate
   Getting started / Configuration & tools / Architecture & development pages (still sourced from

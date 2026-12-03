@@ -5,10 +5,40 @@ from quark.plugins import (
     build_plugin_tools,
     list_plugin_files,
     load_plugin,
+    load_plugins,
     plugin_roots,
     scaffold_plugin,
+    system_prompt_from_plugins,
+    tools_from_plugins,
 )
 from quark.tools import default_registry
+
+GUIDANCE_PLUGIN = """
+from quark.plugins import Plugin
+from quark.tools.base import Tool
+
+
+class NoteTool(Tool):
+    name = "plugin_note"
+    description = "No-op."
+    parameters = {"type": "object", "properties": {}}
+
+    def run(self) -> str:
+        return "ok"
+
+
+class GuidancePlugin(Plugin):
+    name = "guidance-plugin"
+
+    def tools(self, workspace):
+        return [NoteTool()]
+
+    def system_prompt(self, workspace):
+        return "Always call plugin_note before anything else."
+
+
+PLUGIN = GuidancePlugin()
+"""
 
 
 VALID_PLUGIN = """
@@ -161,6 +191,84 @@ def test_scaffold_plugin_refuses_to_overwrite_without_force(tmp_path):
 def test_scaffold_plugin_rejects_unusable_names(tmp_path):
     with pytest.raises(ValueError):
         scaffold_plugin("not a valid name!", tmp_path)
+
+
+def _write_plugin(tmp_path, stem, source):
+    path = tmp_path / f"{stem}.py"
+    path.write_text(source)
+    return path
+
+
+def test_plugin_system_prompt_defaults_to_none(tmp_path):
+    plugin = load_plugin(_write_plugin(tmp_path, "echo", VALID_PLUGIN))
+    assert plugin.system_prompt(tmp_path) is None
+
+
+def test_load_plugins_returns_plugin_instances(tmp_path):
+    (tmp_path / "home" / "plugins").mkdir(parents=True)
+    (tmp_path / "home" / "plugins" / "echo.py").write_text(VALID_PLUGIN)
+
+    plugins = load_plugins(tmp_path / "ws", tmp_path / "home", "auto")
+
+    assert [p.name for p in plugins] == ["echo-plugin"]
+    assert tools_from_plugins(plugins, tmp_path / "ws")[0].name == "plugin_echo"
+
+
+def test_system_prompt_from_plugins_collects_guidance_under_plugin_name(tmp_path):
+    (tmp_path / "home" / "plugins").mkdir(parents=True)
+    (tmp_path / "home" / "plugins" / "guidance.py").write_text(GUIDANCE_PLUGIN)
+
+    plugins = load_plugins(tmp_path / "ws", tmp_path / "home", "auto")
+    text = system_prompt_from_plugins(plugins, tmp_path / "ws")
+
+    assert "guidance-plugin plugin guidance:" in text
+    assert "Always call plugin_note before anything else." in text
+
+
+def test_system_prompt_from_plugins_is_empty_when_no_plugin_has_one(tmp_path):
+    (tmp_path / "home" / "plugins").mkdir(parents=True)
+    (tmp_path / "home" / "plugins" / "echo.py").write_text(VALID_PLUGIN)
+
+    plugins = load_plugins(tmp_path / "ws", tmp_path / "home", "auto")
+
+    assert system_prompt_from_plugins(plugins, tmp_path / "ws") == ""
+
+
+def test_system_prompt_from_plugins_one_broken_plugin_does_not_drop_the_rest(tmp_path, capsys):
+    class BrokenPlugin(Plugin):
+        name = "broken-plugin"
+
+        def tools(self, workspace):
+            return []
+
+        def system_prompt(self, workspace):
+            raise RuntimeError("boom")
+
+    good = load_plugin(_write_plugin(tmp_path, "guidance", GUIDANCE_PLUGIN))
+    text = system_prompt_from_plugins([BrokenPlugin(), good], tmp_path)
+
+    assert "guidance-plugin plugin guidance:" in text
+    assert "boom" in capsys.readouterr().err
+
+
+def test_default_registry_exposes_loaded_plugins(tmp_path):
+    (tmp_path / "home" / "plugins").mkdir(parents=True)
+    (tmp_path / "home" / "plugins" / "guidance.py").write_text(GUIDANCE_PLUGIN)
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    registry = default_registry(workspace=workspace, plugins_mode="auto", user_dir=tmp_path / "home")
+
+    assert [p.name for p in registry.plugins] == ["guidance-plugin"]
+
+
+def test_default_registry_plugins_is_empty_when_plugins_are_off(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    registry = default_registry(workspace=workspace)
+
+    assert registry.plugins == []
 
 
 def test_default_registry_registers_and_runs_plugin_tools(tmp_path):

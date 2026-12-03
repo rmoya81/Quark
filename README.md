@@ -322,6 +322,8 @@ class WordCountPlugin(Plugin):
 PLUGIN = WordCountPlugin()
 ```
 
+A plugin can also override `system_prompt(self, workspace) -> str | None` to add its own instructions to the agent's system prompt, for when the tool's name/description alone isn't enough context for the model to use it well (e.g. "always check with `word_count` before summarizing anything longer than a paragraph"). Most plugins don't need this — it's additive, so existing plugins with only `tools()` keep working unchanged.
+
 A plugin's code runs in Quark's own process with its full permissions the instant the file is imported — unlike a skill or an MCP call, there's no per-call approval the model can be asked for, since importing *is* running it. `ask` mode only lists candidate files by name (nothing is imported yet) and asks once before importing any of them; `auto` imports them directly; `off` doesn't even look. Only enable this for plugins you wrote yourself or fully trust. A plugin that fails to import, or doesn't define a valid `PLUGIN`, is skipped with a warning instead of stopping Quark; at most 16 plugin files are loaded.
 
 `quark plugin init <name>` scaffolds a starter file like the one above (into `./.agents/plugins/`, or `~/.quark/plugins/` with `--user`) so you don't start from a blank file; `--force` overwrites one that's already there. [PLUGINS.md](PLUGINS.md) is a plain index of plugins people have written, to find and copy from — Quark doesn't load anything from it itself.

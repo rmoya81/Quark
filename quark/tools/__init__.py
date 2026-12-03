@@ -130,12 +130,14 @@ def _register_extensions(
         registry.register(subagent_tool)
     # Deferred: quark.plugins imports quark.tools.approval/base, which would otherwise
     # cycle with this module (quark.tools) when quark.plugins is imported first.
-    from ..plugins import build_plugin_tools
+    from ..plugins import load_plugins, tools_from_plugins
 
-    for plugin_tool in build_plugin_tools(
-        workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
-    ):
+    plugins = load_plugins(workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm)
+    for plugin_tool in tools_from_plugins(plugins, workspace):
         registry.register(plugin_tool)
+    # Exposed so a caller building the system prompt (e.g. cli.build_agent) can add
+    # each plugin's system_prompt() without importing/approving plugins a second time.
+    registry.plugins = plugins
 
 
 __all__ = [
