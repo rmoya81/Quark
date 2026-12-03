@@ -284,48 +284,61 @@ def test_minimal_registry_can_still_include_shell(tmp_path):
     assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "run_shell"}
 
 
-def test_progressive_registry_starts_minimal_with_unlock_tool(tmp_path):
+def test_progressive_registry_starts_with_only_navigation_and_the_topic_index(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
-    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "web_search", "request_more_tools"}
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "request_tools"}
 
 
-def test_progressive_registry_unlocks_mutating_tools_on_request(tmp_path):
+def test_progressive_registry_index_lists_every_available_topic(tmp_path):
+    registry = default_registry(workspace=tmp_path, progressive=True)
+    description = registry.get("request_tools").description
+    assert "- files:" in description
+    assert "- web:" in description
+    assert "shell" not in description  # allow_shell=False here, so no shell topic at all
+
+
+def test_progressive_registry_unlocks_one_topic_at_a_time(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
 
-    result = registry.execute("request_more_tools", {})
+    result = registry.execute("request_tools", {"topic": "files"})
 
-    assert "Unlocked" in result
+    assert "Unlocked (files)" in result
     assert set(registry._tools.keys()) == {
         "read_file",
         "list_dir",
         "search_files",
-        "web_search",
-        "web_search",
+        "request_tools",
         "write_file",
         "edit_file",
         "delete_file",
         "delete_directory",
     }
+    assert "- files:" not in registry.get("request_tools").description
+    assert "- web:" in registry.get("request_tools").description
+
+    registry.execute("request_tools", {"topic": "web"})
+
+    assert "web_search" in registry._tools
+    assert "request_tools" not in registry._tools  # every topic unlocked, index removes itself
+
+
+def test_progressive_registry_unknown_topic_does_not_unlock_anything(tmp_path):
+    registry = default_registry(workspace=tmp_path, progressive=True)
+
+    result = registry.execute("request_tools", {"topic": "bogus"})
+
+    assert "Unknown topic 'bogus'" in result
+    assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files", "request_tools"}
 
 
 def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True, allow_shell=True)
-    assert {"run_shell", "request_more_tools"} <= registry._tools.keys()
+    assert "- shell:" in registry.get("request_tools").description
+    assert "run_shell" not in registry._tools
 
-    registry.execute("request_more_tools", {})
+    registry.execute("request_tools", {"topic": "shell"})
 
-    assert set(registry._tools.keys()) == {
-        "read_file",
-        "list_dir",
-        "search_files",
-        "web_search",
-        "web_search",
-        "write_file",
-        "edit_file",
-        "delete_file",
-        "delete_directory",
-        "run_shell",
-    }
+    assert "run_shell" in registry._tools
 
 
 def test_minimal_takes_precedence_over_progressive(tmp_path):

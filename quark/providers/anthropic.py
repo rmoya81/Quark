@@ -60,13 +60,22 @@ def _to_anthropic_messages(messages: list[Message]) -> list[dict]:
 class AnthropicProvider(Provider):
     name = "anthropic"
 
-    def complete(
-        self,
-        messages: list[Message],
-        tools: list[ToolSpec],
-        system: str,
-        on_delta: OnDelta | None = None,
-    ) -> CompletionResult:
+    def _url(self) -> str:
+        """Overridden by VertexProvider, whose URL encodes a GCP project/region instead of
+        just Anthropic's own fixed endpoint."""
+        return API_URL
+
+    def _headers(self) -> dict:
+        """Overridden by VertexProvider, which sends an OAuth bearer token instead."""
+        return {
+            "x-api-key": self.api_key,
+            "anthropic-version": ANTHROPIC_VERSION,
+            "content-type": "application/json",
+        }
+
+    def _build_payload(self, messages: list[Message], tools: list[ToolSpec], system: str) -> dict:
+        """Overridden by VertexProvider, which needs a couple of fields swapped for Vertex's
+        own Anthropic passthrough endpoint instead of Anthropic's native API."""
         payload: dict = {
             "model": self.model,
             "max_tokens": self.max_tokens or DEFAULT_MAX_TOKENS,
@@ -80,11 +89,17 @@ class AnthropicProvider(Provider):
             payload["tools"] = [
                 {"name": t.name, "description": t.description, "input_schema": t.parameters} for t in tools
             ]
-        headers = {
-            "x-api-key": self.api_key,
-            "anthropic-version": ANTHROPIC_VERSION,
-            "content-type": "application/json",
-        }
+        return payload
+
+    def complete(
+        self,
+        messages: list[Message],
+        tools: list[ToolSpec],
+        system: str,
+        on_delta: OnDelta | None = None,
+    ) -> CompletionResult:
+        payload = self._build_payload(messages, tools, system)
+        headers = self._headers()
         return self.with_retries(lambda: self._stream(payload, headers, on_delta))
 
     def _stream(self, payload: dict, headers: dict, on_delta: OnDelta | None) -> CompletionResult:
@@ -93,7 +108,7 @@ class AnthropicProvider(Provider):
         stop_reason = "end_turn"
         usage = {"input": 0, "output": 0}
 
-        with self.http().stream("POST", API_URL, headers=headers, json=payload) as response:
+        with self.http().stream("POST", self._url(), headers=headers, json=payload) as response:
             check_status(response)
             event_name = None
             for line in response.iter_lines():
@@ -164,3 +179,45 @@ class AnthropicProvider(Provider):
                 entry["context_window"] = window
             models.append(entry)
         return models
+
+
+DEFAULT_VERTEX_REGION = "us-east5"
+ANTHROPIC_VERTEX_VERSION = "vertex-2023-10-16"
+
+
+class VertexProvider(AnthropicProvider):
+    """Claude on Vertex AI, via the same request/response shape as Anthropic's native API —
+    Vertex's Anthropic passthrough endpoint accepts Anthropic's own Messages API body, minus
+    "model" (it's in the URL) and plus "anthropic_version". `api_key` here is a short-lived
+    OAuth bearer token, not a real API key: get one with
+    `gcloud auth application-default print-access-token` (refresh it yourself when it expires;
+    there's no long-lived Vertex key, and pulling in google-auth just to refresh it would be a
+    heavy dependency for what one `gcloud` command already does)."""
+
+    name = "vertex"
+
+    def __init__(self, api_key: str, model: str, project: str, region: str | None = None):
+        if not project:
+            raise ValueError("Vertex AI needs its GCP project id: --vertex-project (or VERTEX_PROJECT)")
+        super().__init__(api_key=api_key, model=model)
+        self.project = project
+        self.region = region or DEFAULT_VERTEX_REGION
+
+    def _url(self) -> str:
+        return (
+            f"https://{self.region}-aiplatform.googleapis.com/v1/projects/{self.project}"
+            f"/locations/{self.region}/publishers/anthropic/models/{self.model}:streamRawPredict"
+        )
+
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self.api_key}", "content-type": "application/json"}
+
+    def _build_payload(self, messages: list[Message], tools: list[ToolSpec], system: str) -> dict:
+        payload = super()._build_payload(messages, tools, system)
+        payload.pop("model", None)
+        payload.pop("cache_control", None)
+        payload["anthropic_version"] = ANTHROPIC_VERTEX_VERSION
+        return payload
+
+    def list_models(self) -> list[dict]:
+        return []

@@ -44,6 +44,19 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--region",
+        default=None,
+        help=(
+            "Region for --provider bedrock (AWS, also AWS_REGION/AWS_DEFAULT_REGION, default us-east-1) "
+            "or --provider vertex (GCP, also VERTEX_REGION, default us-east5)."
+        ),
+    )
+    parser.add_argument(
+        "--vertex-project",
+        default=None,
+        help="GCP project id for --provider vertex (also VERTEX_PROJECT).",
+    )
+    parser.add_argument(
         "--request-timeout",
         type=float,
         default=None,
@@ -314,7 +327,15 @@ def build_agent(args: argparse.Namespace) -> Agent:
     model = config.resolve_model(provider_name, args.model)
     api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
-    provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
+    provider = get_provider(
+        provider_name,
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+        api_version=config.resolve_azure_api_version(),
+        region=config.resolve_region(getattr(args, "region", None)),
+        vertex_project=config.resolve_vertex_project(getattr(args, "vertex_project", None)),
+    )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     provider.supports_images = config.resolve_images(getattr(args, "images", None))
@@ -515,6 +536,9 @@ def run_eval(args: argparse.Namespace) -> int:
         api_key=config.resolve_api_key(provider_name, args.api_key),
         model=config.resolve_model(provider_name, args.model),
         base_url=config.resolve_base_url(args.base_url),
+        api_version=config.resolve_azure_api_version(),
+        region=config.resolve_region(getattr(args, "region", None)),
+        vertex_project=config.resolve_vertex_project(getattr(args, "vertex_project", None)),
     )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))

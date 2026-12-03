@@ -4,7 +4,7 @@
 
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
-Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, search file names/contents, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, or any other OpenAI-compatible endpoint) instead of depending on a heavy vendor SDK.
+Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, search file names/contents, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, or any other OpenAI-compatible endpoint via `--provider custom`) instead of depending on a heavy vendor SDK.
 
 Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
@@ -18,7 +18,7 @@ Two things it optimizes for on purpose:
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
 - **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, session branching (`/fork`) and forkable session storage, a live status bar (context/cost), `--shell-sandbox` (bubblewrap write-confinement for `run_shell`), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones.
-- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (12 built in — Anthropic, OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras — plus any other OpenAI-compatible endpoint via `--base-url`), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
 <!-- --8<-- [end:coming-from] -->
 
 <!-- --8<-- [start:getting-started] -->
@@ -210,7 +210,19 @@ ollama pull llama3.2         # or whatever model you want
 quark --provider ollama chat "hola"
 ```
 
-`--provider ollama`, `gemini`, `openrouter`, `mistral`, `groq`, `xai`, `deepseek`, `fireworks`, `together` and `cerebras` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; the rest need their own key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `CEREBRAS_API_KEY`) like any other provider. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy, or any other OpenAI-compatible server (vLLM, LM Studio, Azure OpenAI, Bedrock's OpenAI-compatible endpoint, etc.) under a provider name that fits closest. Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with a frontier hosted model.
+`--provider ollama`, `gemini`, `openrouter`, `mistral`, `groq`, `xai`, `deepseek`, `fireworks`, `together`, `cerebras`, `huggingface` and `moonshot` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; the rest need their own key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `CEREBRAS_API_KEY`, `HUGGINGFACE_API_KEY`, `MOONSHOT_API_KEY`) like any other provider. `huggingface` talks to Hugging Face's Inference Providers router (`https://router.huggingface.co/v1`), which fans out to whichever backend actually serves that model — not a single company's own API. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy.
+
+For anything else that speaks the same OpenAI Chat Completions API — vLLM, LM Studio, a company's internal gateway — `--provider custom --base-url https://wherever/v1` is the same `OpenAIProvider` again, just with no built-in default endpoint to fall back on, so `--base-url` is required. `CUSTOM_API_KEY` is used if the server needs one; most self-hosted ones don't.
+
+**Cloudflare Workers AI** (`--provider cloudflare --base-url https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1`) is the same OpenAI-compatible pattern too, but its URL encodes your Cloudflare account id, so unlike the providers above there's no single default endpoint to fall back on — `--base-url` is required, the same way it is for `custom`. `--model` is a Workers AI model id like `@cf/meta/llama-3.1-8b-instruct`. Needs `CLOUDFLARE_API_KEY`.
+
+**Azure OpenAI** (`--provider azure --base-url https://your-resource.openai.azure.com --model your-deployment-name`) is its own `AzureOpenAIProvider`, not just `OpenAIProvider` under another name: Azure sends the key as an `api-key` header instead of `Authorization: Bearer`, and its URL encodes the deployment name and an API version instead of just appending `/chat/completions` to `base_url`. `--model` is the *deployment* name you created in Azure, not the underlying model's name — Azure doesn't expose model listing the way `/model` expects, so that's unavailable here. Needs `AZURE_OPENAI_API_KEY`; the API version defaults to `2024-10-21` and can be overridden with `AZURE_OPENAI_API_VERSION`.
+
+**AWS Bedrock** (`--provider bedrock --model anthropic.claude-sonnet-4-5-20250929-v1:0`) talks to Bedrock's Converse API directly over HTTPS, signed with AWS SigV4 implemented by hand (`hmac`/`hashlib`, nothing more) — no `boto3`, so this doesn't add a heavy dependency to every install just for the handful of people who need it. Reads the same env vars the AWS CLI does: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (for temporary credentials), and the region from `--region`/`AWS_REGION`/`AWS_DEFAULT_REGION` (default `us-east-1`). `--model` is whatever Bedrock model id you're granted access to (Anthropic, Amazon Nova, etc.) — model listing isn't available here either, since that's a separate (IAM-gated) Bedrock API.
+
+**Vertex AI** (`--provider vertex --model claude-sonnet-4-5@20250929 --vertex-project your-gcp-project`) uses Vertex's Anthropic passthrough endpoint, which accepts the same request/response shape as Anthropic's own native API — so `VertexProvider` is a thin subclass of `AnthropicProvider`, swapping the URL, the auth header, and two payload fields. `api_key` here is a short-lived OAuth bearer token, not a real API key: get one with `gcloud auth application-default print-access-token` and set it as `VERTEX_ACCESS_TOKEN` (or `--api-key`), refreshing it yourself when it expires — pulling in `google-auth` just to automate that refresh would be a heavy dependency for what one `gcloud` command already does. `--region`/`VERTEX_REGION` picks the region (default `us-east5`); `--vertex-project`/`VERTEX_PROJECT` is required.
+
+Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with a frontier hosted model.
 
 <!-- --8<-- [end:getting-started] -->
 
@@ -356,11 +368,11 @@ Typing `/security-review auth,payments` sends that body to the model as the next
 
 ### Progressive tool disclosure
 
-`--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
+`--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, `search_files`, and one cheap extra tool, `request_tools(topic)`. Its description *is* the index: one line per topic (`files`, `web`, and — only when enabled — `shell`, `agents`, `skills`, `plugins`), each naming the tools it bundles and what they're for. The model reads that index, picks a topic, and Quark registers just that topic's tools on the spot, shrinks the index (or drops `request_tools` entirely once every topic is unlocked), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks for a topic at a time instead of loading every tool's full schema upfront.
 
-This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--shell-mode`; progressive mode never unlocks it.
+This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request a topic can't misfire that way — the only cost is one extra round trip, and only for topics actually used. A topic's tools are also built lazily (a plugin isn't even imported, a skill isn't even read from disk, until its topic is unlocked), so an unused topic costs nothing beyond its one line in the index, not just hidden schemas. `shell`/`agents`/`skills`/`plugins` topics only appear at all when `--allow-shell`/`--subagents-mode`/`--skills-mode`/`--plugins-mode` enable them — the index never lists a topic you can't unlock.
 
-`--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+`--minimal-tools` is the stricter sibling: same `read_file`/`list_dir`/`search_files` starting set, but with no `request_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
 
 ### Tool limits
 
@@ -413,15 +425,17 @@ Almost all of `quark chat`'s own startup cost is `httpx`'s import, not Quark's c
 
 On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. The default system prompt itself is about 30 tokens; tool schemas are the rest. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
 
-| Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
+| Mode | Tools registered | Tool-schema tokens | Total (system + tools) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file`, `delete_directory` | ~600 | ~635 |
-| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~290 | ~325 |
-| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~335 | ~370 |
-| `--progressive-tools`, after unlocking | same as default | ~545 | ~580 |
-| default + `--allow-shell` | + `run_shell` | ~545 + ~90 | ~670 |
+| default | 8: file tools + `web_search` | 802 | 832 |
+| `--minimal-tools` | 3: `read_file`, `list_dir`, `search_files` | 384 | 414 |
+| `--progressive-tools`, before unlocking anything | 4: the read-only 3 + `request_tools` | 499 | 529 |
+| `--progressive-tools`, after unlocking `files` | 8: + `write_file`/`edit_file`/`delete_file`/`delete_directory` (`request_tools` stays, `web` is still unlisted) | 815 | 845 |
+| `--progressive-tools`, after unlocking `files` and `web` | 8: same tools as default, `request_tools` now gone | 802 | 832 |
+| default + `--allow-shell` | + `run_shell` | 890 | 920 |
+| `--progressive-tools` + `--allow-shell`, before unlocking | 4 (index now also lists `shell`) | 514 | 544 |
 
-`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~370 vs ~325) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~580 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
+`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal before unlocking anything (529 vs 414) but is capability-equivalent to the default the moment a topic is actually needed, and converges back to exactly the default's cost once every topic in use has been unlocked — it only pays for a topic's tools on turns that actually use that topic. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 <!-- --8<-- [end:reference] -->
 
@@ -446,7 +460,7 @@ quark/
     fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
-    meta.py              request_more_tools (--progressive-tools)
+    meta.py              request_tools, the topic index (--progressive-tools)
     approval.py          Approval prompts shared by run_shell, skills, MCP and side agents
     skills.py            Skill discovery and load_skill
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools

@@ -77,11 +77,17 @@ class OpenAIProvider(Provider):
 
         if self.max_tokens:
             payload["max_tokens"] = self.max_tokens
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-        }
-        return self.with_retries(lambda: self._stream(payload, headers, on_delta))
+        return self.with_retries(lambda: self._stream(payload, self._auth_headers(), on_delta))
+
+    def _auth_headers(self) -> dict:
+        """OpenAI and everything that copies its Chat Completions API send the key as
+        a bearer token. Overridden by AzureOpenAIProvider, which doesn't."""
+        return {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+
+    def _chat_url(self) -> str:
+        """Overridden by AzureOpenAIProvider, whose URL encodes the deployment and an
+        api-version instead of just appending the path to base_url."""
+        return f"{self.base_url}/chat/completions"
 
     def _stream(self, payload: dict, headers: dict, on_delta: OnDelta | None) -> CompletionResult:
         text_parts: list[str] = []
@@ -89,9 +95,7 @@ class OpenAIProvider(Provider):
         finish_reason = "stop"
         usage = None
 
-        with self.http().stream(
-            "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload
-        ) as response:
+        with self.http().stream("POST", self._chat_url(), headers=headers, json=payload) as response:
             check_status(response)
             for line in response.iter_lines():
                 if not line or not line.startswith("data:"):
@@ -183,3 +187,36 @@ class OpenAIProvider(Provider):
                 entry["images"] = "image" in modalities
             models.append(entry)
         return sorted(models, key=lambda m: m["id"])
+
+
+DEFAULT_AZURE_API_VERSION = "2024-10-21"
+
+
+class AzureOpenAIProvider(OpenAIProvider):
+    """Azure OpenAI's Chat Completions API: same request/response shape as OpenAI's
+    own, but everything around it differs enough that it isn't just OpenAIProvider
+    with a different base_url like Ollama/Gemini/OpenRouter are. `base_url` is the
+    Azure resource's endpoint (e.g. https://my-resource.openai.azure.com, no path);
+    `model` is the deployment name, which Azure puts in the URL instead of the
+    request body, so it has nothing to do with which underlying model is deployed
+    there."""
+
+    name = "azure"
+
+    def __init__(self, api_key: str, model: str, base_url: str, api_version: str = DEFAULT_AZURE_API_VERSION):
+        if not base_url:
+            raise ValueError("Azure OpenAI needs its resource's base_url (e.g. https://my-resource.openai.azure.com)")
+        super().__init__(api_key=api_key, model=model, base_url=base_url)
+        self.api_version = api_version
+
+    def _auth_headers(self) -> dict:
+        return {"api-key": self.api_key, "Content-Type": "application/json"}
+
+    def _chat_url(self) -> str:
+        return f"{self.base_url}/openai/deployments/{self.model}/chat/completions?api-version={self.api_version}"
+
+    def list_models(self) -> list[dict]:
+        # Azure lists deployments, not models, and that needs a management-plane call
+        # with different credentials (an Azure AD token, not this api_key) — out of
+        # scope here. The model is the deployment name you already configured.
+        return []

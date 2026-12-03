@@ -25,6 +25,8 @@ PROVIDER_CHOICES: dict[str, tuple[str, str]] = {
     "10": ("fireworks", "Fireworks AI — hosted open models"),
     "11": ("together", "Together AI — hosted open models"),
     "12": ("cerebras", "Cerebras — very fast inference for open models"),
+    "13": ("huggingface", "Hugging Face's Inference Providers router"),
+    "14": ("moonshot", "Moonshot AI's Kimi models, via api.moonshot.ai"),
 }
 
 

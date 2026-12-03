@@ -6,6 +6,34 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- 3 more providers: `--provider huggingface` (Hugging Face's Inference Providers router,
+  `HUGGINGFACE_API_KEY`) and `--provider moonshot` (Moonshot AI's Kimi models,
+  `MOONSHOT_API_KEY`) are both the same `OpenAIProvider`-with-base_url pattern as the other
+  OpenAI-compatible providers; `--provider cloudflare` (Cloudflare Workers AI, `CLOUDFLARE_API_KEY`)
+  is the same pattern too but, like `custom`, needs `--base-url` (its URL encodes your Cloudflare
+  account id, so there's no single default endpoint). 19 providers now.
+- `--progressive-tools` now groups its unlockable tools by topic (`files`, `web`, and —
+  when enabled — `shell`, `agents`, `skills`, `plugins`) instead of one flat
+  `request_more_tools` escape hatch for mutating file tools alone. The new `request_tools(topic)`
+  tool's description *is* the index: one line per topic, naming its tools and when to use them,
+  so the model sees what exists without paying for every tool's full schema upfront. A topic's
+  tools are also built lazily — a plugin isn't imported, a skill isn't read from disk — until its
+  topic is actually unlocked. Real (`tiktoken`) baseline cost: 529 tokens (system prompt + 4
+  tools) vs. 832 for loading everything upfront; unlocking one topic (e.g. `files`) converges
+  back to the same cost as having loaded it directly, never more.
+- AWS Bedrock (`--provider bedrock`) and Vertex AI (`--provider vertex`) providers. Both reach
+  what those platforms need without actually needing their heavy SDKs (`boto3`, `google-auth`):
+  Bedrock is called over HTTPS with a from-scratch AWS SigV4 signer (`hmac`/`hashlib` only)
+  against its Converse API, including the `vnd.amazon.eventstream` streaming format decoded by
+  hand; Vertex reuses `AnthropicProvider` almost unchanged, since its Anthropic passthrough
+  endpoint accepts the same request shape as Anthropic's native API, authenticating with a
+  bearer token the user refreshes themselves (`gcloud auth application-default
+  print-access-token`) instead of pulling in a token-refreshing SDK. 16 providers now.
+- Azure OpenAI (`--provider azure`, its own `AzureOpenAIProvider` — different auth header and
+  URL shape than plain OpenAI, so not just a `base_url` swap) and `--provider custom` (an
+  `OpenAIProvider` alias with no default endpoint, for any other OpenAI-compatible server —
+  already possible via `--provider openai --base-url`, now with a clearer name and no default to
+  accidentally fall back to). 14 providers built in now.
 - 7 more providers, all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible
   endpoint — no new provider code: `--provider mistral`, `groq`, `xai`, `deepseek`, `fireworks`,
   `together`, `cerebras` (`MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`,

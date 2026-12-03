@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 from .base import Tool, ToolRegistry, ToolSpec
 from .evidence import FileEvidence
 from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
-from .meta import RequestMoreToolsTool
+from .meta import RequestToolsTool, ToolTopic
 from .search import SearchFilesTool
 from .web import WebSearchTool
 from .approval import ApprovalCallback, approve_all
@@ -36,6 +36,10 @@ def _read_only_tools(workspace: Path, evidence: FileEvidence, roots: ReadRoots) 
     ]
 
 
+def _as_list(tool: Tool | None) -> list[Tool]:
+    return [tool] if tool is not None else []
+
+
 def default_registry(
     workspace: Path | None = None,
     allow_shell: bool = False,
@@ -63,29 +67,59 @@ def default_registry(
         # Read-only subset, no escape hatch: cheapest footprint, no mutation risk at all.
         tools: list[Tool] = _read_only_tools(workspace, evidence, roots)
     elif progressive:
-        # Start cheap; the model can unlock write/edit/delete itself if it needs them.
-        tools = [*_read_only_tools(workspace, evidence, roots), WebSearchTool()]
+        # Start with just navigation, grouped by topic, and an index tool listing them (one
+        # line each) instead of every tool's full schema — the model unlocks a topic itself
+        # once it actually needs it. Each topic is built lazily (build_skill_tool/
+        # build_subagent_tool/build_plugin_tools run only when their topic is unlocked), so an
+        # unused skill/subagent/plugin is never even loaded, not just hidden.
+        tools = _read_only_tools(workspace, evidence, roots)
         registry = ToolRegistry(tools, evidence, roots)
-        registry.register(
-            RequestMoreToolsTool(
-                registry, build_extra_tools=lambda: _mutating_tools(workspace, evidence)
-            )
-        )
+        topics = [
+            ToolTopic(
+                "files",
+                "write_file, edit_file, delete_file, delete_directory — create, change or delete files/directories.",
+                lambda: _mutating_tools(workspace, evidence),
+            ),
+            ToolTopic("web", "web_search — search the web.", lambda: [WebSearchTool()]),
+        ]
         if allow_shell:
-            registry.register(
-                RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox)
+            topics.append(
+                ToolTopic(
+                    "shell",
+                    "run_shell — run a shell command.",
+                    lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox)],
+                )
             )
-        _register_extensions(
-            registry,
-            workspace,
-            skills_mode,
-            user_dir,
-            subagents_mode,
-            subagent_confirm,
-            provider,
-            plugins_mode,
-            plugin_confirm,
-        )
+        if subagents_mode != "off":
+            topics.append(
+                ToolTopic(
+                    "agents",
+                    "spawn_agent — delegate a sub-task to an isolated side agent.",
+                    lambda: _as_list(build_subagent_tool(workspace, provider, subagents_mode, confirm=subagent_confirm)),
+                )
+            )
+        if skills_mode != "off":
+            topics.append(
+                ToolTopic(
+                    "skills",
+                    "load_skill — load a bundled skill's own instructions/files.",
+                    lambda: _as_list(build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)),
+                )
+            )
+        if plugins_mode != "off":
+            # Deferred import: see _register_extensions()'s own note on the same cycle.
+            from ..plugins import build_plugin_tools
+
+            topics.append(
+                ToolTopic(
+                    "plugins",
+                    "Tools contributed by your own ~/.quark/plugins/ or .agents/plugins/ plugins.",
+                    lambda: build_plugin_tools(
+                        workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
+                    ),
+                )
+            )
+        registry.register(RequestToolsTool(registry, topics))
         return registry
     else:
         tools = [
@@ -156,6 +190,7 @@ __all__ = [
     "RunShellTool",
     "LoadSkillTool",
     "SpawnAgentTool",
-    "RequestMoreToolsTool",
+    "RequestToolsTool",
+    "ToolTopic",
     "default_registry",
 ]
