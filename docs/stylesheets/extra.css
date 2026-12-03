@@ -1,0 +1,27 @@
+.hero {
+  text-align: center;
+  padding: 1.5rem 0 1rem;
+}
+
+.hero h1 {
+  margin-bottom: 0.5rem;
+}
+
+.hero > p {
+  font-size: 1.15rem;
+  color: var(--md-default-fg-color--light);
+  max-width: 40rem;
+  margin: 0 auto 1.5rem;
+}
+
+.hero .md-button {
+  margin: 0 0.3rem;
+}
+
+.md-typeset img[alt^="Quark's terminal UI"] {
+  display: block;
+  margin: 0 auto 1.5rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  max-width: 100%;
+}

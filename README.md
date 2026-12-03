@@ -10,13 +10,18 @@ Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
 - **Productive by default, secure by default**: file tools are confined to a workspace directory (symlink escapes included), `run_shell` is off unless you opt in, and if a `QUARK.md`/`AGENTS.md` file exists it's folded into the system prompt automatically so the agent already knows about your project.
 
+![Quark's terminal UI: asking a question, running a sandboxed shell command, and forking the session](docs/assets/demo.gif)
+
+<!-- --8<-- [start:coming-from] -->
 ### Coming from pi or Claude Code
 
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
 - **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, session branching (`/fork`) and forkable session storage, a live status bar (context/cost), `--shell-sandbox` (bubblewrap write-confinement for `run_shell`), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones.
 - **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (Anthropic, OpenAI, Ollama, Gemini, OpenRouter, or any OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+<!-- --8<-- [end:coming-from] -->
 
+<!-- --8<-- [start:getting-started] -->
 ## Install
 
 Requires Python 3.10+. Works anywhere Python does, including WSL2 — nothing platform-specific.
@@ -200,6 +205,9 @@ quark --provider ollama chat "hola"
 
 `--provider ollama`, `--provider gemini` and `--provider openrouter` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint (Ollama's local one, Google's `generativelanguage.googleapis.com/v1beta/openai`, OpenRouter's `openrouter.ai/api/v1`) — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; `gemini` and `openrouter` need `GEMINI_API_KEY`/`OPENROUTER_API_KEY` like any other provider. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy, or any other OpenAI-compatible server (vLLM, LM Studio, etc.) under a provider name that fits closest. Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with Claude, GPT or Gemini.
 
+<!-- --8<-- [end:getting-started] -->
+
+<!-- --8<-- [start:reference] -->
 ### Project context
 
 If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents (up to 64KB) are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session. It's reread before every request, so edits apply from the next message.
@@ -408,6 +416,9 @@ On the first turn (empty session), before the model generates anything, Quark se
 
 `--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~370 vs ~325) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~580 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
+<!-- --8<-- [end:reference] -->
+
+<!-- --8<-- [start:architecture] -->
 ## Architecture
 
 ```
@@ -491,7 +502,7 @@ Published as [`quark-ai`](https://pypi.org/project/quark-ai/). `.github/workflow
 
 ## Documentation site
 
-The docs site ([MkDocs](https://www.mkdocs.org/) + [Material](https://squidfunk.github.io/mkdocs-material/)) is this README and `CHANGELOG.md` rendered as pages (`docs/index.md` and `docs/changelog.md` each just `--8<-- "README.md"`/`--8<-- "CHANGELOG.md"` via `pymdownx.snippets`) — there's one source of truth, not a second copy to keep in sync.
+The docs site ([MkDocs](https://www.mkdocs.org/) + [Material](https://squidfunk.github.io/mkdocs-material/)) is a proper landing page (hero, feature cards, the demo GIF) plus this README split into topic pages (`docs/getting-started.md`, `docs/reference.md`, `docs/architecture.md`, each a `pymdownx.snippets` section of this file — one source of truth, not a second copy to keep in sync) and `docs/changelog.md` (the whole `CHANGELOG.md`). The logo/favicon are in `docs/assets/`, and `docs/stylesheets/extra.css` holds the hero/card styling on top of Material's own theme.
 
 ```bash
 pip install -e ".[docs]"
@@ -499,3 +510,4 @@ mkdocs serve   # live preview at http://127.0.0.1:8000
 ```
 
 `.github/workflows/docs.yml` rebuilds and pushes the site to the `gh-pages` branch on every push to `main` that touches `docs/`, `mkdocs.yml`, `README.md` or `CHANGELOG.md` (also triggerable by hand via `workflow_dispatch`). One-time setup, done once in the repo's settings (not by this workflow): after the workflow has run at least once and created `gh-pages`, go to **Settings → Pages**, set **Source** to "Deploy from a branch", pick the `gh-pages` branch and `/ (root)`, and save. The site is then published at `https://rmoya81.github.io/Quark/`.
+<!-- --8<-- [end:architecture] -->

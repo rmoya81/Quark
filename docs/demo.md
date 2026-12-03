@@ -1,9 +1,19 @@
 # Recording the demo GIF
 
-`demo.tape` is a script for [VHS](https://github.com/charmbracelet/vhs) (Charm's terminal-recording
-tool) that drives `quark tui` through a short, realistic session: ask a question about the repo,
-run a shell command, branch the session. It's meant to produce the GIF used in the README/listing
-pages, recorded against a real provider rather than staged screenshots.
+Two ways to produce it, depending on what you want:
+
+- **`scripts/record_demo.py`** (used for the GIF and screenshots currently in the README and this
+  site): needs no provider, no API key, and no terminal-recording tool — it drives the real
+  `quark tui` app headlessly with Textual's own pilot and a scripted fake provider, capturing real
+  screenshots of the real UI (the model's replies are canned, everything else — the agent loop,
+  `run_shell`, session branching — is genuine). Run `python scripts/record_demo.py [out-dir]`
+  (default `docs/assets`); converting its SVG screenshots to PNG/GIF needs Playwright's Chromium
+  (`pip install playwright`, then either `playwright install chromium` or point
+  `QUARK_DEMO_CHROMIUM` at an existing one). Deterministic and reproducible, so prefer it unless
+  you specifically want a recording against a real model's own replies.
+- **`demo.tape`**, below: a script for [VHS](https://github.com/charmbracelet/vhs) (Charm's
+  terminal-recording tool) that drives `quark tui` through a short, realistic session against a
+  real provider: ask a question about the repo, run a shell command, branch the session.
 
 ## Prerequisites
 

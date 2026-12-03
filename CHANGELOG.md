@@ -5,6 +5,18 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Documentation site redesign: a real landing page (hero, feature cards, a GIF of the actual
+  terminal UI) instead of the README dumped as one long page, split into separate
+  Getting started / Configuration & tools / Architecture & development pages (still sourced from
+  the README via snippets, so there's still one copy to maintain), plus an original logo/favicon,
+  a deep-purple palette, and light/dark mode (already built into Material, now themed).
+- `scripts/record_demo.py`: renders real screenshots and a GIF of `quark tui` without a live LLM
+  provider — drives the actual app with Textual's headless pilot and a scripted fake provider, so
+  the UI, agent loop and `run_shell` call are all genuine, only the model's replies are canned.
+  Needs Playwright's Chromium (already used for nothing else in this project) to convert the
+  SVG screenshots it captures into PNGs/GIF.
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
