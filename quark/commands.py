@@ -2,6 +2,39 @@ from __future__ import annotations
 
 from .tools.workspace import ReadRoots
 
+
+def parse_fork_argument(session, argument: str) -> tuple[str, int | None]:
+    """'/fork <name> [messages-back]' -> (new session name, how many of `session`'s
+    messages to keep). No messages-back keeps all of them (branch from right now);
+    N > 0 drops the last N messages first (branch from N messages ago)."""
+    parts = argument.split()
+    if not parts:
+        raise ValueError("Usage: /fork <name> [messages-back]")
+    name = parts[0]
+    if len(parts) == 1:
+        return name, None
+    try:
+        back = int(parts[1])
+    except ValueError:
+        raise ValueError(f"'{parts[1]}' isn't a number of messages to go back.") from None
+    if back < 0:
+        raise ValueError("messages-back must be 0 or more.")
+    return name, max(0, len(session.messages) - back)
+
+
+def format_status(agent) -> str:
+    """'~12,345 tokens (62%) · $0.0421' (or as much of that as is known): the live
+    token/context/cost readout shown in the TUI's header subtitle."""
+    estimated = "~" if agent.context_is_estimated() else ""
+    parts = [f"{estimated}{agent.context_tokens():,} tokens"]
+    fraction = agent.context_fraction()
+    if fraction is not None:
+        parts[-1] += f" ({min(999, round(fraction * 100))}%)"
+    cost = agent.session_cost()
+    if cost is not None:
+        parts.append(f"${cost:,.4f}")
+    return " · ".join(parts)
+
 READ_DIR_USAGE = "Usage: /read-dir, /read-dir add PATH, /read-dir remove PATH"
 
 

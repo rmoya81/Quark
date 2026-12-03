@@ -21,6 +21,7 @@ from .compact import (
 )
 from .attachments import expand_with_images
 from .message import Message
+from .pricing import session_usage_cost
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
@@ -125,6 +126,18 @@ class Agent:
 
     def context_is_estimated(self) -> bool:
         return self._reported_tokens is None or len(self.session.messages) < self._reported_len
+
+    def context_fraction(self) -> float | None:
+        """context_tokens() as a fraction of compact_threshold, or None when
+        compaction (and so a known budget) is disabled."""
+        if self.compact_threshold <= 0:
+            return None
+        return self.context_tokens() / self.compact_threshold
+
+    def session_cost(self) -> float | None:
+        """Estimated total dollar cost of this session's recorded usage so far, or
+        None if no model in it has a known price (see quark.pricing)."""
+        return session_usage_cost(self.session.usage)
 
     def pop_notices(self) -> list[str]:
         notices, self.notices = self.notices, []

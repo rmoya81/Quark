@@ -137,12 +137,18 @@ quark init
 quark sessions list
 quark sessions clear project-a
 
+# Branch a session: 'branch' starts as a copy of 'project-a', independent from here on
+quark sessions fork project-a branch
+quark sessions fork project-a branch --at 5   # only the first 5 messages
+
 # Token usage and an estimated cost for a session, from the provider's own reported counts
 quark usage project-a
 quark usage --all
 ```
 
 Sessions belong to the workspace: they're stored as JSON under `~/.quark/sessions/<folder>-<hash>/<name>.json`, so `default` in one project never mixes with `default` in another. Files are written atomically and readable only by you (`600`); a damaged file is set aside as `<name>.corrupt.json` instead of crashing. Session names may use letters, digits, `.`, `_` and `-`. Sessions saved by older versions stay in `~/.quark/sessions/` and are no longer listed.
+
+`quark sessions fork <name> <new-name>` copies a session's messages and usage totals into a new, independent one — the two don't affect each other afterward. `--at N` keeps only the first N messages, for going back to an earlier point in the conversation and branching from there instead of continuing where it left off; without it, the whole history is copied. `--force` overwrites `<new-name>` if it's already a session. The same thing is available mid-conversation as `/fork <name> [messages-back]` in `quark tui`/`quark chat` — see [Terminal UI](#terminal-ui).
 
 Each session also keeps a running total of the input/output tokens the provider reported for it, per provider/model (switching models with `/model` keeps both totals). `quark usage [name]` prints it with an estimated dollar cost, from a small, hand-maintained price table (`quark/pricing.py`) that only covers well-known Anthropic/OpenAI models and will drift out of date — treat the number as a ballpark, not a bill. Ollama and other unlisted models show the token counts with no guessed cost. `quark usage --all` covers every saved session in the workspace.
 
@@ -160,7 +166,7 @@ quark --provider ollama --model qwen3.5-4b-coder-128k:latest
 
 It's a thin view on top of the same `Agent` used everywhere else — no separate request/tool/session logic, so anything that works in `quark chat` works in the TUI. `textual` is a core dependency, so `pip install quark-ai` pulls it in automatically; if it's somehow missing, bare `quark` falls back to the plain `quark chat` REPL instead of erroring out.
 
-- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and context tokens (`~` while estimated; once the provider reports usage, the real count).
+- **Modes:** **Tab** switches between Build and Plan (see [Build and Plan modes](#build-and-plan-modes)); the header shows the mode, provider/model, and a live status readout: context tokens (`~` while estimated; once the provider reports usage, the real count), the percentage of the compaction threshold that represents, and this session's estimated cost so far (when the model's price is known — see `quark usage` above). It updates after every tool call and at the end of each reply, not just once per turn.
 - **Input:** **Enter** sends, **Ctrl+J** adds a line (pasted text keeps its lines), **↑/↓** on the first/last line browse what you sent before. While a reply is running you can keep typing: messages are queued and sent in order, each in the mode (Build/Plan) it was sent in; the header shows `Running: Plan` when the running reply's mode differs from the selected one (**Esc** stops the reply and drops the queue). `/plan`, `/build`, `/read-dir`, `/model` and `/exit` also work during a reply. Typing `/` suggests a command (→ accepts it).
 - **Reasoning:** if the model streams its reasoning (`reasoning_content` on OpenAI-compatible endpoints, `thinking` on Anthropic), it shows in gray above the answer. It is display only and isn't kept in the history.
 - **Tool calls:** each one appears inside the reply as it runs (`▸ read_file(path='README.md')`), then with its outcome (`✓ 1,234 chars` or `✗` and the error).
@@ -168,10 +174,10 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 - **Attaching files:** type `@` and part of a file name to open a dropdown of fuzzy matches, ranked by how well each workspace path fits what you typed (**↑/↓** to pick one, **Enter** or **→** to accept, **Esc** to dismiss). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL, which completes to the single best match instead of listing them. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
 - **Images:** `@shot.png`, or an image path written as is (also an absolute path outside the workspace, e.g. dragged into the terminal), is sent as an image to models that accept them: png, jpg, gif, webp, up to 5 MB, 4 per message. For a text-only model, use `--no-images` (or `QUARK_IMAGES=0`, or `"images": false` in the config); it then says so instead of attaching it. Only images can come from outside the workspace this way; the model still can't read outside text files. Images cost about 1,500 tokens each in the estimate.
 - **Models:** `/model` opens a selector with what the provider's `/models` endpoint offers (↑/↓ and Enter to switch, Esc to close); in the `quark chat` REPL it prints a numbered list. `/model NUMBER` or `/model NAME` switches directly. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt; otherwise the configured values stay and it says so. Switching to a text-only model is refused while the conversation has images (`/new` first).
-- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
+- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/fork <name> [messages-back]`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
 - **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
-`quark sessions` has no TUI equivalent; use the regular CLI for it.
+`quark sessions list`/`clear` has no TUI equivalent; use the regular CLI for those. `/fork` (also in the `quark chat` REPL) does: `/fork <name>` saves the conversation so far into a new session called `<name>` and switches to it, so you can keep going in a different direction without losing the original; `/fork <name> 2` does the same but first drops the last 2 messages, for going back to an earlier point before branching. Either way the session you forked *from* is left exactly as it was.
 
 ### Local models (Ollama, or any OpenAI-compatible endpoint)
 

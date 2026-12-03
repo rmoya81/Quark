@@ -125,6 +125,67 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
         assert len(app.query(".bubble.system")) == 1
 
 
+async def test_tui_fork_command_switches_to_a_new_session(tmp_path, monkeypatch):
+    from quark.session import Session
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+        assert len(app.agent.session.messages) == 2
+
+        await pilot.press(*"/fork branch")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.name == "branch"
+        assert len(app.agent.session.messages) == 2
+        assert len(app.query(".bubble.user")) == 1  # remounted from the forked history
+        original = Session("tui-test")
+        assert len(original.messages) == 2  # untouched
+
+
+async def test_tui_fork_command_can_go_back_n_messages(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+        assert len(app.agent.session.messages) == 2
+
+        await pilot.press(*"/fork branch 2")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.name == "branch"
+        assert app.agent.session.messages == []
+        assert len(app.query(".bubble.user")) == 0
+
+
+async def test_tui_fork_command_without_a_name_shows_usage(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/fork")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.name == "tui-test"
+        system_content = app.query_one(".bubble.system .content")
+        assert "Usage: /fork" in system_content.source
+
+
 async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
     from quark.tui import PromptArea as Input
 
@@ -168,6 +229,21 @@ async def test_tui_compact_command_with_empty_session_is_a_noop(tmp_path, monkey
         assert app.agent.session.messages == []
         system_content = app.query_one(".bubble.system .content")
         assert "Nothing to compact" in system_content.source
+
+
+async def test_tui_status_bar_shows_percent_and_cost(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch, responses=[CompletionResult(content="hi", usage={"input": 100, "output": 50})])
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+
+        assert "tokens" in app.sub_title
+        assert "$" not in app.sub_title  # fake-model has no known price
 
 
 async def test_tui_unknown_command_shows_help(tmp_path, monkeypatch):

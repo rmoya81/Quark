@@ -38,3 +38,17 @@ def estimate_cost(model: str, input_tokens: int, output_tokens: int) -> float | 
         return None
     input_price, output_price = prices
     return (input_tokens * input_price + output_tokens * output_price) / 1_000_000
+
+
+def session_usage_cost(usage: dict[str, dict[str, int]]) -> float | None:
+    """Total estimated cost across every provider/model entry in a Session.usage dict
+    (see quark.session.Session), or None if none of them have a known price."""
+    total = 0.0
+    any_known = False
+    for key, entry in usage.items():
+        _, _, model = key.partition("/")
+        cost = estimate_cost(model, entry.get("input", 0), entry.get("output", 0))
+        if cost is not None:
+            total += cost
+            any_known = True
+    return total if any_known else None

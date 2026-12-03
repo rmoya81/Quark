@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- TUI header: a live status readout (context tokens, % of the compaction threshold, and this
+  session's estimated cost when the model's price is known), refreshed after every tool call and
+  at the end of each reply.
+- `quark sessions fork <name> <new-name>` (`--at N`, `--force`): branches a saved session into a
+  new, independent one — optionally from an earlier point in it (`--at N` keeps only its first N
+  messages). Also available mid-conversation as `/fork <name> [messages-back]` in `quark
+  tui`/`quark chat`, which switches to the new branch right away.
+
 ## [0.5.0] - 2026-12-03
 
 ### Added

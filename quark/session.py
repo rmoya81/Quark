@@ -91,6 +91,25 @@ class Session:
     def append(self, message: Message) -> None:
         self.messages.append(message)
 
+    def fork(self, new_name: str, keep: int | None = None, force: bool = False) -> "Session":
+        """A new, separately-saved session under `new_name` in the same workspace,
+        starting as a copy of this one's first `keep` messages (or all of them if
+        `keep` is None) and its current usage totals. Both sessions are independent
+        from here on; neither is modified by changes to the other. Raises
+        FileExistsError if `new_name` is already a saved session, unless `force`."""
+        new_name = validate_name(new_name)
+        target = self.directory / f"{new_name}.json"
+        if target.is_file() and not force:
+            raise FileExistsError(f"session '{new_name}' already exists")
+        forked = Session.__new__(type(self))
+        forked.name = new_name
+        forked.directory = self.directory
+        forked.path = target
+        forked.messages = [Message.from_dict(m.to_dict()) for m in self.messages[:keep]]
+        forked.usage = {key: dict(entry) for key, entry in self.usage.items()}
+        forked.save()
+        return forked
+
     def clear(self) -> None:
         self.messages = []
         self.usage = {}

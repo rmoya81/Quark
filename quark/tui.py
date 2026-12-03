@@ -18,7 +18,7 @@ from textual.widgets.option_list import Option
 
 from .agent import Agent
 from .attachments import index_workspace, rank_mentions
-from .commands import apply_model, read_dir_command, resolve_model
+from .commands import apply_model, format_status, parse_fork_argument, read_dir_command, resolve_model
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -30,11 +30,11 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /compact, /new, /fork, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new", "/plan", "/build", "/init", "/read-dir", "/exit")
+SLASH_COMMANDS = ("/model", "/compact", "/new", "/fork", "/plan", "/build", "/init", "/read-dir", "/exit")
 MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
@@ -525,8 +525,7 @@ class QuarkTUI(App):
         if self._running_mode and self._running_mode != self.agent.mode:
             running = f" (Running: {self._running_mode.capitalize()})"
         self.sub_title = (
-            f"{self.agent.mode.capitalize()}{running} · {self.provider_label} · "
-            f"{'~' if self.agent.context_is_estimated() else ''}{self.agent.context_tokens():,} tokens"
+            f"{self.agent.mode.capitalize()}{running} · {self.provider_label} · {format_status(self.agent)}"
         )
         self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
 
@@ -543,6 +542,8 @@ class QuarkTUI(App):
             self._cmd_compact(argument)
         elif command == "/new":
             self._cmd_new()
+        elif command == "/fork":
+            self._cmd_fork(argument)
         elif command == "/read-dir":
             self._add_message("system", read_dir_command(self.agent.tools.read_roots, argument))
             self._refresh_mode()
@@ -616,6 +617,30 @@ class QuarkTUI(App):
         log.mount(Static(self._welcome_text(), classes="welcome"))
         self._refresh_mode()
         self._add_message("system", "Started a new session. Previous history cleared.")
+
+    def _cmd_fork(self, argument: str) -> None:
+        try:
+            name, keep = parse_fork_argument(self.agent.session, argument)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
+        try:
+            forked = self.agent.session.fork(name, keep=keep)
+        except (ValueError, FileExistsError) as exc:
+            self._add_message("system", f"Error: {exc}")
+            return
+        self.agent.session = forked
+        self.agent.invalidate_usage()
+        log = self.query_one("#log", VerticalScroll)
+        log.remove_children()
+        log.mount(Static(self._welcome_text(), classes="welcome"))
+        self._mount_history()
+        self._refresh_mode()
+        self._add_message(
+            "system",
+            f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there. "
+            f"The original session is unchanged.",
+        )
 
     @work(thread=True)
     def _cmd_compact(self, focus: str = "") -> None:
@@ -724,6 +749,7 @@ class QuarkTUI(App):
             thought.clear()
             self.call_from_thread(reply.update, THINKING_TEXT)
             report_tool(name, arguments, output)
+            self.call_from_thread(self._refresh_mode)
 
         self._cancel = threading.Event()
         try:

@@ -233,6 +233,61 @@ def test_mcp_add_missing_required_path(tmp_path, monkeypatch, capsys):
     assert "needs a directory path" in capsys.readouterr().err
 
 
+def test_sessions_fork_creates_a_new_independent_session(tmp_path, monkeypatch, capsys):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    original = Session("default", workspace=workspace)
+    original.append(Message(role="user", content="hi"))
+    original.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "fork", "default", "branch"])
+
+    assert exit_code == 0
+    assert "Forked 'default' into 'branch'" in capsys.readouterr().out
+    branch = Session("branch", workspace=workspace)
+    assert [m.content for m in branch.messages] == ["hi"]
+
+
+def test_sessions_fork_at_keeps_only_the_first_n_messages(tmp_path, monkeypatch):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    original = Session("default", workspace=workspace)
+    for text in ("one", "two", "three"):
+        original.append(Message(role="user", content=text))
+    original.save()
+
+    exit_code = cli.main(
+        ["--workspace", str(workspace), "sessions", "fork", "default", "branch", "--at", "2"]
+    )
+
+    assert exit_code == 0
+    branch = Session("branch", workspace=workspace)
+    assert [m.content for m in branch.messages] == ["one", "two"]
+
+
+def test_sessions_fork_refuses_to_overwrite_without_force(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("default", workspace=workspace).save()
+    Session("branch", workspace=workspace).save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "fork", "default", "branch"])
+
+    assert exit_code == 1
+    assert "already exists" in capsys.readouterr().err
+
+
 def test_mcp_import_writes_config(tmp_path, monkeypatch, capsys):
     import json
 
@@ -314,6 +369,33 @@ def test_run_chat_expands_known_custom_command(tmp_path, monkeypatch):
 
     assert exit_code == 0
     assert provider.seen == ["Hello Ruben!"]
+
+
+def test_run_chat_fork_command_switches_session(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["hola", "/fork branch", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "branch"
+    assert len(agent.session.messages) == 2
+    assert "Forked into session 'branch'" in capsys.readouterr().out
+
+
+def test_run_chat_fork_command_without_a_name_shows_usage(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/fork", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "custom-command-test"
+    assert "Usage: /fork" in capsys.readouterr().out
 
 
 def test_run_chat_rejects_unknown_slash_command(tmp_path, monkeypatch, capsys):

@@ -10,7 +10,7 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
-from .commands import model_command, read_dir_command
+from .commands import model_command, parse_fork_argument, read_dir_command
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
@@ -238,6 +238,20 @@ def build_parser() -> argparse.ArgumentParser:
     sessions_sub.add_parser("list", help="List saved sessions.")
     clear_parser = sessions_sub.add_parser("clear", help="Clear a saved session.")
     clear_parser.add_argument("name", nargs="?", default="default")
+    fork_parser = sessions_sub.add_parser(
+        "fork",
+        help="Branch a saved session into a new one, optionally from an earlier point in it "
+        "(also /fork in `quark chat`/`quark tui`).",
+    )
+    fork_parser.add_argument("name", help="Session to branch from.")
+    fork_parser.add_argument("new_name", help="Name for the new, independent branch.")
+    fork_parser.add_argument(
+        "--at",
+        type=int,
+        default=None,
+        help="Keep only the first N messages of 'name' in the new branch (default: all of them).",
+    )
+    fork_parser.add_argument("--force", action="store_true", help="Overwrite 'new_name' if it already exists.")
 
     usage_parser = subparsers.add_parser(
         "usage",
@@ -367,7 +381,7 @@ def run_chat(args: argparse.Namespace) -> int:
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        f"folders, @file to attach a file{custom_hint}, "
+        f"folders, /fork to branch the session, @file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
@@ -395,6 +409,9 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())
+            continue
+        if command == "/fork" or command.startswith("/fork "):
+            _run_fork_command(agent, user_input.strip()[len("/fork"):].strip())
             continue
         if command.startswith("/"):
             custom_name, _, argument = user_input.strip()[1:].partition(" ")
@@ -434,6 +451,22 @@ def _run_init_command(agent: Agent, focus: str) -> None:
         print(exc)
         return
     print(f"Saved {path.name}.")
+
+
+def _run_fork_command(agent: Agent, argument: str) -> None:
+    try:
+        name, keep = parse_fork_argument(agent.session, argument)
+    except ValueError as exc:
+        print(exc)
+        return
+    try:
+        forked = agent.session.fork(name, keep=keep)
+    except (ValueError, FileExistsError) as exc:
+        print(f"Error: {exc}")
+        return
+    agent.session = forked
+    agent.invalidate_usage()
+    print(f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there.")
 
 
 def run_tui(args: argparse.Namespace) -> int:
@@ -515,7 +548,18 @@ def run_sessions(args: argparse.Namespace) -> int:
         Session(args.name, workspace=workspace).clear()
         print(f"Cleared session '{args.name}'.")
         return 0
-    print("Unknown sessions command. Use 'list' or 'clear'.")
+    if args.sessions_command == "fork":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        session = Session(args.name, workspace=workspace)
+        try:
+            forked = session.fork(args.new_name, keep=args.at, force=args.force)
+        except (ValueError, FileExistsError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Forked '{args.name}' into '{args.new_name}' ({len(forked.messages)} message(s)).")
+        print(f"Continue it with --session {args.new_name}.")
+        return 0
+    print("Unknown sessions command. Use 'list', 'clear' or 'fork'.")
     return 1
 
 
