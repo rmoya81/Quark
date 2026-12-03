@@ -51,6 +51,7 @@ def default_registry(
     provider: Provider | None = None,
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
+    shell_sandbox: bool = False,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -71,7 +72,9 @@ def default_registry(
             )
         )
         if allow_shell:
-            registry.register(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
+            registry.register(
+                RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox)
+            )
         _register_extensions(
             registry,
             workspace,
@@ -92,7 +95,7 @@ def default_registry(
         ]
 
     if allow_shell:
-        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence))
+        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox))
     registry = ToolRegistry(tools, evidence, roots)
     _register_extensions(
         registry,

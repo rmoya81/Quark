@@ -132,6 +132,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--shell-sandbox",
+        action="store_true",
+        default=None,
+        help=(
+            "Confine run_shell's writes to the workspace using bubblewrap (bwrap), on Linux "
+            "when it's installed; the whole filesystem stays readable, just not writable "
+            "outside the workspace (network is unaffected). Falls back to unsandboxed if bwrap "
+            "isn't available. Off by default. Also QUARK_SHELL_SANDBOX, or shell_sandbox in the "
+            "saved config."
+        ),
+    )
+    parser.add_argument(
         "--subagents-mode",
         default=None,
         choices=list(config.SHELL_MODES),
@@ -325,6 +337,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         ),
         provider=provider,
         plugins_mode=config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode),
+        shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT

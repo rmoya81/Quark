@@ -231,6 +231,10 @@ Also `QUARK_READ_DIRS` (separated like `PATH`) or `"read_dirs": [...]` in `~/.qu
 
 `--allow-shell`, `QUARK_ALLOW_SHELL=1`, and allowing the shell in `quark init` all mean `ask`.
 
+#### Sandboxing `run_shell`
+
+`--shell-sandbox` (also `QUARK_SHELL_SANDBOX=1`, or `shell_sandbox` in `~/.quark/config.json`) confines what `run_shell` commands can write. On Linux, with [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`) installed, each command runs with the whole filesystem bound read-only and only the workspace re-bound read-write — the command can still read anything it could before (so `pip`, `git`, `curl` etc. keep working, and network access is unaffected), but a write anywhere outside the workspace fails instead of landing on `$HOME`, `/etc`, or another project. It's defense-in-depth on top of approval and the workspace-as-cwd default, not a replacement for either: a command you approve can still read broadly and do anything network-reachable. If `bwrap` isn't installed, or you're not on Linux, Quark warns once and runs commands unsandboxed, same as without this flag.
+
 ### Skills
 
 Skills are folders of instructions the model can load when a task matches them. With `--skills-mode ask` or `auto` (also `QUARK_SKILLS_MODE`, or `skills_mode` in `~/.quark/config.json`; default `off`), Quark looks for `<name>/SKILL.md` in `~/.quark/skills/`, then the workspace's `skills/`, then `.agents/skills/` (the first skill with a given name wins, up to 24):

@@ -56,6 +56,30 @@ def test_resolve_minimal_tools_from_env(monkeypatch):
     assert config.resolve_minimal_tools() is False
 
 
+def test_resolve_shell_sandbox_defaults_false(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_SANDBOX", raising=False)
+    assert config.resolve_shell_sandbox() is False
+
+
+def test_resolve_shell_sandbox_override_true_wins(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_SANDBOX", raising=False)
+    assert config.resolve_shell_sandbox(override=True) is True
+
+
+def test_resolve_shell_sandbox_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_SANDBOX", "1")
+    assert config.resolve_shell_sandbox() is True
+
+    monkeypatch.setenv("QUARK_SHELL_SANDBOX", "false")
+    assert config.resolve_shell_sandbox() is False
+
+
+def test_resolve_shell_sandbox_from_saved_config(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_SANDBOX", raising=False)
+    config.save_config({"shell_sandbox": True})
+    assert config.resolve_shell_sandbox() is True
+
+
 def test_resolve_progressive_tools_defaults_false(monkeypatch):
     monkeypatch.delenv("QUARK_PROGRESSIVE_TOOLS", raising=False)
     assert config.resolve_progressive_tools() is False

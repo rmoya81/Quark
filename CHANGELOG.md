@@ -17,6 +17,10 @@ All notable changes to this project are documented here. Format loosely follows
   endpoints, the same way `--provider ollama` already worked — no new provider code, just their
   default base URLs and API key env vars (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`). Offered in
   `quark init`'s provider picker too.
+- `--shell-sandbox` (also `QUARK_SHELL_SANDBOX`, or `shell_sandbox` in `~/.quark/config.json`):
+  confines `run_shell` to writing only inside the workspace, using bubblewrap (`bwrap`) on Linux
+  — the rest of the filesystem is bound read-only, network is unaffected. Falls back to
+  unsandboxed (with a one-time warning) if `bwrap` isn't installed or the platform isn't Linux.
 
 ## [0.5.0] - 2026-12-03
 

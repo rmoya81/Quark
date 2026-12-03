@@ -276,6 +276,17 @@ def resolve_mcp_code_mode(override: bool | None = None) -> bool:
     return bool(load_saved_config().get("mcp_code_mode", False))
 
 
+def resolve_shell_sandbox(override: bool | None = None) -> bool:
+    """Whether run_shell confines writes to the workspace via bubblewrap
+    (--shell-sandbox, QUARK_SHELL_SANDBOX, or shell_sandbox in the saved
+    config). Off by default; falls back to unsandboxed if bwrap isn't installed."""
+    if override is not None:
+        return override
+    if os.environ.get("QUARK_SHELL_SANDBOX", "").strip().lower() in TRUTHY:
+        return True
+    return bool(load_saved_config().get("shell_sandbox", False))
+
+
 def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
     separated), else read_dirs in the saved config."""
