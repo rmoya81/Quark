@@ -1,0 +1,75 @@
+name: Tag and release on version bump
+
+on:
+  push:
+    branches: [main]
+    paths: [pyproject.toml]
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Read the version pyproject.toml now has
+        id: version
+        run: |
+          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if that version was already tagged
+        id: check
+        run: |
+          if git rev-parse "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "A tag for this version already exists; nothing to do."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dev dependencies
+        if: steps.check.outputs.exists == 'false'
+        run: pip install -e ".[dev]"
+
+      - name: Run the test suite
+        if: steps.check.outputs.exists == 'false'
+        run: pytest
+
+      - name: Extract this version's changelog section
+        if: steps.check.outputs.exists == 'false'
+        id: notes
+        run: |
+          awk -v ver="${{ steps.version.outputs.version }}" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && $0 ~ /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "(no changelog entry found for this version)" > release-notes.md
+          fi
+
+      - name: Tag and publish the GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="v${{ steps.version.outputs.version }}"
+          git tag "$version"
+          git push origin "$version"
+          gh release create "$version" --title "$version" --notes-file release-notes.md
+
+      - name: Trigger the PyPI publish workflow
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run publish.yml --ref main

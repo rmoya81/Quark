@@ -3,6 +3,10 @@ name: Publish to PyPI
 on:
   release:
     types: [published]
+  # Triggered explicitly by release.yml after it tags and releases a version bump,
+  # since a release/tag created with GITHUB_TOKEN does not itself fire other
+  # workflows' `release` events (workflow_dispatch is exempt from that rule).
+  workflow_dispatch:
 
 jobs:
   build:

@@ -433,9 +433,10 @@ It prints JSON with each task's success, elapsed time, requests, tool calls, inv
 
 ## Publishing to PyPI
 
-Published as [`quark-ai`](https://pypi.org/project/quark-ai/). `.github/workflows/publish.yml` publishes to PyPI via [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC) whenever a GitHub Release is published — no API token stored in the repo. The pending-publisher setup (PyPI project `quark-ai`, owner `rmoya81`, repository `Quark`, workflow `publish.yml`, environment `pypi`) is already done; a new release is just:
+Published as [`quark-ai`](https://pypi.org/project/quark-ai/). `.github/workflows/publish.yml` publishes to PyPI via [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) (OIDC) whenever a GitHub Release is published — no API token stored in the repo. The pending-publisher setup (PyPI project `quark-ai`, owner `rmoya81`, repository `Quark`, workflow `publish.yml`, environment `pypi`) is already done. A release is now a single step:
 
-1. Bump `version` in `pyproject.toml` and merge that to `main`.
-2. Cut a GitHub Release with a matching tag (e.g. `v0.2.0`) — the workflow builds the sdist/wheel and publishes them automatically.
+1. Bump `version` in `pyproject.toml` (and add a matching `## [x.y.z]` section to `CHANGELOG.md`) and merge that to `main`.
+
+`.github/workflows/release.yml` watches for that change on `main`: it runs the test suite, tags the new version (`vX.Y.Z`), cuts a GitHub Release with that version's changelog section as its notes, and triggers `publish.yml`, which builds and publishes the sdist/wheel. (It triggers `publish.yml` explicitly via `workflow_dispatch` rather than relying on the `release` event firing automatically, since a release/tag created with the workflow's own `GITHUB_TOKEN` doesn't itself start other workflows — only `workflow_dispatch`/`repository_dispatch` are exempt from that rule.) If a tag for that version already exists, it does nothing, so re-running or re-merging is harmless.
 
 (`quark` and `quark-agent` were already taken by unrelated projects on PyPI, which is why the distribution name is `quark-ai` instead — the installed command is still `quark`.)

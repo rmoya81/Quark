@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `.github/workflows/release.yml`: a version bump merged to `main` now tags the release, cuts the
+  GitHub Release (with that version's changelog section as its notes) and triggers the existing
+  PyPI publish workflow automatically; publishing a release no longer needs a manual step beyond
+  the version bump itself.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
