@@ -18,6 +18,13 @@ PROVIDER_CHOICES: dict[str, tuple[str, str]] = {
     "3": ("ollama", "local models via Ollama — no API key, no cloud"),
     "4": ("gemini", "Gemini, via Google's OpenAI-compatible endpoint"),
     "5": ("openrouter", "OpenRouter — one key, many providers' models"),
+    "6": ("mistral", "Mistral, via api.mistral.ai"),
+    "7": ("groq", "Groq — fast inference for open models"),
+    "8": ("xai", "xAI's Grok, via api.x.ai"),
+    "9": ("deepseek", "DeepSeek, via api.deepseek.com"),
+    "10": ("fireworks", "Fireworks AI — hosted open models"),
+    "11": ("together", "Together AI — hosted open models"),
+    "12": ("cerebras", "Cerebras — very fast inference for open models"),
 }
 
 

@@ -12,6 +12,13 @@ DEFAULT_MODELS = {
     "ollama": "llama3.2",
     "gemini": "gemini-2.5-flash",
     "openrouter": "openai/gpt-4o-mini",
+    "mistral": "mistral-large-latest",
+    "groq": "llama-3.3-70b-versatile",
+    "xai": "grok-4",
+    "deepseek": "deepseek-flash",
+    "fireworks": "accounts/fireworks/models/llama-v3p1-70b-instruct",
+    "together": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    "cerebras": "llama-3.3-70b",
 }
 
 API_KEY_ENV_VARS = {
@@ -20,6 +27,13 @@ API_KEY_ENV_VARS = {
     "ollama": "OLLAMA_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "xai": "XAI_API_KEY",
+    "deepseek": "DEEPSEEK_API_KEY",
+    "fireworks": "FIREWORKS_API_KEY",
+    "together": "TOGETHER_API_KEY",
+    "cerebras": "CEREBRAS_API_KEY",
 }
 
 # Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints).

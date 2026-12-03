@@ -4,7 +4,7 @@
 
 Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead.
 
-Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, search file names/contents, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, and Ollama/any OpenAI-compatible endpoint included) instead of depending on a heavy vendor SDK.
+Quark is a minimal CLI agent loop: send a message, let the model call tools (read/edit/write files, list directories, search file names/contents, optionally run shell commands), and get an answer back — with conversation history persisted to disk between runs. It talks to any LLM provider through a small abstraction layer (Anthropic, OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, or any other OpenAI-compatible endpoint) instead of depending on a heavy vendor SDK.
 
 Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
@@ -18,7 +18,7 @@ Two things it optimizes for on purpose:
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
 - **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, session branching (`/fork`) and forkable session storage, a live status bar (context/cost), `--shell-sandbox` (bubblewrap write-confinement for `run_shell`), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones.
-- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (Anthropic, OpenAI, Ollama, Gemini, OpenRouter, or any OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (12 built in — Anthropic, OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras — plus any other OpenAI-compatible endpoint via `--base-url`), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
 <!-- --8<-- [end:coming-from] -->
 
 <!-- --8<-- [start:getting-started] -->
@@ -87,6 +87,13 @@ ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...
 GEMINI_API_KEY=...
 OPENROUTER_API_KEY=sk-or-...
+MISTRAL_API_KEY=...
+GROQ_API_KEY=gsk_...
+XAI_API_KEY=xai-...
+DEEPSEEK_API_KEY=sk-...
+FIREWORKS_API_KEY=...
+TOGETHER_API_KEY=...
+CEREBRAS_API_KEY=csk-...
 QUARK_PROVIDER=anthropic
 ```
 
@@ -195,7 +202,7 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 
 `quark sessions list`/`clear` has no TUI equivalent; use the regular CLI for those. `/fork` (also in the `quark chat` REPL) does: `/fork <name>` saves the conversation so far into a new session called `<name>` and switches to it, so you can keep going in a different direction without losing the original; `/fork <name> 2` does the same but first drops the last 2 messages, for going back to an earlier point before branching. Either way the session you forked *from* is left exactly as it was.
 
-### Local models, Gemini, OpenRouter (any OpenAI-compatible endpoint)
+### Local models and every OpenAI-compatible provider
 
 ```bash
 ollama serve                 # if not already running
@@ -203,7 +210,7 @@ ollama pull llama3.2         # or whatever model you want
 quark --provider ollama chat "hola"
 ```
 
-`--provider ollama`, `--provider gemini` and `--provider openrouter` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint (Ollama's local one, Google's `generativelanguage.googleapis.com/v1beta/openai`, OpenRouter's `openrouter.ai/api/v1`) — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; `gemini` and `openrouter` need `GEMINI_API_KEY`/`OPENROUTER_API_KEY` like any other provider. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy, or any other OpenAI-compatible server (vLLM, LM Studio, etc.) under a provider name that fits closest. Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with Claude, GPT or Gemini.
+`--provider ollama`, `gemini`, `openrouter`, `mistral`, `groq`, `xai`, `deepseek`, `fireworks`, `together` and `cerebras` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; the rest need their own key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`, `FIREWORKS_API_KEY`, `TOGETHER_API_KEY`, `CEREBRAS_API_KEY`) like any other provider. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy, or any other OpenAI-compatible server (vLLM, LM Studio, Azure OpenAI, Bedrock's OpenAI-compatible endpoint, etc.) under a provider name that fits closest. Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with a frontier hosted model.
 
 <!-- --8<-- [end:getting-started] -->
 

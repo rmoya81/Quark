@@ -7,12 +7,34 @@ from .openai import OpenAIProvider
 
 OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1"
 OLLAMA_PLACEHOLDER_API_KEY = "ollama"  # Ollama's OpenAI-compatible endpoint ignores it
-# Google's and OpenRouter's own OpenAI-compatible endpoints: no native provider needed,
-# same as Ollama above.
+
+# Every one of these is just OpenAIProvider pointed at that service's own OpenAI-compatible
+# endpoint: no provider-specific code needed, same as Ollama above.
 GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
 OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
+MISTRAL_DEFAULT_BASE_URL = "https://api.mistral.ai/v1"
+GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+XAI_DEFAULT_BASE_URL = "https://api.x.ai/v1"
+DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
+FIREWORKS_DEFAULT_BASE_URL = "https://api.fireworks.ai/inference/v1"
+TOGETHER_DEFAULT_BASE_URL = "https://api.together.ai/v1"
+CEREBRAS_DEFAULT_BASE_URL = "https://api.cerebras.ai/v1"
 
-PROVIDER_NAMES = ("anthropic", "openai", "ollama", "gemini", "openrouter")
+# name -> its default base_url, for every provider that's just OpenAIProvider under a
+# different name and endpoint (everything except anthropic, openai and ollama below).
+_OPENAI_COMPATIBLE_BASE_URLS = {
+    "gemini": GEMINI_DEFAULT_BASE_URL,
+    "openrouter": OPENROUTER_DEFAULT_BASE_URL,
+    "mistral": MISTRAL_DEFAULT_BASE_URL,
+    "groq": GROQ_DEFAULT_BASE_URL,
+    "xai": XAI_DEFAULT_BASE_URL,
+    "deepseek": DEEPSEEK_DEFAULT_BASE_URL,
+    "fireworks": FIREWORKS_DEFAULT_BASE_URL,
+    "together": TOGETHER_DEFAULT_BASE_URL,
+    "cerebras": CEREBRAS_DEFAULT_BASE_URL,
+}
+
+PROVIDER_NAMES = ("anthropic", "openai", "ollama", *_OPENAI_COMPATIBLE_BASE_URLS)
 
 
 def get_provider(name: str, api_key: str, model: str, base_url: str | None = None) -> Provider:
@@ -28,13 +50,9 @@ def get_provider(name: str, api_key: str, model: str, base_url: str | None = Non
         )
         provider.is_ollama = True
         return provider
-    if name == "gemini":
-        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or GEMINI_DEFAULT_BASE_URL)
-        provider.name = "gemini"
-        return provider
-    if name == "openrouter":
-        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENROUTER_DEFAULT_BASE_URL)
-        provider.name = "openrouter"
+    if name in _OPENAI_COMPATIBLE_BASE_URLS:
+        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or _OPENAI_COMPATIBLE_BASE_URLS[name])
+        provider.name = name
         return provider
     raise ValueError(f"Unknown provider '{name}'. Available: {', '.join(PROVIDER_NAMES)}")
 
@@ -48,5 +66,12 @@ __all__ = [
     "OLLAMA_DEFAULT_BASE_URL",
     "GEMINI_DEFAULT_BASE_URL",
     "OPENROUTER_DEFAULT_BASE_URL",
+    "MISTRAL_DEFAULT_BASE_URL",
+    "GROQ_DEFAULT_BASE_URL",
+    "XAI_DEFAULT_BASE_URL",
+    "DEEPSEEK_DEFAULT_BASE_URL",
+    "FIREWORKS_DEFAULT_BASE_URL",
+    "TOGETHER_DEFAULT_BASE_URL",
+    "CEREBRAS_DEFAULT_BASE_URL",
     "get_provider",
 ]
