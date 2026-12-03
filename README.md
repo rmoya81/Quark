@@ -10,6 +10,13 @@ Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
 - **Productive by default, secure by default**: file tools are confined to a workspace directory (symlink escapes included), `run_shell` is off unless you opt in, and if a `QUARK.md`/`AGENTS.md` file exists it's folded into the system prompt automatically so the agent already knows about your project.
 
+### Coming from pi or Claude Code
+
+If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
+
+- **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, session branching (`/fork`) and forkable session storage, a live status bar (context/cost), `--shell-sandbox` (bubblewrap write-confinement for `run_shell`), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](scripts/bench_startup.py) for real numbers instead of marketing ones.
+- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (Anthropic, OpenAI, Ollama, Gemini, OpenRouter, or any OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+
 ## Install
 
 Requires Python 3.10+. Works anywhere Python does, including WSL2 — nothing platform-specific.

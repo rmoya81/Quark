@@ -25,6 +25,10 @@ All notable changes to this project are documented here. Format loosely follows
   this README and the changelog as pages with no separate copy to maintain.
   `.github/workflows/docs.yml` deploys it to the `gh-pages` branch on every relevant push to
   `main`; see the README's "Documentation site" section for the one-time GitHub Pages setup.
+- README: a "Coming from pi or Claude Code" section mapping concepts for people arriving from
+  either tool.
+- `docs/demo.tape` + `docs/demo.md`: a [VHS](https://github.com/charmbracelet/vhs) script and
+  instructions for recording a short `quark tui` demo GIF.
 
 ## [0.5.0] - 2026-12-03
 
