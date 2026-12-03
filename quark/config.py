@@ -10,12 +10,16 @@ DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o",
     "ollama": "llama3.2",
+    "gemini": "gemini-2.5-flash",
+    "openrouter": "openai/gpt-4o-mini",
 }
 
 API_KEY_ENV_VARS = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
     "ollama": "OLLAMA_API_KEY",
+    "gemini": "GEMINI_API_KEY",
+    "openrouter": "OPENROUTER_API_KEY",
 }
 
 # Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints).

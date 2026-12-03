@@ -13,6 +13,10 @@ All notable changes to this project are documented here. Format loosely follows
   new, independent one — optionally from an earlier point in it (`--at N` keeps only its first N
   messages). Also available mid-conversation as `/fork <name> [messages-back]` in `quark
   tui`/`quark chat`, which switches to the new branch right away.
+- `--provider gemini` and `--provider openrouter`: Google's and OpenRouter's own OpenAI-compatible
+  endpoints, the same way `--provider ollama` already worked — no new provider code, just their
+  default base URLs and API key env vars (`GEMINI_API_KEY`, `OPENROUTER_API_KEY`). Offered in
+  `quark init`'s provider picker too.
 
 ## [0.5.0] - 2026-12-03
 

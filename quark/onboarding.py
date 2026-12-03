@@ -16,6 +16,8 @@ PROVIDER_CHOICES: dict[str, tuple[str, str]] = {
     "1": ("anthropic", "Claude, via api.anthropic.com"),
     "2": ("openai", "GPT, via api.openai.com"),
     "3": ("ollama", "local models via Ollama — no API key, no cloud"),
+    "4": ("gemini", "Gemini, via Google's OpenAI-compatible endpoint"),
+    "5": ("openrouter", "OpenRouter — one key, many providers' models"),
 }
 
 

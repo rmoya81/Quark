@@ -123,6 +123,29 @@ def test_resolve_base_url_defaults_to_none(monkeypatch):
     assert config.resolve_base_url() is None
 
 
+def test_resolve_api_key_gemini_and_openrouter_require_a_key(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    for provider in ("gemini", "openrouter"):
+        try:
+            config.resolve_api_key(provider)
+            raise AssertionError(f"expected RuntimeError for {provider}")
+        except RuntimeError:
+            pass
+
+
+def test_resolve_api_key_gemini_and_openrouter_use_their_own_env_var(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "g-key")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "or-key")
+    assert config.resolve_api_key("gemini") == "g-key"
+    assert config.resolve_api_key("openrouter") == "or-key"
+
+
+def test_resolve_model_gemini_and_openrouter_defaults():
+    assert config.resolve_model("gemini") == "gemini-2.5-flash"
+    assert config.resolve_model("openrouter") == "openai/gpt-4o-mini"
+
+
 def test_resolve_base_url_override_wins(monkeypatch):
     monkeypatch.setenv("QUARK_BASE_URL", "http://env/v1")
     assert config.resolve_base_url(override="http://override/v1") == "http://override/v1"

@@ -7,8 +7,12 @@ from .openai import OpenAIProvider
 
 OLLAMA_DEFAULT_BASE_URL = "http://localhost:11434/v1"
 OLLAMA_PLACEHOLDER_API_KEY = "ollama"  # Ollama's OpenAI-compatible endpoint ignores it
+# Google's and OpenRouter's own OpenAI-compatible endpoints: no native provider needed,
+# same as Ollama above.
+GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai"
+OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
-PROVIDER_NAMES = ("anthropic", "openai", "ollama")
+PROVIDER_NAMES = ("anthropic", "openai", "ollama", "gemini", "openrouter")
 
 
 def get_provider(name: str, api_key: str, model: str, base_url: str | None = None) -> Provider:
@@ -24,6 +28,14 @@ def get_provider(name: str, api_key: str, model: str, base_url: str | None = Non
         )
         provider.is_ollama = True
         return provider
+    if name == "gemini":
+        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or GEMINI_DEFAULT_BASE_URL)
+        provider.name = "gemini"
+        return provider
+    if name == "openrouter":
+        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENROUTER_DEFAULT_BASE_URL)
+        provider.name = "openrouter"
+        return provider
     raise ValueError(f"Unknown provider '{name}'. Available: {', '.join(PROVIDER_NAMES)}")
 
 
@@ -34,5 +46,7 @@ __all__ = [
     "OpenAIProvider",
     "PROVIDER_NAMES",
     "OLLAMA_DEFAULT_BASE_URL",
+    "GEMINI_DEFAULT_BASE_URL",
+    "OPENROUTER_DEFAULT_BASE_URL",
     "get_provider",
 ]

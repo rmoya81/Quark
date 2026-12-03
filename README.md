@@ -73,6 +73,8 @@ cp .env.example .env
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 OPENAI_API_KEY=sk-...
+GEMINI_API_KEY=...
+OPENROUTER_API_KEY=sk-or-...
 QUARK_PROVIDER=anthropic
 ```
 
@@ -91,6 +93,8 @@ quark chat
 
 # Choose a provider/model
 quark --provider openai --model gpt-4o chat "what's in README.md?"
+quark --provider gemini chat "what's in README.md?"
+quark --provider openrouter --model anthropic/claude-sonnet-4.5 chat "what's in README.md?"
 
 # Run fully locally against Ollama (ollama serve + ollama pull llama3.2 first) — no API key needed
 quark --provider ollama chat "what's in README.md?"
@@ -179,7 +183,7 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 
 `quark sessions list`/`clear` has no TUI equivalent; use the regular CLI for those. `/fork` (also in the `quark chat` REPL) does: `/fork <name>` saves the conversation so far into a new session called `<name>` and switches to it, so you can keep going in a different direction without losing the original; `/fork <name> 2` does the same but first drops the last 2 messages, for going back to an earlier point before branching. Either way the session you forked *from* is left exactly as it was.
 
-### Local models (Ollama, or any OpenAI-compatible endpoint)
+### Local models, Gemini, OpenRouter (any OpenAI-compatible endpoint)
 
 ```bash
 ollama serve                 # if not already running
@@ -187,7 +191,7 @@ ollama pull llama3.2         # or whatever model you want
 quark --provider ollama chat "hola"
 ```
 
-`--provider ollama` reuses the OpenAI provider against Ollama's OpenAI-compatible API (`http://localhost:11434/v1` by default) — no API key required, nothing to configure beyond having Ollama running. Override the endpoint with `--base-url` (also `QUARK_BASE_URL`), which works for `--provider openai` too — useful for any other OpenAI-compatible server (vLLM, LM Studio, a proxy, etc.), not just Ollama. Tool-calling quality depends entirely on the local model: not every model Ollama can run supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with Claude or GPT.
+`--provider ollama`, `--provider gemini` and `--provider openrouter` are all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible endpoint (Ollama's local one, Google's `generativelanguage.googleapis.com/v1beta/openai`, OpenRouter's `openrouter.ai/api/v1`) — no provider-specific code, so anything that works against OpenAI works against them too, including `/model`'s model listing. `ollama` needs no API key, just a running server; `gemini` and `openrouter` need `GEMINI_API_KEY`/`OPENROUTER_API_KEY` like any other provider. Override any of their endpoints with `--base-url` (also `QUARK_BASE_URL`) — useful for a proxy, or any other OpenAI-compatible server (vLLM, LM Studio, etc.) under a provider name that fits closest. Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with Claude, GPT or Gemini.
 
 ### Project context
 

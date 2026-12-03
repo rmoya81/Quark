@@ -47,6 +47,34 @@ def test_onboarding_anthropic_key_already_in_env_skips_prompt(monkeypatch):
     assert not config.GLOBAL_ENV_PATH.is_file()
 
 
+def test_onboarding_gemini_with_key(monkeypatch):
+    # provider=4 (gemini), api key entered, model default, workspace default,
+    # tool_mode=3 (progressive), allow_shell=no
+    answers = ["4", "g-test-key", "", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    result = onboarding.run_onboarding()
+
+    assert result["provider"] == "gemini"
+    assert result["model"] == "gemini-2.5-flash"
+    env_content = config.GLOBAL_ENV_PATH.read_text()
+    assert "GEMINI_API_KEY=g-test-key" in env_content
+
+
+def test_onboarding_openrouter_with_key(monkeypatch):
+    answers = ["5", "or-test-key", "", ".", "3", "n"]
+    monkeypatch.setattr("builtins.input", _fake_input(answers))
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+
+    result = onboarding.run_onboarding()
+
+    assert result["provider"] == "openrouter"
+    assert result["model"] == "openai/gpt-4o-mini"
+    env_content = config.GLOBAL_ENV_PATH.read_text()
+    assert "OPENROUTER_API_KEY=or-test-key" in env_content
+
+
 def test_onboarding_ollama_with_detected_models(monkeypatch):
     def fake_get(url, timeout=None):
         assert url.endswith("/api/tags")

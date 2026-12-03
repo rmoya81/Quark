@@ -280,6 +280,36 @@ def test_get_provider_ollama_respects_base_url_override():
     assert provider.base_url == "http://192.168.1.50:11434/v1"
 
 
+def test_get_provider_gemini_defaults():
+    from quark.providers import GEMINI_DEFAULT_BASE_URL
+
+    provider = get_provider("gemini", api_key="key", model="gemini-2.5-flash")
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "gemini"
+    assert provider.base_url == GEMINI_DEFAULT_BASE_URL.rstrip("/")
+
+
+def test_get_provider_gemini_respects_base_url_override():
+    provider = get_provider("gemini", api_key="key", model="m", base_url="https://my-proxy/v1")
+    assert provider.base_url == "https://my-proxy/v1"
+
+
+def test_get_provider_openrouter_defaults():
+    from quark.providers import OPENROUTER_DEFAULT_BASE_URL
+
+    provider = get_provider("openrouter", api_key="key", model="openai/gpt-4o-mini")
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "openrouter"
+    assert provider.base_url == OPENROUTER_DEFAULT_BASE_URL.rstrip("/")
+
+
+def test_get_provider_openrouter_respects_base_url_override():
+    provider = get_provider("openrouter", api_key="key", model="m", base_url="https://my-proxy/v1")
+    assert provider.base_url == "https://my-proxy/v1"
+
+
 def test_get_provider_unknown_raises():
     try:
         get_provider("bogus", api_key="key", model="m")
