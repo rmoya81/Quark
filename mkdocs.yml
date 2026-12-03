@@ -29,6 +29,7 @@ theme:
 nav:
   - Home: index.md
   - Community plugins: PLUGINS.md
+  - Recording the demo GIF: demo.md
   - Changelog: changelog.md
 
 markdown_extensions:

@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
 ### Added
 - TUI header: a live status readout (context tokens, % of the compaction threshold, and this
   session's estimated cost when the model's price is known), refreshed after every tool call and
