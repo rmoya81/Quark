@@ -288,6 +288,99 @@ def test_sessions_fork_refuses_to_overwrite_without_force(tmp_path, monkeypatch,
     assert "already exists" in capsys.readouterr().err
 
 
+def test_sessions_clone_copies_the_whole_active_branch(tmp_path, monkeypatch, capsys):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    original = Session("default", workspace=workspace)
+    for text in ("one", "two"):
+        original.append(Message(role="user", content=text))
+    original.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "clone", "default", "copy"])
+
+    assert exit_code == 0
+    assert "Cloned 'default' into 'copy'" in capsys.readouterr().out
+    copy = Session("copy", workspace=workspace)
+    assert [m.content for m in copy.messages] == ["one", "two"]
+    assert copy.parent == {"name": "default", "relation": "clone", "at": 2}
+
+
+def test_sessions_clone_refuses_to_overwrite_without_force(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("default", workspace=workspace).save()
+    Session("copy", workspace=workspace).save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "clone", "default", "copy"])
+
+    assert exit_code == 1
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_sessions_rewind_archives_the_dropped_tail(tmp_path, monkeypatch, capsys):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    original = Session("default", workspace=workspace)
+    for text in ("one", "two", "three"):
+        original.append(Message(role="user", content=text))
+    original.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "rewind", "default", "1"])
+
+    assert exit_code == 0
+    assert "archived as 'default-abandoned'" in capsys.readouterr().out
+    rewound = Session("default", workspace=workspace)
+    assert [m.content for m in rewound.messages] == ["one", "two"]
+    abandoned = Session("default-abandoned", workspace=workspace)
+    assert [m.content for m in abandoned.messages] == ["one", "two", "three"]
+
+
+def test_sessions_rewind_too_many_messages_errors(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("default", workspace=workspace).save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "rewind", "default", "5"])
+
+    assert exit_code == 1
+    assert "Error" in capsys.readouterr().err
+
+
+def test_sessions_tree_shows_fork_and_clone_lineage(tmp_path, monkeypatch, capsys):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    main = Session("default", workspace=workspace)
+    main.append(Message(role="user", content="hi"))
+    main.save()
+    main.fork("branch")
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "tree"])
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "default" in out
+    assert "branch" in out
+    assert "fork" in out
+
+
 def test_mcp_import_writes_config(tmp_path, monkeypatch, capsys):
     import json
 
@@ -396,6 +489,75 @@ def test_run_chat_fork_command_without_a_name_shows_usage(tmp_path, monkeypatch,
     assert exit_code == 0
     assert agent.session.name == "custom-command-test"
     assert "Usage: /fork" in capsys.readouterr().out
+
+
+def test_run_chat_clone_command_switches_session(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["hola", "/clone copy", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "copy"
+    assert len(agent.session.messages) == 2
+    assert "Cloned into session 'copy'" in capsys.readouterr().out
+
+
+def test_run_chat_clone_command_without_a_name_shows_usage(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/clone", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "custom-command-test"
+    assert "Usage: /clone" in capsys.readouterr().out
+
+
+def test_run_chat_rewind_command_truncates_and_archives(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["one", "two", "/rewind 2", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "custom-command-test"
+    assert len(agent.session.messages) == 2  # the first turn; the second was rewound away
+    out = capsys.readouterr().out
+    assert "archived as 'custom-command-test-abandoned'" in out
+    assert "ok" in out  # the fake provider's summary
+
+
+def test_run_chat_rewind_command_without_a_number_shows_usage(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/rewind", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert "Usage: /rewind" in capsys.readouterr().out
+
+
+def test_run_chat_tree_command_shows_lineage(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["hola", "/fork branch", "/tree", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "branch" in out
+    assert "current" in out
 
 
 def test_run_chat_rejects_unknown_slash_command(tmp_path, monkeypatch, capsys):

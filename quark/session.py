@@ -42,6 +42,10 @@ class Session:
         # Cumulative token usage for this session, keyed "provider/model" (a session can
         # switch models with /model), as {"input": N, "output": N, "requests": N}.
         self.usage: dict[str, dict[str, int]] = {}
+        # Where this session came from, if it was created by fork()/clone():
+        # {"name": parent session name, "relation": "fork" | "clone", "at": message count
+        # at the branch point}. None for a session nobody branched (e.g. "default").
+        self.parent: dict | None = None
         self.load()
 
     def load(self) -> None:
@@ -58,6 +62,7 @@ class Session:
                 }
                 for key, entry in data.get("usage", {}).items()
             }
+            self.parent = data.get("parent")
         except (ValueError, KeyError, TypeError) as exc:
             # A damaged file shouldn't stop Quark from starting; keep it for inspection.
             backup = self.path.with_suffix(".corrupt.json")
@@ -73,7 +78,14 @@ class Session:
 
     def save(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = json.dumps({"messages": [m.to_dict() for m in self.messages], "usage": self.usage}, indent=2)
+        payload = json.dumps(
+            {
+                "messages": [m.to_dict() for m in self.messages],
+                "usage": self.usage,
+                "parent": self.parent,
+            },
+            indent=2,
+        )
         # Atomic and private: sessions can hold file contents and command output.
         fd, temp = tempfile.mkstemp(dir=self.directory, prefix=f".{self.name}.", suffix=".tmp")
         try:
@@ -91,12 +103,16 @@ class Session:
     def append(self, message: Message) -> None:
         self.messages.append(message)
 
-    def fork(self, new_name: str, keep: int | None = None, force: bool = False) -> "Session":
+    def fork(
+        self, new_name: str, keep: int | None = None, force: bool = False, relation: str = "fork"
+    ) -> "Session":
         """A new, separately-saved session under `new_name` in the same workspace,
         starting as a copy of this one's first `keep` messages (or all of them if
         `keep` is None) and its current usage totals. Both sessions are independent
-        from here on; neither is modified by changes to the other. Raises
-        FileExistsError if `new_name` is already a saved session, unless `force`."""
+        from here on; neither is modified by changes to the other. Records `self` as
+        the new session's parent (see `tree()`), tagged with `relation` ("fork" for a
+        branch from an earlier point, "clone" for a full copy of the active branch).
+        Raises FileExistsError if `new_name` is already a saved session, unless `force`."""
         new_name = validate_name(new_name)
         target = self.directory / f"{new_name}.json"
         if target.is_file() and not force:
@@ -105,10 +121,64 @@ class Session:
         forked.name = new_name
         forked.directory = self.directory
         forked.path = target
-        forked.messages = [Message.from_dict(m.to_dict()) for m in self.messages[:keep]]
+        kept = self.messages[:keep]
+        forked.messages = [Message.from_dict(m.to_dict()) for m in kept]
         forked.usage = {key: dict(entry) for key, entry in self.usage.items()}
+        forked.parent = {"name": self.name, "relation": relation, "at": len(kept)}
         forked.save()
         return forked
+
+    def clone(self, new_name: str, force: bool = False) -> "Session":
+        """A new, separately-saved session under `new_name` that copies the whole of
+        this session's active branch (all its messages). Shorthand for `fork()` with
+        `keep=None` and `relation="clone"` — see `fork()`."""
+        return self.fork(new_name, keep=None, force=force, relation="clone")
+
+    def rewind(self, back: int) -> "Session | None":
+        """Drops this session's last `back` messages so you can continue down a
+        different path from that earlier point, in this same session (unlike `fork`,
+        which switches to a new one). The dropped tail isn't lost: it's saved as a new
+        session (named '<name>-abandoned', '<name>-abandoned-2', ... — see `tree()`,
+        which shows it with relation "abandoned") before truncating, so `/tree` keeps
+        it visible and `session.goto()` on it would recover it (not implemented — load
+        it under its own name instead). Returns the abandoned Session, or None if
+        `back` is 0 or self had no messages beyond the rewind point. Raises ValueError
+        if `back` is negative or more than this session has. Call `save()` afterward
+        to persist the rewind; the abandoned session is saved immediately."""
+        if back < 0 or back > len(self.messages):
+            raise ValueError(f"can't rewind {back} message(s): this session has {len(self.messages)}")
+        if back == 0:
+            return None
+        cut = len(self.messages) - back
+        abandoned = Session.__new__(type(self))
+        abandoned.name = self._next_abandoned_name()
+        abandoned.directory = self.directory
+        abandoned.path = self.directory / f"{abandoned.name}.json"
+        abandoned.messages = [Message.from_dict(m.to_dict()) for m in self.messages]
+        abandoned.usage = {key: dict(entry) for key, entry in self.usage.items()}
+        abandoned.parent = {"name": self.name, "relation": "abandoned", "at": cut, "summary": None}
+        abandoned.save()
+        self.messages = self.messages[:cut]
+        return abandoned
+
+    def _next_abandoned_name(self) -> str:
+        base = f"{self.name}-abandoned"
+        if not (self.directory / f"{base}.json").is_file():
+            return base
+        n = 2
+        while (self.directory / f"{base}-{n}.json").is_file():
+            n += 1
+        return f"{base}-{n}"
+
+    def set_abandoned_summary(self, summary: str) -> None:
+        """Attaches a summary of why/what was abandoned to `self.parent` (only
+        meaningful on a session `rewind()` created) and saves it. Called separately
+        from `rewind()` because producing the summary needs a live model call, which
+        `Session` itself has no access to — see `compact.summarize_abandoned_branch()`
+        and its callers in tui.py/cli.py."""
+        if self.parent is not None:
+            self.parent["summary"] = summary
+            self.save()
 
     def clear(self) -> None:
         self.messages = []
@@ -122,6 +192,40 @@ class Session:
         if not directory.is_dir():
             return []
         return sorted(p.stem for p in directory.glob("*.json") if not p.name.endswith(".corrupt.json"))
+
+    @staticmethod
+    def tree(directory: Path) -> list[dict]:
+        """Every saved session in `directory` (a resolved sessions directory, i.e. a
+        `Session.directory` or `workspace_dir(workspace)` — not a project workspace path),
+        as flat nodes `{"name", "parent", "relation", "at", "summary", "messages", "mtime"}`
+        ("parent"/"relation"/"at"/"summary" are None for a session nobody forked, cloned
+        or rewound). Reads each file's JSON directly instead of building `Message`
+        objects, since only the counts and lineage are needed. A session whose `parent`
+        points at a name that no longer exists still appears, simply with no edge drawn
+        to it by `format_tree()`."""
+        if not directory.is_dir():
+            return []
+        nodes = []
+        for path in sorted(directory.glob("*.json")):
+            if path.name.endswith(".corrupt.json"):
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            parent = data.get("parent") or {}
+            nodes.append(
+                {
+                    "name": path.stem,
+                    "parent": parent.get("name"),
+                    "relation": parent.get("relation"),
+                    "at": parent.get("at"),
+                    "summary": parent.get("summary"),
+                    "messages": len(data.get("messages", [])),
+                    "mtime": path.stat().st_mtime,
+                }
+            )
+        return nodes
 
 
 class MemorySession(Session):

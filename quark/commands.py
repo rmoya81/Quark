@@ -22,6 +22,72 @@ def parse_fork_argument(session, argument: str) -> tuple[str, int | None]:
     return name, max(0, len(session.messages) - back)
 
 
+def parse_rewind_argument(argument: str) -> int:
+    """'/rewind <messages-back>' -> how many of the current session's messages to
+    drop (and archive — see Session.rewind())."""
+    parts = argument.split()
+    if not parts:
+        raise ValueError("Usage: /rewind <messages-back>")
+    try:
+        back = int(parts[0])
+    except ValueError:
+        raise ValueError(f"'{parts[0]}' isn't a number of messages to go back.") from None
+    if back <= 0:
+        raise ValueError("messages-back must be more than 0 (use /new to clear everything).")
+    return back
+
+
+def parse_clone_argument(argument: str) -> str:
+    """'/clone <name>' -> new session name. Unlike /fork, clone always takes the whole
+    active branch, so there's no messages-back argument to parse."""
+    name = argument.split()[0] if argument.split() else ""
+    if not name:
+        raise ValueError("Usage: /clone <name>")
+    return name
+
+
+def format_tree(nodes: list[dict], current: str) -> str:
+    """Render `Session.tree()`'s flat nodes as an indented tree, roots (sessions with no
+    parent, or whose parent no longer exists) first, each node's fork/clone point and
+    message count alongside it, and `current` marked. Orphaned forks of a deleted parent
+    are listed as their own roots rather than dropped."""
+    by_name = {n["name"]: n for n in nodes}
+    children: dict[str | None, list[dict]] = {}
+    for node in nodes:
+        parent = node["parent"] if node["parent"] in by_name else None
+        children.setdefault(parent, []).append(node)
+    for siblings in children.values():
+        siblings.sort(key=lambda n: n["mtime"])
+
+    lines: list[str] = []
+
+    def describe(node: dict) -> str:
+        detail = f"{node['messages']} message(s)"
+        if node["relation"]:
+            detail = f"{node['relation']} @ {node['at']} · {detail}"
+        marker = "  ← current" if node["name"] == current else ""
+        return f"{node['name']} ({detail}){marker}"
+
+    def walk(parent: str | None, prefix: str | None) -> None:
+        siblings = children.get(parent, [])
+        for i, node in enumerate(siblings):
+            last = i == len(siblings) - 1
+            if prefix is None:
+                # Root level: printed flat, so its children start with no indent either.
+                lines.append(describe(node))
+                child_prefix = ""
+            else:
+                branch = "└─ " if last else "├─ "
+                lines.append(f"{prefix}{branch}{describe(node)}")
+                child_prefix = prefix + ("   " if last else "│  ")
+            if node.get("summary"):
+                lines.append(f'{child_prefix}   "{node["summary"]}"')
+            walk(node["name"], child_prefix)
+
+    walk(None, None)
+    return "\n".join(lines) if lines else "No sessions in this workspace yet."
+
+
 def format_status(agent) -> str:
     """'~12,345 tokens (62%) · $0.0421' (or as much of that as is known): the live
     token/context/cost readout shown in the TUI's header subtitle."""

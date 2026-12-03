@@ -1,3 +1,5 @@
+import pytest
+
 from quark.message import Message
 from quark.session import Session
 
@@ -135,3 +137,177 @@ def test_fork_validates_the_new_name(tmp_path, monkeypatch):
         assert False, "expected ValueError"
     except ValueError:
         pass
+
+
+def test_fork_records_the_parent_and_branch_point(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    forked = session.fork("branch", keep=2)
+
+    assert forked.parent == {"name": "main", "relation": "fork", "at": 2}
+    reloaded = Session("branch")
+    assert reloaded.parent == {"name": "main", "relation": "fork", "at": 2}
+
+
+def test_new_session_has_no_parent(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    assert Session("default").parent is None
+
+
+def test_clone_copies_the_whole_active_branch_and_tags_itself_a_clone(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    cloned = session.clone("copy")
+
+    assert [m.content for m in cloned.messages] == ["one", "two", "three"]
+    assert cloned.parent == {"name": "main", "relation": "clone", "at": 3}
+
+
+def test_clone_is_independent_of_the_original(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="hi"))
+    session.save()
+    cloned = session.clone("copy")
+
+    cloned.append(Message(role="user", content="only on the clone"))
+    cloned.save()
+
+    reloaded_main = Session("main")
+    assert [m.content for m in reloaded_main.messages] == ["hi"]
+
+
+def test_tree_on_an_empty_workspace_returns_no_nodes(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    assert Session.tree(tmp_path / "nonexistent") == []
+
+
+def test_tree_reports_every_session_with_its_lineage_and_message_count(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    main = Session("main")
+    main.append(Message(role="user", content="hi"))
+    main.save()
+    main.fork("branch", keep=1)
+    main.clone("copy")
+
+    nodes = {n["name"]: n for n in Session.tree(tmp_path)}
+
+    assert nodes["main"]["parent"] is None
+    assert nodes["main"]["messages"] == 1
+    assert nodes["branch"] == {
+        "name": "branch",
+        "parent": "main",
+        "relation": "fork",
+        "at": 1,
+        "summary": None,
+        "messages": 1,
+        "mtime": nodes["branch"]["mtime"],
+    }
+    assert nodes["copy"]["relation"] == "clone"
+
+
+def test_rewind_archives_the_dropped_tail_and_truncates_in_place(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three", "four"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    abandoned = session.rewind(2)
+
+    assert [m.content for m in session.messages] == ["one", "two"]
+    assert abandoned.name == "main-abandoned"
+    assert [m.content for m in abandoned.messages] == ["one", "two", "three", "four"]
+    assert abandoned.parent == {"name": "main", "relation": "abandoned", "at": 2, "summary": None}
+    on_disk = Session("main-abandoned")
+    assert [m.content for m in on_disk.messages] == ["one", "two", "three", "four"]
+
+
+def test_rewind_does_not_save_the_rewound_session_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.append(Message(role="user", content="two"))
+    session.save()
+    session.rewind(1)
+
+    reloaded = Session("main")
+    assert [m.content for m in reloaded.messages] == ["one", "two"]  # caller must save() to persist
+
+
+def test_rewind_zero_is_a_no_op(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.save()
+
+    assert session.rewind(0) is None
+    assert [m.content for m in session.messages] == ["one"]
+
+
+def test_rewind_more_than_available_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.save()
+
+    with pytest.raises(ValueError):
+        session.rewind(5)
+
+
+def test_rewind_names_second_abandoned_branch_uniquely(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    first = session.rewind(1)
+    session.append(Message(role="user", content="two-b"))
+    second = session.rewind(1)
+
+    assert first.name == "main-abandoned"
+    assert second.name == "main-abandoned-2"
+
+
+def test_set_abandoned_summary_persists_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.append(Message(role="user", content="two"))
+    session.save()
+    abandoned = session.rewind(1)
+
+    abandoned.set_abandoned_summary("Tried X, didn't work out.")
+
+    reloaded = Session(abandoned.name)
+    assert reloaded.parent["summary"] == "Tried X, didn't work out."
+
+
+def test_set_abandoned_summary_is_a_no_op_without_a_parent(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("standalone")
+    session.set_abandoned_summary("shouldn't be stored anywhere")  # no parent, so nothing to attach it to
+
+    assert session.parent is None

@@ -186,6 +186,116 @@ async def test_tui_fork_command_without_a_name_shows_usage(tmp_path, monkeypatch
         assert "Usage: /fork" in system_content.source
 
 
+async def test_tui_clone_command_switches_to_a_new_session_with_all_messages(tmp_path, monkeypatch):
+    from quark.session import Session
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+        assert len(app.agent.session.messages) == 2
+
+        await pilot.press(*"/clone copy")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.name == "copy"
+        assert len(app.agent.session.messages) == 2
+        assert app.agent.session.parent == {"name": "tui-test", "relation": "clone", "at": 2}
+        original = Session("tui-test")
+        assert len(original.messages) == 2  # untouched
+
+
+async def test_tui_clone_command_without_a_name_shows_usage(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/clone")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert app.agent.session.name == "tui-test"
+        system_content = app.query_one(".bubble.system .content")
+        assert "Usage: /clone" in system_content.source
+
+
+async def test_tui_rewind_command_archives_and_summarizes(tmp_path, monkeypatch):
+    from quark.session import Session
+    from quark.tui import PromptArea as Input
+
+    app = make_app(
+        tmp_path,
+        monkeypatch,
+        responses=[CompletionResult(content="hello from quark"), CompletionResult(content="was trying X")],
+    )
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+        assert len(app.agent.session.messages) == 2
+
+        await pilot.press(*"/rewind 2")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert app.agent.session.messages == []
+        abandoned = Session("tui-test-abandoned")
+        assert len(abandoned.messages) == 2
+        assert abandoned.parent["summary"] == "was trying X"
+        system_contents = app.query(".bubble.system .content")
+        assert "was trying X" in system_contents[-1].source
+
+
+async def test_tui_rewind_command_without_a_number_shows_usage(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/rewind")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        system_content = app.query_one(".bubble.system .content")
+        assert "Usage: /rewind" in system_content.source
+
+
+async def test_tui_tree_command_shows_fork_and_clone_lineage(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+
+        await pilot.press(*"/fork branch")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        await pilot.press(*"/tree")
+        await pilot.press("enter")
+        await pilot.pause()
+
+        system_contents = app.query(".bubble.system .content")
+        tree_text = system_contents[-1].source
+        assert "tui-test" in tree_text
+        assert "branch" in tree_text
+        assert "current" in tree_text
+
+
 async def test_tui_compact_command_summarizes_session(tmp_path, monkeypatch):
     from quark.tui import PromptArea as Input
 

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Full session tree: `/clone <name>` (also `quark sessions clone`) copies a session's whole
+  active branch into a new, independent one, alongside the existing `/fork`. Every forked or
+  cloned session now records where it came from (parent name, fork vs. clone, and the message
+  it branched at), and `/tree` (also `quark sessions tree`) prints that lineage across the
+  workspace's saved sessions as a tree, with the current one marked.
+- `/rewind <messages-back>` (also `quark sessions rewind`): drops a session's last N messages
+  in place instead of switching to a new one, saving them first as `<name>-abandoned` (so
+  nothing's lost — `/tree` shows it) and, in `quark tui`/`quark chat`, asking the model for a
+  one-line summary of what that abandoned attempt was doing.
 - A plugin can now register a provider or an MCP server, not just tools: `Plugin.providers()`
   returns a `{name: factory}` map, making `name` selectable with `--provider`, where `factory`
   takes `(api_key, model, base_url)` the same way `get_provider()`'s built-ins do — a plugin
