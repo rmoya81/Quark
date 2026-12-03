@@ -42,6 +42,10 @@ class Session:
         # Cumulative token usage for this session, keyed "provider/model" (a session can
         # switch models with /model), as {"input": N, "output": N, "requests": N}.
         self.usage: dict[str, dict[str, int]] = {}
+        # Where this session came from, if it was created by fork()/clone():
+        # {"name": parent session name, "relation": "fork" | "clone", "at": message count
+        # at the branch point}. None for a session nobody branched (e.g. "default").
+        self.parent: dict | None = None
         self.load()
 
     def load(self) -> None:
@@ -58,6 +62,7 @@ class Session:
                 }
                 for key, entry in data.get("usage", {}).items()
             }
+            self.parent = data.get("parent")
         except (ValueError, KeyError, TypeError) as exc:
             # A damaged file shouldn't stop Quark from starting; keep it for inspection.
             backup = self.path.with_suffix(".corrupt.json")
@@ -73,7 +78,14 @@ class Session:
 
     def save(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-        payload = json.dumps({"messages": [m.to_dict() for m in self.messages], "usage": self.usage}, indent=2)
+        payload = json.dumps(
+            {
+                "messages": [m.to_dict() for m in self.messages],
+                "usage": self.usage,
+                "parent": self.parent,
+            },
+            indent=2,
+        )
         # Atomic and private: sessions can hold file contents and command output.
         fd, temp = tempfile.mkstemp(dir=self.directory, prefix=f".{self.name}.", suffix=".tmp")
         try:
@@ -91,12 +103,16 @@ class Session:
     def append(self, message: Message) -> None:
         self.messages.append(message)
 
-    def fork(self, new_name: str, keep: int | None = None, force: bool = False) -> "Session":
+    def fork(
+        self, new_name: str, keep: int | None = None, force: bool = False, relation: str = "fork"
+    ) -> "Session":
         """A new, separately-saved session under `new_name` in the same workspace,
         starting as a copy of this one's first `keep` messages (or all of them if
         `keep` is None) and its current usage totals. Both sessions are independent
-        from here on; neither is modified by changes to the other. Raises
-        FileExistsError if `new_name` is already a saved session, unless `force`."""
+        from here on; neither is modified by changes to the other. Records `self` as
+        the new session's parent (see `tree()`), tagged with `relation` ("fork" for a
+        branch from an earlier point, "clone" for a full copy of the active branch).
+        Raises FileExistsError if `new_name` is already a saved session, unless `force`."""
         new_name = validate_name(new_name)
         target = self.directory / f"{new_name}.json"
         if target.is_file() and not force:
@@ -105,10 +121,18 @@ class Session:
         forked.name = new_name
         forked.directory = self.directory
         forked.path = target
-        forked.messages = [Message.from_dict(m.to_dict()) for m in self.messages[:keep]]
+        kept = self.messages[:keep]
+        forked.messages = [Message.from_dict(m.to_dict()) for m in kept]
         forked.usage = {key: dict(entry) for key, entry in self.usage.items()}
+        forked.parent = {"name": self.name, "relation": relation, "at": len(kept)}
         forked.save()
         return forked
+
+    def clone(self, new_name: str, force: bool = False) -> "Session":
+        """A new, separately-saved session under `new_name` that copies the whole of
+        this session's active branch (all its messages). Shorthand for `fork()` with
+        `keep=None` and `relation="clone"` — see `fork()`."""
+        return self.fork(new_name, keep=None, force=force, relation="clone")
 
     def clear(self) -> None:
         self.messages = []
@@ -122,6 +146,38 @@ class Session:
         if not directory.is_dir():
             return []
         return sorted(p.stem for p in directory.glob("*.json") if not p.name.endswith(".corrupt.json"))
+
+    @staticmethod
+    def tree(directory: Path) -> list[dict]:
+        """Every saved session in `directory` (a resolved sessions directory, i.e. a
+        `Session.directory` or `workspace_dir(workspace)` — not a project workspace path),
+        as flat nodes `{"name", "parent", "relation", "at", "messages", "mtime"}`
+        ("parent"/"relation"/"at" are None for a session nobody forked or cloned). Reads
+        each file's JSON directly instead of building `Message` objects, since only the
+        counts and lineage are needed. A session whose `parent` points at a name that no
+        longer exists still appears, simply with no edge drawn to it by `format_tree()`."""
+        if not directory.is_dir():
+            return []
+        nodes = []
+        for path in sorted(directory.glob("*.json")):
+            if path.name.endswith(".corrupt.json"):
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
+            parent = data.get("parent") or {}
+            nodes.append(
+                {
+                    "name": path.stem,
+                    "parent": parent.get("name"),
+                    "relation": parent.get("relation"),
+                    "at": parent.get("at"),
+                    "messages": len(data.get("messages", [])),
+                    "mtime": path.stat().st_mtime,
+                }
+            )
+        return nodes
 
 
 class MemorySession(Session):

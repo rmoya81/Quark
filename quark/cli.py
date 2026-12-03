@@ -10,10 +10,10 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
-from .commands import model_command, parse_fork_argument, read_dir_command
+from .commands import format_tree, model_command, parse_clone_argument, parse_fork_argument, read_dir_command
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
-from .session import Session
+from .session import Session, workspace_dir
 from .tools import default_registry
 from .user_commands import command_roots, discover_commands, render_command
 
@@ -265,6 +265,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fork_parser.add_argument("--force", action="store_true", help="Overwrite 'new_name' if it already exists.")
 
+    clone_parser = sessions_sub.add_parser(
+        "clone",
+        help="Copy a saved session's whole active branch into a new, independent one "
+        "(also /clone in `quark chat`/`quark tui`).",
+    )
+    clone_parser.add_argument("name", help="Session to clone.")
+    clone_parser.add_argument("new_name", help="Name for the new, independent copy.")
+    clone_parser.add_argument("--force", action="store_true", help="Overwrite 'new_name' if it already exists.")
+
+    sessions_sub.add_parser(
+        "tree", help="Show how saved sessions branch off each other via fork/clone (also /tree)."
+    )
+
     usage_parser = subparsers.add_parser(
         "usage",
         help="Token usage and an estimated cost per session, from the provider's own reported counts.",
@@ -394,7 +407,8 @@ def run_chat(args: argparse.Namespace) -> int:
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        f"folders, /fork to branch the session, @file to attach a file{custom_hint}, "
+        f"folders, /fork or /clone to branch the session, /tree to see how sessions branch, "
+        f"@file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
@@ -425,6 +439,13 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/fork" or command.startswith("/fork "):
             _run_fork_command(agent, user_input.strip()[len("/fork"):].strip())
+            continue
+        if command == "/clone" or command.startswith("/clone "):
+            _run_clone_command(agent, user_input.strip()[len("/clone"):].strip())
+            continue
+        if command == "/tree":
+            nodes = Session.tree(agent.session.directory)
+            print(format_tree(nodes, current=agent.session.name))
             continue
         if command.startswith("/"):
             custom_name, _, argument = user_input.strip()[1:].partition(" ")
@@ -480,6 +501,22 @@ def _run_fork_command(agent: Agent, argument: str) -> None:
     agent.session = forked
     agent.invalidate_usage()
     print(f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there.")
+
+
+def _run_clone_command(agent: Agent, argument: str) -> None:
+    try:
+        name = parse_clone_argument(argument)
+    except ValueError as exc:
+        print(exc)
+        return
+    try:
+        cloned = agent.session.clone(name)
+    except (ValueError, FileExistsError) as exc:
+        print(f"Error: {exc}")
+        return
+    agent.session = cloned
+    agent.invalidate_usage()
+    print(f"Cloned into session '{name}' ({len(cloned.messages)} message(s)) — now continuing there.")
 
 
 def run_tui(args: argparse.Namespace) -> int:
@@ -572,7 +609,23 @@ def run_sessions(args: argparse.Namespace) -> int:
         print(f"Forked '{args.name}' into '{args.new_name}' ({len(forked.messages)} message(s)).")
         print(f"Continue it with --session {args.new_name}.")
         return 0
-    print("Unknown sessions command. Use 'list', 'clear' or 'fork'.")
+    if args.sessions_command == "clone":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        session = Session(args.name, workspace=workspace)
+        try:
+            cloned = session.clone(args.new_name, force=args.force)
+        except (ValueError, FileExistsError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Cloned '{args.name}' into '{args.new_name}' ({len(cloned.messages)} message(s)).")
+        print(f"Continue it with --session {args.new_name}.")
+        return 0
+    if args.sessions_command == "tree":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        nodes = Session.tree(workspace_dir(workspace))
+        print(format_tree(nodes, current=getattr(args, "session", None) or "default"))
+        return 0
+    print("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone' or 'tree'.")
     return 1
 
 

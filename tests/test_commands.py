@@ -1,6 +1,6 @@
 import pytest
 
-from quark.commands import format_status, parse_fork_argument
+from quark.commands import format_status, format_tree, parse_clone_argument, parse_fork_argument
 from quark.message import Message
 from quark.session import Session
 
@@ -98,3 +98,49 @@ def test_parse_fork_argument_rejects_negative_back():
     session.messages = []
     with pytest.raises(ValueError):
         parse_fork_argument(session, "branch -1")
+
+
+def test_parse_clone_argument_requires_a_name():
+    with pytest.raises(ValueError):
+        parse_clone_argument("")
+
+
+def test_parse_clone_argument_returns_the_name():
+    assert parse_clone_argument("branch") == "branch"
+    assert parse_clone_argument("branch ignored extra words") == "branch"
+
+
+def test_format_tree_empty():
+    assert format_tree([], current="default") == "No sessions in this workspace yet."
+
+
+def test_format_tree_marks_roots_and_current():
+    nodes = [
+        {"name": "default", "parent": None, "relation": None, "at": None, "messages": 10, "mtime": 1},
+        {"name": "other", "parent": None, "relation": None, "at": None, "messages": 3, "mtime": 2},
+    ]
+    text = format_tree(nodes, current="default")
+    assert "default (10 message(s))  ← current" in text
+    assert "other (3 message(s))" in text
+    assert "other (3 message(s))  ← current" not in text
+
+
+def test_format_tree_nests_forks_and_clones_under_their_parent():
+    nodes = [
+        {"name": "main", "parent": None, "relation": None, "at": None, "messages": 10, "mtime": 1},
+        {"name": "branch-a", "parent": "main", "relation": "fork", "at": 4, "messages": 4, "mtime": 2},
+        {"name": "branch-b", "parent": "main", "relation": "clone", "at": 10, "messages": 10, "mtime": 3},
+    ]
+    text = format_tree(nodes, current="branch-a")
+    lines = text.splitlines()
+    assert lines[0] == "main (10 message(s))"
+    assert lines[1] == "├─ branch-a (fork @ 4 · 4 message(s))  ← current"
+    assert lines[2] == "└─ branch-b (clone @ 10 · 10 message(s))"
+
+
+def test_format_tree_treats_a_fork_of_a_deleted_session_as_its_own_root():
+    nodes = [
+        {"name": "orphan", "parent": "gone", "relation": "fork", "at": 2, "messages": 2, "mtime": 1},
+    ]
+    text = format_tree(nodes, current="orphan")
+    assert text == "orphan (fork @ 2 · 2 message(s))  ← current"

@@ -18,7 +18,16 @@ from textual.widgets.option_list import Option
 
 from .agent import Agent
 from .attachments import index_workspace, rank_mentions
-from .commands import apply_model, format_status, parse_fork_argument, read_dir_command, resolve_model
+from .commands import (
+    apply_model,
+    format_status,
+    format_tree,
+    parse_clone_argument,
+    parse_fork_argument,
+    read_dir_command,
+    resolve_model,
+)
+from .session import Session
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -30,11 +39,23 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /fork, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /compact, /new, /fork, /clone, /tree, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
-SLASH_COMMANDS = ("/model", "/compact", "/new", "/fork", "/plan", "/build", "/init", "/read-dir", "/exit")
+SLASH_COMMANDS = (
+    "/model",
+    "/compact",
+    "/new",
+    "/fork",
+    "/clone",
+    "/tree",
+    "/plan",
+    "/build",
+    "/init",
+    "/read-dir",
+    "/exit",
+)
 MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
@@ -544,6 +565,10 @@ class QuarkTUI(App):
             self._cmd_new()
         elif command == "/fork":
             self._cmd_fork(argument)
+        elif command == "/clone":
+            self._cmd_clone(argument)
+        elif command == "/tree":
+            self._cmd_tree()
         elif command == "/read-dir":
             self._add_message("system", read_dir_command(self.agent.tools.read_roots, argument))
             self._refresh_mode()
@@ -629,18 +654,35 @@ class QuarkTUI(App):
         except (ValueError, FileExistsError) as exc:
             self._add_message("system", f"Error: {exc}")
             return
-        self.agent.session = forked
+        self._switch_to_branch(forked, f"Forked into session '{name}' ({len(forked.messages)} message(s))")
+
+    def _cmd_clone(self, argument: str) -> None:
+        try:
+            name = parse_clone_argument(argument)
+        except ValueError as exc:
+            self._add_message("system", str(exc))
+            return
+        try:
+            cloned = self.agent.session.clone(name)
+        except (ValueError, FileExistsError) as exc:
+            self._add_message("system", f"Error: {exc}")
+            return
+        self._switch_to_branch(cloned, f"Cloned into session '{name}' ({len(cloned.messages)} message(s))")
+
+    def _switch_to_branch(self, branch: Session, summary: str) -> None:
+        self.agent.session = branch
         self.agent.invalidate_usage()
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
         log.mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self._refresh_mode()
-        self._add_message(
-            "system",
-            f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there. "
-            f"The original session is unchanged.",
-        )
+        self._add_message("system", f"{summary} — now continuing there. The original session is unchanged.")
+
+    def _cmd_tree(self) -> None:
+        nodes = Session.tree(self.agent.session.directory)
+        text = format_tree(nodes, current=self.agent.session.name)
+        self._add_message("system", f"```\n{text}\n```")
 
     @work(thread=True)
     def _cmd_compact(self, focus: str = "") -> None:

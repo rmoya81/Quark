@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Full session tree: `/clone <name>` (also `quark sessions clone`) copies a session's whole
+  active branch into a new, independent one, alongside the existing `/fork`. Every forked or
+  cloned session now records where it came from (parent name, fork vs. clone, and the message
+  it branched at), and `/tree` (also `quark sessions tree`) prints that lineage across the
+  workspace's saved sessions as a tree, with the current one marked.
 - Documentation site redesign: a real landing page (hero, feature cards, a GIF of the actual
   terminal UI) instead of the README dumped as one long page, split into separate
   Getting started / Configuration & tools / Architecture & development pages (still sourced from

@@ -135,3 +135,83 @@ def test_fork_validates_the_new_name(tmp_path, monkeypatch):
         assert False, "expected ValueError"
     except ValueError:
         pass
+
+
+def test_fork_records_the_parent_and_branch_point(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    forked = session.fork("branch", keep=2)
+
+    assert forked.parent == {"name": "main", "relation": "fork", "at": 2}
+    reloaded = Session("branch")
+    assert reloaded.parent == {"name": "main", "relation": "fork", "at": 2}
+
+
+def test_new_session_has_no_parent(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    assert Session("default").parent is None
+
+
+def test_clone_copies_the_whole_active_branch_and_tags_itself_a_clone(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    cloned = session.clone("copy")
+
+    assert [m.content for m in cloned.messages] == ["one", "two", "three"]
+    assert cloned.parent == {"name": "main", "relation": "clone", "at": 3}
+
+
+def test_clone_is_independent_of_the_original(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="hi"))
+    session.save()
+    cloned = session.clone("copy")
+
+    cloned.append(Message(role="user", content="only on the clone"))
+    cloned.save()
+
+    reloaded_main = Session("main")
+    assert [m.content for m in reloaded_main.messages] == ["hi"]
+
+
+def test_tree_on_an_empty_workspace_returns_no_nodes(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    assert Session.tree(tmp_path / "nonexistent") == []
+
+
+def test_tree_reports_every_session_with_its_lineage_and_message_count(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    main = Session("main")
+    main.append(Message(role="user", content="hi"))
+    main.save()
+    main.fork("branch", keep=1)
+    main.clone("copy")
+
+    nodes = {n["name"]: n for n in Session.tree(tmp_path)}
+
+    assert nodes["main"]["parent"] is None
+    assert nodes["main"]["messages"] == 1
+    assert nodes["branch"] == {
+        "name": "branch",
+        "parent": "main",
+        "relation": "fork",
+        "at": 1,
+        "messages": 1,
+        "mtime": nodes["branch"]["mtime"],
+    }
+    assert nodes["copy"]["relation"] == "clone"
