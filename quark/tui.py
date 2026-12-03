@@ -22,6 +22,7 @@ from .commands import apply_model, read_dir_command, resolve_model
 from .compact import compact_now, estimate_tokens
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
+from .user_commands import render_command
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
@@ -389,9 +390,15 @@ class QuarkTUI(App):
         self.title = "Quark"
         self._refresh_mode()
         self.query_one("#mentions", OptionList).display = False
-        self.query_one("#log", VerticalScroll).mount(Static(WELCOME_TEXT, classes="welcome"))
+        self.query_one("#log", VerticalScroll).mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self.query_one("#prompt", PromptArea).focus()
+
+    def _welcome_text(self) -> str:
+        if not self.agent.user_commands:
+            return WELCOME_TEXT
+        names = ", ".join(f"/{name}" for name in sorted(self.agent.user_commands))
+        return f"{WELCOME_TEXT} Also: {names}."
 
     def _mount_history(self) -> None:
         """Render messages already stored in the session (e.g. written from
@@ -490,14 +497,14 @@ class QuarkTUI(App):
             return
         self._start_message(text, self.agent.mode)
 
-    def _start_message(self, text: str, mode: str) -> None:
+    def _start_message(self, text: str, mode: str, send_text: str | None = None) -> None:
         self._busy = True
         self._running_mode = mode
         bubble, _ = self._add_message("user", text)
         if mode != self.agent.mode:
             bubble.query_one(".label", Static).update(f"You · {mode.capitalize()}")
         self._refresh_mode()
-        self._run_step(text, mode)
+        self._run_step(send_text if send_text is not None else text, mode)
 
     def action_cancel(self) -> None:
         self._queue.clear()
@@ -550,9 +557,13 @@ class QuarkTUI(App):
             self._refresh_mode()
             self._add_message("system", f"{self.agent.mode.capitalize()} mode.")
         else:
-            self._add_message(
-                "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
-            )
+            custom = self.agent.user_commands.get(command[1:])
+            if custom is not None:
+                self._start_message(text, self.agent.mode, send_text=render_command(custom, argument))
+            else:
+                self._add_message(
+                    "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
+                )
 
     def _cmd_model(self, argument: str) -> None:
         if not argument or argument == "list":
@@ -602,7 +613,7 @@ class QuarkTUI(App):
         self.agent.tools.evidence.clear()
         log = self.query_one("#log", VerticalScroll)
         log.remove_children()
-        log.mount(Static(WELCOME_TEXT, classes="welcome"))
+        log.mount(Static(self._welcome_text(), classes="welcome"))
         self._refresh_mode()
         self._add_message("system", "Started a new session. Previous history cleared.")
 

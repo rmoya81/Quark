@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 import threading
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    from .user_commands import UserCommand
 
 from .compact import (
     CHARS_PER_TOKEN,
@@ -67,6 +70,7 @@ class Agent:
         mode: str = "build",
         context_loader: Callable[[], str | None] | None = None,
         max_tool_iterations: int = MAX_TOOL_ITERATIONS,
+        user_commands: dict[str, "UserCommand"] | None = None,
     ):
         self.provider = provider
         self.tools = tools
@@ -76,6 +80,10 @@ class Agent:
         self.mode = mode
         self.max_tool_iterations = max_tool_iterations
         self.context_loader = context_loader
+        # Markdown slash commands discovered from .claude/commands, .cursor/commands,
+        # .agents/commands or ~/.quark/commands; see user_commands.py. Keyed by name,
+        # without the leading '/'.
+        self.user_commands = user_commands or {}
         self.running_mode: str | None = None
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
         self.notices: list[str] = []

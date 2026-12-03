@@ -305,6 +305,19 @@ Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark 
 
 `~/.quark/mcp.json`'s `{"mcpServers": {...}}` shape is the same one Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`.cursor/mcp.json`) use, and close enough to VS Code's `.vscode/mcp.json` (which calls the table `servers` instead) that `quark mcp import <path>` reads either: `quark mcp import ~/.cursor/mcp.json` merges every entry that has a `command` or `url` into `~/.quark/mcp.json`, leaving entries already configured under the same name alone unless you pass `--force`. Nothing is started by importing it — that's still `--mcp-mode ask`/`auto`.
 
+### Custom slash commands
+
+A `<name>.md` file under `.agents/commands/` (workspace), `.claude/commands/` (Claude Code), `.cursor/commands/` (Cursor) or `~/.quark/commands/` (user-wide) becomes a `/<name>` command in `quark chat` and `quark tui` — no mode flag, no opt-in; it's just a stored prompt, same as typing it out by hand:
+
+```markdown
+---
+description: Review the current diff for security issues
+---
+Review the current diff for security issues, focusing on: $ARGUMENTS
+```
+
+Typing `/security-review auth,payments` sends that body to the model as the next message, with `$ARGUMENTS` replaced by everything after the command name and `$1`, `$2`, ... by its whitespace-split parts (quote to keep one together: `/review "the auth module"` → `$1` is `the auth module`). A file in a subdirectory is namespaced with `:` to match Claude Code — `review/security.md` becomes `/review:security`. The four directories are searched in that order, first match per name wins, and this is the same file Claude Code or Cursor already run, so a command written for either works here unchanged, and one written for Quark works there too.
+
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
@@ -400,7 +413,8 @@ quark/
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
     subagent.py          spawn_agent: isolated git worktree / copy, and the side Agent run in it
   plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins), plus `quark plugin init` scaffolding
-  mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`
+  mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`/`import`
+  user_commands.py     Markdown slash command discovery (.claude/commands, .cursor/commands, ...) and $ARGUMENTS/$N rendering
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions

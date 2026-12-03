@@ -15,6 +15,7 @@ from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session
 from .tools import default_registry
+from .user_commands import command_roots, discover_commands, render_command
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -334,6 +335,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
     context_window = config.resolve_context_window(args.context_window)
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
+    commands = discover_commands(command_roots(workspace, config.CONFIG_DIR))
+
     return Agent(
         provider=provider,
         tools=tools,
@@ -342,6 +345,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         compact_threshold=compact_threshold,
         mode="plan" if args.plan else "build",
         context_loader=lambda: config.load_project_context(workspace),
+        user_commands={command.name.lower(): command for command in commands},
     )
 
 
@@ -359,10 +363,11 @@ def run_chat(args: argparse.Namespace) -> int:
         print(reply if args.no_stream else "")
         return 0
 
+    custom_hint = f", {len(agent.user_commands)} custom command(s) (e.g. /{next(iter(agent.user_commands))})" if agent.user_commands else ""
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        "folders, @file to attach a file, "
+        f"folders, @file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
@@ -391,6 +396,14 @@ def run_chat(args: argparse.Namespace) -> int:
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())
             continue
+        if command.startswith("/"):
+            custom_name, _, argument = user_input.strip()[1:].partition(" ")
+            custom = agent.user_commands.get(custom_name.lower())
+            if custom is not None:
+                user_input = render_command(custom, argument.strip())
+            else:
+                print(f"Unknown command: /{custom_name}")
+                continue
         try:
             reply = agent.step(user_input, on_delta=on_delta)
         except KeyboardInterrupt:

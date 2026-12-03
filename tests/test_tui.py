@@ -431,3 +431,56 @@ async def test_tui_mention_dropdown_lists_and_navigates_matches(tmp_path, monkey
         assert mentions.display is False
         assert prompt.mention_active is False
         assert prompt.text in ("@src/parser.py", "@src/printer.py")
+
+
+@pytest.mark.asyncio
+async def test_tui_custom_command_expands_and_sends_prompt(tmp_path, monkeypatch):
+    from quark.tui import QuarkTUI
+    from quark.user_commands import UserCommand
+
+    class RecordingProvider(FakeProvider):
+        def __init__(self, responses):
+            super().__init__(responses)
+            self.seen: list[str] = []
+
+        def complete(self, messages, tools, system, on_delta=None):
+            self.seen.append(messages[-1].content)
+            return super().complete(messages, tools, system, on_delta)
+
+    provider = RecordingProvider([CompletionResult(content="done")])
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        session=make_session(tmp_path, monkeypatch),
+        user_commands={"greet": UserCommand(name="greet", description="", body="Hello $1!")},
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"/greet Ruben")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: provider.seen)
+
+        user_content = app.query_one(".bubble.user .content")
+        assert "/greet Ruben" in str(user_content.render())
+
+    assert provider.seen == ["Hello Ruben!"]
+
+
+@pytest.mark.asyncio
+async def test_tui_welcome_text_lists_custom_commands(tmp_path, monkeypatch):
+    from quark.tui import QuarkTUI
+    from quark.user_commands import UserCommand
+
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=ToolRegistry(),
+        session=make_session(tmp_path, monkeypatch),
+        user_commands={"greet": UserCommand(name="greet", description="", body="Hello $1!")},
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        welcome = app.query_one(".welcome")
+        assert "/greet" in str(welcome.render())

@@ -21,6 +21,10 @@ All notable changes to this project are documented here. Format loosely follows
   `~/.quark/mcp.json`, since the per-server shape is already the same one Quark understands.
 - README: documented that Quark's `SKILL.md` skills already use the same shape as Agent Skills
   (Claude Code, claude.ai, Claude Cowork plugins) — no conversion needed either direction.
+- Custom slash commands: a `<name>.md` file under `.agents/commands/`, `.claude/commands/`,
+  `.cursor/commands/` or `~/.quark/commands/` becomes a `/<name>` command in `quark chat`/`quark
+  tui`, with `$ARGUMENTS`/`$1`.../`$9` substituted into its body before it's sent as the next
+  message — the same file Claude Code or Cursor already run. No mode flag; always on.
 
 ## [0.4.0] - 2026-12-03
 

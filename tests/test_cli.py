@@ -270,3 +270,60 @@ def test_mcp_import_rejects_invalid_file(tmp_path, monkeypatch, capsys):
 
     assert exit_code == 1
     assert "Error" in capsys.readouterr().err
+
+
+def _recording_chat_agent(tmp_path, monkeypatch, user_commands):
+    from quark.agent import Agent
+    from quark.providers.base import CompletionResult, Provider
+    from quark.session import Session
+    from quark.tools.base import ToolRegistry
+
+    class RecordingProvider(Provider):
+        name = "fake"
+
+        def __init__(self):
+            super().__init__(api_key="fake", model="fake")
+            self.seen: list[str] = []
+
+        def complete(self, messages, tools, system, on_delta=None):
+            self.seen.append(messages[-1].content)
+            return CompletionResult(content="ok")
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+    provider = RecordingProvider()
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry(),
+        session=Session("custom-command-test"),
+        user_commands=user_commands,
+    )
+    return agent, provider
+
+
+def test_run_chat_expands_known_custom_command(tmp_path, monkeypatch):
+    from quark.user_commands import UserCommand
+
+    agent, provider = _recording_chat_agent(
+        tmp_path, monkeypatch, {"greet": UserCommand(name="greet", description="", body="Hello $1!")}
+    )
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/greet Ruben", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert provider.seen == ["Hello Ruben!"]
+
+
+def test_run_chat_rejects_unknown_slash_command(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/not-a-command", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert provider.seen == []
+    assert "Unknown command" in capsys.readouterr().out
