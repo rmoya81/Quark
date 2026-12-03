@@ -6,6 +6,7 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `scripts/bench_startup.py` and a new README "Startup time" section: real, reproducible numbers for `quark chat`/`quark tui` cold-start cost and the default system prompt's token count (no network, no API key).
 - Compaction: an older `read_file`/`list_dir` result is now collapsed outright once the same path is read or listed again later, before falling back to token-threshold trimming or an LLM summary — it's not just redundant, it could be stale.
 - `spawn_agent` tool (`--subagents-mode ask|auto`, off by default): delegates a bounded sub-task to a short-lived side agent working alone in its own isolated git worktree (or a plain copy outside a git repo), with no shell, skills, MCP or `spawn_agent` of its own; nothing it does reaches the real workspace until reviewed and merged by hand.
 - `quark usage [name]` (also `--all`): cumulative input/output tokens per provider/model for a saved session, with an estimated dollar cost from a small built-in price table (`quark/pricing.py`); unlisted or local (Ollama) models show the token counts with no guessed cost.

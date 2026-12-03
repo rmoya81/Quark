@@ -302,9 +302,22 @@ Quark estimates the session's token count (a `len(text) // 4` heuristic — no t
 - **What survives:** what the model has read (see [Read before edit](#read-before-edit)) isn't part of the history, so compaction doesn't make it reread files.
 - **In the TUI:** `/compact [focus]` summarizes the whole conversation on demand, optionally steering the summary, and reports history and total context before and after. The header shows the current estimate.
 
+### Startup time
+
+No network call, no API key, just importing Quark's own modules — measured by `scripts/bench_startup.py` (median of 7 runs, on the machine these docs were written on; your numbers will differ but should land in the same order of magnitude):
+
+| Stage | Median |
+|---|---|
+| `python3 -c 'pass'` (interpreter baseline) | ~13 ms |
+| `import httpx` (Quark's only hard dependency) | ~85 ms |
+| `import quark.cli` (`quark chat`'s cold-start cost) | ~105 ms |
+| `import quark.tui` (`quark tui`'s cold-start cost, pulls in `textual`) | ~330 ms |
+
+Almost all of `quark chat`'s own startup cost is `httpx`'s import, not Quark's code; `quark tui` costs more because of `textual`. Run `python scripts/bench_startup.py` yourself to reproduce these (it also prints the default system prompt's token count, see below).
+
 ### Token overhead
 
-On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
+On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. The default system prompt itself is about 30 tokens; tool schemas are the rest. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
 |---|---|---|---|
@@ -367,6 +380,8 @@ pytest
 ```
 
 Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required. The TUI test uses Textual's headless `run_test()` (via `pytest-asyncio`, a dev-only dependency) and sticks to a smoke check — mount, type, submit, see the bubble — since asserting on the agent's actual reply would mean waiting on a background worker thread from the test, which is a source of flaky CI. `Agent.step()` itself already has non-flaky coverage in `tests/test_agent.py` and `tests/test_compact.py`.
+
+`scripts/bench_startup.py` backs the [Startup time](#startup-time) numbers above; also offline, no API key needed.
 
 ### Live model evaluation
 
