@@ -366,11 +366,11 @@ Typing `/security-review auth,payments` sends that body to the model as the next
 
 ### Progressive tool disclosure
 
-`--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
+`--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, `search_files`, and one cheap extra tool, `request_tools(topic)`. Its description *is* the index: one line per topic (`files`, `web`, and — only when enabled — `shell`, `agents`, `skills`, `plugins`), each naming the tools it bundles and what they're for. The model reads that index, picks a topic, and Quark registers just that topic's tools on the spot, shrinks the index (or drops `request_tools` entirely once every topic is unlocked), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks for a topic at a time instead of loading every tool's full schema upfront.
 
-This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request more tools can't misfire that way — the only cost is one extra round trip, and only on turns that actually mutate something. `run_shell` stays independently gated behind `--shell-mode`; progressive mode never unlocks it.
+This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request a topic can't misfire that way — the only cost is one extra round trip, and only for topics actually used. A topic's tools are also built lazily (a plugin isn't even imported, a skill isn't even read from disk, until its topic is unlocked), so an unused topic costs nothing beyond its one line in the index, not just hidden schemas. `shell`/`agents`/`skills`/`plugins` topics only appear at all when `--allow-shell`/`--subagents-mode`/`--skills-mode`/`--plugins-mode` enable them — the index never lists a topic you can't unlock.
 
-`--minimal-tools` is the stricter sibling: same starting set, but with no `request_more_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+`--minimal-tools` is the stricter sibling: same `read_file`/`list_dir`/`search_files` starting set, but with no `request_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
 
 ### Tool limits
 
@@ -423,15 +423,17 @@ Almost all of `quark chat`'s own startup cost is `httpx`'s import, not Quark's c
 
 On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. The default system prompt itself is about 30 tokens; tool schemas are the rest. Rough token counts (`tiktoken` `cl100k_base`, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):
 
-| Mode | Tools registered | Tool-schema tokens | Total (system + tools + a short message) |
+| Mode | Tools registered | Tool-schema tokens | Total (system + tools) |
 |---|---|---|---|
-| default | `read_file`, `list_dir`, `search_files`, `write_file`, `edit_file`, `delete_file`, `delete_directory` | ~600 | ~635 |
-| `--minimal-tools` | `read_file`, `list_dir`, `search_files` | ~290 | ~325 |
-| `--progressive-tools`, before unlocking | `read_file`, `list_dir`, `search_files`, `request_more_tools` | ~335 | ~370 |
-| `--progressive-tools`, after unlocking | same as default | ~545 | ~580 |
-| default + `--allow-shell` | + `run_shell` | ~545 + ~90 | ~670 |
+| default | 8: file tools + `web_search` | 802 | 832 |
+| `--minimal-tools` | 3: `read_file`, `list_dir`, `search_files` | 384 | 414 |
+| `--progressive-tools`, before unlocking anything | 4: the read-only 3 + `request_tools` | 499 | 529 |
+| `--progressive-tools`, after unlocking `files` | 8: + `write_file`/`edit_file`/`delete_file`/`delete_directory` (`request_tools` stays, `web` is still unlisted) | 815 | 845 |
+| `--progressive-tools`, after unlocking `files` and `web` | 8: same tools as default, `request_tools` now gone | 802 | 832 |
+| default + `--allow-shell` | + `run_shell` | 890 | 920 |
+| `--progressive-tools` + `--allow-shell`, before unlocking | 4 (index now also lists `shell`) | 514 | 544 |
 
-`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal on read-only turns (~370 vs ~325) but is capability-equivalent to the default the moment it's actually needed — it only pays the full ~580 on turns that mutate something. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
+`--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal before unlocking anything (529 vs 414) but is capability-equivalent to the default the moment a topic is actually needed, and converges back to exactly the default's cost once every topic in use has been unlocked — it only pays for a topic's tools on turns that actually use that topic. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
 <!-- --8<-- [end:reference] -->
 
@@ -456,7 +458,7 @@ quark/
     fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
-    meta.py              request_more_tools (--progressive-tools)
+    meta.py              request_tools, the topic index (--progressive-tools)
     approval.py          Approval prompts shared by run_shell, skills, MCP and side agents
     skills.py            Skill discovery and load_skill
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools

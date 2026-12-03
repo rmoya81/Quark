@@ -188,6 +188,6 @@ def test_progressive_unlocked_tools_share_evidence(tmp_path):
     registry = default_registry(workspace=tmp_path, progressive=True)
 
     registry.execute("read_file", {"path": "a.txt"})
-    registry.execute("request_more_tools", {})
+    registry.execute("request_tools", {"topic": "files"})
 
     assert registry.execute("edit_file", {"path": "a.txt", "old_text": "hello", "new_text": "bye"}) == "Edited a.txt"

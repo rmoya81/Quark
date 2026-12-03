@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `--progressive-tools` now groups its unlockable tools by topic (`files`, `web`, and —
+  when enabled — `shell`, `agents`, `skills`, `plugins`) instead of one flat
+  `request_more_tools` escape hatch for mutating file tools alone. The new `request_tools(topic)`
+  tool's description *is* the index: one line per topic, naming its tools and when to use them,
+  so the model sees what exists without paying for every tool's full schema upfront. A topic's
+  tools are also built lazily — a plugin isn't imported, a skill isn't read from disk — until its
+  topic is actually unlocked. Real (`tiktoken`) baseline cost: 529 tokens (system prompt + 4
+  tools) vs. 832 for loading everything upfront; unlocking one topic (e.g. `files`) converges
+  back to the same cost as having loaded it directly, never more.
 - AWS Bedrock (`--provider bedrock`) and Vertex AI (`--provider vertex`) providers. Both reach
   what those platforms need without actually needing their heavy SDKs (`boto3`, `google-auth`):
   Bedrock is called over HTTPS with a from-scratch AWS SigV4 signer (`hmac`/`hashlib` only)

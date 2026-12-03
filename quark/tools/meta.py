@@ -1,26 +1,55 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Callable
 
 from .base import Tool, ToolRegistry
 
 
-class RequestMoreToolsTool(Tool):
-    """Lets the model unlock write/edit/delete tools on demand instead of paying for
-    their schemas on every turn. Removes itself from the registry once used."""
+@dataclass
+class ToolTopic:
+    """One group of tools `--progressive-tools` can unlock together, e.g. every file-mutating
+    tool, or every shell tool. `summary` is one line (name, bundled tools, when to use it) —
+    that's the whole "index" the model sees before unlocking anything, so keep it short."""
 
-    name = "request_more_tools"
-    description = "Call this if you need to write, edit, or delete files. Unlocks those tools."
-    parameters = {"type": "object", "properties": {}}
+    name: str
+    summary: str
+    build: Callable[[], list[Tool]]
 
-    def __init__(self, registry: ToolRegistry, build_extra_tools: Callable[[], list[Tool]]):
+
+class RequestToolsTool(Tool):
+    """The index itself: one line per topic instead of every tool's full schema up front. The
+    model reads the index in this tool's own description, picks a topic, and Quark registers
+    just that topic's tools — so the per-turn cost of an unused topic is one line, not a full
+    parameter schema. Removes a topic from its own index once unlocked; removes itself once
+    every topic has been."""
+
+    name = "request_tools"
+    parameters = {
+        "type": "object",
+        "properties": {"topic": {"type": "string", "description": "One of the topics listed in this tool's description."}},
+        "required": ["topic"],
+    }
+
+    def __init__(self, registry: ToolRegistry, topics: list[ToolTopic]):
         self._registry = registry
-        self._build_extra_tools = build_extra_tools
+        self._topics = {topic.name: topic for topic in topics}
+        self._refresh_description()
 
-    def run(self) -> str:
-        extra_tools = self._build_extra_tools()
-        for tool in extra_tools:
+    def _refresh_description(self) -> None:
+        index = "\n".join(f"- {topic.name}: {topic.summary}" for topic in self._topics.values())
+        self.description = f"Unlock a group of tools by topic, instead of loading them all upfront. Topics:\n{index}"
+
+    def run(self, topic: str) -> str:
+        found = self._topics.pop(topic, None)
+        if found is None:
+            return f"Unknown topic '{topic}'. Available: {', '.join(self._topics) or '(none left — everything is unlocked)'}"
+        tools = found.build()
+        for tool in tools:
             self._registry.register(tool)
-        self._registry.unregister(self.name)
-        names = ", ".join(tool.name for tool in extra_tools)
-        return f"Unlocked: {names}. They're available now — proceed with the task."
+        if self._topics:
+            self._refresh_description()
+        else:
+            self._registry.unregister(self.name)
+        names = ", ".join(tool.name for tool in tools)
+        return f"Unlocked ({topic}): {names}. They're available now — proceed with the task."
