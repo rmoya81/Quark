@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from .config import MCP_CONFIG_PATH
 
@@ -100,3 +101,53 @@ def add_server(
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(json.dumps({"mcpServers": servers}, indent=2) + "\n")
     return True
+
+
+# Other tools save their MCP server list under their own top-level key, but each
+# individual entry already has the same shape Quark understands: "command"/"args"
+# (+ optional "cwd"/"env") for a local process, or "url" (+ optional "headers") for
+# a remote one. An extra key such as VS Code's "type" is simply ignored.
+IMPORT_KEYS = ("mcpServers", "servers")
+
+
+def _is_importable(entry: Any) -> bool:
+    return isinstance(entry, dict) and ("command" in entry or "url" in entry)
+
+
+def read_importable(source_path: Path) -> dict[str, dict]:
+    """The server entries found in `source_path` (a Claude Desktop/Code, Cursor or
+    VS Code MCP config file) that Quark can run as they are. Raises ValueError if
+    the file isn't readable JSON or has neither a 'mcpServers' nor a 'servers' table."""
+    try:
+        data = json.loads(source_path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"can't read {source_path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{source_path} isn't valid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{source_path} isn't a JSON object")
+    for key in IMPORT_KEYS:
+        table = data.get(key)
+        if isinstance(table, dict):
+            return {name: entry for name, entry in table.items() if _is_importable(entry)}
+    raise ValueError(f"{source_path} has neither 'mcpServers' nor 'servers'")
+
+
+def import_servers(
+    source_path: Path, config_path: Path = MCP_CONFIG_PATH, force: bool = False
+) -> tuple[list[str], list[str]]:
+    """Merges every importable entry from `source_path` into `config_path`. Returns
+    (added, skipped) names; a name already configured is skipped unless `force`."""
+    incoming = read_importable(source_path)
+    servers = load_configured(config_path)
+    added, skipped = [], []
+    for name, entry in incoming.items():
+        if name in servers and not force:
+            skipped.append(name)
+            continue
+        servers[name] = entry
+        added.append(name)
+    if added:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(json.dumps({"mcpServers": servers}, indent=2) + "\n")
+    return added, skipped

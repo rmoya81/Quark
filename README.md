@@ -235,6 +235,8 @@ description: Steps to cut a release of this project
 
 The model sees only the names and descriptions (each shortened to 160 characters, 8KB in all), inside the description of one `load_skill` tool. It calls `load_skill(name)` for the instructions (up to 64KB) or `load_skill(name, path)` for a file bundled in the skill's folder (up to 32KB, never outside it). In `ask` mode each load needs your approval, in `auto` it doesn't, and `off` skips discovery so the tool doesn't exist. Plan mode never loads skills. A skill is text the model will follow, so only enable skills from sources you trust: a workspace's `skills/` folder comes with the repository.
 
+This is the same `SKILL.md` shape used by [Agent Skills](https://www.anthropic.com/news/agent-skills) (Claude Code, claude.ai, Claude Cowork plugins): a folder with a `SKILL.md` whose frontmatter has `name` and `description`, plus whatever bundled files it references. A skill written for one of those drops straight into `~/.quark/skills/<name>/` or the workspace's `skills/` — no conversion needed — and one written for Quark works there too.
+
 ### MCP servers
 
 With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.quark/config.json`; default `off`), Quark starts the servers listed in `~/.quark/mcp.json` and offers their tools to the model as `mcp__<server>__<tool>`. Local servers use stdio, remote ones Streamable HTTP:
@@ -298,6 +300,10 @@ A plugin's code runs in Quark's own process with its full permissions the instan
 ### Standard MCP servers from a built-in catalog
 
 Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.
+
+### Importing MCP servers from another tool
+
+`~/.quark/mcp.json`'s `{"mcpServers": {...}}` shape is the same one Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`.cursor/mcp.json`) use, and close enough to VS Code's `.vscode/mcp.json` (which calls the table `servers` instead) that `quark mcp import <path>` reads either: `quark mcp import ~/.cursor/mcp.json` merges every entry that has a `command` or `url` into `~/.quark/mcp.json`, leaving entries already configured under the same name alone unless you pass `--force`. Nothing is started by importing it — that's still `--mcp-mode ask`/`auto`.
 
 ### Progressive tool disclosure
 

@@ -231,3 +231,42 @@ def test_mcp_add_missing_required_path(tmp_path, monkeypatch, capsys):
 
     assert exit_code == 1
     assert "needs a directory path" in capsys.readouterr().err
+
+
+def test_mcp_import_writes_config(tmp_path, monkeypatch, capsys):
+    import json
+
+    monkeypatch.setattr("quark.mcp_catalog.MCP_CONFIG_PATH", tmp_path / "mcp.json")
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}))
+
+    exit_code = cli.main(["mcp", "import", str(source)])
+
+    assert exit_code == 0
+    assert "Imported" in capsys.readouterr().out
+    assert (tmp_path / "mcp.json").is_file()
+
+
+def test_mcp_import_skips_existing_without_force(tmp_path, monkeypatch, capsys):
+    import json
+
+    monkeypatch.setattr("quark.mcp_catalog.MCP_CONFIG_PATH", tmp_path / "mcp.json")
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["new"]}}}))
+    cli.main(["mcp", "import", str(source)])
+
+    exit_code = cli.main(["mcp", "import", str(source)])
+
+    assert exit_code == 0
+    assert "Already configured" in capsys.readouterr().err
+
+
+def test_mcp_import_rejects_invalid_file(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("quark.mcp_catalog.MCP_CONFIG_PATH", tmp_path / "mcp.json")
+    source = tmp_path / "not-a-config.json"
+    source.write_text("not json")
+
+    exit_code = cli.main(["mcp", "import", str(source)])
+
+    assert exit_code == 1
+    assert "Error" in capsys.readouterr().err

@@ -16,6 +16,11 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark mcp list` / `quark mcp add <name> [path]`: a short catalog of the official reference MCP
   servers (filesystem, fetch, git, memory, time, sequential-thinking), so adding one of them to
   `~/.quark/mcp.json` is a one-liner instead of hand-written JSON.
+- `quark mcp import <path>`: merges MCP server entries from another tool's config (Claude
+  Desktop/Code's `mcpServers`, Cursor's `.cursor/mcp.json`, VS Code's `.vscode/mcp.json`) into
+  `~/.quark/mcp.json`, since the per-server shape is already the same one Quark understands.
+- README: documented that Quark's `SKILL.md` skills already use the same shape as Agent Skills
+  (Claude Code, claude.ai, Claude Cowork plugins) — no conversion needed either direction.
 
 ## [0.4.0] - 2026-12-03
 

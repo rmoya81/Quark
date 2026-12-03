@@ -69,3 +69,90 @@ def test_load_configured_tolerates_missing_or_invalid_file(tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("not json")
     assert mcp_catalog.load_configured(bad) == {}
+
+
+def test_read_importable_finds_mcp_servers_key(tmp_path):
+    source = tmp_path / "claude_desktop_config.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}))
+
+    assert mcp_catalog.read_importable(source) == {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}
+
+
+def test_read_importable_finds_vscode_servers_key(tmp_path):
+    source = tmp_path / "mcp.json"
+    source.write_text(json.dumps({"servers": {"time": {"type": "stdio", "command": "uvx", "args": ["mcp-server-time"]}}}))
+
+    entries = mcp_catalog.read_importable(source)
+    assert entries["time"]["command"] == "uvx"
+
+
+def test_read_importable_drops_entries_without_command_or_url(tmp_path):
+    source = tmp_path / "mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"bogus": {"type": "stdio"}, "ok": {"command": "uvx"}}}))
+
+    assert set(mcp_catalog.read_importable(source)) == {"ok"}
+
+
+def test_read_importable_rejects_invalid_json(tmp_path):
+    source = tmp_path / "mcp.json"
+    source.write_text("not json")
+
+    with pytest.raises(ValueError):
+        mcp_catalog.read_importable(source)
+
+
+def test_read_importable_rejects_missing_tables(tmp_path):
+    source = tmp_path / "mcp.json"
+    source.write_text(json.dumps({"other": {}}))
+
+    with pytest.raises(ValueError):
+        mcp_catalog.read_importable(source)
+
+
+def test_import_servers_adds_new_entries(tmp_path):
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["mcp-server-fetch"]}}}))
+    config_path = tmp_path / "mcp.json"
+
+    added, skipped = mcp_catalog.import_servers(source, config_path)
+
+    assert added == ["fetch"]
+    assert skipped == []
+    assert mcp_catalog.load_configured(config_path)["fetch"]["command"] == "uvx"
+
+
+def test_import_servers_skips_existing_without_force(tmp_path):
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["new"]}}}))
+    config_path = tmp_path / "mcp.json"
+    mcp_catalog.add_server("fetch", {"command": "uvx", "args": ["old"]}, config_path)
+
+    added, skipped = mcp_catalog.import_servers(source, config_path)
+
+    assert added == []
+    assert skipped == ["fetch"]
+    assert mcp_catalog.load_configured(config_path)["fetch"]["args"] == ["old"]
+
+
+def test_import_servers_overwrites_with_force(tmp_path):
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx", "args": ["new"]}}}))
+    config_path = tmp_path / "mcp.json"
+    mcp_catalog.add_server("fetch", {"command": "uvx", "args": ["old"]}, config_path)
+
+    added, skipped = mcp_catalog.import_servers(source, config_path, force=True)
+
+    assert added == ["fetch"]
+    assert skipped == []
+    assert mcp_catalog.load_configured(config_path)["fetch"]["args"] == ["new"]
+
+
+def test_import_servers_preserves_other_configured_servers(tmp_path):
+    source = tmp_path / "cursor_mcp.json"
+    source.write_text(json.dumps({"mcpServers": {"fetch": {"command": "uvx"}}}))
+    config_path = tmp_path / "mcp.json"
+    mcp_catalog.add_server("custom", {"command": "x"}, config_path)
+
+    mcp_catalog.import_servers(source, config_path)
+
+    assert set(mcp_catalog.load_configured(config_path)) == {"custom", "fetch"}

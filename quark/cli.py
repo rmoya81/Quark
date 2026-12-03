@@ -257,7 +257,7 @@ def build_parser() -> argparse.ArgumentParser:
     plugin_init_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
 
     mcp_parser = subparsers.add_parser(
-        "mcp", help="Add a standard MCP server from the built-in catalog to ~/.quark/mcp.json."
+        "mcp", help="Add a standard MCP server to ~/.quark/mcp.json, or import ones from another tool."
     )
     mcp_sub = mcp_parser.add_subparsers(dest="mcp_command")
     mcp_sub.add_parser("list", help="List the catalog and which of its servers are already configured.")
@@ -267,6 +267,15 @@ def build_parser() -> argparse.ArgumentParser:
         "path", nargs="?", default=None, help="Directory/repository path, for servers that need one."
     )
     mcp_add_parser.add_argument("--force", action="store_true", help="Overwrite an already-configured entry.")
+    mcp_import_parser = mcp_sub.add_parser(
+        "import",
+        help="Import server entries from another tool's MCP config "
+        "(Claude Desktop/Code, Cursor: 'mcpServers'; VS Code: 'servers').",
+    )
+    mcp_import_parser.add_argument("path", help="Path to the other tool's config file.")
+    mcp_import_parser.add_argument(
+        "--force", action="store_true", help="Overwrite entries already configured under the same name."
+    )
 
     return parser
 
@@ -587,7 +596,27 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
         print(f"Added '{server.name}' to {mcp_catalog.MCP_CONFIG_PATH}.")
         print("Start it with --mcp-mode ask (or auto).")
         return 0
-    print("Unknown mcp command. Use 'list' or 'add'.")
+    if args.mcp_command == "import":
+        from pathlib import Path
+
+        try:
+            added, skipped = mcp_catalog.import_servers(
+                Path(args.path).expanduser(), config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
+            )
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if added:
+            print(f"Imported into {mcp_catalog.MCP_CONFIG_PATH}: {', '.join(added)}")
+        if skipped:
+            print(f"Already configured (pass --force to overwrite): {', '.join(skipped)}", file=sys.stderr)
+        if not added and not skipped:
+            print(f"No importable server entries found in {args.path}.", file=sys.stderr)
+            return 1
+        if added:
+            print("Start them with --mcp-mode ask (or auto).")
+        return 0
+    print("Unknown mcp command. Use 'list', 'add' or 'import'.")
     return 1
 
 
