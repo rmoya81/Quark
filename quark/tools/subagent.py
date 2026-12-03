@@ -30,6 +30,12 @@ def _run_git(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, env=subprocess_env())
 
 
+def _run_git_bytes(args: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    """Like `_run_git`, but without text-mode decoding, for content that may be binary
+    (a blob read with `git show`, or `git merge-file`'s own output)."""
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, env=subprocess_env())
+
+
 def _is_git_repo(workspace: Path) -> bool:
     return _run_git(["rev-parse", "--is-inside-work-tree"], workspace).returncode == 0
 
@@ -50,9 +56,13 @@ class SpawnAgentTool(Tool):
         "or a plain directory copy outside a git repository) and never sees this conversation. "
         "Good for something you can describe completely in one message and check on its own, "
         "e.g. 'add docstrings to every function in utils.py' or 'write unit tests for parser.py'. "
-        "Nothing it does reaches the real workspace on its own; you get back its final answer "
-        "and where to find its isolated copy, for the user to review and merge by hand. Each "
-        "call needs approval."
+        "In a git workspace, its file changes are merged back into the real workspace "
+        "automatically when it finishes (a clean 3-way merge; anything that doesn't apply "
+        "cleanly is left with normal conflict markers to resolve, same as a merge conflict) — "
+        "re-read a file after this returns rather than assuming its old content still holds. "
+        "Outside a git repository there's no safe way to merge, so you get back its final "
+        "answer and where to find its isolated copy to merge by hand instead. Each call needs "
+        "approval."
     )
     parameters = {
         "type": "object",
@@ -83,8 +93,13 @@ class SpawnAgentTool(Tool):
         is_git = _is_git_repo(self.workspace)
         branch = f"quark-agent-{uuid.uuid4().hex[:8]}"
         isolated = Path(tempfile.mkdtemp(prefix="quark-agent-"))
+        base_commit = None
 
         if is_git:
+            # Captured before the side agent touches anything: the common ancestor
+            # for the 3-way merge back, whatever the real workspace's own working
+            # tree looks like by the time the side agent finishes.
+            base_commit = _run_git(["rev-parse", "HEAD"], self.workspace).stdout.strip()
             created = _run_git(["worktree", "add", "-b", branch, str(isolated)], self.workspace)
             if created.returncode != 0:
                 shutil.rmtree(isolated, ignore_errors=True)
@@ -97,26 +112,37 @@ class SpawnAgentTool(Tool):
                 return f"Error: could not copy the workspace: {exc}"
 
         answer = self._run_side_agent(isolated, task)
-        changed = self._changed_files(isolated) if is_git else []
 
-        if is_git and not changed:
-            self._discard_worktree(isolated, branch)
-            return f"{answer}\n\n[No files changed; the isolated worktree was removed.]"
+        if not is_git:
+            location = (
+                f"isolated copy at {isolated} (not under version control; copy over what you "
+                "want to keep, then delete the directory yourself)"
+            )
+            return f"{answer}\n\n[Side agent finished. Its work is in an {location}.]"
 
-        if is_git:
+        merged, conflicted, error = self._merge_back(isolated, base_commit)
+        if error:
             location = (
                 f"isolated git worktree at {isolated} on branch '{branch}' (review with "
                 f"`git -C {self.workspace} diff HEAD...{branch}`, then merge it or discard it "
                 f"with `git -C {self.workspace} worktree remove --force {isolated} && "
                 f"git -C {self.workspace} branch -D {branch}`)"
             )
-        else:
-            location = (
-                f"isolated copy at {isolated} (not under version control; copy over what you "
-                "want to keep, then delete the directory yourself)"
+            return (
+                f"{answer}\n\n[Side agent finished, but its changes couldn't be merged "
+                f"automatically ({error}). Its work is in an {location}.]"
             )
-        changed_text = f"\nChanged: {', '.join(changed)}" if changed else ""
-        return f"{answer}\n\n[Side agent finished. Its work is in an {location}.{changed_text}]"
+
+        self._discard_worktree(isolated, branch)
+        if not merged and not conflicted:
+            return f"{answer}\n\n[No files changed.]"
+        if conflicted:
+            return (
+                f"{answer}\n\n[Side agent finished; its changes were merged into the workspace. "
+                f"Merged cleanly: {', '.join(merged) or '(none)'}. Left with conflict markers to "
+                f"resolve, same as a merge conflict: {', '.join(conflicted)}.]"
+            )
+        return f"{answer}\n\n[Side agent finished; its changes were merged into the workspace. Changed: {', '.join(merged)}]"
 
     def _run_side_agent(self, isolated: Path, task: str) -> str:
         # Deferred: quark.agent and quark.tools (this package, mid-definition of
@@ -142,6 +168,73 @@ class SpawnAgentTool(Tool):
     def _changed_files(isolated: Path) -> list[str]:
         status = _run_git(["status", "--porcelain"], isolated)
         return [line[3:] for line in status.stdout.splitlines() if line.strip()]
+
+    def _merge_back(self, isolated: Path, base_commit: str) -> tuple[list[str], list[str], str | None]:
+        """3-way merges every file the side agent touched into the real workspace, using
+        `git merge-file` directly on file content rather than `git apply`/`git merge` —
+        those need the real workspace's index and working tree to already match, which
+        isn't true in general (the user, or another side agent, may have touched it
+        meanwhile). `base_commit` is the workspace's HEAD at the moment `isolated` was
+        created: the common ancestor for the merge. Binary-safe (works in bytes, never
+        decodes). Returns (files merged cleanly — including a clean create or delete,
+        files left with conflict markers to resolve by hand, a fatal error if a file
+        couldn't even be read)."""
+        changed = self._changed_files(isolated)
+        if not changed:
+            return [], [], None
+        merged: list[str] = []
+        conflicted: list[str] = []
+        try:
+            with tempfile.TemporaryDirectory(prefix="quark-agent-merge-") as scratch:
+                base_dir = Path(scratch)
+                for name in changed:
+                    theirs_path = isolated / name
+                    ours_path = self.workspace / name
+                    theirs_exists = theirs_path.is_file()
+                    ours_exists = ours_path.is_file()
+                    shown = _run_git_bytes(["show", f"{base_commit}:{name}"], self.workspace)
+                    base_bytes = shown.stdout if shown.returncode == 0 else None
+
+                    if not theirs_exists:
+                        # The side agent deleted it.
+                        if not ours_exists:
+                            continue
+                        if base_bytes is not None and ours_path.read_bytes() == base_bytes:
+                            ours_path.unlink()
+                            merged.append(name)
+                        else:
+                            # The real workspace changed it too since base_commit — a
+                            # delete-vs-modify conflict text markers can't represent,
+                            # so leave it as is and flag it instead of guessing.
+                            conflicted.append(name)
+                        continue
+
+                    theirs_bytes = theirs_path.read_bytes()
+                    if not ours_exists:
+                        ours_path.parent.mkdir(parents=True, exist_ok=True)
+                        ours_path.write_bytes(theirs_bytes)
+                        merged.append(name)
+                        continue
+
+                    ours_bytes = ours_path.read_bytes()
+                    if ours_bytes == theirs_bytes:
+                        merged.append(name)
+                        continue
+
+                    base_file = base_dir / "base"
+                    ours_file = base_dir / "ours"
+                    theirs_file = base_dir / "theirs"
+                    base_file.write_bytes(base_bytes if base_bytes is not None else b"")
+                    ours_file.write_bytes(ours_bytes)
+                    theirs_file.write_bytes(theirs_bytes)
+                    result = _run_git_bytes(
+                        ["merge-file", "-p", str(ours_file), str(base_file), str(theirs_file)], self.workspace
+                    )
+                    ours_path.write_bytes(result.stdout)
+                    (merged if result.returncode == 0 else conflicted).append(name)
+        except OSError as exc:
+            return [], [], f"couldn't merge: {exc}"
+        return merged, conflicted, None
 
     def _discard_worktree(self, isolated: Path, branch: str) -> None:
         _run_git(["worktree", "remove", "--force", str(isolated)], self.workspace)

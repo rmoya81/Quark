@@ -6,6 +6,18 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `spawn_agent`'s file changes are now merged back into the real workspace automatically
+  when it finishes, in a git workspace, instead of being left behind in an isolated
+  worktree for the user to merge by hand. A head-to-head benchmark against pi with a
+  local model found this the hard way: the side agent did its job correctly, but its
+  result stayed isolated, so the main agent kept re-reading unchanged files in a loop
+  until the loop detector stopped it — 0 bugs actually fixed. The merge is per file with
+  `git merge-file` (a real 3-way merge against the workspace's HEAD at spawn time as the
+  common ancestor), not `git apply`/`git merge`, since those refuse when the real
+  workspace's working tree doesn't already match its own index — exactly the case here,
+  since the main agent keeps working while the side agent runs. A file that doesn't
+  apply cleanly (including a genuine conflict between two sequential side agents) is
+  left with normal conflict markers instead of silently failing or being dropped.
 - `edit_file` now accepts `edits` (a list of `old_text`/`new_text` pairs) alongside the
   existing single-pair form, applying them to the same file in one call instead of one
   round trip per change — applied in order and atomically (nothing is written if any one
