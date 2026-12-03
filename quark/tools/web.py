@@ -28,7 +28,7 @@ def _clean(text: str) -> str:
 
 
 def _ddg_url(href: str) -> str:
-    # DuckDuckGo envuelve cada enlace en un redirect con el destino real en ?uddg=
+    # DuckDuckGo wraps every link in a redirect with the real destination in ?uddg=
     if "uddg=" in href:
         from urllib.parse import parse_qs, urlparse
 
@@ -96,7 +96,7 @@ def resolve_search_backend() -> str:
     explicit = os.environ.get("QUARK_SEARCH_BACKEND", "").strip().lower()
     if explicit:
         if explicit not in BACKENDS:
-            raise ValueError(f"QUARK_SEARCH_BACKEND debe ser uno de: {', '.join(BACKENDS)}")
+            raise ValueError(f"QUARK_SEARCH_BACKEND must be one of: {', '.join(BACKENDS)}")
         return explicit
     if os.environ.get("QUARK_BRAVE_API_KEY"):
         return "brave"
@@ -108,13 +108,13 @@ def resolve_search_backend() -> str:
 class WebSearchTool(Tool):
     name = "web_search"
     description = (
-        "Busca en internet y devuelve títulos, URLs y resúmenes de resultados. "
-        "Úsalo para información actual o que no esté en el espacio de trabajo."
+        "Searches the web and returns titles, URLs and snippets of results. "
+        "Use it for current information or anything not in the workspace."
     )
     parameters: dict[str, Any] = {
         "type": "object",
         "properties": {
-            "query": {"type": "string", "description": "Términos de búsqueda"},
+            "query": {"type": "string", "description": "Search terms"},
         },
         "required": ["query"],
     }
@@ -122,17 +122,17 @@ class WebSearchTool(Tool):
     def run(self, query: str) -> str:
         query = (query or "").strip()
         if not query:
-            return "Error: la búsqueda está vacía."
+            return "Error: the query is empty."
         try:
             backend = resolve_search_backend()
             results = self._search(backend, query)
         except ValueError as exc:
-            return f"Error de configuración: {exc}"
+            return f"Configuration error: {exc}"
         except httpx.HTTPError as exc:
-            return f"Error al buscar con {backend}: {exc}"
+            return f"Error searching with {backend}: {exc}"
 
         if not results:
-            return f"Sin resultados para: {query}"
+            return f"No results for: {query}"
         lines = []
         for index, item in enumerate(results, start=1):
             snippet = item["snippet"][:SNIPPET_CHARS]
@@ -143,11 +143,11 @@ class WebSearchTool(Tool):
         if backend == "searxng":
             base_url = os.environ.get("QUARK_SEARXNG_URL", "").strip()
             if not base_url:
-                raise ValueError("QUARK_SEARXNG_URL no está definida")
+                raise ValueError("QUARK_SEARXNG_URL is not set")
             return _search_searxng(query, base_url)
         if backend == "brave":
             api_key = os.environ.get("QUARK_BRAVE_API_KEY", "").strip()
             if not api_key:
-                raise ValueError("QUARK_BRAVE_API_KEY no está definida")
+                raise ValueError("QUARK_BRAVE_API_KEY is not set")
             return _search_brave(query, api_key)
         return _search_duckduckgo(query)

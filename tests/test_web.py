@@ -88,7 +88,7 @@ def test_empty_query_and_network_error_return_messages(monkeypatch):
     assert WebSearchTool().run(query="   ").startswith("Error")
 
     def boom(url, **kwargs):
-        raise httpx.ConnectError("sin red")
+        raise httpx.ConnectError("no network")
 
     monkeypatch.setattr(web.httpx, "post", boom)
-    assert "Error al buscar" in WebSearchTool().run(query="algo")
+    assert "Error searching" in WebSearchTool().run(query="algo")

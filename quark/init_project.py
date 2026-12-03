@@ -5,6 +5,7 @@ import threading
 from pathlib import Path
 
 from .agent import Agent, OnTool
+from .message import Message
 from .session import MemorySession
 from .tools.base import ToolRegistry
 
@@ -52,6 +53,7 @@ def generate_guide(
     focus: str = "",
     on_tool: OnTool | None = None,
     cancel: threading.Event | None = None,
+    messages_out: list[Message] | None = None,
 ) -> Path:
     """Has the model investigate the workspace with read-only tools and writes the guide.
     Nothing is saved if the investigation read nothing, the output is empty, the run was
@@ -89,6 +91,8 @@ def generate_guide(
     if focus:
         prompt += f"\n\nPay special attention to: {focus}"
     reply = investigator.step(prompt, on_tool=track, cancel=cancel)
+    if messages_out is not None:
+        messages_out.extend(investigator.session.messages)
 
     if cancel is not None and cancel.is_set():
         raise InitError(f"Cancelled; {target.name} was not changed.")

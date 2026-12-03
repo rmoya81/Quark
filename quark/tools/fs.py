@@ -118,17 +118,17 @@ class ReadFileTool(_FileTool):
 
         if (end == start and start < len(lines)) or (column > 1 and start < len(lines)):
             # Part of a line longer than the byte cap: shown in pieces, but it isn't evidence.
-            line = lines[start]
+            line = lines[start].rstrip("\n")
             first = max(column, 1) - 1
             text = line[first:].encode("utf-8")[:MAX_READ_BYTES].decode("utf-8", errors="ignore")
             self.evidence.record_read(target, data, lines, start, start)
             shown_end = first + len(text)
-            note = f"[partial line {start + 1}: characters {first + 1}-{shown_end} of {len(line.rstrip(chr(10)))}"
-            if shown_end < len(line.rstrip("\n")):
+            note = f"[partial line {start + 1}: characters {first + 1}-{shown_end} of {len(line)}"
+            if shown_end < len(line):
                 note += f"; call read_file with offset={start + 1} column={shown_end + 1} to continue"
             elif start + 1 < len(lines):
                 note += f"; call read_file with offset={start + 2} for the next lines"
-            return f"{text.rstrip(chr(10))}\n{note}]"
+            return f"{text}\n{note}]"
 
         self.evidence.record_read(target, data, lines, start, end)
         text = "".join(lines[start:end])

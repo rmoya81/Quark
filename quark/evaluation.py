@@ -180,7 +180,7 @@ def task_init(provider: Provider, workspace: Path) -> TaskResult:
             calls.append(name)
 
     try:
-        path = generate_guide(agent, on_tool=count)
+        path = generate_guide(agent, on_tool=count, messages_out=messages)
         text = path.read_text()
         success = "pytest" in text and "tally" in text.lower()
         detail = "" if success else "QUARK.md doesn't mention the test command or the project"

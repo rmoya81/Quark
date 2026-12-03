@@ -343,3 +343,22 @@ def test_step_records_provider_usage_on_the_session(tmp_path, monkeypatch):
     agent.step("two")
 
     assert session.usage["fake/fake"] == {"input": 150, "output": 15, "requests": 2}
+
+
+class ServerContextProvider(FakeProvider):
+    def __init__(self, responses, window):
+        super().__init__(responses)
+        self._window = window
+
+    def server_context_window(self):
+        return self._window
+
+
+def test_explicit_compact_disable_survives_server_context_check(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch, name="compact-disabled")
+    provider = ServerContextProvider([CompletionResult(content="hi")], window=4096)
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session, compact_threshold=0)
+
+    agent.step("hello")
+
+    assert agent.compact_threshold == 0

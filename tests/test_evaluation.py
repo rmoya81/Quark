@@ -64,3 +64,22 @@ def test_eval_command_without_live_only_lists(capsys):
     out = capsys.readouterr().out
     assert "targeted_edit" in out and "--live" in out
     assert main(["eval", "--task", "nope"]) == 1
+
+
+def test_init_task_reports_real_tool_and_repeat_counts():
+    def script(messages, tools):
+        tool_messages = [m for m in messages if m.role == "tool"]
+        if len(tool_messages) == 0:
+            return CompletionResult(content="", tool_calls=[ToolCall(id="l1", name="list_dir", arguments={"path": "."})])
+        if len(tool_messages) == 1:
+            # Same call again: the agent should flag the second result as repeated.
+            return CompletionResult(content="", tool_calls=[ToolCall(id="l2", name="list_dir", arguments={"path": "."})])
+        if len(tool_messages) == 2:
+            return CompletionResult(content="", tool_calls=[ToolCall(id="r", name="read_file", arguments={"path": "README.md"})])
+        return CompletionResult(content="# Tally\n\nRun tests with pytest.\n")
+
+    task = run_evaluation(ScriptedProvider(script), ["init"])["tasks"][0]
+
+    assert task["success"] is True
+    assert task["tool_calls"] == 3
+    assert task["repeated_calls"] == 1

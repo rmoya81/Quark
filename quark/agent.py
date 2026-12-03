@@ -152,8 +152,10 @@ class Agent:
         window = getattr(self.provider, "server_context_window", lambda: None)()
         if not window:
             return
+        if self.compact_threshold <= 0:
+            return  # explicitly disabled (--compact-threshold 0); leave it alone
         threshold = threshold_for_window(window)
-        if self.compact_threshold <= 0 or threshold < self.compact_threshold:
+        if threshold < self.compact_threshold:
             self.compact_threshold = threshold
             self.notices.append(
                 f"The server runs {self.provider.model} with a {window:,}-token context, so Quark now "

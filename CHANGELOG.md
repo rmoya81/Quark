@@ -66,7 +66,7 @@ All notable changes to this project are documented here. Format loosely follows
 - `spawn_agent` tool (`--subagents-mode ask|auto`, off by default): delegates a bounded sub-task to a short-lived side agent working alone in its own isolated git worktree (or a plain copy outside a git repo), with no shell, skills, MCP or `spawn_agent` of its own; nothing it does reaches the real workspace until reviewed and merged by hand.
 - `quark usage [name]` (also `--all`): cumulative input/output tokens per provider/model for a saved session, with an estimated dollar cost from a small built-in price table (`quark/pricing.py`); unlisted or local (Ollama) models show the token counts with no guessed cost.
 - TUI: `@file` now opens a dropdown of fuzzy, ranked matches (↑/↓ to pick, Enter/→ to accept, Esc to dismiss) instead of completing to a single guess.
-- `web_search` tool (DuckDuckGo by default; `QUARK_WEB_BACKEND=brave` or `searxng`, with `QUARK_WEB_BRAVE_KEY` for Brave): included from a clean start in `progressive` mode and in the default registry, and returns parsed titles, URLs and snippets.
+- `web_search` tool (DuckDuckGo by default; `QUARK_SEARCH_BACKEND=brave` or `searxng`, with `QUARK_BRAVE_API_KEY` for Brave or `QUARK_SEARXNG_URL` for SearXNG): included from a clean start in `progressive` mode and in the default registry, and returns parsed titles, URLs and snippets.
 - Retries with backoff for overloaded, rate-limited and dropped requests (honours `retry-after`, never after output has started).
 - `--max-tokens` (also `QUARK_MAX_TOKENS`, `max_tokens` in config); Anthropic now allows 32,000 output tokens instead of 4,096.
 - Anthropic prompt caching on every request; failed tool results are flagged with `is_error`.
@@ -159,6 +159,18 @@ All notable changes to this project are documented here. Format loosely follows
   running command the same way.
 - Model requests gave up after 120 seconds without bytes, too short for slow
   local models. The default is now one hour (`--request-timeout`).
+- `--compact-threshold 0` (disable compaction) no longer gets silently
+  re-enabled the first time Quark detects the server's real context window.
+- `read_file`'s partial-line continuation note could report a character
+  range one past the line's own stated length.
+- `quark eval --live`'s `init` task always reported zero invalid/repeated
+  calls and evidence failures, regardless of what the investigation
+  sub-agent actually did.
+- The `web_search` CHANGELOG entry documented env vars (`QUARK_WEB_BACKEND`,
+  `QUARK_WEB_BRAVE_KEY`) that don't match what the code reads
+  (`QUARK_SEARCH_BACKEND`, `QUARK_BRAVE_API_KEY`); corrected below.
+- `web_search`'s tool description and error messages were in Spanish,
+  inconsistent with the rest of the English-only product.
 
 ### Changed
 - Sessions are per workspace (`~/.quark/sessions/<folder>-<hash>/`), saved atomically with `600` permissions after every round; a corrupt file is set aside instead of crashing, and session names are validated. Old global sessions are left in place but not listed.

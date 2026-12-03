@@ -331,3 +331,27 @@ def test_progressive_registry_keeps_shell_gated_by_allow_shell(tmp_path):
 def test_minimal_takes_precedence_over_progressive(tmp_path):
     registry = default_registry(workspace=tmp_path, minimal=True, progressive=True)
     assert set(registry._tools.keys()) == {"read_file", "list_dir", "search_files"}
+
+
+def test_read_file_partial_line_character_count_matches_line_length(tmp_path):
+    long_line = "x" * 70_000
+    (tmp_path / "long.txt").write_text(long_line + "\n")
+
+    result = ReadFileTool(tmp_path).run(path="long.txt")
+
+    assert "of 70000" in result
+    assert "of 70001" not in result
+    assert "characters 1-65536 of 70000" in result
+
+
+def test_read_file_partial_line_continuation_reaches_the_exact_end(tmp_path):
+    long_line = "x" * 70_000
+    (tmp_path / "long.txt").write_text(long_line + "\n")
+
+    first = ReadFileTool(tmp_path).run(path="long.txt")
+    assert "column=65537 to continue" in first
+
+    second = ReadFileTool(tmp_path).run(path="long.txt", column=65537)
+
+    assert "characters 65537-70000 of 70000" in second
+    assert "column=70001" not in second
