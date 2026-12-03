@@ -21,6 +21,9 @@ DEFAULT_MODELS = {
     "cerebras": "llama-3.3-70b",
     "bedrock": "anthropic.claude-sonnet-4-5-20250929-v1:0",
     "vertex": "claude-sonnet-4-5@20250929",
+    "cloudflare": "@cf/meta/llama-3.1-8b-instruct",
+    "huggingface": "meta-llama/Llama-3.1-8B-Instruct",
+    "moonshot": "kimi-k2-0905-preview",
 }
 
 API_KEY_ENV_VARS = {
@@ -40,6 +43,9 @@ API_KEY_ENV_VARS = {
     "custom": "CUSTOM_API_KEY",
     # A short-lived OAuth bearer token, not a real API key — see VertexProvider's docstring.
     "vertex": "VERTEX_ACCESS_TOKEN",
+    "cloudflare": "CLOUDFLARE_API_KEY",
+    "huggingface": "HUGGINGFACE_API_KEY",
+    "moonshot": "MOONSHOT_API_KEY",
 }
 
 # Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints, or

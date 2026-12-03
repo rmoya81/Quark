@@ -147,7 +147,10 @@ def test_resolve_base_url_defaults_to_none(monkeypatch):
     assert config.resolve_base_url() is None
 
 
-NEWER_PROVIDERS = ("gemini", "openrouter", "mistral", "groq", "xai", "deepseek", "fireworks", "together", "cerebras")
+NEWER_PROVIDERS = (
+    "gemini", "openrouter", "mistral", "groq", "xai", "deepseek", "fireworks", "together", "cerebras",
+    "cloudflare", "huggingface", "moonshot",
+)
 
 
 def test_resolve_api_key_newer_providers_require_a_key(monkeypatch):

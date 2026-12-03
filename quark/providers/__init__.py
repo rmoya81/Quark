@@ -22,10 +22,12 @@ DEEPSEEK_DEFAULT_BASE_URL = "https://api.deepseek.com/v1"
 FIREWORKS_DEFAULT_BASE_URL = "https://api.fireworks.ai/inference/v1"
 TOGETHER_DEFAULT_BASE_URL = "https://api.together.ai/v1"
 CEREBRAS_DEFAULT_BASE_URL = "https://api.cerebras.ai/v1"
+HUGGINGFACE_DEFAULT_BASE_URL = "https://router.huggingface.co/v1"
+MOONSHOT_DEFAULT_BASE_URL = "https://api.moonshot.ai/v1"
 
 # name -> its default base_url, for every provider that's just OpenAIProvider under a
-# different name and endpoint (everything except anthropic, openai, ollama, custom and
-# azure below, which each need something more than a different base_url).
+# different name and endpoint (everything except anthropic, openai, ollama, custom, azure
+# and cloudflare below, which each need something more than a different base_url).
 _OPENAI_COMPATIBLE_BASE_URLS = {
     "gemini": GEMINI_DEFAULT_BASE_URL,
     "openrouter": OPENROUTER_DEFAULT_BASE_URL,
@@ -36,9 +38,14 @@ _OPENAI_COMPATIBLE_BASE_URLS = {
     "fireworks": FIREWORKS_DEFAULT_BASE_URL,
     "together": TOGETHER_DEFAULT_BASE_URL,
     "cerebras": CEREBRAS_DEFAULT_BASE_URL,
+    "huggingface": HUGGINGFACE_DEFAULT_BASE_URL,
+    "moonshot": MOONSHOT_DEFAULT_BASE_URL,
 }
 
-PROVIDER_NAMES = ("anthropic", "openai", "ollama", "custom", "azure", "bedrock", "vertex", *_OPENAI_COMPATIBLE_BASE_URLS)
+PROVIDER_NAMES = (
+    "anthropic", "openai", "ollama", "custom", "azure", "bedrock", "vertex", "cloudflare",
+    *_OPENAI_COMPATIBLE_BASE_URLS,
+)
 
 
 def get_provider(
@@ -66,6 +73,17 @@ def get_provider(
             raise ValueError("--provider custom needs --base-url (or QUARK_BASE_URL) pointing at its endpoint")
         provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url)
         provider.name = "custom"
+        return provider
+    if name == "cloudflare":
+        # Also OpenAI-compatible, but its URL encodes your account id, so there's no single
+        # default endpoint the way the other OpenAI-compatible providers have one.
+        if not base_url:
+            raise ValueError(
+                "--provider cloudflare needs --base-url (or QUARK_BASE_URL) set to "
+                "https://api.cloudflare.com/client/v4/accounts/<ACCOUNT_ID>/ai/v1"
+            )
+        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url)
+        provider.name = "cloudflare"
         return provider
     if name == "azure":
         return AzureOpenAIProvider(
@@ -106,5 +124,7 @@ __all__ = [
     "FIREWORKS_DEFAULT_BASE_URL",
     "TOGETHER_DEFAULT_BASE_URL",
     "CEREBRAS_DEFAULT_BASE_URL",
+    "HUGGINGFACE_DEFAULT_BASE_URL",
+    "MOONSHOT_DEFAULT_BASE_URL",
     "get_provider",
 ]

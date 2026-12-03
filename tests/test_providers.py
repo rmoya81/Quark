@@ -330,6 +330,44 @@ def test_get_provider_custom_uses_the_given_base_url():
     assert provider.base_url == "https://internal-gateway/v1"
 
 
+def test_get_provider_cloudflare_requires_a_base_url():
+    with pytest.raises(ValueError, match="base-url"):
+        get_provider("cloudflare", api_key="key", model="@cf/meta/llama-3.1-8b-instruct")
+
+
+def test_get_provider_cloudflare_uses_the_given_base_url():
+    provider = get_provider(
+        "cloudflare",
+        api_key="key",
+        model="@cf/meta/llama-3.1-8b-instruct",
+        base_url="https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1",
+    )
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "cloudflare"
+    assert provider.base_url == "https://api.cloudflare.com/client/v4/accounts/acct123/ai/v1"
+
+
+def test_get_provider_huggingface_uses_its_router_endpoint():
+    from quark.providers import HUGGINGFACE_DEFAULT_BASE_URL
+
+    provider = get_provider("huggingface", api_key="key", model="meta-llama/Llama-3.1-8B-Instruct")
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "huggingface"
+    assert provider.base_url == HUGGINGFACE_DEFAULT_BASE_URL
+
+
+def test_get_provider_moonshot_uses_its_own_endpoint():
+    from quark.providers import MOONSHOT_DEFAULT_BASE_URL
+
+    provider = get_provider("moonshot", api_key="key", model="kimi-k2-0905-preview")
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "moonshot"
+    assert provider.base_url == MOONSHOT_DEFAULT_BASE_URL
+
+
 def test_get_provider_azure_builds_the_deployment_url_and_api_key_header():
     from quark.providers.openai import AzureOpenAIProvider
 

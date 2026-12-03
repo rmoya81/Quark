@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- 3 more providers: `--provider huggingface` (Hugging Face's Inference Providers router,
+  `HUGGINGFACE_API_KEY`) and `--provider moonshot` (Moonshot AI's Kimi models,
+  `MOONSHOT_API_KEY`) are both the same `OpenAIProvider`-with-base_url pattern as the other
+  OpenAI-compatible providers; `--provider cloudflare` (Cloudflare Workers AI, `CLOUDFLARE_API_KEY`)
+  is the same pattern too but, like `custom`, needs `--base-url` (its URL encodes your Cloudflare
+  account id, so there's no single default endpoint). 19 providers now.
 - `--progressive-tools` now groups its unlockable tools by topic (`files`, `web`, and —
   when enabled — `shell`, `agents`, `skills`, `plugins`) instead of one flat
   `request_more_tools` escape hatch for mutating file tools alone. The new `request_tools(topic)`
