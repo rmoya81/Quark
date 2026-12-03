@@ -21,6 +21,10 @@ All notable changes to this project are documented here. Format loosely follows
   confines `run_shell` to writing only inside the workspace, using bubblewrap (`bwrap`) on Linux
   — the rest of the filesystem is bound read-only, network is unaffected. Falls back to
   unsandboxed (with a one-time warning) if `bwrap` isn't installed or the platform isn't Linux.
+- Documentation site (MkDocs Material, `pip install -e ".[docs]"` + `mkdocs serve`), rendering
+  this README and the changelog as pages with no separate copy to maintain.
+  `.github/workflows/docs.yml` deploys it to the `gh-pages` branch on every relevant push to
+  `main`; see [Documentation site](#documentation-site) for the one-time GitHub Pages setup.
 
 ## [0.5.0] - 2026-12-03
 

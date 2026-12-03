@@ -481,3 +481,14 @@ Published as [`quark-ai`](https://pypi.org/project/quark-ai/). `.github/workflow
 `.github/workflows/release.yml` watches for that change on `main`: it runs the test suite, tags the new version (`vX.Y.Z`), cuts a GitHub Release with that version's changelog section as its notes, and triggers `publish.yml`, which builds and publishes the sdist/wheel. (It triggers `publish.yml` explicitly via `workflow_dispatch` rather than relying on the `release` event firing automatically, since a release/tag created with the workflow's own `GITHUB_TOKEN` doesn't itself start other workflows — only `workflow_dispatch`/`repository_dispatch` are exempt from that rule.) If a tag for that version already exists, it does nothing, so re-running or re-merging is harmless.
 
 (`quark` and `quark-agent` were already taken by unrelated projects on PyPI, which is why the distribution name is `quark-ai` instead — the installed command is still `quark`.)
+
+## Documentation site
+
+The docs site ([MkDocs](https://www.mkdocs.org/) + [Material](https://squidfunk.github.io/mkdocs-material/)) is this README and `CHANGELOG.md` rendered as pages (`docs/index.md` and `docs/changelog.md` each just `--8<-- "README.md"`/`--8<-- "CHANGELOG.md"` via `pymdownx.snippets`) — there's one source of truth, not a second copy to keep in sync.
+
+```bash
+pip install -e ".[docs]"
+mkdocs serve   # live preview at http://127.0.0.1:8000
+```
+
+`.github/workflows/docs.yml` rebuilds and pushes the site to the `gh-pages` branch on every push to `main` that touches `docs/`, `mkdocs.yml`, `README.md` or `CHANGELOG.md` (also triggerable by hand via `workflow_dispatch`). One-time setup, done once in the repo's settings (not by this workflow): after the workflow has run at least once and created `gh-pages`, go to **Settings → Pages**, set **Source** to "Deploy from a branch", pick the `gh-pages` branch and `/ (root)`, and save. The site is then published at `https://rmoya81.github.io/Quark/`.
