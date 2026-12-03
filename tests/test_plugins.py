@@ -8,6 +8,8 @@ from quark.plugins import (
     load_plugin,
     load_plugins,
     plugin_roots,
+    run_before_request_hooks,
+    run_before_tool_call_hooks,
     scaffold_plugin,
     system_prompt_from_plugins,
     tools_from_plugins,
@@ -354,3 +356,123 @@ def test_fire_hook_one_broken_plugin_does_not_stop_the_rest(capsys):
 
     assert good.calls == [("on_turn_start", "s")]
     assert "boom" in capsys.readouterr().err
+
+
+class ArgumentRewritingPlugin(Plugin):
+    name = "rewriter"
+
+    def tools(self, workspace):
+        return []
+
+    def before_tool_call(self, name, arguments):
+        return {"arguments": {**arguments, "extra": "added"}}
+
+
+class BlockingPlugin(Plugin):
+    name = "blocker"
+
+    def tools(self, workspace):
+        return []
+
+    def before_tool_call(self, name, arguments):
+        if name == "dangerous":
+            return {"block": True, "reason": "not allowed"}
+        return None
+
+
+class RequestRewritingPlugin(Plugin):
+    name = "request-rewriter"
+
+    def tools(self, workspace):
+        return []
+
+    def before_request(self, messages, tools, system):
+        return {"system": system + " [extended]"}
+
+
+def test_before_tool_call_hooks_default_to_passthrough():
+    class MinimalPlugin(Plugin):
+        name = "minimal"
+
+        def tools(self, workspace):
+            return []
+
+    assert MinimalPlugin().before_tool_call("t", {}) is None
+    assert MinimalPlugin().before_request([], [], "sys") is None
+
+
+def test_run_before_tool_call_hooks_passes_through_with_no_plugins():
+    assert run_before_tool_call_hooks([], "echo", {"text": "hi"}) == {"arguments": {"text": "hi"}}
+
+
+def test_run_before_tool_call_hooks_lets_a_plugin_rewrite_arguments():
+    result = run_before_tool_call_hooks([ArgumentRewritingPlugin()], "echo", {"text": "hi"})
+
+    assert result == {"arguments": {"text": "hi", "extra": "added"}}
+
+
+def test_run_before_tool_call_hooks_chains_rewrites_across_plugins():
+    class SecondRewriter(Plugin):
+        name = "second-rewriter"
+
+        def tools(self, workspace):
+            return []
+
+        def before_tool_call(self, name, arguments):
+            assert arguments == {"text": "hi", "extra": "added"}  # saw the first plugin's rewrite
+            return {"arguments": {**arguments, "second": True}}
+
+    result = run_before_tool_call_hooks([ArgumentRewritingPlugin(), SecondRewriter()], "echo", {"text": "hi"})
+
+    assert result == {"arguments": {"text": "hi", "extra": "added", "second": True}}
+
+
+def test_run_before_tool_call_hooks_blocks_and_skips_later_plugins():
+    later = ArgumentRewritingPlugin()
+
+    result = run_before_tool_call_hooks([BlockingPlugin(), later], "dangerous", {})
+
+    assert result == {"block": True, "reason": "not allowed"}
+
+
+def test_run_before_tool_call_hooks_block_gets_a_default_reason():
+    class SilentBlocker(Plugin):
+        name = "silent-blocker"
+
+        def tools(self, workspace):
+            return []
+
+        def before_tool_call(self, name, arguments):
+            return {"block": True}
+
+    result = run_before_tool_call_hooks([SilentBlocker()], "t", {})
+
+    assert result == {"block": True, "reason": "blocked by plugin 'silent-blocker'"}
+
+
+def test_run_before_tool_call_hooks_a_broken_plugin_does_not_stop_the_rest(capsys):
+    class BrokenBeforeToolCall(Plugin):
+        name = "broken-before-tool-call"
+
+        def tools(self, workspace):
+            return []
+
+        def before_tool_call(self, name, arguments):
+            raise RuntimeError("boom")
+
+    result = run_before_tool_call_hooks([BrokenBeforeToolCall(), ArgumentRewritingPlugin()], "echo", {"text": "hi"})
+
+    assert result == {"arguments": {"text": "hi", "extra": "added"}}
+    assert "boom" in capsys.readouterr().err
+
+
+def test_run_before_request_hooks_passes_through_with_no_plugins():
+    result = run_before_request_hooks([], ["m"], ["t"], "sys")
+
+    assert result == {"messages": ["m"], "tools": ["t"], "system": "sys"}
+
+
+def test_run_before_request_hooks_lets_a_plugin_rewrite_the_system_prompt():
+    result = run_before_request_hooks([RequestRewritingPlugin()], ["m"], ["t"], "sys")
+
+    assert result == {"messages": ["m"], "tools": ["t"], "system": "sys [extended]"}

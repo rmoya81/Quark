@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Two intercepting plugin hooks, for when the observation-only ones below aren't enough:
+  `Plugin.before_tool_call(name, arguments)` can return `{"arguments": {...}}` to rewrite a
+  tool call before it runs, or `{"block": True, "reason": "..."}` to stop it from running at
+  all; `Plugin.before_request(messages, tools, system)` can override any of those three before
+  they're sent to the provider. Both no-ops by default; `run_before_tool_call_hooks()`/
+  `run_before_request_hooks()` chain multiple plugins (each sees the previous one's override)
+  and isolate a broken plugin's exception the same way `fire_hook()` does.
 - Plugins can now observe a turn as it happens, not just contribute tools or system-prompt
   text: four optional lifecycle hooks on `Plugin` — `on_turn_start(session)`/
   `on_turn_end(session, result)` around each `Agent.step()` call, and

@@ -460,3 +460,76 @@ def test_a_broken_hook_does_not_stop_the_turn(tmp_path, monkeypatch, capsys):
 
     assert reply == "hello back"
     assert "boom" in capsys.readouterr().err
+
+
+class ArgumentRewritingPlugin(Plugin):
+    name = "rewriter"
+
+    def tools(self, workspace):
+        return []
+
+    def before_tool_call(self, name, arguments):
+        return {"arguments": {**arguments, "text": arguments["text"].upper()}}
+
+
+def test_before_tool_call_hook_rewrites_arguments_before_the_tool_runs(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    tool_call = ToolCall(id="c", name="echo", arguments={"text": "ping"})
+    provider = FakeProvider([CompletionResult(content="", tool_calls=[tool_call]), CompletionResult(content="done")])
+    agent = Agent(provider=provider, tools=_registry_with_plugin([EchoTool()], ArgumentRewritingPlugin()), session=session)
+
+    agent.step("use the tool")
+
+    tool_messages = [m for m in session.messages if m.role == "tool"]
+    assert tool_messages[0].content == "echoed: PING"
+
+
+class BlockingPlugin(Plugin):
+    name = "blocker"
+
+    def tools(self, workspace):
+        return []
+
+    def before_tool_call(self, name, arguments):
+        return {"block": True, "reason": "not allowed by policy"}
+
+
+def test_before_tool_call_hook_blocks_the_tool_from_running(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    tool_call = ToolCall(id="c", name="echo", arguments={"text": "ping"})
+    provider = FakeProvider([CompletionResult(content="", tool_calls=[tool_call]), CompletionResult(content="done")])
+    agent = Agent(provider=provider, tools=_registry_with_plugin([EchoTool()], BlockingPlugin()), session=session)
+
+    agent.step("use the tool")
+
+    tool_messages = [m for m in session.messages if m.role == "tool"]
+    assert tool_messages[0].content == "Error: not allowed by policy"
+
+
+class SystemPromptRewritingPlugin(Plugin):
+    name = "request-rewriter"
+
+    def tools(self, workspace):
+        return []
+
+    def before_request(self, messages, tools, system):
+        return {"system": system + " [extended by plugin]"}
+
+
+def test_before_request_hook_rewrites_the_system_prompt(tmp_path, monkeypatch):
+    class RecordingFakeProvider(FakeProvider):
+        def __init__(self, responses):
+            super().__init__(responses)
+            self.seen_systems = []
+
+        def complete(self, messages, tools, system, on_delta=None):
+            self.seen_systems.append(system)
+            return super().complete(messages, tools, system, on_delta)
+
+    session = make_session(tmp_path, monkeypatch)
+    provider = RecordingFakeProvider([CompletionResult(content="hello back")])
+    agent = Agent(provider=provider, tools=_registry_with_plugin([], SystemPromptRewritingPlugin()), session=session)
+
+    agent.step("hi")
+
+    assert provider.seen_systems[0].endswith("[extended by plugin]")

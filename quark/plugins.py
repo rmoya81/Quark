@@ -142,6 +142,26 @@ class Plugin(ABC):
         """Called just after a tool runs, with its (already truncated, secret-redacted)
         output — the same string that goes into the tool-result message."""
 
+    # Intercepting hooks — optional, return None to leave things alone. Unlike the on_*
+    # hooks above, these genuinely change what happens: a plugin can rewrite a tool
+    # call's arguments, block it outright, or rewrite the request before it reaches the
+    # provider. A badly-behaved plugin can break the turn this way, which is exactly why
+    # --plugins-mode defaults to off — see the module docstring.
+
+    def before_tool_call(self, name: str, arguments: dict) -> dict | None:
+        """Called just before `on_tool_call`, with the chance to change what actually
+        runs. Return None to leave the call alone, `{"arguments": {...}}` to replace its
+        arguments, or `{"block": True, "reason": "..."}` to stop it from running at all
+        — its result becomes that reason, reported to the model as an error. When more
+        than one plugin defines this hook, each sees the previous plugin's override."""
+        return None
+
+    def before_request(self, messages: list, tools: list, system: str) -> dict | None:
+        """Called just before a request is sent to the provider. Return None to leave it
+        alone, or a dict with any of "messages"/"tools"/"system" to override that value
+        for this request only. Chained like `before_tool_call`."""
+        return None
+
 
 def plugin_roots(workspace: Path, user_dir: Path) -> list[Path]:
     return [user_dir / "plugins", workspace / ".agents" / "plugins"]
@@ -252,6 +272,42 @@ def fire_hook(plugins: list[Plugin], hook_name: str, *args, **kwargs) -> None:
             getattr(plugin, hook_name)(*args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
             print(f"Plugin '{plugin.name}' hook '{hook_name}' failed: {exc}", file=sys.stderr)
+
+
+def run_before_tool_call_hooks(plugins: list[Plugin], name: str, arguments: dict) -> dict:
+    """Runs `before_tool_call(name, arguments)` on each plugin in turn, each seeing the
+    previous one's override. Returns `{"arguments": dict}` (unchanged if no plugin
+    touched it) or `{"block": True, "reason": str}` the moment a plugin blocks — later
+    plugins are skipped once that happens, same as the actual tool call would be."""
+    current = dict(arguments)
+    for plugin in plugins:
+        try:
+            result = plugin.before_tool_call(name, current)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook 'before_tool_call' failed: {exc}", file=sys.stderr)
+            continue
+        if not result:
+            continue
+        if result.get("block"):
+            return {"block": True, "reason": result.get("reason") or f"blocked by plugin '{plugin.name}'"}
+        if "arguments" in result:
+            current = result["arguments"]
+    return {"arguments": current}
+
+
+def run_before_request_hooks(plugins: list[Plugin], messages: list, tools: list, system: str) -> dict:
+    """Runs `before_request(messages, tools, system)` on each plugin in turn, each seeing
+    any earlier plugin's override. Always returns all three keys."""
+    current = {"messages": messages, "tools": tools, "system": system}
+    for plugin in plugins:
+        try:
+            result = plugin.before_request(**current)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook 'before_request' failed: {exc}", file=sys.stderr)
+            continue
+        if result:
+            current.update(result)
+    return current
 
 
 def build_plugin_tools(

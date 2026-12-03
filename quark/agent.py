@@ -21,7 +21,7 @@ from .compact import (
 )
 from .attachments import expand_with_images
 from .message import Message
-from .plugins import fire_hook
+from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
@@ -264,11 +264,12 @@ class Agent:
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
             partial.clear()
+            request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, system)
             try:
                 result = self.provider.complete(
-                    messages=self.session.messages,
-                    tools=specs,
-                    system=system,
+                    messages=request["messages"],
+                    tools=request["tools"],
+                    system=request["system"],
                     on_delta=on_chunk,
                 )
             except Cancelled:
@@ -336,10 +337,14 @@ class Agent:
                 else:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, None)
+                    intercepted = run_before_tool_call_hooks(self.tools.plugins, tool_call.name, tool_call.arguments)
                     fire_hook(self.tools.plugins, "on_tool_call", tool_call.name, tool_call.arguments)
-                    output = head_and_tail(
-                        self.tools.execute(tool_call.name, tool_call.arguments), MAX_TOOL_OUTPUT_CHARS
-                    )
+                    if intercepted.get("block"):
+                        output = f"Error: {intercepted['reason']}"
+                    else:
+                        output = head_and_tail(
+                            self.tools.execute(tool_call.name, intercepted["arguments"]), MAX_TOOL_OUTPUT_CHARS
+                        )
                     redacted = redact_secrets(output)
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, redacted)
