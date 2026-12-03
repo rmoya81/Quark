@@ -19,6 +19,8 @@ DEFAULT_MODELS = {
     "fireworks": "accounts/fireworks/models/llama-v3p1-70b-instruct",
     "together": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
     "cerebras": "llama-3.3-70b",
+    "bedrock": "anthropic.claude-sonnet-4-5-20250929-v1:0",
+    "vertex": "claude-sonnet-4-5@20250929",
 }
 
 API_KEY_ENV_VARS = {
@@ -36,10 +38,13 @@ API_KEY_ENV_VARS = {
     "cerebras": "CEREBRAS_API_KEY",
     "azure": "AZURE_OPENAI_API_KEY",
     "custom": "CUSTOM_API_KEY",
+    # A short-lived OAuth bearer token, not a real API key — see VertexProvider's docstring.
+    "vertex": "VERTEX_ACCESS_TOKEN",
 }
 
-# Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints).
-PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama", "custom"}
+# Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints, or
+# credentials that come from elsewhere: Bedrock reads AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY).
+PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama", "custom", "bedrock"}
 OPTIONAL_KEY_PLACEHOLDER = "ollama"
 
 AZURE_DEFAULT_API_VERSION = "2024-10-21"
@@ -52,6 +57,25 @@ def resolve_azure_api_version(override: str | None = None) -> str:
     if env_value and env_value.strip():
         return env_value.strip()
     return load_saved_config().get("azure_api_version") or AZURE_DEFAULT_API_VERSION
+
+
+def resolve_region(override: str | None = None) -> str | None:
+    """Shared by --provider bedrock (AWS region) and --provider vertex (GCP region)."""
+    if override:
+        return override
+    env_value = os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION") or os.environ.get("VERTEX_REGION")
+    if env_value and env_value.strip():
+        return env_value.strip()
+    return load_saved_config().get("region")
+
+
+def resolve_vertex_project(override: str | None = None) -> str | None:
+    if override:
+        return override
+    env_value = os.environ.get("VERTEX_PROJECT")
+    if env_value and env_value.strip():
+        return env_value.strip()
+    return load_saved_config().get("vertex_project")
 
 CONTEXT_FILENAMES = ("QUARK.md", "AGENTS.md")
 

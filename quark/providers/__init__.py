@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from .anthropic import AnthropicProvider
+from .anthropic import DEFAULT_VERTEX_REGION, AnthropicProvider, VertexProvider
 from .base import CompletionResult, Provider
+from .bedrock import DEFAULT_REGION as BEDROCK_DEFAULT_REGION
+from .bedrock import BedrockProvider
 from .openai import DEFAULT_AZURE_API_VERSION, AzureOpenAIProvider
 from .openai import DEFAULT_BASE_URL as OPENAI_DEFAULT_BASE_URL
 from .openai import OpenAIProvider
@@ -36,14 +38,24 @@ _OPENAI_COMPATIBLE_BASE_URLS = {
     "cerebras": CEREBRAS_DEFAULT_BASE_URL,
 }
 
-PROVIDER_NAMES = ("anthropic", "openai", "ollama", "custom", "azure", *_OPENAI_COMPATIBLE_BASE_URLS)
+PROVIDER_NAMES = ("anthropic", "openai", "ollama", "custom", "azure", "bedrock", "vertex", *_OPENAI_COMPATIBLE_BASE_URLS)
 
 
 def get_provider(
-    name: str, api_key: str, model: str, base_url: str | None = None, api_version: str | None = None
+    name: str,
+    api_key: str,
+    model: str,
+    base_url: str | None = None,
+    api_version: str | None = None,
+    region: str | None = None,
+    vertex_project: str | None = None,
 ) -> Provider:
     if name == "anthropic":
         return AnthropicProvider(api_key=api_key, model=model)
+    if name == "bedrock":
+        return BedrockProvider(api_key=api_key, model=model, region=region)
+    if name == "vertex":
+        return VertexProvider(api_key=api_key, model=model, project=vertex_project or "", region=region)
     if name == "openai":
         return OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENAI_DEFAULT_BASE_URL)
     if name == "custom":
@@ -79,6 +91,10 @@ __all__ = [
     "CompletionResult",
     "AnthropicProvider",
     "OpenAIProvider",
+    "BedrockProvider",
+    "VertexProvider",
+    "BEDROCK_DEFAULT_REGION",
+    "DEFAULT_VERTEX_REGION",
     "PROVIDER_NAMES",
     "OLLAMA_DEFAULT_BASE_URL",
     "GEMINI_DEFAULT_BASE_URL",

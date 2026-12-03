@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- AWS Bedrock (`--provider bedrock`) and Vertex AI (`--provider vertex`) providers. Both reach
+  what those platforms need without actually needing their heavy SDKs (`boto3`, `google-auth`):
+  Bedrock is called over HTTPS with a from-scratch AWS SigV4 signer (`hmac`/`hashlib` only)
+  against its Converse API, including the `vnd.amazon.eventstream` streaming format decoded by
+  hand; Vertex reuses `AnthropicProvider` almost unchanged, since its Anthropic passthrough
+  endpoint accepts the same request shape as Anthropic's native API, authenticating with a
+  bearer token the user refreshes themselves (`gcloud auth application-default
+  print-access-token`) instead of pulling in a token-refreshing SDK. 16 providers now.
 - Azure OpenAI (`--provider azure`, its own `AzureOpenAIProvider` — different auth header and
   URL shape than plain OpenAI, so not just a `base_url` swap) and `--provider custom` (an
   `OpenAIProvider` alias with no default endpoint, for any other OpenAI-compatible server —

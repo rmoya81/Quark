@@ -222,6 +222,45 @@ def test_resolve_base_url_from_env(monkeypatch):
     assert config.resolve_base_url() == "http://env/v1"
 
 
+def test_resolve_api_key_bedrock_does_not_require_a_key(monkeypatch):
+    assert config.resolve_api_key("bedrock") == config.OPTIONAL_KEY_PLACEHOLDER
+
+
+def test_resolve_api_key_vertex_requires_its_own_access_token(monkeypatch):
+    monkeypatch.delenv("VERTEX_ACCESS_TOKEN", raising=False)
+    with pytest.raises(RuntimeError):
+        config.resolve_api_key("vertex")
+    monkeypatch.setenv("VERTEX_ACCESS_TOKEN", "a-bearer-token")
+    assert config.resolve_api_key("vertex") == "a-bearer-token"
+
+
+def test_resolve_region_defaults_to_none(monkeypatch):
+    for name in ("AWS_REGION", "AWS_DEFAULT_REGION", "VERTEX_REGION"):
+        monkeypatch.delenv(name, raising=False)
+    assert config.resolve_region() is None
+
+
+def test_resolve_region_reads_aws_env_vars(monkeypatch):
+    monkeypatch.delenv("AWS_REGION", raising=False)
+    monkeypatch.setenv("AWS_DEFAULT_REGION", "eu-west-1")
+    assert config.resolve_region() == "eu-west-1"
+
+
+def test_resolve_region_override_wins(monkeypatch):
+    monkeypatch.setenv("AWS_REGION", "us-east-1")
+    assert config.resolve_region(override="eu-west-1") == "eu-west-1"
+
+
+def test_resolve_vertex_project_from_env(monkeypatch):
+    monkeypatch.setenv("VERTEX_PROJECT", "my-proj")
+    assert config.resolve_vertex_project() == "my-proj"
+
+
+def test_resolve_vertex_project_defaults_to_none(monkeypatch):
+    monkeypatch.delenv("VERTEX_PROJECT", raising=False)
+    assert config.resolve_vertex_project() is None
+
+
 # --- Saved config (~/.quark/config.json, from `quark init`) ---
 # tests/conftest.py's autouse isolate_quark_home fixture redirects
 # config.SAVED_CONFIG_PATH into tmp_path, so these never touch a real machine.
