@@ -1,3 +1,5 @@
+import pytest
+
 from quark.message import Message
 from quark.session import Session
 
@@ -211,7 +213,101 @@ def test_tree_reports_every_session_with_its_lineage_and_message_count(tmp_path,
         "parent": "main",
         "relation": "fork",
         "at": 1,
+        "summary": None,
         "messages": 1,
         "mtime": nodes["branch"]["mtime"],
     }
     assert nodes["copy"]["relation"] == "clone"
+
+
+def test_rewind_archives_the_dropped_tail_and_truncates_in_place(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three", "four"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    abandoned = session.rewind(2)
+
+    assert [m.content for m in session.messages] == ["one", "two"]
+    assert abandoned.name == "main-abandoned"
+    assert [m.content for m in abandoned.messages] == ["one", "two", "three", "four"]
+    assert abandoned.parent == {"name": "main", "relation": "abandoned", "at": 2, "summary": None}
+    on_disk = Session("main-abandoned")
+    assert [m.content for m in on_disk.messages] == ["one", "two", "three", "four"]
+
+
+def test_rewind_does_not_save_the_rewound_session_itself(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.append(Message(role="user", content="two"))
+    session.save()
+    session.rewind(1)
+
+    reloaded = Session("main")
+    assert [m.content for m in reloaded.messages] == ["one", "two"]  # caller must save() to persist
+
+
+def test_rewind_zero_is_a_no_op(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.save()
+
+    assert session.rewind(0) is None
+    assert [m.content for m in session.messages] == ["one"]
+
+
+def test_rewind_more_than_available_raises(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.save()
+
+    with pytest.raises(ValueError):
+        session.rewind(5)
+
+
+def test_rewind_names_second_abandoned_branch_uniquely(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    for text in ("one", "two", "three"):
+        session.append(Message(role="user", content=text))
+    session.save()
+
+    first = session.rewind(1)
+    session.append(Message(role="user", content="two-b"))
+    second = session.rewind(1)
+
+    assert first.name == "main-abandoned"
+    assert second.name == "main-abandoned-2"
+
+
+def test_set_abandoned_summary_persists_it(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("main")
+    session.append(Message(role="user", content="one"))
+    session.append(Message(role="user", content="two"))
+    session.save()
+    abandoned = session.rewind(1)
+
+    abandoned.set_abandoned_summary("Tried X, didn't work out.")
+
+    reloaded = Session(abandoned.name)
+    assert reloaded.parent["summary"] == "Tried X, didn't work out."
+
+
+def test_set_abandoned_summary_is_a_no_op_without_a_parent(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+
+    session = Session("standalone")
+    session.set_abandoned_summary("shouldn't be stored anywhere")  # no parent, so nothing to attach it to
+
+    assert session.parent is None

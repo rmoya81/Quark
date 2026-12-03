@@ -134,6 +134,52 @@ class Session:
         `keep=None` and `relation="clone"` — see `fork()`."""
         return self.fork(new_name, keep=None, force=force, relation="clone")
 
+    def rewind(self, back: int) -> "Session | None":
+        """Drops this session's last `back` messages so you can continue down a
+        different path from that earlier point, in this same session (unlike `fork`,
+        which switches to a new one). The dropped tail isn't lost: it's saved as a new
+        session (named '<name>-abandoned', '<name>-abandoned-2', ... — see `tree()`,
+        which shows it with relation "abandoned") before truncating, so `/tree` keeps
+        it visible and `session.goto()` on it would recover it (not implemented — load
+        it under its own name instead). Returns the abandoned Session, or None if
+        `back` is 0 or self had no messages beyond the rewind point. Raises ValueError
+        if `back` is negative or more than this session has. Call `save()` afterward
+        to persist the rewind; the abandoned session is saved immediately."""
+        if back < 0 or back > len(self.messages):
+            raise ValueError(f"can't rewind {back} message(s): this session has {len(self.messages)}")
+        if back == 0:
+            return None
+        cut = len(self.messages) - back
+        abandoned = Session.__new__(type(self))
+        abandoned.name = self._next_abandoned_name()
+        abandoned.directory = self.directory
+        abandoned.path = self.directory / f"{abandoned.name}.json"
+        abandoned.messages = [Message.from_dict(m.to_dict()) for m in self.messages]
+        abandoned.usage = {key: dict(entry) for key, entry in self.usage.items()}
+        abandoned.parent = {"name": self.name, "relation": "abandoned", "at": cut, "summary": None}
+        abandoned.save()
+        self.messages = self.messages[:cut]
+        return abandoned
+
+    def _next_abandoned_name(self) -> str:
+        base = f"{self.name}-abandoned"
+        if not (self.directory / f"{base}.json").is_file():
+            return base
+        n = 2
+        while (self.directory / f"{base}-{n}.json").is_file():
+            n += 1
+        return f"{base}-{n}"
+
+    def set_abandoned_summary(self, summary: str) -> None:
+        """Attaches a summary of why/what was abandoned to `self.parent` (only
+        meaningful on a session `rewind()` created) and saves it. Called separately
+        from `rewind()` because producing the summary needs a live model call, which
+        `Session` itself has no access to — see `compact.summarize_abandoned_branch()`
+        and its callers in tui.py/cli.py."""
+        if self.parent is not None:
+            self.parent["summary"] = summary
+            self.save()
+
     def clear(self) -> None:
         self.messages = []
         self.usage = {}
@@ -151,11 +197,12 @@ class Session:
     def tree(directory: Path) -> list[dict]:
         """Every saved session in `directory` (a resolved sessions directory, i.e. a
         `Session.directory` or `workspace_dir(workspace)` — not a project workspace path),
-        as flat nodes `{"name", "parent", "relation", "at", "messages", "mtime"}`
-        ("parent"/"relation"/"at" are None for a session nobody forked or cloned). Reads
-        each file's JSON directly instead of building `Message` objects, since only the
-        counts and lineage are needed. A session whose `parent` points at a name that no
-        longer exists still appears, simply with no edge drawn to it by `format_tree()`."""
+        as flat nodes `{"name", "parent", "relation", "at", "summary", "messages", "mtime"}`
+        ("parent"/"relation"/"at"/"summary" are None for a session nobody forked, cloned
+        or rewound). Reads each file's JSON directly instead of building `Message`
+        objects, since only the counts and lineage are needed. A session whose `parent`
+        points at a name that no longer exists still appears, simply with no edge drawn
+        to it by `format_tree()`."""
         if not directory.is_dir():
             return []
         nodes = []
@@ -173,6 +220,7 @@ class Session:
                     "parent": parent.get("name"),
                     "relation": parent.get("relation"),
                     "at": parent.get("at"),
+                    "summary": parent.get("summary"),
                     "messages": len(data.get("messages", [])),
                     "mtime": path.stat().st_mtime,
                 }

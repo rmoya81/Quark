@@ -324,6 +324,42 @@ def test_sessions_clone_refuses_to_overwrite_without_force(tmp_path, monkeypatch
     assert "already exists" in capsys.readouterr().err
 
 
+def test_sessions_rewind_archives_the_dropped_tail(tmp_path, monkeypatch, capsys):
+    from quark.message import Message
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    original = Session("default", workspace=workspace)
+    for text in ("one", "two", "three"):
+        original.append(Message(role="user", content=text))
+    original.save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "rewind", "default", "1"])
+
+    assert exit_code == 0
+    assert "archived as 'default-abandoned'" in capsys.readouterr().out
+    rewound = Session("default", workspace=workspace)
+    assert [m.content for m in rewound.messages] == ["one", "two"]
+    abandoned = Session("default-abandoned", workspace=workspace)
+    assert [m.content for m in abandoned.messages] == ["one", "two", "three"]
+
+
+def test_sessions_rewind_too_many_messages_errors(tmp_path, monkeypatch, capsys):
+    from quark.session import Session
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    Session("default", workspace=workspace).save()
+
+    exit_code = cli.main(["--workspace", str(workspace), "sessions", "rewind", "default", "5"])
+
+    assert exit_code == 1
+    assert "Error" in capsys.readouterr().err
+
+
 def test_sessions_tree_shows_fork_and_clone_lineage(tmp_path, monkeypatch, capsys):
     from quark.message import Message
     from quark.session import Session
@@ -480,6 +516,34 @@ def test_run_chat_clone_command_without_a_name_shows_usage(tmp_path, monkeypatch
     assert exit_code == 0
     assert agent.session.name == "custom-command-test"
     assert "Usage: /clone" in capsys.readouterr().out
+
+
+def test_run_chat_rewind_command_truncates_and_archives(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["one", "two", "/rewind 2", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert agent.session.name == "custom-command-test"
+    assert len(agent.session.messages) == 2  # the first turn; the second was rewound away
+    out = capsys.readouterr().out
+    assert "archived as 'custom-command-test-abandoned'" in out
+    assert "ok" in out  # the fake provider's summary
+
+
+def test_run_chat_rewind_command_without_a_number_shows_usage(tmp_path, monkeypatch, capsys):
+    agent, provider = _recording_chat_agent(tmp_path, monkeypatch, {})
+    monkeypatch.setattr(cli, "build_agent", lambda args: agent)
+    inputs = iter(["/rewind", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *_: next(inputs))
+
+    exit_code = cli.run_chat(cli.build_parser().parse_args(["--no-stream", "chat"]))
+
+    assert exit_code == 0
+    assert "Usage: /rewind" in capsys.readouterr().out
 
 
 def test_run_chat_tree_command_shows_lineage(tmp_path, monkeypatch, capsys):

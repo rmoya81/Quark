@@ -1,5 +1,5 @@
 from quark.agent import Agent
-from quark.compact import compact_now, estimate_tokens, maybe_compact
+from quark.compact import compact_now, estimate_tokens, maybe_compact, summarize_abandoned_branch
 from quark.message import Message, ToolCall
 from quark.providers.base import CompletionResult, Provider
 from quark.session import Session
@@ -195,6 +195,30 @@ def test_compact_now_collapses_everything_into_one_summary_message():
             "User: msg 2", "Assistant: reply 2",
         ]
     ))]
+
+
+def test_summarize_abandoned_branch_returns_none_for_an_empty_branch():
+    provider = FakeProvider([])
+
+    assert summarize_abandoned_branch([], provider) is None
+    assert provider.calls == []
+
+
+def test_summarize_abandoned_branch_asks_the_model_and_returns_its_answer():
+    messages = complete_turn("try adding CSV export", "I added it, but the test for empty files fails")
+    provider = FakeProvider([CompletionResult(content="Was adding CSV export; a test for empty files fails.")])
+
+    summary = summarize_abandoned_branch(messages, provider)
+
+    assert summary == "Was adding CSV export; a test for empty files fails."
+    assert len(provider.calls) == 1
+
+
+def test_summarize_abandoned_branch_returns_none_for_an_empty_reply():
+    messages = complete_turn("hi", "hello")
+    provider = FakeProvider([CompletionResult(content="")])
+
+    assert summarize_abandoned_branch(messages, provider) is None
 
 
 def test_compact_now_result_alternates_safely_with_next_user_message():

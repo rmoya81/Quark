@@ -218,3 +218,28 @@ def compact_now(messages: list[Message], provider: Provider, focus: str = "") ->
 
     summary = _summarize(messages, provider, focus)
     return [Message(role="assistant", content=f"[Conversation summary]\n{summary}")]
+
+
+ABANDONED_BRANCH_SYSTEM_PROMPT = (
+    "The user just rewound their conversation with an AI coding agent to an earlier point "
+    "and is continuing down a different path; the messages below are what they're leaving "
+    "behind. In 1-3 short sentences, say what that abandoned branch was trying to do and "
+    "how far it got, so someone skimming a list of sessions later can tell whether it's "
+    "worth coming back to. No preamble."
+)
+
+
+def summarize_abandoned_branch(messages: list[Message], provider: Provider) -> str | None:
+    """A short description of a branch `Session.rewind()` just archived, for
+    `Session.set_abandoned_summary()` — e.g. "Was adding CSV export to the reports
+    page; got as far as a failing test for empty files." None if there was nothing
+    to summarize (an empty or tool-output-only branch)."""
+    transcript = _render_for_summary(messages)
+    if not transcript:
+        return None
+    result = provider.complete(
+        messages=[Message(role="user", content=transcript)],
+        tools=[],
+        system=ABANDONED_BRANCH_SYSTEM_PROMPT,
+    )
+    return result.content or None

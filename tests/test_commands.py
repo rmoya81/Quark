@@ -1,6 +1,12 @@
 import pytest
 
-from quark.commands import format_status, format_tree, parse_clone_argument, parse_fork_argument
+from quark.commands import (
+    format_status,
+    format_tree,
+    parse_clone_argument,
+    parse_fork_argument,
+    parse_rewind_argument,
+)
 from quark.message import Message
 from quark.session import Session
 
@@ -144,3 +150,45 @@ def test_format_tree_treats_a_fork_of_a_deleted_session_as_its_own_root():
     ]
     text = format_tree(nodes, current="orphan")
     assert text == "orphan (fork @ 2 · 2 message(s))  ← current"
+
+
+def test_format_tree_shows_an_abandoned_branchs_summary_indented_under_it():
+    nodes = [
+        {"name": "main", "parent": None, "relation": None, "at": None, "messages": 3, "mtime": 1},
+        {
+            "name": "main-abandoned",
+            "parent": "main",
+            "relation": "abandoned",
+            "at": 1,
+            "summary": "Tried X, didn't work out.",
+            "messages": 3,
+            "mtime": 2,
+        },
+    ]
+    text = format_tree(nodes, current="main")
+    lines = text.splitlines()
+    assert lines[0] == "main (3 message(s))  ← current"
+    assert lines[1] == "└─ main-abandoned (abandoned @ 1 · 3 message(s))"
+    assert lines[2] == '      "Tried X, didn\'t work out."'
+
+
+def test_parse_rewind_argument_requires_a_number():
+    with pytest.raises(ValueError):
+        parse_rewind_argument("")
+
+
+def test_parse_rewind_argument_rejects_non_numeric():
+    with pytest.raises(ValueError):
+        parse_rewind_argument("soon")
+
+
+def test_parse_rewind_argument_rejects_zero_and_negative():
+    with pytest.raises(ValueError):
+        parse_rewind_argument("0")
+    with pytest.raises(ValueError):
+        parse_rewind_argument("-1")
+
+
+def test_parse_rewind_argument_returns_the_count():
+    assert parse_rewind_argument("3") == 3
+    assert parse_rewind_argument("3 ignored") == 3

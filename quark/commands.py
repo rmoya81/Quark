@@ -22,6 +22,21 @@ def parse_fork_argument(session, argument: str) -> tuple[str, int | None]:
     return name, max(0, len(session.messages) - back)
 
 
+def parse_rewind_argument(argument: str) -> int:
+    """'/rewind <messages-back>' -> how many of the current session's messages to
+    drop (and archive — see Session.rewind())."""
+    parts = argument.split()
+    if not parts:
+        raise ValueError("Usage: /rewind <messages-back>")
+    try:
+        back = int(parts[0])
+    except ValueError:
+        raise ValueError(f"'{parts[0]}' isn't a number of messages to go back.") from None
+    if back <= 0:
+        raise ValueError("messages-back must be more than 0 (use /new to clear everything).")
+    return back
+
+
 def parse_clone_argument(argument: str) -> str:
     """'/clone <name>' -> new session name. Unlike /fork, clone always takes the whole
     active branch, so there's no messages-back argument to parse."""
@@ -60,11 +75,14 @@ def format_tree(nodes: list[dict], current: str) -> str:
             if prefix is None:
                 # Root level: printed flat, so its children start with no indent either.
                 lines.append(describe(node))
-                walk(node["name"], "")
+                child_prefix = ""
             else:
                 branch = "└─ " if last else "├─ "
                 lines.append(f"{prefix}{branch}{describe(node)}")
-                walk(node["name"], prefix + ("   " if last else "│  "))
+                child_prefix = prefix + ("   " if last else "│  ")
+            if node.get("summary"):
+                lines.append(f'{child_prefix}   "{node["summary"]}"')
+            walk(node["name"], child_prefix)
 
     walk(None, None)
     return "\n".join(lines) if lines else "No sessions in this workspace yet."

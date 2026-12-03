@@ -226,6 +226,50 @@ async def test_tui_clone_command_without_a_name_shows_usage(tmp_path, monkeypatc
         assert "Usage: /clone" in system_content.source
 
 
+async def test_tui_rewind_command_archives_and_summarizes(tmp_path, monkeypatch):
+    from quark.session import Session
+    from quark.tui import PromptArea as Input
+
+    app = make_app(
+        tmp_path,
+        monkeypatch,
+        responses=[CompletionResult(content="hello from quark"), CompletionResult(content="was trying X")],
+    )
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"hola")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy)
+        assert len(app.agent.session.messages) == 2
+
+        await pilot.press(*"/rewind 2")
+        await pilot.press("enter")
+        await pilot.pause(0.2)
+
+        assert app.agent.session.messages == []
+        abandoned = Session("tui-test-abandoned")
+        assert len(abandoned.messages) == 2
+        assert abandoned.parent["summary"] == "was trying X"
+        system_contents = app.query(".bubble.system .content")
+        assert "was trying X" in system_contents[-1].source
+
+
+async def test_tui_rewind_command_without_a_number_shows_usage(tmp_path, monkeypatch):
+    from quark.tui import PromptArea as Input
+
+    app = make_app(tmp_path, monkeypatch)
+
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", Input)
+        await pilot.press(*"/rewind")
+        await pilot.press("enter")
+        await pilot.pause(0.1)
+
+        system_content = app.query_one(".bubble.system .content")
+        assert "Usage: /rewind" in system_content.source
+
+
 async def test_tui_tree_command_shows_fork_and_clone_lineage(tmp_path, monkeypatch):
     from quark.tui import PromptArea as Input
 

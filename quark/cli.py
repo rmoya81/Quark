@@ -10,7 +10,15 @@ import httpx
 
 from . import config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
-from .commands import format_tree, model_command, parse_clone_argument, parse_fork_argument, read_dir_command
+from .commands import (
+    format_tree,
+    model_command,
+    parse_clone_argument,
+    parse_fork_argument,
+    parse_rewind_argument,
+    read_dir_command,
+)
+from .compact import summarize_abandoned_branch
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session, workspace_dir
@@ -275,8 +283,16 @@ def build_parser() -> argparse.ArgumentParser:
     clone_parser.add_argument("--force", action="store_true", help="Overwrite 'new_name' if it already exists.")
 
     sessions_sub.add_parser(
-        "tree", help="Show how saved sessions branch off each other via fork/clone (also /tree)."
+        "tree", help="Show how saved sessions branch off each other via fork/clone/rewind (also /tree)."
     )
+
+    rewind_parser = sessions_sub.add_parser(
+        "rewind",
+        help="Drop a session's last N messages in place, archiving them instead of losing them "
+        "(also /rewind in `quark chat`/`quark tui`, which also summarizes the archived branch).",
+    )
+    rewind_parser.add_argument("name", help="Session to rewind.")
+    rewind_parser.add_argument("back", type=int, help="How many of its last messages to drop and archive.")
 
     usage_parser = subparsers.add_parser(
         "usage",
@@ -407,7 +423,8 @@ def run_chat(args: argparse.Namespace) -> int:
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        f"folders, /fork or /clone to branch the session, /tree to see how sessions branch, "
+        f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had, "
+        f"/tree to see how sessions branch, "
         f"@file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
     )
@@ -442,6 +459,9 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/clone" or command.startswith("/clone "):
             _run_clone_command(agent, user_input.strip()[len("/clone"):].strip())
+            continue
+        if command == "/rewind" or command.startswith("/rewind "):
+            _run_rewind_command(agent, user_input.strip()[len("/rewind"):].strip())
             continue
         if command == "/tree":
             nodes = Session.tree(agent.session.directory)
@@ -517,6 +537,33 @@ def _run_clone_command(agent: Agent, argument: str) -> None:
     agent.session = cloned
     agent.invalidate_usage()
     print(f"Cloned into session '{name}' ({len(cloned.messages)} message(s)) — now continuing there.")
+
+
+def _run_rewind_command(agent: Agent, argument: str) -> None:
+    try:
+        back = parse_rewind_argument(argument)
+    except ValueError as exc:
+        print(exc)
+        return
+    try:
+        abandoned = agent.session.rewind(back)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        return
+    agent.session.save()
+    agent.invalidate_usage()
+    if abandoned is None:
+        print(f"Rewound {back} message(s). Nothing to archive.")
+        return
+    print(f"Rewound {back} message(s), archived as '{abandoned.name}' (see /tree). Summarizing what was abandoned…")
+    try:
+        tail = abandoned.messages[len(abandoned.messages) - back :]
+        summary = summarize_abandoned_branch(tail, agent.provider)
+        if summary:
+            abandoned.set_abandoned_summary(summary)
+            print(summary)
+    except Exception as exc:  # noqa: BLE001 - the rewind itself already succeeded
+        print(f"(couldn't summarize it: {exc})")
 
 
 def run_tui(args: argparse.Namespace) -> int:
@@ -625,7 +672,23 @@ def run_sessions(args: argparse.Namespace) -> int:
         nodes = Session.tree(workspace_dir(workspace))
         print(format_tree(nodes, current=getattr(args, "session", None) or "default"))
         return 0
-    print("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone' or 'tree'.")
+    if args.sessions_command == "rewind":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        session = Session(args.name, workspace=workspace)
+        try:
+            abandoned = session.rewind(args.back)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        session.save()
+        if abandoned is None:
+            print(f"Rewound {args.back} message(s). Nothing to archive.")
+            return 0
+        print(f"Rewound {args.back} message(s), archived as '{abandoned.name}' (see 'quark sessions tree').")
+        # No live provider here to ask for a summary (unlike /rewind in `quark chat`/`quark tui`) —
+        # the archived session is still fully usable, just without one in `quark sessions tree`.
+        return 0
+    print("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone', 'rewind' or 'tree'.")
     return 1
 
 
