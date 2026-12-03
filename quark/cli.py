@@ -282,6 +282,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--user", action="store_true", help="Write to ~/.quark/plugins/ instead of ./.agents/plugins/."
     )
     plugin_init_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+    plugin_install_parser = plugin_sub.add_parser(
+        "install", help="Fetch a plugin from a local file, an http(s) URL, or a git repo."
+    )
+    plugin_install_parser.add_argument(
+        "source",
+        help="A local *.py path, an http(s) URL to one, or a git repo URL "
+        "(append #path/to/plugin.py if it isn't exactly one *.py file at the repo's root).",
+    )
+    plugin_install_parser.add_argument("--name", default=None, help="Filename to install as (default: inferred).")
+    plugin_install_parser.add_argument(
+        "--project", action="store_true", help="Install into ./.agents/plugins/ instead of ~/.quark/plugins/."
+    )
+    plugin_install_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
 
     mcp_parser = subparsers.add_parser(
         "mcp", help="Add a standard MCP server to ~/.quark/mcp.json, or import ones from another tool."
@@ -625,7 +638,7 @@ def run_usage(args: argparse.Namespace) -> int:
 
 
 def run_plugin(args: argparse.Namespace) -> int:
-    from .plugins import plugin_roots, scaffold_plugin
+    from .plugins import install_plugin, plugin_roots, scaffold_plugin
 
     if args.plugin_command == "init":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -639,7 +652,19 @@ def run_plugin(args: argparse.Namespace) -> int:
         print(f"Wrote {path}")
         print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
         return 0
-    print("Unknown plugin command. Use 'init'.")
+    if args.plugin_command == "install":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
+        directory = workspace_root if args.project else user_root
+        try:
+            path = install_plugin(args.source, directory, name=args.name, force=args.force)
+        except (ValueError, FileExistsError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Installed {path}")
+        print("Enable it with --plugins-mode ask (or auto).")
+        return 0
+    print("Unknown plugin command. Use 'init' or 'install'.")
     return 1
 
 

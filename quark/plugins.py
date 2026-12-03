@@ -38,12 +38,22 @@ file is imported — unlike a skill or an MCP call, there's no per-call approval
 model can be asked for, since importing *is* running it. That's why --plugins-mode is
 off by default, and why `ask` mode asks before importing anything, naming the files it
 found: only enable plugins you wrote yourself or fully trust.
+
+`quark plugin install <source>` fetches someone else's plugin instead of writing your
+own: a local file, an http(s) URL to a `*.py` file, or a git repo (`#path/to/plugin.py`
+if it isn't exactly one `*.py` file at the repo's root). It's written into
+`~/.quark/plugins/` (or the workspace's `.agents/plugins/` with `--project`) only after
+it imports cleanly and defines a real `PLUGIN` — same trust model as any other plugin,
+it still needs `--plugins-mode` to actually load.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
+import tempfile
+import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -56,6 +66,7 @@ from .tools.base import Tool
 
 PLUGIN_QUESTION = "Load plugins?"
 MAX_PLUGINS = 16
+GIT_PREFIXES = ("git+", "github.com/", "https://github.com/", "http://github.com/")
 
 PLUGIN_TEMPLATE = '''"""{name} plugin for Quark. Registered with --plugins-mode ask|auto."""
 
@@ -103,6 +114,71 @@ def scaffold_plugin(name: str, directory: Path, force: bool = False) -> Path:
     tool_name = stem.replace("-", "_")
     directory.mkdir(parents=True, exist_ok=True)
     path.write_text(PLUGIN_TEMPLATE.format(name=stem, class_name=class_name, tool_name=tool_name))
+    return path
+
+
+def _fetch_plugin_source(source: str) -> str:
+    """Returns the plugin's raw `*.py` text from `source`: a local file path, an http(s) URL
+    ending in `.py`, or a git repo (optionally `#path/to/plugin.py` to pick one file out of it,
+    needed whenever the repo doesn't have exactly one `*.py` at its root)."""
+    repo_url, _, fragment = source.removeprefix("git+").partition("#")
+    if repo_url.startswith(GIT_PREFIXES) or repo_url.endswith(".git"):
+        # A bare "host/path" shorthand (no scheme, not a local path or an scp-like git@
+        # address) needs a scheme for `git clone` to treat it as a URL rather than a path.
+        if "://" not in repo_url and not repo_url.startswith(("/", "~", "git@")):
+            repo_url = f"https://{repo_url}"
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = subprocess.run(
+                ["git", "clone", "--depth", "1", "-q", repo_url, tmp], capture_output=True, text=True
+            )
+            if clone.returncode != 0:
+                raise ValueError(f"couldn't clone '{repo_url}': {clone.stderr.strip()}")
+            if fragment:
+                candidate = Path(tmp) / fragment
+                if not candidate.is_file():
+                    raise ValueError(f"'{fragment}' isn't a file in {repo_url}")
+            else:
+                found = sorted(Path(tmp).glob("*.py"))
+                if len(found) != 1:
+                    raise ValueError(
+                        f"{repo_url} has {len(found)} '*.py' files at its root; "
+                        f"pick one with '{source}#path/to/plugin.py'"
+                    )
+                candidate = found[0]
+            return candidate.read_text()
+    if source.startswith("http://") or source.startswith("https://"):
+        if not source.endswith(".py"):
+            raise ValueError(f"'{source}' doesn't look like a *.py file or a git repo")
+        with urllib.request.urlopen(source, timeout=30) as response:  # noqa: S310 - a URL the user gave us
+            return response.read().decode("utf-8")
+    path = Path(source).expanduser()
+    if not path.is_file():
+        raise ValueError(f"'{source}' isn't a local file, an http(s) URL to a *.py file, or a git repo")
+    return path.read_text()
+
+
+def install_plugin(source: str, directory: Path, name: str | None = None, force: bool = False) -> Path:
+    """Fetches a plugin from `source` (see `_fetch_plugin_source`) and writes it into
+    `directory` as `<name>.py` — `name` defaults to the source's own filename (or the repo
+    name, for a git source with no '#fragment'), slugified the same way `scaffold_plugin`
+    does. Validates it with `load_plugin()` before keeping it: a file that doesn't actually
+    define a working `PLUGIN` is removed instead of being left installed half-broken."""
+    text = _fetch_plugin_source(source)
+    if name is None:
+        repo_url, _, fragment = source.removeprefix("git+").partition("#")
+        stem = Path(fragment).stem if fragment else Path(repo_url.rstrip("/")).stem.removesuffix(".git")
+        name = stem
+    stem = name.strip().lower().replace(" ", "-").replace("_", "-")
+    if not stem or not all(c.isalnum() or c == "-" for c in stem):
+        raise ValueError(f"'{name}' isn't a usable plugin name (letters, digits, '-' only)")
+    path = directory / f"{stem}.py"
+    if path.exists() and not force:
+        raise FileExistsError(f"{path} already exists")
+    directory.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    if load_plugin(path) is None:
+        path.unlink()
+        raise ValueError(f"'{source}' doesn't define a working `PLUGIN = YourPlugin()` — see stderr above")
     return path
 
 

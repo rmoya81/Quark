@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark plugin install <source>`: fetches a plugin instead of writing one from scratch — a
+  local `*.py` file, an http(s) URL to one, or a git repo (`#path/to/plugin.py` to disambiguate
+  one that doesn't have exactly one `*.py` at its root). Validated with `load_plugin()` before
+  being kept; a source that doesn't define a working `PLUGIN` is removed again, not left
+  half-installed.
 - Two intercepting plugin hooks, for when the observation-only ones below aren't enough:
   `Plugin.before_tool_call(name, arguments)` can return `{"arguments": {...}}` to rewrite a
   tool call before it runs, or `{"block": True, "reason": "..."}` to stop it from running at

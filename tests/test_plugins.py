@@ -4,6 +4,7 @@ from quark.plugins import (
     Plugin,
     build_plugin_tools,
     fire_hook,
+    install_plugin,
     list_plugin_files,
     load_plugin,
     load_plugins,
@@ -194,6 +195,103 @@ def test_scaffold_plugin_refuses_to_overwrite_without_force(tmp_path):
 def test_scaffold_plugin_rejects_unusable_names(tmp_path):
     with pytest.raises(ValueError):
         scaffold_plugin("not a valid name!", tmp_path)
+
+
+def _init_git_repo(path, *files):
+    import os
+    import subprocess
+
+    path.mkdir(parents=True, exist_ok=True)
+    for filename, content in files:
+        (path / filename).write_text(content)
+    env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t.com",
+        "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t.com",
+    }
+    subprocess.run(["git", "init", "-q", str(path)], check=True, env=env)
+    subprocess.run(["git", "add", "."], cwd=path, check=True, env=env)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=path, check=True, env=env)
+
+
+def test_install_plugin_from_a_local_file(tmp_path):
+    source = tmp_path / "source.py"
+    source.write_text(VALID_PLUGIN)
+
+    path = install_plugin(str(source), tmp_path / "plugins")
+
+    assert path == tmp_path / "plugins" / "source.py"
+    assert load_plugin(path).name == "echo-plugin"
+
+
+def test_install_plugin_rejects_a_source_that_is_not_a_working_plugin(tmp_path):
+    source = tmp_path / "broken.py"
+    source.write_text("x = 1\n")
+
+    with pytest.raises(ValueError, match="working"):
+        install_plugin(str(source), tmp_path / "plugins")
+
+    assert not (tmp_path / "plugins" / "broken.py").exists()
+
+
+def test_install_plugin_refuses_to_overwrite_without_force(tmp_path):
+    source = tmp_path / "source.py"
+    source.write_text(VALID_PLUGIN)
+    install_plugin(str(source), tmp_path / "plugins")
+
+    with pytest.raises(FileExistsError):
+        install_plugin(str(source), tmp_path / "plugins")
+
+    install_plugin(str(source), tmp_path / "plugins", force=True)  # does not raise
+
+
+def test_install_plugin_respects_an_explicit_name(tmp_path):
+    source = tmp_path / "source.py"
+    source.write_text(VALID_PLUGIN)
+
+    path = install_plugin(str(source), tmp_path / "plugins", name="My Plugin")
+
+    assert path == tmp_path / "plugins" / "my-plugin.py"
+
+
+def test_install_plugin_from_a_git_repo_with_one_py_file(tmp_path):
+    repo = tmp_path / "repo.git"
+    _init_git_repo(repo, ("myplugin.py", VALID_PLUGIN))
+
+    path = install_plugin(f"file://{repo}", tmp_path / "plugins")
+
+    assert path == tmp_path / "plugins" / "repo.py"
+    assert load_plugin(path).name == "echo-plugin"
+
+
+def test_install_plugin_from_a_git_repo_needs_a_fragment_when_ambiguous(tmp_path):
+    repo = tmp_path / "repo.git"
+    _init_git_repo(repo, ("a.py", VALID_PLUGIN), ("b.py", VALID_PLUGIN))
+
+    with pytest.raises(ValueError, match="2 '\\*.py' files"):
+        install_plugin(f"file://{repo}", tmp_path / "plugins")
+
+    path = install_plugin(f"file://{repo}#a.py", tmp_path / "plugins")
+    assert path == tmp_path / "plugins" / "a.py"
+
+
+def test_install_plugin_from_git_prefixed_source(tmp_path):
+    repo = tmp_path / "repo.git"
+    _init_git_repo(repo, ("myplugin.py", VALID_PLUGIN))
+
+    path = install_plugin(f"git+file://{repo}", tmp_path / "plugins")
+
+    assert load_plugin(path).name == "echo-plugin"
+
+
+def test_install_plugin_reports_a_clone_failure(tmp_path):
+    with pytest.raises(ValueError, match="couldn't clone"):
+        install_plugin(f"file://{tmp_path / 'does-not-exist.git'}", tmp_path / "plugins")
+
+
+def test_install_plugin_rejects_an_unrecognized_source(tmp_path):
+    with pytest.raises(ValueError, match="isn't a local file"):
+        install_plugin("not-a-real-source", tmp_path / "plugins")
 
 
 def _write_plugin(tmp_path, stem, source):
