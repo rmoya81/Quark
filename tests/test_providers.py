@@ -314,6 +314,50 @@ def test_get_provider_openai_compatible_respects_base_url_override(name):
     assert provider.base_url == "https://my-proxy/v1"
 
 
+def test_get_provider_custom_requires_a_base_url():
+    with pytest.raises(ValueError, match="base-url"):
+        get_provider("custom", api_key="key", model="m")
+
+
+def test_get_provider_custom_uses_the_given_base_url():
+    provider = get_provider("custom", api_key="key", model="m", base_url="https://internal-gateway/v1")
+
+    assert isinstance(provider, OpenAIProvider)
+    assert provider.name == "custom"
+    assert provider.base_url == "https://internal-gateway/v1"
+
+
+def test_get_provider_azure_builds_the_deployment_url_and_api_key_header():
+    from quark.providers.openai import AzureOpenAIProvider
+
+    provider = get_provider(
+        "azure",
+        api_key="secret",
+        model="my-gpt4-deployment",
+        base_url="https://my-resource.openai.azure.com",
+    )
+
+    assert isinstance(provider, AzureOpenAIProvider)
+    assert provider._auth_headers() == {"api-key": "secret", "Content-Type": "application/json"}
+    assert provider._chat_url() == (
+        "https://my-resource.openai.azure.com/openai/deployments/my-gpt4-deployment/"
+        "chat/completions?api-version=2024-10-21"
+    )
+
+
+def test_get_provider_azure_respects_a_custom_api_version():
+    provider = get_provider(
+        "azure", api_key="secret", model="dep", base_url="https://r.openai.azure.com", api_version="2025-01-01"
+    )
+
+    assert "api-version=2025-01-01" in provider._chat_url()
+
+
+def test_get_provider_azure_requires_a_base_url():
+    with pytest.raises(ValueError, match="base_url"):
+        get_provider("azure", api_key="secret", model="dep")
+
+
 def test_get_provider_unknown_raises():
     try:
         get_provider("bogus", api_key="key", model="m")

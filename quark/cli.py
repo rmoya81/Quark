@@ -314,7 +314,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
     model = config.resolve_model(provider_name, args.model)
     api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
-    provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
+    provider = get_provider(
+        provider_name,
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+        api_version=config.resolve_azure_api_version(),
+    )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     provider.supports_images = config.resolve_images(getattr(args, "images", None))
@@ -515,6 +521,7 @@ def run_eval(args: argparse.Namespace) -> int:
         api_key=config.resolve_api_key(provider_name, args.api_key),
         model=config.resolve_model(provider_name, args.model),
         base_url=config.resolve_base_url(args.base_url),
+        api_version=config.resolve_azure_api_version(),
     )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Azure OpenAI (`--provider azure`, its own `AzureOpenAIProvider` — different auth header and
+  URL shape than plain OpenAI, so not just a `base_url` swap) and `--provider custom` (an
+  `OpenAIProvider` alias with no default endpoint, for any other OpenAI-compatible server —
+  already possible via `--provider openai --base-url`, now with a clearer name and no default to
+  accidentally fall back to). 14 providers built in now.
 - 7 more providers, all the same `OpenAIProvider` pointed at that service's own OpenAI-compatible
   endpoint — no new provider code: `--provider mistral`, `groq`, `xai`, `deepseek`, `fireworks`,
   `together`, `cerebras` (`MISTRAL_API_KEY`, `GROQ_API_KEY`, `XAI_API_KEY`, `DEEPSEEK_API_KEY`,

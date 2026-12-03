@@ -34,11 +34,24 @@ API_KEY_ENV_VARS = {
     "fireworks": "FIREWORKS_API_KEY",
     "together": "TOGETHER_API_KEY",
     "cerebras": "CEREBRAS_API_KEY",
+    "azure": "AZURE_OPENAI_API_KEY",
+    "custom": "CUSTOM_API_KEY",
 }
 
 # Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints).
-PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama"}
+PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama", "custom"}
 OPTIONAL_KEY_PLACEHOLDER = "ollama"
+
+AZURE_DEFAULT_API_VERSION = "2024-10-21"
+
+
+def resolve_azure_api_version(override: str | None = None) -> str:
+    if override:
+        return override
+    env_value = os.environ.get("AZURE_OPENAI_API_VERSION")
+    if env_value and env_value.strip():
+        return env_value.strip()
+    return load_saved_config().get("azure_api_version") or AZURE_DEFAULT_API_VERSION
 
 CONTEXT_FILENAMES = ("QUARK.md", "AGENTS.md")
 

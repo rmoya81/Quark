@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from .anthropic import AnthropicProvider
 from .base import CompletionResult, Provider
+from .openai import DEFAULT_AZURE_API_VERSION, AzureOpenAIProvider
 from .openai import DEFAULT_BASE_URL as OPENAI_DEFAULT_BASE_URL
 from .openai import OpenAIProvider
 
@@ -21,7 +22,8 @@ TOGETHER_DEFAULT_BASE_URL = "https://api.together.ai/v1"
 CEREBRAS_DEFAULT_BASE_URL = "https://api.cerebras.ai/v1"
 
 # name -> its default base_url, for every provider that's just OpenAIProvider under a
-# different name and endpoint (everything except anthropic, openai and ollama below).
+# different name and endpoint (everything except anthropic, openai, ollama, custom and
+# azure below, which each need something more than a different base_url).
 _OPENAI_COMPATIBLE_BASE_URLS = {
     "gemini": GEMINI_DEFAULT_BASE_URL,
     "openrouter": OPENROUTER_DEFAULT_BASE_URL,
@@ -34,14 +36,29 @@ _OPENAI_COMPATIBLE_BASE_URLS = {
     "cerebras": CEREBRAS_DEFAULT_BASE_URL,
 }
 
-PROVIDER_NAMES = ("anthropic", "openai", "ollama", *_OPENAI_COMPATIBLE_BASE_URLS)
+PROVIDER_NAMES = ("anthropic", "openai", "ollama", "custom", "azure", *_OPENAI_COMPATIBLE_BASE_URLS)
 
 
-def get_provider(name: str, api_key: str, model: str, base_url: str | None = None) -> Provider:
+def get_provider(
+    name: str, api_key: str, model: str, base_url: str | None = None, api_version: str | None = None
+) -> Provider:
     if name == "anthropic":
         return AnthropicProvider(api_key=api_key, model=model)
     if name == "openai":
         return OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENAI_DEFAULT_BASE_URL)
+    if name == "custom":
+        # Any OpenAI-Chat-Completions-compatible server Quark doesn't already know
+        # the base_url for: vLLM, LM Studio, a company's internal gateway, etc. Unlike
+        # "openai" there's no default endpoint — base_url is required.
+        if not base_url:
+            raise ValueError("--provider custom needs --base-url (or QUARK_BASE_URL) pointing at its endpoint")
+        provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url)
+        provider.name = "custom"
+        return provider
+    if name == "azure":
+        return AzureOpenAIProvider(
+            api_key=api_key, model=model, base_url=base_url or "", api_version=api_version or DEFAULT_AZURE_API_VERSION
+        )
     if name == "ollama":
         provider = OpenAIProvider(
             api_key=api_key or OLLAMA_PLACEHOLDER_API_KEY,

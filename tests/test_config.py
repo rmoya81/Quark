@@ -178,6 +178,45 @@ def test_resolve_base_url_override_wins(monkeypatch):
     assert config.resolve_base_url(override="http://override/v1") == "http://override/v1"
 
 
+def test_resolve_api_key_azure_requires_a_key(monkeypatch):
+    monkeypatch.delenv("AZURE_OPENAI_API_KEY", raising=False)
+    try:
+        config.resolve_api_key("azure")
+        raise AssertionError("expected RuntimeError")
+    except RuntimeError:
+        pass
+
+
+def test_resolve_api_key_azure_uses_its_own_env_var(monkeypatch):
+    monkeypatch.setenv("AZURE_OPENAI_API_KEY", "azure-key")
+    assert config.resolve_api_key("azure") == "azure-key"
+
+
+def test_resolve_api_key_custom_does_not_require_a_key(monkeypatch):
+    monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
+    assert config.resolve_api_key("custom") == config.OPTIONAL_KEY_PLACEHOLDER
+
+
+def test_resolve_api_key_custom_still_honors_env(monkeypatch):
+    monkeypatch.setenv("CUSTOM_API_KEY", "env-key")
+    assert config.resolve_api_key("custom") == "env-key"
+
+
+def test_resolve_azure_api_version_defaults(monkeypatch):
+    monkeypatch.delenv("AZURE_OPENAI_API_VERSION", raising=False)
+    assert config.resolve_azure_api_version() == config.AZURE_DEFAULT_API_VERSION
+
+
+def test_resolve_azure_api_version_env_overrides_default(monkeypatch):
+    monkeypatch.setenv("AZURE_OPENAI_API_VERSION", "2025-03-01")
+    assert config.resolve_azure_api_version() == "2025-03-01"
+
+
+def test_resolve_azure_api_version_override_wins(monkeypatch):
+    monkeypatch.setenv("AZURE_OPENAI_API_VERSION", "2025-03-01")
+    assert config.resolve_azure_api_version(override="2026-01-01") == "2026-01-01"
+
+
 def test_resolve_base_url_from_env(monkeypatch):
     monkeypatch.setenv("QUARK_BASE_URL", "http://env/v1")
     assert config.resolve_base_url() == "http://env/v1"
