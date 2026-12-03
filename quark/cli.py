@@ -119,6 +119,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--mcp-code-mode",
+        action="store_true",
+        default=None,
+        help=(
+            "Offer MCP tools as a single run_mcp_code tool (the model writes a short Python "
+            "script calling them as functions) instead of one JSON-schema tool per remote MCP "
+            "tool, to cut context overhead when many MCP tools are configured. Off by default. "
+            "Each underlying MCP call still goes through --mcp-mode's own approval. Also "
+            "QUARK_MCP_CODE_MODE, or mcp_code_mode in the saved config."
+        ),
+    )
+    parser.add_argument(
         "--subagents-mode",
         default=None,
         choices=list(config.SHELL_MODES),
@@ -274,7 +286,12 @@ def build_agent(args: argparse.Namespace) -> Agent:
     if mcp_mode != "off" and not minimal_tools:
         from .tools.mcp import load_mcp, print_warnings
 
-        mcp = load_mcp(config.MCP_CONFIG_PATH, mcp_mode, tools.evidence)
+        mcp = load_mcp(
+            config.MCP_CONFIG_PATH,
+            mcp_mode,
+            tools.evidence,
+            code_mode=config.resolve_mcp_code_mode(getattr(args, "mcp_code_mode", None)),
+        )
         atexit.register(mcp.close)
         print_warnings(mcp)
         for tool in mcp.tools:

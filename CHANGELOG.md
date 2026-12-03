@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `--mcp-code-mode`: offers MCP tools as a single `run_mcp_code` tool instead of one JSON-schema
+  tool per remote MCP tool, cutting context overhead when several MCP servers are configured. The
+  model writes a short Python script calling `mcp.<server>.<tool>(...)` as plain functions; each
+  call still goes through `--mcp-mode`'s own per-call approval. Off by default.
+
 ## [0.4.0] - 2026-12-03
 
 ### Added

@@ -255,6 +255,8 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 - MCP servers run with your account's permissions; only configure servers you trust.
 - Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.
 
+With many MCP servers configured, sending a full JSON-schema tool definition per remote tool on every turn adds up. `--mcp-code-mode` (also `QUARK_MCP_CODE_MODE`, or `mcp_code_mode` in the saved config; default `off`) replaces that with a single `run_mcp_code` tool: its description lists every available call as `mcp.<server>.<tool>(...)` with a one-line summary, and the model writes a short Python script that calls them as plain functions (`print(mcp.project_tools.search(query="..."))`) instead of one tool call per MCP call. The script runs with no imports, no file or network access, and no builtins beyond basic types and control flow — the only thing it can do is call the listed `mcp.*` functions, each of which still goes through `--mcp-mode`'s own per-call approval exactly as if the model had called it directly.
+
 ### Side agents
 
 With `--subagents-mode ask` or `auto` (also `QUARK_SUBAGENTS_MODE`, or `subagents_mode` in `~/.quark/config.json`; default `off`), Quark offers a `spawn_agent` tool so the model can delegate a bounded, self-contained sub-task — "add docstrings to every function in utils.py", "write unit tests for parser.py" — to a short-lived side agent instead of doing it inline.

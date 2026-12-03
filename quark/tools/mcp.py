@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import builtins as _builtins_module
+import io
 import json
 import os
 import queue
@@ -7,7 +9,9 @@ import re
 import subprocess
 import sys
 import threading
+import types
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +32,9 @@ STARTUP_TIMEOUT = 30
 CALL_TIMEOUT = 120
 
 MCP_QUESTION = "Call MCP tool?"
+CODE_MODE_QUESTION = "Call MCP tool?"
+MAX_CODE_CHARS = 8 * 1024
+MAX_CODE_OUTPUT_CHARS = 48_000
 
 
 class McpError(Exception):
@@ -237,6 +244,80 @@ class McpTool(Tool):
             return f"Error: MCP server {self.server.name} failed: {exc}"
 
 
+_SAFE_BUILTIN_NAMES = (
+    "len", "range", "str", "int", "float", "bool", "list", "dict", "set", "tuple",
+    "print", "enumerate", "zip", "min", "max", "sum", "sorted", "reversed", "isinstance",
+    "abs", "round", "any", "all", "map", "filter", "repr",
+    "Exception", "ValueError", "KeyError", "TypeError", "StopIteration",
+)
+_SAFE_BUILTINS = {name: getattr(_builtins_module, name) for name in _SAFE_BUILTIN_NAMES}
+
+
+def _identifier(text: str) -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_]", "_", text)
+    return f"_{cleaned}" if not cleaned or cleaned[0].isdigit() else cleaned
+
+
+class McpCodeTool(Tool):
+    """One tool standing in for every MCP tool: the model writes a short Python
+    script that calls `mcp.<server>.<tool>(...)` instead of us sending a full
+    JSON-schema tool definition per remote tool on every turn ("code mode")."""
+
+    name = "run_mcp_code"
+    approval_question = CODE_MODE_QUESTION
+
+    def __init__(self, calls: list[McpTool]):
+        self.calls = calls
+        catalog = "\n".join(
+            f"- mcp.{_identifier(call.server.name)}.{_identifier(call.remote_name)}(...)"
+            f" — {(call.description.split(']', 1)[-1]).strip()[:100]}"
+            for call in calls
+        )
+        self.description = (
+            "Runs a short Python script that calls MCP tools as plain functions, instead of "
+            "a full JSON-schema tool per MCP call. Use print() for anything you want back. "
+            f"Available calls:\n{catalog}"
+        )[:MAX_TOTAL_DEFINITION_CHARS]
+        self.parameters = {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "description": "Python using only the mcp.* calls listed above, plus plain "
+                    "Python values and control flow. No imports, no file or network access "
+                    "outside the listed calls.",
+                }
+            },
+            "required": ["code"],
+        }
+
+    def _namespace(self) -> types.SimpleNamespace:
+        root = types.SimpleNamespace()
+        by_server: dict[str, types.SimpleNamespace] = {}
+        for call in self.calls:
+            server_key = _identifier(call.server.name)
+            server_ns = by_server.setdefault(server_key, types.SimpleNamespace())
+            setattr(root, server_key, server_ns)
+            setattr(server_ns, _identifier(call.remote_name), call.run)
+        return root
+
+    def run(self, code: str) -> str:
+        if len(code) > MAX_CODE_CHARS:
+            return f"Error: code over {MAX_CODE_CHARS} characters"
+        glob = {"__builtins__": _SAFE_BUILTINS, "mcp": self._namespace()}
+        buffer = io.StringIO()
+        try:
+            with redirect_stdout(buffer):
+                exec(compile(code, "<mcp-code>", "exec"), glob)  # noqa: S102 - restricted builtins/namespace above
+        except Exception as exc:  # noqa: BLE001 - surface the model's own script errors
+            return f"Error: {exc}"
+        output = buffer.getvalue() or "(no output; use print() to return values)"
+        if len(output) > MAX_CODE_OUTPUT_CHARS:
+            half = MAX_CODE_OUTPUT_CHARS // 2
+            output = f"{output[:half]}\n[... {len(output) - 2 * half} characters omitted ...]\n{output[-half:]}"
+        return output
+
+
 class McpManager:
     def __init__(self) -> None:
         self.servers: list[McpServer] = []
@@ -258,9 +339,12 @@ def load_mcp(
     mode: str,
     evidence: FileEvidence,
     confirm: ApprovalCallback | None = None,
+    code_mode: bool = False,
 ) -> McpManager:
     """Starts every configured server and wraps its tools, within the size limits.
-    A server that fails is skipped with a warning instead of stopping Quark."""
+    A server that fails is skipped with a warning instead of stopping Quark. With
+    code_mode, the per-tool JSON-schema definitions are replaced by a single
+    `run_mcp_code` tool (see McpCodeTool)."""
     manager = McpManager()
     if mode == "off" or not config_path.is_file():
         return manager
@@ -308,6 +392,8 @@ def load_mcp(
                 continue
             total_chars += size
             manager.tools.append(McpTool(server, definition, confirm, evidence))
+    if code_mode and manager.tools:
+        manager.tools = [McpCodeTool(manager.tools)]
     return manager
 
 

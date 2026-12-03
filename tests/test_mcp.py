@@ -129,6 +129,50 @@ def test_http_server_json_and_sse(tmp_path, use_sse):
         server.shutdown()
 
 
+def test_code_mode_exposes_one_tool_that_calls_mcp_as_functions(tmp_path):
+    path = write_config(tmp_path, {"local": {"command": sys.executable, "args": [FAKE_SERVER]}})
+    evidence = FileEvidence()
+    manager = load_mcp(path, "auto", evidence, code_mode=True)
+    try:
+        assert [tool.name for tool in manager.tools] == ["run_mcp_code"]
+        tool = manager.tools[0]
+        assert "mcp.local.echo(...)" in tool.description
+        assert "mcp.local.fail(...)" in tool.description
+
+        result = tool.run(code="print(mcp.local.echo(text='hi'))")
+        assert result.strip() == "echo: hi"
+    finally:
+        manager.close()
+
+
+def test_code_mode_respects_per_call_approval(tmp_path):
+    path = write_config(tmp_path, {"local": {"command": sys.executable, "args": [FAKE_SERVER]}})
+    evidence = FileEvidence()
+    manager = load_mcp(path, "ask", evidence, confirm=lambda detail: False, code_mode=True)
+    try:
+        result = manager.tools[0].run(code="print(mcp.local.echo(text='hi'))")
+        assert "rejected by the user" in result
+    finally:
+        manager.close()
+
+
+def test_code_mode_has_no_import_or_file_access(tmp_path):
+    path = write_config(tmp_path, {"local": {"command": sys.executable, "args": [FAKE_SERVER]}})
+    manager = load_mcp(path, "auto", FileEvidence(), code_mode=True)
+    try:
+        tool = manager.tools[0]
+        assert tool.run(code="import os").startswith("Error:")
+        assert tool.run(code="open('/etc/passwd')").startswith("Error:")
+    finally:
+        manager.close()
+
+
+def test_code_mode_without_any_mcp_tools_falls_back_to_empty(tmp_path):
+    path = write_config(tmp_path, {})
+    manager = load_mcp(path, "auto", FileEvidence(), code_mode=True)
+    assert manager.tools == []
+
+
 def test_cli_registers_mcp_tools_and_guidance(tmp_path, monkeypatch):
     from quark import config
     from quark.cli import build_agent, build_parser
@@ -147,3 +191,26 @@ def test_cli_registers_mcp_tools_and_guidance(tmp_path, monkeypatch):
     for tool in agent.tools.all():
         if hasattr(tool, "server"):
             tool.server.close()
+
+
+def test_cli_mcp_code_mode_registers_run_mcp_code(tmp_path, monkeypatch):
+    from quark import config
+    from quark.cli import build_agent, build_parser
+
+    config.MCP_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.MCP_CONFIG_PATH.write_text(
+        json.dumps({"mcpServers": {"local": {"command": sys.executable, "args": [FAKE_SERVER]}}})
+    )
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    args = build_parser().parse_args(
+        ["--mcp-mode", "auto", "--mcp-code-mode", "--workspace", str(tmp_path), "chat"]
+    )
+
+    agent = build_agent(args)
+
+    assert agent.tools.get("mcp__local__echo") is None
+    assert agent.tools.get("run_mcp_code") is not None
+    for tool in agent.tools.all():
+        if hasattr(tool, "calls"):
+            for call in tool.calls:
+                call.server.close()

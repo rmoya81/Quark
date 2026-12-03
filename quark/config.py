@@ -261,6 +261,17 @@ def resolve_extension_mode(env_var: str, config_key: str, override: str | None =
     return mode
 
 
+def resolve_mcp_code_mode(override: bool | None = None) -> bool:
+    """Whether MCP tools are offered as one run_mcp_code tool instead of one tool
+    per remote MCP tool (--mcp-code-mode, QUARK_MCP_CODE_MODE, or mcp_code_mode
+    in the saved config). Off by default."""
+    if override is not None:
+        return override
+    if os.environ.get("QUARK_MCP_CODE_MODE", "").strip().lower() in TRUTHY:
+        return True
+    return bool(load_saved_config().get("mcp_code_mode", False))
+
+
 def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
     separated), else read_dirs in the saved config."""
