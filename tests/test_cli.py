@@ -165,3 +165,69 @@ def test_usage_command_with_no_saved_usage(tmp_path, monkeypatch, capsys):
 
     assert exit_code == 0
     assert "no recorded usage" in capsys.readouterr().out
+
+
+def test_plugin_init_writes_to_workspace_agents_plugins(tmp_path, capsys):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    exit_code = cli.main(["--workspace", str(workspace), "plugin", "init", "demo"])
+
+    assert exit_code == 0
+    assert (workspace / ".agents" / "plugins" / "demo.py").is_file()
+    assert "Wrote" in capsys.readouterr().out
+
+
+def test_plugin_init_user_flag_writes_to_config_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("quark.config.CONFIG_DIR", tmp_path / "home" / ".quark")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+
+    exit_code = cli.main(["--workspace", str(workspace), "plugin", "init", "demo", "--user"])
+
+    assert exit_code == 0
+    assert (tmp_path / "home" / ".quark" / "plugins" / "demo.py").is_file()
+
+
+def test_plugin_init_refuses_to_overwrite_without_force(tmp_path, capsys):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    cli.main(["--workspace", str(workspace), "plugin", "init", "demo"])
+
+    exit_code = cli.main(["--workspace", str(workspace), "plugin", "init", "demo"])
+
+    assert exit_code == 1
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_mcp_list_shows_catalog(capsys):
+    exit_code = cli.main(["mcp", "list"])
+
+    assert exit_code == 0
+    assert "fetch" in capsys.readouterr().out
+
+
+def test_mcp_add_writes_config(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("quark.mcp_catalog.MCP_CONFIG_PATH", tmp_path / "mcp.json")
+
+    exit_code = cli.main(["mcp", "add", "fetch"])
+
+    assert exit_code == 0
+    assert (tmp_path / "mcp.json").is_file()
+    assert "Added 'fetch'" in capsys.readouterr().out
+
+
+def test_mcp_add_unknown_server(capsys):
+    exit_code = cli.main(["mcp", "add", "not-a-server"])
+
+    assert exit_code == 1
+    assert "no catalog entry" in capsys.readouterr().err
+
+
+def test_mcp_add_missing_required_path(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("quark.mcp_catalog.MCP_CONFIG_PATH", tmp_path / "mcp.json")
+
+    exit_code = cli.main(["mcp", "add", "filesystem"])
+
+    assert exit_code == 1
+    assert "needs a directory path" in capsys.readouterr().err

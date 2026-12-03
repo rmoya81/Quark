@@ -10,6 +10,12 @@ All notable changes to this project are documented here. Format loosely follows
   GitHub Release (with that version's changelog section as its notes) and triggers the existing
   PyPI publish workflow automatically; publishing a release no longer needs a manual step beyond
   the version bump itself.
+- `quark plugin init <name>` (`--user` for `~/.quark/plugins/`, `--force` to overwrite): scaffolds
+  a starter plugin file instead of starting from a blank one. `PLUGINS.md` is a plain index for
+  community-written plugins to find and copy from.
+- `quark mcp list` / `quark mcp add <name> [path]`: a short catalog of the official reference MCP
+  servers (filesystem, fetch, git, memory, time, sequential-thinking), so adding one of them to
+  `~/.quark/mcp.json` is a one-liner instead of hand-written JSON.
 
 ## [0.4.0] - 2026-12-03
 

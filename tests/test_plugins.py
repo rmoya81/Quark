@@ -1,6 +1,13 @@
 import pytest
 
-from quark.plugins import Plugin, build_plugin_tools, list_plugin_files, load_plugin, plugin_roots
+from quark.plugins import (
+    Plugin,
+    build_plugin_tools,
+    list_plugin_files,
+    load_plugin,
+    plugin_roots,
+    scaffold_plugin,
+)
 from quark.tools import default_registry
 
 
@@ -129,6 +136,31 @@ def test_build_plugin_tools_one_broken_plugin_does_not_drop_the_rest(tmp_path, c
 
     assert [t.name for t in tools] == ["plugin_echo"]
     assert "boom" in capsys.readouterr().err
+
+
+def test_scaffold_plugin_writes_a_loadable_tool(tmp_path):
+    path = scaffold_plugin("My Cool Tool", tmp_path)
+
+    assert path == tmp_path / "my-cool-tool.py"
+    plugin = load_plugin(path)
+    assert plugin.name == "my-cool-tool"
+    tool = plugin.tools(tmp_path)[0]
+    assert tool.name == "my_cool_tool"
+    assert tool.run(text="hi") == "TODO: implement my_cool_tool (hi)"
+
+
+def test_scaffold_plugin_refuses_to_overwrite_without_force(tmp_path):
+    scaffold_plugin("demo", tmp_path)
+
+    with pytest.raises(FileExistsError):
+        scaffold_plugin("demo", tmp_path)
+
+    scaffold_plugin("demo", tmp_path, force=True)  # does not raise
+
+
+def test_scaffold_plugin_rejects_unusable_names(tmp_path):
+    with pytest.raises(ValueError):
+        scaffold_plugin("not a valid name!", tmp_path)
 
 
 def test_default_registry_registers_and_runs_plugin_tools(tmp_path):

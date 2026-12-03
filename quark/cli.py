@@ -245,6 +245,29 @@ def build_parser() -> argparse.ArgumentParser:
     usage_parser.add_argument("name", nargs="?", default=None, help="Session name (default: --session, or 'default').")
     usage_parser.add_argument("--all", action="store_true", help="Every saved session in the workspace.")
 
+    plugin_parser = subparsers.add_parser("plugin", help="Scaffold a Quark plugin.")
+    plugin_sub = plugin_parser.add_subparsers(dest="plugin_command")
+    plugin_init_parser = plugin_sub.add_parser(
+        "init", help="Write a starter plugin file from a template."
+    )
+    plugin_init_parser.add_argument("name", help="Plugin name (becomes the filename and class name).")
+    plugin_init_parser.add_argument(
+        "--user", action="store_true", help="Write to ~/.quark/plugins/ instead of ./.agents/plugins/."
+    )
+    plugin_init_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+
+    mcp_parser = subparsers.add_parser(
+        "mcp", help="Add a standard MCP server from the built-in catalog to ~/.quark/mcp.json."
+    )
+    mcp_sub = mcp_parser.add_subparsers(dest="mcp_command")
+    mcp_sub.add_parser("list", help="List the catalog and which of its servers are already configured.")
+    mcp_add_parser = mcp_sub.add_parser("add", help="Add a catalog server.")
+    mcp_add_parser.add_argument("name", help="Catalog entry name, e.g. 'filesystem' or 'fetch'.")
+    mcp_add_parser.add_argument(
+        "path", nargs="?", default=None, help="Directory/repository path, for servers that need one."
+    )
+    mcp_add_parser.add_argument("--force", action="store_true", help="Overwrite an already-configured entry.")
+
     return parser
 
 
@@ -516,6 +539,58 @@ def run_usage(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_plugin(args: argparse.Namespace) -> int:
+    from .plugins import plugin_roots, scaffold_plugin
+
+    if args.plugin_command == "init":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
+        directory = user_root if args.user else workspace_root
+        try:
+            path = scaffold_plugin(args.name, directory, force=args.force)
+        except (ValueError, FileExistsError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Wrote {path}")
+        print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
+        return 0
+    print("Unknown plugin command. Use 'init'.")
+    return 1
+
+
+def run_mcp_catalog(args: argparse.Namespace) -> int:
+    from . import mcp_catalog
+
+    if args.mcp_command == "list":
+        configured = mcp_catalog.load_configured(mcp_catalog.MCP_CONFIG_PATH)
+        for server in mcp_catalog.CATALOG:
+            mark = "configured" if server.name in configured else "not configured"
+            print(f"{server.name} ({mark}): {server.description}")
+        return 0
+    if args.mcp_command == "add":
+        server = mcp_catalog.find(args.name)
+        if server is None:
+            names = ", ".join(s.name for s in mcp_catalog.CATALOG)
+            print(f"Error: no catalog entry '{args.name}'. Known servers: {names}", file=sys.stderr)
+            return 1
+        try:
+            entry = mcp_catalog.build_entry(server, args.path)
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        added = mcp_catalog.add_server(
+            server.name, entry, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
+        )
+        if not added:
+            print(f"'{server.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            return 1
+        print(f"Added '{server.name}' to {mcp_catalog.MCP_CONFIG_PATH}.")
+        print("Start it with --mcp-mode ask (or auto).")
+        return 0
+    print("Unknown mcp command. Use 'list' or 'add'.")
+    return 1
+
+
 def _maybe_run_onboarding(command: str | None) -> None:
     """First-ever `chat`/`tui` run with no saved config yet triggers the
     interactive wizard once, so the common flags don't need retyping every
@@ -541,6 +616,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "usage":
             return run_usage(args)
+        if args.command == "plugin":
+            return run_plugin(args)
+        if args.command == "mcp":
+            return run_mcp_catalog(args)
         if args.command == "init":
             return run_init()
         if args.command == "eval":

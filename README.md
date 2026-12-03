@@ -293,6 +293,12 @@ PLUGIN = WordCountPlugin()
 
 A plugin's code runs in Quark's own process with its full permissions the instant the file is imported — unlike a skill or an MCP call, there's no per-call approval the model can be asked for, since importing *is* running it. `ask` mode only lists candidate files by name (nothing is imported yet) and asks once before importing any of them; `auto` imports them directly; `off` doesn't even look. Only enable this for plugins you wrote yourself or fully trust. A plugin that fails to import, or doesn't define a valid `PLUGIN`, is skipped with a warning instead of stopping Quark; at most 16 plugin files are loaded.
 
+`quark plugin init <name>` scaffolds a starter file like the one above (into `./.agents/plugins/`, or `~/.quark/plugins/` with `--user`) so you don't start from a blank file; `--force` overwrites one that's already there. [PLUGINS.md](PLUGINS.md) is a plain index of plugins people have written, to find and copy from — Quark doesn't load anything from it itself.
+
+### Standard MCP servers from a built-in catalog
+
+Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.
+
 ### Progressive tool disclosure
 
 `--progressive-tools` (also `QUARK_PROGRESSIVE_TOOLS=1`) starts a turn with just `read_file`, `list_dir`, and one cheap extra tool, `request_more_tools` (no parameters). Its description tells the model to call it if it needs to write, edit, or delete files. If the model calls it, Quark registers `write_file`/`edit_file`/`delete_file` on the spot, drops `request_more_tools` (no longer needed), and the *same* `agent.step()` call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks first.
@@ -387,7 +393,8 @@ quark/
     skills.py            Skill discovery and load_skill
     mcp.py               MCP client (stdio and Streamable HTTP) and MCP tools
     subagent.py          spawn_agent: isolated git worktree / copy, and the side Agent run in it
-  plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins)
+  plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins), plus `quark plugin init` scaffolding
+  mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
   attachments.py       @file attachments and the local index for @ suggestions

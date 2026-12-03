@@ -48,6 +48,54 @@ from .tools.base import Tool
 PLUGIN_QUESTION = "Load plugins?"
 MAX_PLUGINS = 16
 
+PLUGIN_TEMPLATE = '''"""{name} plugin for Quark. Registered with --plugins-mode ask|auto."""
+
+from quark.plugins import Plugin
+from quark.tools.base import Tool
+
+
+class {class_name}Tool(Tool):
+    name = "{tool_name}"
+    description = "Describe what this tool does and when the model should call it."
+    parameters = {{
+        "type": "object",
+        "properties": {{
+            "text": {{"type": "string", "description": "Describe this argument."}},
+        }},
+        "required": ["text"],
+    }}
+
+    def run(self, text: str) -> str:
+        return f"TODO: implement {{self.name}} ({{text}})"
+
+
+class {class_name}Plugin(Plugin):
+    name = "{name}"
+
+    def tools(self, workspace):
+        return [{class_name}Tool()]
+
+
+PLUGIN = {class_name}Plugin()
+'''
+
+
+def scaffold_plugin(name: str, directory: Path, force: bool = False) -> Path:
+    """Writes a starter plugin file named after `name` into `directory`, filled in
+    from PLUGIN_TEMPLATE. Raises FileExistsError if it's already there and not
+    `force`, and ValueError for a name that wouldn't make a valid filename/class."""
+    stem = name.strip().lower().replace(" ", "-").replace("_", "-")
+    if not stem or not all(c.isalnum() or c == "-" for c in stem):
+        raise ValueError(f"'{name}' isn't a usable plugin name (letters, digits, '-' only)")
+    path = directory / f"{stem}.py"
+    if path.exists() and not force:
+        raise FileExistsError(f"{path} already exists")
+    class_name = "".join(part.capitalize() for part in stem.split("-"))
+    tool_name = stem.replace("-", "_")
+    directory.mkdir(parents=True, exist_ok=True)
+    path.write_text(PLUGIN_TEMPLATE.format(name=stem, class_name=class_name, tool_name=tool_name))
+    return path
+
 
 class Plugin(ABC):
     """Base class for a Quark plugin. See the module docstring for a minimal example."""
