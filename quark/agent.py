@@ -8,6 +8,7 @@ from .compact import (
     CHARS_PER_TOKEN,
     DEFAULT_COMPACT_THRESHOLD,
     MAX_TOOL_OUTPUT_CHARS,
+    collapse_superseded_tool_outputs,
     estimate_tokens,
     head_and_tail,
     keep_recent_tokens_for,
@@ -224,9 +225,11 @@ class Agent:
                 last_assistant = max(
                     i for i, m in enumerate(self.session.messages) if m.role != "tool"
                 )
-                trimmed = trim_old_tool_outputs(
-                    self.session.messages, budget, len(self.session.messages) - last_assistant
-                )
+                keep_last = len(self.session.messages) - last_assistant
+                # Semantic first: drop stale repeats of the same read_file/list_dir call
+                # outright, before falling back to token-threshold head-and-tail trimming.
+                collapsed = collapse_superseded_tool_outputs(self.session.messages, budget, keep_last)
+                trimmed = trim_old_tool_outputs(collapsed, budget, keep_last)
                 if trimmed is not self.session.messages and trimmed != self.session.messages:
                     self.invalidate_usage()
                 self.session.messages = trimmed

@@ -297,7 +297,7 @@ Replies print as the model generates them — both providers use `stream: true` 
 Quark estimates the session's token count (a `len(text) // 4` heuristic — no tokenizer dependency) plus the system prompt and tool schemas sent with every request. Once history is over the budget, it asks the model for a summary of the older turns (file paths, decisions, your preferences, unfinished work, and what was verified) and folds it into the oldest turn it keeps. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. It keeps up to the last three turns, fewer if they're bigger than ~20,000 tokens (or a quarter of the budget), but always the last one.
 
 - **Budget:** set `--context-window` (also `QUARK_CONTEXT_WINDOW`, or `context_window` in `~/.quark/config.json`) to your model's real context limit and the budget becomes that window minus room for the reply (16,384 tokens or a quarter of the window, whichever is smaller). Without it, the budget is `--compact-threshold` (default 20000, also `QUARK_COMPACT_THRESHOLD`), which also overrides the window when both are set. `--compact-threshold 0` disables compaction.
-- **Within a turn:** while the model is working through tool calls, older tool results are shortened to their beginning and end once the budget is exceeded; the latest round's results and the pairing of calls and results are kept.
+- **Within a turn:** once the budget is exceeded, Quark first looks for a cheaper, semantic cut before resorting to blind trimming: an older `read_file` or `list_dir` result for a path the model has since read or listed again is replaced outright with a one-line note, since the file could have changed in between and the newer call is what's actually current — this also runs before the LLM is asked to summarize anything, so a session full of re-reads never has to pay for summarizing them. Only then are any remaining older tool results shortened to their beginning and end. Either way, the latest round's results and the pairing of calls and results are kept.
 - **Long outputs:** any single tool result over 64,000 characters keeps its beginning and end, with the omission marked. The transcript sent for summarizing shortens each tool result the same way.
 - **What survives:** what the model has read (see [Read before edit](#read-before-edit)) isn't part of the history, so compaction doesn't make it reread files.
 - **In the TUI:** `/compact [focus]` summarizes the whole conversation on demand, optionally steering the summary, and reports history and total context before and after. The header shows the current estimate.
@@ -324,7 +324,7 @@ quark/
   session.py        Persistent, named conversation history, and its cumulative token usage
   pricing.py          Per-model $/1M-token table backing `quark usage`'s cost estimate
   agent.py           The chat + tool-calling loop
-  compact.py          Token-threshold-based history summarization
+  compact.py          History summarization: semantic collapse of stale re-reads, then token-threshold trimming and LLM summary
   providers/          Provider abstraction (unified request/response shape)
     base.py
     anthropic.py       Anthropic Messages API, streamed (SSE)

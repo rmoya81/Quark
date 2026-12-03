@@ -62,6 +62,49 @@ def trim_old_tool_outputs(messages: list[Message], threshold: int, keep_last: in
     return trimmed if changed else messages
 
 
+# A later call with the same tool and path makes an earlier one's content stale (the
+# file or directory could have changed since) as well as redundant, so only the last
+# one is worth keeping in full. edit_file/write_file are actions, not a snapshot to
+# compare against, and search_files' match depends on the query too, so none of those
+# three are included here.
+SUPERSEDABLE_TOOLS = frozenset({"read_file", "list_dir"})
+
+
+def collapse_superseded_tool_outputs(messages: list[Message], threshold: int, keep_last: int) -> list[Message]:
+    """Under context pressure, replaces an older read_file/list_dir result with a short
+    placeholder once a later call repeats the same tool and path (see SUPERSEDABLE_TOOLS).
+    Leaves the last `keep_last` messages untouched, same as trim_old_tool_outputs, so a
+    call still within the active window always keeps its real content."""
+    if estimate_tokens(messages) <= threshold:
+        return messages
+
+    call_path: dict[str, tuple[str, str]] = {}
+    for m in messages:
+        if m.role == "assistant":
+            for tc in m.tool_calls:
+                path = tc.arguments.get("path")
+                if tc.name in SUPERSEDABLE_TOOLS and isinstance(path, str):
+                    call_path[tc.id] = (tc.name, path)
+
+    last_index: dict[tuple[str, str], int] = {}
+    for i, m in enumerate(messages):
+        if m.role == "tool" and m.tool_call_id in call_path:
+            last_index[call_path[m.tool_call_id]] = i
+
+    cutoff = len(messages) - keep_last
+    changed = False
+    collapsed: list[Message] = []
+    for i, m in enumerate(messages):
+        key = call_path.get(m.tool_call_id) if m.role == "tool" else None
+        if key is not None and i < cutoff and last_index[key] != i:
+            placeholder = f"[superseded: {key[0]} was called again later for {key[1]!r}]"
+            if len(placeholder) < len(m.content):
+                m = Message(role=m.role, content=placeholder, tool_call_id=m.tool_call_id, name=m.name)
+                changed = True
+        collapsed.append(m)
+    return collapsed if changed else messages
+
+
 def estimate_tokens(messages: list[Message]) -> int:
     """Rough token estimate (~4 chars/token). Avoids a tokenizer dependency."""
     total_chars = 0

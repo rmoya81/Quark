@@ -129,6 +129,29 @@ def test_agent_compacts_automatically_when_threshold_exceeded(tmp_path, monkeypa
     assert any("summary of the earlier questions" in m.content for m in session.messages)
 
 
+def test_agent_collapses_a_repeated_read_before_trimming(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch, name="collapse-test")
+    session.append(Message(role="user", content="read a.py"))
+    session.append(
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a.py"})])
+    )
+    session.append(Message(role="tool", content="old content " + "x" * 300, tool_call_id="1", name="read_file"))
+    session.append(Message(role="assistant", content="here it is " + "y" * 300))
+
+    provider = FakeProvider(
+        [
+            CompletionResult(content="", tool_calls=[ToolCall(id="2", name="read_file", arguments={"path": "a.py"})]),
+            CompletionResult(content="done"),
+        ]
+    )
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session, compact_threshold=50)
+
+    agent.step("read a.py again")
+
+    old_read = next(m for m in session.messages if m.tool_call_id == "1")
+    assert old_read.content == "[superseded: read_file was called again later for 'a.py']"
+
+
 def test_agent_compact_threshold_zero_disables_compaction(tmp_path, monkeypatch):
     session = make_session(tmp_path, monkeypatch, name="no-compact")
     for i in range(5):
@@ -246,3 +269,47 @@ def test_summary_transcript_shortens_tool_outputs_and_passes_focus():
     sent = provider.calls[0][0].content
     assert len(sent) < 3_000
     assert "focus on: the parser" in sent
+
+
+def test_collapse_superseded_tool_outputs_only_under_pressure_and_keeps_recent():
+    from quark.compact import collapse_superseded_tool_outputs
+
+    messages = [
+        Message(role="user", content="go"),
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a.py"})]),
+        Message(role="tool", content="x" * 5000, tool_call_id="1", name="read_file"),
+        Message(role="assistant", tool_calls=[ToolCall(id="2", name="read_file", arguments={"path": "a.py"})]),
+        Message(role="tool", content="y" * 5000, tool_call_id="2", name="read_file"),
+    ]
+
+    assert collapse_superseded_tool_outputs(messages, threshold=1_000_000, keep_last=2) == messages
+
+    # Under pressure, but both occurrences are within the recent window: untouched.
+    assert collapse_superseded_tool_outputs(messages, threshold=0, keep_last=5) == messages
+
+    collapsed = collapse_superseded_tool_outputs(messages, threshold=0, keep_last=2)
+    assert collapsed[2].content == "[superseded: read_file was called again later for 'a.py']"
+    assert collapsed[2].tool_call_id == "1"
+    assert collapsed[4].content == "y" * 5000  # the later, still-current read is kept in full
+
+
+def test_collapse_superseded_tool_outputs_ignores_different_paths_and_tools():
+    from quark.compact import collapse_superseded_tool_outputs
+
+    messages = [
+        Message(role="user", content="go"),
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="read_file", arguments={"path": "a.py"})]),
+        Message(role="tool", content="x" * 5000, tool_call_id="1", name="read_file"),
+        Message(role="assistant", tool_calls=[ToolCall(id="2", name="read_file", arguments={"path": "b.py"})]),
+        Message(role="tool", content="y" * 5000, tool_call_id="2", name="read_file"),
+        Message(role="assistant", tool_calls=[ToolCall(id="3", name="search_files", arguments={"path": "a.py"})]),
+        Message(role="tool", content="z" * 5000, tool_call_id="3", name="search_files"),
+        Message(role="assistant", content="done"),
+    ]
+
+    collapsed = collapse_superseded_tool_outputs(messages, threshold=0, keep_last=1)
+
+    # Different path, and search_files isn't collapsible at all: both stay in full.
+    assert collapsed[2].content == "x" * 5000
+    assert collapsed[4].content == "y" * 5000
+    assert collapsed[6].content == "z" * 5000
