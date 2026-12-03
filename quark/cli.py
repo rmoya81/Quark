@@ -23,9 +23,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--provider",
         default=None,
-        choices=list(PROVIDER_NAMES),
+        # Not restricted to PROVIDER_NAMES via `choices`: a plugin can register one
+        # more (see Plugin.providers()), and that name isn't known until plugins are
+        # loaded, well after argument parsing. get_provider() rejects an unknown one.
         help=(
-            "LLM provider to use (default: from `quark init`, QUARK_PROVIDER, or 'anthropic'). "
+            f"LLM provider to use: one of {', '.join(PROVIDER_NAMES)}, or one a loaded plugin "
+            "registers (default: from `quark init`, QUARK_PROVIDER, or 'anthropic'). "
             "'ollama' talks to a local Ollama instance (no API key needed)."
         ),
     )
@@ -295,6 +298,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--user", action="store_true", help="Write to ~/.quark/plugins/ instead of ./.agents/plugins/."
     )
     plugin_init_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+    plugin_install_parser = plugin_sub.add_parser(
+        "install", help="Fetch a plugin from a local file, an http(s) URL, or a git repo."
+    )
+    plugin_install_parser.add_argument(
+        "source",
+        help="A local *.py path, an http(s) URL to one, or a git repo URL "
+        "(append #path/to/plugin.py if it isn't exactly one *.py file at the repo's root).",
+    )
+    plugin_install_parser.add_argument("--name", default=None, help="Filename to install as (default: inferred).")
+    plugin_install_parser.add_argument(
+        "--project", action="store_true", help="Install into ./.agents/plugins/ instead of ~/.quark/plugins/."
+    )
+    plugin_install_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
 
     mcp_parser = subparsers.add_parser(
         "mcp", help="Add a standard MCP server to ~/.quark/mcp.json, or import ones from another tool."
@@ -323,9 +339,27 @@ def build_parser() -> argparse.ArgumentParser:
 def build_agent(args: argparse.Namespace) -> Agent:
     config.load_environment()
 
+    workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
+    plugins_mode = config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode)
+    minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
+
+    # Loaded here, before the provider, so a plugin-contributed provider can be
+    # selected with --provider; passed into default_registry() below instead of
+    # letting it load plugins a second time (importing a plugin file runs it).
+    from .plugins import load_plugins, mcp_servers_from_plugins, providers_from_plugins
+
+    plugins = load_plugins(workspace, config.CONFIG_DIR, plugins_mode)
+    provider_specs = providers_from_plugins(plugins)
+
     provider_name = config.resolve_provider(args.provider)
     model = config.resolve_model(provider_name, args.model)
-    api_key = config.resolve_api_key(provider_name, args.api_key)
+    # A plugin provider manages its own credentials (see Plugin.providers()), the
+    # same way BedrockProvider reads straight from the environment — it's never
+    # asked for a Quark-managed key.
+    if provider_name in provider_specs:
+        api_key = args.api_key or ""
+    else:
+        api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
     provider = get_provider(
         provider_name,
@@ -335,14 +369,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
         api_version=config.resolve_azure_api_version(),
         region=config.resolve_region(getattr(args, "region", None)),
         vertex_project=config.resolve_vertex_project(getattr(args, "vertex_project", None)),
+        extra=provider_specs,
     )
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     provider.supports_images = config.resolve_images(getattr(args, "images", None))
-    workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
     session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
-    minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
     tools = default_registry(
         workspace=workspace,
@@ -357,11 +390,18 @@ def build_agent(args: argparse.Namespace) -> Agent:
             "QUARK_SUBAGENTS_MODE", "subagents_mode", args.subagents_mode
         ),
         provider=provider,
-        plugins_mode=config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode),
+        plugins_mode=plugins_mode,
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
+        plugins=plugins,
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+    if tools.plugins:
+        from .plugins import system_prompt_from_plugins
+
+        plugin_guidance = system_prompt_from_plugins(tools.plugins, workspace)
+        if plugin_guidance:
+            system_prompt += f"\n\n{plugin_guidance}"
 
     mcp_mode = config.resolve_extension_mode("QUARK_MCP_MODE", "mcp_mode", args.mcp_mode)
     if mcp_mode != "off" and not minimal_tools:
@@ -372,6 +412,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
             mcp_mode,
             tools.evidence,
             code_mode=config.resolve_mcp_code_mode(getattr(args, "mcp_code_mode", None)),
+            extra_servers=mcp_servers_from_plugins(plugins),
         )
         atexit.register(mcp.close)
         print_warnings(mcp)
@@ -643,7 +684,7 @@ def run_usage(args: argparse.Namespace) -> int:
 
 
 def run_plugin(args: argparse.Namespace) -> int:
-    from .plugins import plugin_roots, scaffold_plugin
+    from .plugins import install_plugin, plugin_roots, scaffold_plugin
 
     if args.plugin_command == "init":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -657,7 +698,19 @@ def run_plugin(args: argparse.Namespace) -> int:
         print(f"Wrote {path}")
         print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
         return 0
-    print("Unknown plugin command. Use 'init'.")
+    if args.plugin_command == "install":
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
+        directory = workspace_root if args.project else user_root
+        try:
+            path = install_plugin(args.source, directory, name=args.name, force=args.force)
+        except (ValueError, FileExistsError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        print(f"Installed {path}")
+        print("Enable it with --plugins-mode ask (or auto).")
+        return 0
+    print("Unknown plugin command. Use 'init' or 'install'.")
     return 1
 
 

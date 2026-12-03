@@ -56,7 +56,11 @@ def get_provider(
     api_version: str | None = None,
     region: str | None = None,
     vertex_project: str | None = None,
+    extra: dict | None = None,
 ) -> Provider:
+    """`extra` is a name -> factory map of plugin-contributed providers (see
+    `quark.plugins.providers_from_plugins`), tried only after every built-in name
+    below, so a plugin can add a provider but never shadow one of these."""
     if name == "anthropic":
         return AnthropicProvider(api_key=api_key, model=model)
     if name == "bedrock":
@@ -101,6 +105,8 @@ def get_provider(
         provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or _OPENAI_COMPATIBLE_BASE_URLS[name])
         provider.name = name
         return provider
+    if extra and name in extra:
+        return extra[name](api_key, model, base_url)
     raise ValueError(f"Unknown provider '{name}'. Available: {', '.join(PROVIDER_NAMES)}")
 
 

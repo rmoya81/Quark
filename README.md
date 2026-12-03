@@ -341,9 +341,38 @@ class WordCountPlugin(Plugin):
 PLUGIN = WordCountPlugin()
 ```
 
+A plugin can also override `system_prompt(self, workspace) -> str | None` to add its own instructions to the agent's system prompt, for when the tool's name/description alone isn't enough context for the model to use it well (e.g. "always check with `word_count` before summarizing anything longer than a paragraph"). Most plugins don't need this — it's additive, so existing plugins with only `tools()` keep working unchanged.
+
 A plugin's code runs in Quark's own process with its full permissions the instant the file is imported — unlike a skill or an MCP call, there's no per-call approval the model can be asked for, since importing *is* running it. `ask` mode only lists candidate files by name (nothing is imported yet) and asks once before importing any of them; `auto` imports them directly; `off` doesn't even look. Only enable this for plugins you wrote yourself or fully trust. A plugin that fails to import, or doesn't define a valid `PLUGIN`, is skipped with a warning instead of stopping Quark; at most 16 plugin files are loaded.
 
 `quark plugin init <name>` scaffolds a starter file like the one above (into `./.agents/plugins/`, or `~/.quark/plugins/` with `--user`) so you don't start from a blank file; `--force` overwrites one that's already there. [PLUGINS.md](PLUGINS.md) is a plain index of plugins people have written, to find and copy from — Quark doesn't load anything from it itself.
+
+`quark plugin install <source>` fetches someone else's instead: a local `*.py` path, an http(s) URL to one, or a git repo URL (append `#path/to/plugin.py` when the repo doesn't have exactly one `*.py` file at its root). It's written to `~/.quark/plugins/` (`--project` for the workspace's `.agents/plugins/` instead, `--name` to pick its filename, `--force` to overwrite) — but only once it's actually been imported and shown to define a working `PLUGIN`; a source that fails that check is removed again instead of being left half-installed. Same trust model as any other plugin: installing doesn't load it, `--plugins-mode` still does.
+
+A plugin can also override four lifecycle hooks to observe a turn as it happens, instead of only contributing tools: `on_turn_start(session)` and `on_turn_end(session, result)` bracket each `agent.step()` call, and `on_tool_call(name, arguments)`/`on_tool_result(name, arguments, output)` bracket each tool run inside it. These are observation points, not interception — a hook can't change, cancel or replace what's happening (unlike a plugin's own `Tool`, whose output does feed back into the conversation); they're for logging, metrics, or notifications. All four are no-ops by default, so existing plugins are unaffected, and one plugin's broken hook is caught and logged without affecting another plugin's or stopping the agent.
+
+Two more hooks genuinely change what happens, for when observing isn't enough: `before_tool_call(name, arguments)` runs just before `on_tool_call`, and can return `{"arguments": {...}}` to replace a call's arguments, or `{"block": True, "reason": "..."}` to stop it from running at all (its result becomes that reason, reported to the model as an error) — handy for a policy plugin that refuses `run_shell` with certain commands, say. `before_request(messages, tools, system)` runs just before the provider is asked to complete, and can return a dict with any of those three keys to override it for that request only — e.g. to append something to the system prompt based on what's in the conversation so far. Both are no-ops by default; when more than one plugin defines one, each sees the previous plugin's override, and a plugin's own exception is caught and logged rather than breaking the turn, same as the observation-only hooks. A plugin that intercepts like this can still break your workflow if it's buggy or malicious — exactly why `--plugins-mode` defaults to off.
+
+A plugin can also register a whole provider or MCP server, not just tools. `providers(self) -> dict[str, factory]` makes a name selectable with `--provider <name>`, where `factory` takes `(api_key, model, base_url)` and returns a `Provider` — a plugin provider manages its own credentials (reading its own environment variable, the same way the built-in Bedrock provider does), since it's never asked for a Quark-managed API key. `mcp_servers(self) -> dict[str, dict]` contributes extra entries shaped like `mcp.json`'s `mcpServers`, started the same way a hand-written one is — your own `~/.quark/mcp.json` always wins a name collision, so a plugin can add a server but never override one you configured yourself. Both default to `{}` (nothing contributed) and are read once, while plugins load — well before any tool runs, since the provider itself may need to already exist:
+
+```python
+class AcmeProvider(Plugin):
+    name = "acme"
+
+    def tools(self, workspace):
+        return []
+
+    def providers(self):
+        def build(api_key, model, base_url):
+            from acme_sdk import AcmeClientProvider
+            return AcmeClientProvider(model=model)
+        return {"acme": build}
+
+    def mcp_servers(self):
+        return {"acme-search": {"command": "acme-mcp-server"}}
+
+PLUGIN = AcmeProvider()
+```
 
 ### Standard MCP servers from a built-in catalog
 

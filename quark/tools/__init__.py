@@ -56,6 +56,7 @@ def default_registry(
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
     shell_sandbox: bool = False,
+    plugins: list | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -74,6 +75,11 @@ def default_registry(
         # unused skill/subagent/plugin is never even loaded, not just hidden.
         tools = _read_only_tools(workspace, evidence, roots)
         registry = ToolRegistry(tools, evidence, roots)
+        # cli.build_agent() always loads plugins eagerly now (a plugin can contribute a
+        # provider, resolved before the registry even exists — see _register_extensions()'s
+        # own note), so exposing them here costs nothing extra; only registering their
+        # *tools* stays lazy, behind the "plugins" topic below.
+        registry.plugins = plugins if plugins is not None else []
         topics = [
             ToolTopic(
                 "files",
@@ -108,14 +114,20 @@ def default_registry(
             )
         if plugins_mode != "off":
             # Deferred import: see _register_extensions()'s own note on the same cycle.
-            from ..plugins import build_plugin_tools
+            from ..plugins import build_plugin_tools, tools_from_plugins
 
             topics.append(
                 ToolTopic(
                     "plugins",
                     "Tools contributed by your own ~/.quark/plugins/ or .agents/plugins/ plugins.",
-                    lambda: build_plugin_tools(
-                        workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
+                    (
+                        (lambda: tools_from_plugins(plugins, workspace))
+                        if plugins is not None
+                        else (
+                            lambda: build_plugin_tools(
+                                workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
+                            )
+                        )
                     ),
                 )
             )
@@ -141,6 +153,7 @@ def default_registry(
         provider,
         plugins_mode,
         plugin_confirm,
+        plugins,
     )
     return registry
 
@@ -155,6 +168,7 @@ def _register_extensions(
     provider: Provider | None = None,
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
+    plugins: list | None = None,
 ) -> None:
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
@@ -164,12 +178,19 @@ def _register_extensions(
         registry.register(subagent_tool)
     # Deferred: quark.plugins imports quark.tools.approval/base, which would otherwise
     # cycle with this module (quark.tools) when quark.plugins is imported first.
-    from ..plugins import build_plugin_tools
+    from ..plugins import load_plugins, tools_from_plugins
 
-    for plugin_tool in build_plugin_tools(
-        workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
-    ):
+    # A caller that already loaded plugins itself (e.g. cli.build_agent, to resolve a
+    # plugin-contributed provider before this registry exists) passes them in here
+    # instead — importing a plugin file a second time would run its top-level code
+    # twice, which is exactly the side effect `load_plugins()` warns about.
+    if plugins is None:
+        plugins = load_plugins(workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm)
+    for plugin_tool in tools_from_plugins(plugins, workspace):
         registry.register(plugin_tool)
+    # Exposed so a caller building the system prompt (e.g. cli.build_agent) can add
+    # each plugin's system_prompt() without importing/approving plugins a second time.
+    registry.plugins = plugins
 
 
 __all__ = [

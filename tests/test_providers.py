@@ -648,3 +648,28 @@ def test_bedrock_complete_raises_on_a_retryable_stream_exception(monkeypatch):
 
     with pytest.raises(RetryableError):
         provider._stream(b"{}", {}, None)
+def test_get_provider_uses_a_plugin_contributed_factory():
+    calls = []
+
+    def factory(api_key, model, base_url):
+        calls.append((api_key, model, base_url))
+        return "fake-acme-provider"
+
+    provider = get_provider("acme", api_key="key", model="m", base_url="url", extra={"acme": factory})
+
+    assert provider == "fake-acme-provider"
+    assert calls == [("key", "m", "url")]
+
+
+def test_get_provider_unknown_still_raises_when_extra_does_not_cover_it():
+    try:
+        get_provider("bogus", api_key="key", model="m", extra={"acme": lambda *a: None})
+        raise AssertionError("expected ValueError")
+    except ValueError as exc:
+        assert "bogus" in str(exc)
+
+
+def test_get_provider_built_in_name_wins_over_a_same_named_plugin_factory():
+    provider = get_provider("anthropic", api_key="key", model="m", extra={"anthropic": lambda *a: "should not win"})
+
+    assert isinstance(provider, AnthropicProvider)

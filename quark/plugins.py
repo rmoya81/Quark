@@ -28,25 +28,54 @@ A plugin is a `*.py` file directly under `~/.quark/plugins/` or the workspace's
 
     PLUGIN = MyPlugin()
 
+A plugin can also override `system_prompt(self, workspace) -> str | None` to add its
+own instructions to the agent's system prompt (e.g. how/when the model should use the
+tools it just contributed) — most plugins only need `tools()`; this is for the rarer
+case where a bare tool description isn't enough context for the model to use it well.
+
 A plugin's code runs in Quark's own process with its full permissions the instant the
 file is imported — unlike a skill or an MCP call, there's no per-call approval the
 model can be asked for, since importing *is* running it. That's why --plugins-mode is
 off by default, and why `ask` mode asks before importing anything, naming the files it
 found: only enable plugins you wrote yourself or fully trust.
+
+`quark plugin install <source>` fetches someone else's plugin instead of writing your
+own: a local file, an http(s) URL to a `*.py` file, or a git repo (`#path/to/plugin.py`
+if it isn't exactly one `*.py` file at the repo's root). It's written into
+`~/.quark/plugins/` (or the workspace's `.agents/plugins/` with `--project`) only after
+it imports cleanly and defines a real `PLUGIN` — same trust model as any other plugin,
+it still needs `--plugins-mode` to actually load.
+
+A plugin can also register a provider or an MCP server instead of (or alongside) tools —
+override `providers(self) -> dict[str, factory]` to make a name selectable with
+`--provider`, or `mcp_servers(self) -> dict[str, dict]` to contribute extra `mcpServers`-
+shaped entries. Both default to `{}` and are read once, while plugins load, well before
+any tool runs.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import subprocess
 import sys
+import tempfile
+import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import TYPE_CHECKING, Callable
 
 from .tools.approval import ApprovalCallback, stdin_approver
+
+if TYPE_CHECKING:
+    from .providers.base import Provider
+    from .session import Session
+
+    ProviderFactory = Callable[[str, str, str | None], Provider]
 from .tools.base import Tool
 
 PLUGIN_QUESTION = "Load plugins?"
 MAX_PLUGINS = 16
+GIT_PREFIXES = ("git+", "github.com/", "https://github.com/", "http://github.com/")
 
 PLUGIN_TEMPLATE = '''"""{name} plugin for Quark. Registered with --plugins-mode ask|auto."""
 
@@ -97,6 +126,71 @@ def scaffold_plugin(name: str, directory: Path, force: bool = False) -> Path:
     return path
 
 
+def _fetch_plugin_source(source: str) -> str:
+    """Returns the plugin's raw `*.py` text from `source`: a local file path, an http(s) URL
+    ending in `.py`, or a git repo (optionally `#path/to/plugin.py` to pick one file out of it,
+    needed whenever the repo doesn't have exactly one `*.py` at its root)."""
+    repo_url, _, fragment = source.removeprefix("git+").partition("#")
+    if repo_url.startswith(GIT_PREFIXES) or repo_url.endswith(".git"):
+        # A bare "host/path" shorthand (no scheme, not a local path or an scp-like git@
+        # address) needs a scheme for `git clone` to treat it as a URL rather than a path.
+        if "://" not in repo_url and not repo_url.startswith(("/", "~", "git@")):
+            repo_url = f"https://{repo_url}"
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = subprocess.run(
+                ["git", "clone", "--depth", "1", "-q", repo_url, tmp], capture_output=True, text=True
+            )
+            if clone.returncode != 0:
+                raise ValueError(f"couldn't clone '{repo_url}': {clone.stderr.strip()}")
+            if fragment:
+                candidate = Path(tmp) / fragment
+                if not candidate.is_file():
+                    raise ValueError(f"'{fragment}' isn't a file in {repo_url}")
+            else:
+                found = sorted(Path(tmp).glob("*.py"))
+                if len(found) != 1:
+                    raise ValueError(
+                        f"{repo_url} has {len(found)} '*.py' files at its root; "
+                        f"pick one with '{source}#path/to/plugin.py'"
+                    )
+                candidate = found[0]
+            return candidate.read_text()
+    if source.startswith("http://") or source.startswith("https://"):
+        if not source.endswith(".py"):
+            raise ValueError(f"'{source}' doesn't look like a *.py file or a git repo")
+        with urllib.request.urlopen(source, timeout=30) as response:  # noqa: S310 - a URL the user gave us
+            return response.read().decode("utf-8")
+    path = Path(source).expanduser()
+    if not path.is_file():
+        raise ValueError(f"'{source}' isn't a local file, an http(s) URL to a *.py file, or a git repo")
+    return path.read_text()
+
+
+def install_plugin(source: str, directory: Path, name: str | None = None, force: bool = False) -> Path:
+    """Fetches a plugin from `source` (see `_fetch_plugin_source`) and writes it into
+    `directory` as `<name>.py` — `name` defaults to the source's own filename (or the repo
+    name, for a git source with no '#fragment'), slugified the same way `scaffold_plugin`
+    does. Validates it with `load_plugin()` before keeping it: a file that doesn't actually
+    define a working `PLUGIN` is removed instead of being left installed half-broken."""
+    text = _fetch_plugin_source(source)
+    if name is None:
+        repo_url, _, fragment = source.removeprefix("git+").partition("#")
+        stem = Path(fragment).stem if fragment else Path(repo_url.rstrip("/")).stem.removesuffix(".git")
+        name = stem
+    stem = name.strip().lower().replace(" ", "-").replace("_", "-")
+    if not stem or not all(c.isalnum() or c == "-" for c in stem):
+        raise ValueError(f"'{name}' isn't a usable plugin name (letters, digits, '-' only)")
+    path = directory / f"{stem}.py"
+    if path.exists() and not force:
+        raise FileExistsError(f"{path} already exists")
+    directory.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    if load_plugin(path) is None:
+        path.unlink()
+        raise ValueError(f"'{source}' doesn't define a working `PLUGIN = YourPlugin()` — see stderr above")
+    return path
+
+
 class Plugin(ABC):
     """Base class for a Quark plugin. See the module docstring for a minimal example."""
 
@@ -105,6 +199,75 @@ class Plugin(ABC):
     @abstractmethod
     def tools(self, workspace: Path) -> list[Tool]:
         """Additional Tool instances this plugin contributes."""
+
+    def system_prompt(self, workspace: Path) -> str | None:
+        """Extra instructions appended to the agent's system prompt, under this
+        plugin's name (see `system_prompt_from_plugins()`). None (the default) adds
+        nothing — most plugins only need `tools()`."""
+        return None
+
+    # Lifecycle hooks — all optional, all no-ops by default. Observation points, not
+    # interception: none of these can change, cancel or replace what's happening
+    # (contrast a plugin's own Tool, which the model chooses to call and whose
+    # output genuinely feeds back into the conversation). Called from Agent.step()'s
+    # own thread; a long-running hook delays the turn, and an exception is caught
+    # and logged by fire_hook() rather than stopping the agent — see its docstring.
+
+    def on_turn_start(self, session: "Session") -> None:
+        """Called once at the start of Agent.step(), before the model is asked anything."""
+
+    def on_turn_end(self, session: "Session", result: str) -> None:
+        """Called once at the end of Agent.step(), with its final reply text (the
+        same string step() returns, including a cancelled/truncated/stopped one)."""
+
+    def on_tool_call(self, name: str, arguments: dict) -> None:
+        """Called just before a tool runs (after approval, if the tool needs it)."""
+
+    def on_tool_result(self, name: str, arguments: dict, output: str) -> None:
+        """Called just after a tool runs, with its (already truncated, secret-redacted)
+        output — the same string that goes into the tool-result message."""
+
+    # Intercepting hooks — optional, return None to leave things alone. Unlike the on_*
+    # hooks above, these genuinely change what happens: a plugin can rewrite a tool
+    # call's arguments, block it outright, or rewrite the request before it reaches the
+    # provider. A badly-behaved plugin can break the turn this way, which is exactly why
+    # --plugins-mode defaults to off — see the module docstring.
+
+    def before_tool_call(self, name: str, arguments: dict) -> dict | None:
+        """Called just before `on_tool_call`, with the chance to change what actually
+        runs. Return None to leave the call alone, `{"arguments": {...}}` to replace its
+        arguments, or `{"block": True, "reason": "..."}` to stop it from running at all
+        — its result becomes that reason, reported to the model as an error. When more
+        than one plugin defines this hook, each sees the previous plugin's override."""
+        return None
+
+    def before_request(self, messages: list, tools: list, system: str) -> dict | None:
+        """Called just before a request is sent to the provider. Return None to leave it
+        alone, or a dict with any of "messages"/"tools"/"system" to override that value
+        for this request only. Chained like `before_tool_call`."""
+        return None
+
+    # Registration hooks — contribute things Quark itself knows how to build (a
+    # provider, an MCP server), rather than something the plugin builds itself (a
+    # Tool). Called once, while plugins are loaded, well before any tool runs.
+
+    def providers(self) -> dict[str, "ProviderFactory"]:
+        """Extra providers this plugin makes selectable with `--provider <name>`.
+        Each factory takes the same (api_key, model, base_url) a built-in provider's
+        `get_provider()` call would get — a plugin provider is never asked for a
+        Quark-managed API key (see `PROVIDERS_WITHOUT_REQUIRED_KEY`), so a factory
+        that needs credentials reads its own environment variable, the same way
+        `BedrockProvider` does. Empty dict (the default) contributes none."""
+        return {}
+
+    def mcp_servers(self) -> dict[str, dict]:
+        """Extra MCP server configs this plugin contributes, keyed by server name,
+        each value shaped like one entry of `mcpServers` in `mcp.json` (e.g.
+        `{"command": "npx", "args": [...]}`). Merged in only where the user's own
+        `mcp.json` doesn't already define that name — a plugin can add a server, not
+        override one the user configured themselves. Empty dict (the default)
+        contributes none."""
+        return {}
 
 
 def plugin_roots(workspace: Path, user_dir: Path) -> list[Path]:
@@ -151,13 +314,13 @@ def load_plugin(path: Path) -> Plugin | None:
         return None
 
 
-def build_plugin_tools(
-    workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None
-) -> list[Tool]:
+def load_plugins(workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None) -> list[Plugin]:
     """off: nothing is even looked for. ask/auto: finds candidate files first (safe,
     no import yet); `ask` then asks for approval by filename before importing any of
-    them; `auto` imports them directly. Each plugin's `tools()` is called inside its
-    own try/except, so one plugin failing to provide tools doesn't drop the rest."""
+    them; `auto` imports them directly. Importing is the only step with side effects
+    (see the module docstring) — everything after this is just calling methods on
+    the `Plugin` instances it returns, e.g. with `tools_from_plugins()` or
+    `system_prompt_from_plugins()`."""
     if mode == "off":
         return []
     files = list_plugin_files(plugin_roots(workspace, user_dir))
@@ -167,14 +330,140 @@ def build_plugin_tools(
         confirm = confirm or stdin_approver(PLUGIN_QUESTION, "--plugins-mode auto")
         if not confirm(", ".join(path.name for path in files)):
             return []
-
-    tools: list[Tool] = []
+    plugins = []
     for path in files:
         plugin = load_plugin(path)
-        if plugin is None:
-            continue
+        if plugin is not None:
+            plugins.append(plugin)
+    return plugins
+
+
+def tools_from_plugins(plugins: list[Plugin], workspace: Path) -> list[Tool]:
+    """Every tool every plugin in `plugins` contributes. Each plugin's `tools()` runs
+    in its own try/except, so one plugin failing to provide tools doesn't drop the
+    rest."""
+    tools: list[Tool] = []
+    for plugin in plugins:
         try:
             tools.extend(plugin.tools(workspace))
         except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
-            print(f"Plugin '{plugin.name or path.stem}' failed to provide tools: {exc}", file=sys.stderr)
+            print(f"Plugin '{plugin.name}' failed to provide tools: {exc}", file=sys.stderr)
     return tools
+
+
+def system_prompt_from_plugins(plugins: list[Plugin], workspace: Path) -> str:
+    """Every plugin's `system_prompt()` that returned something, joined under its
+    plugin name, e.g. for the agent's system prompt (see `Agent.full_system_prompt()`).
+    Empty string if no plugin has any (the common case). Each plugin's call runs in
+    its own try/except, matching `tools_from_plugins()`."""
+    sections = []
+    for plugin in plugins:
+        try:
+            text = plugin.system_prompt(workspace)
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide a system prompt: {exc}", file=sys.stderr)
+            continue
+        if text:
+            sections.append(f"{plugin.name} plugin guidance:\n{text}")
+    return "\n\n".join(sections)
+
+
+def providers_from_plugins(plugins: list[Plugin]) -> dict[str, "ProviderFactory"]:
+    """Every provider every plugin in `plugins` contributes, keyed by name. Each
+    plugin's `providers()` runs in its own try/except, matching `tools_from_plugins()`.
+    First plugin to claim a name wins; a later one is skipped with a warning rather
+    than silently overwriting it."""
+    factories: dict[str, "ProviderFactory"] = {}
+    for plugin in plugins:
+        try:
+            contributed = plugin.providers()
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide providers: {exc}", file=sys.stderr)
+            continue
+        for name, factory in contributed.items():
+            if name in factories:
+                print(f"Plugin '{plugin.name}' tried to register provider '{name}' again; ignored", file=sys.stderr)
+                continue
+            factories[name] = factory
+    return factories
+
+
+def mcp_servers_from_plugins(plugins: list[Plugin]) -> dict[str, dict]:
+    """Every MCP server config every plugin in `plugins` contributes, keyed by name.
+    Each plugin's `mcp_servers()` runs in its own try/except, matching
+    `tools_from_plugins()`. First plugin to claim a name wins, same as
+    `providers_from_plugins()` — the caller then layers the user's own `mcp.json` on
+    top so a plugin can add a server but never override one the user configured."""
+    servers: dict[str, dict] = {}
+    for plugin in plugins:
+        try:
+            contributed = plugin.mcp_servers()
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide MCP servers: {exc}", file=sys.stderr)
+            continue
+        for name, settings in contributed.items():
+            if name in servers:
+                print(f"Plugin '{plugin.name}' tried to register MCP server '{name}' again; ignored", file=sys.stderr)
+                continue
+            servers[name] = settings
+    return servers
+
+
+def fire_hook(plugins: list[Plugin], hook_name: str, *args, **kwargs) -> None:
+    """Calls `hook_name` (one of Plugin's on_* lifecycle methods) on every plugin in
+    `plugins`, e.g. `fire_hook(agent.tools.plugins, "on_turn_start", agent.session)`.
+    Each call runs in its own try/except, matching `tools_from_plugins()` — one
+    plugin's broken hook is logged and skipped, never lets a hook stop the agent or
+    affect another plugin's hook."""
+    for plugin in plugins:
+        try:
+            getattr(plugin, hook_name)(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook '{hook_name}' failed: {exc}", file=sys.stderr)
+
+
+def run_before_tool_call_hooks(plugins: list[Plugin], name: str, arguments: dict) -> dict:
+    """Runs `before_tool_call(name, arguments)` on each plugin in turn, each seeing the
+    previous one's override. Returns `{"arguments": dict}` (unchanged if no plugin
+    touched it) or `{"block": True, "reason": str}` the moment a plugin blocks — later
+    plugins are skipped once that happens, same as the actual tool call would be."""
+    current = dict(arguments)
+    for plugin in plugins:
+        try:
+            result = plugin.before_tool_call(name, current)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook 'before_tool_call' failed: {exc}", file=sys.stderr)
+            continue
+        if not result:
+            continue
+        if result.get("block"):
+            return {"block": True, "reason": result.get("reason") or f"blocked by plugin '{plugin.name}'"}
+        if "arguments" in result:
+            current = result["arguments"]
+    return {"arguments": current}
+
+
+def run_before_request_hooks(plugins: list[Plugin], messages: list, tools: list, system: str) -> dict:
+    """Runs `before_request(messages, tools, system)` on each plugin in turn, each seeing
+    any earlier plugin's override. Always returns all three keys."""
+    current = {"messages": messages, "tools": tools, "system": system}
+    for plugin in plugins:
+        try:
+            result = plugin.before_request(**current)
+        except Exception as exc:  # noqa: BLE001 - a hook must not be able to break the agent
+            print(f"Plugin '{plugin.name}' hook 'before_request' failed: {exc}", file=sys.stderr)
+            continue
+        if result:
+            current.update(result)
+    return current
+
+
+def build_plugin_tools(
+    workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None
+) -> list[Tool]:
+    """Shorthand for `tools_from_plugins(load_plugins(...), workspace)` — loads every
+    plugin `mode` allows and returns just the tools, discarding the `Plugin`
+    instances. Kept for callers that only want tools; `_register_extensions()` uses
+    `load_plugins()` directly instead, since it also needs each plugin's
+    `system_prompt()`."""
+    return tools_from_plugins(load_plugins(workspace, user_dir, mode, confirm=confirm), workspace)

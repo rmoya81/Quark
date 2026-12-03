@@ -6,6 +6,43 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- A plugin can now register a provider or an MCP server, not just tools: `Plugin.providers()`
+  returns a `{name: factory}` map, making `name` selectable with `--provider`, where `factory`
+  takes `(api_key, model, base_url)` the same way `get_provider()`'s built-ins do — a plugin
+  provider manages its own credentials (same pattern as `BedrockProvider`), so it's never
+  asked for a Quark-managed key. `Plugin.mcp_servers()` returns extra `mcpServers`-shaped
+  entries, started by `load_mcp()`'s new `extra_servers` param; the user's own `mcp.json`
+  always wins a name collision. Both run while plugins load, in `cli.build_agent()`, before
+  the provider is built — plugins are now loaded once, early, and passed into
+  `default_registry(plugins=...)` instead of being imported a second time. `--provider` no
+  longer restricts its `choices` to the built-in names, since a plugin's name isn't known
+  until after plugins load.
+- `quark plugin install <source>`: fetches a plugin instead of writing one from scratch — a
+  local `*.py` file, an http(s) URL to one, or a git repo (`#path/to/plugin.py` to disambiguate
+  one that doesn't have exactly one `*.py` at its root). Validated with `load_plugin()` before
+  being kept; a source that doesn't define a working `PLUGIN` is removed again, not left
+  half-installed.
+- Two intercepting plugin hooks, for when the observation-only ones below aren't enough:
+  `Plugin.before_tool_call(name, arguments)` can return `{"arguments": {...}}` to rewrite a
+  tool call before it runs, or `{"block": True, "reason": "..."}` to stop it from running at
+  all; `Plugin.before_request(messages, tools, system)` can override any of those three before
+  they're sent to the provider. Both no-ops by default; `run_before_tool_call_hooks()`/
+  `run_before_request_hooks()` chain multiple plugins (each sees the previous one's override)
+  and isolate a broken plugin's exception the same way `fire_hook()` does.
+- Plugins can now observe a turn as it happens, not just contribute tools or system-prompt
+  text: four optional lifecycle hooks on `Plugin` — `on_turn_start(session)`/
+  `on_turn_end(session, result)` around each `Agent.step()` call, and
+  `on_tool_call(name, arguments)`/`on_tool_result(name, arguments, output)` around each tool
+  run inside it. All no-ops by default (existing plugins unaffected); observation only, a hook
+  can't change, cancel or replace what's happening. `fire_hook(plugins, hook_name, *args,
+  **kwargs)` calls a named hook on every plugin, each in its own try/except, matching the
+  existing `tools_from_plugins()`/`system_prompt_from_plugins()` error-isolation style.
+- Plugins can now add to the agent's system prompt, not just contribute tools:
+  `Plugin.system_prompt(self, workspace) -> str | None` (optional, additive — existing
+  plugins with only `tools()` are unaffected). `load_plugins()`/`tools_from_plugins()`
+  split out of `build_plugin_tools()` (still there, as a shorthand) so a caller can get
+  at the loaded `Plugin` instances; `default_registry()`'s result now exposes them as
+  `registry.plugins`.
 - 3 more providers: `--provider huggingface` (Hugging Face's Inference Providers router,
   `HUGGINGFACE_API_KEY`) and `--provider moonshot` (Moonshot AI's Kimi models,
   `MOONSHOT_API_KEY`) are both the same `OpenAIProvider`-with-base_url pattern as the other
