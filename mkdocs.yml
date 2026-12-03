@@ -28,6 +28,7 @@ theme:
 
 nav:
   - Home: index.md
+  - Community plugins: PLUGINS.md
   - Changelog: changelog.md
 
 markdown_extensions:

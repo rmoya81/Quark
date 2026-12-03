@@ -24,7 +24,7 @@ All notable changes to this project are documented here. Format loosely follows
 - Documentation site (MkDocs Material, `pip install -e ".[docs]"` + `mkdocs serve`), rendering
   this README and the changelog as pages with no separate copy to maintain.
   `.github/workflows/docs.yml` deploys it to the `gh-pages` branch on every relevant push to
-  `main`; see [Documentation site](#documentation-site) for the one-time GitHub Pages setup.
+  `main`; see the README's "Documentation site" section for the one-time GitHub Pages setup.
 
 ## [0.5.0] - 2026-12-03
 
