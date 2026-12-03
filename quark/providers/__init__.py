@@ -15,7 +15,16 @@ OPENROUTER_DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 PROVIDER_NAMES = ("anthropic", "openai", "ollama", "gemini", "openrouter")
 
 
-def get_provider(name: str, api_key: str, model: str, base_url: str | None = None) -> Provider:
+def get_provider(
+    name: str,
+    api_key: str,
+    model: str,
+    base_url: str | None = None,
+    extra: dict | None = None,
+) -> Provider:
+    """`extra` is a name -> factory map of plugin-contributed providers (see
+    `quark.plugins.providers_from_plugins`), tried only after every built-in name
+    below, so a plugin can add a provider but never shadow one of these."""
     if name == "anthropic":
         return AnthropicProvider(api_key=api_key, model=model)
     if name == "openai":
@@ -36,6 +45,8 @@ def get_provider(name: str, api_key: str, model: str, base_url: str | None = Non
         provider = OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENROUTER_DEFAULT_BASE_URL)
         provider.name = "openrouter"
         return provider
+    if extra and name in extra:
+        return extra[name](api_key, model, base_url)
     raise ValueError(f"Unknown provider '{name}'. Available: {', '.join(PROVIDER_NAMES)}")
 
 

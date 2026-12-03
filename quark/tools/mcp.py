@@ -340,18 +340,28 @@ def load_mcp(
     evidence: FileEvidence,
     confirm: ApprovalCallback | None = None,
     code_mode: bool = False,
+    extra_servers: dict[str, dict] | None = None,
 ) -> McpManager:
     """Starts every configured server and wraps its tools, within the size limits.
     A server that fails is skipped with a warning instead of stopping Quark. With
     code_mode, the per-tool JSON-schema definitions are replaced by a single
-    `run_mcp_code` tool (see McpCodeTool)."""
+    `run_mcp_code` tool (see McpCodeTool). `extra_servers` (e.g. from
+    `quark.plugins.mcp_servers_from_plugins`) fills in any name not already present
+    in `config_path` — the user's own config always wins a name collision."""
     manager = McpManager()
-    if mode == "off" or not config_path.is_file():
+    if mode == "off":
         return manager
-    try:
-        servers = json.loads(config_path.read_text(encoding="utf-8")).get("mcpServers", {})
-    except (json.JSONDecodeError, AttributeError) as exc:
-        manager.warnings.append(f"{config_path}: not valid MCP configuration ({exc})")
+    servers: dict = {}
+    if config_path.is_file():
+        try:
+            servers = json.loads(config_path.read_text(encoding="utf-8")).get("mcpServers", {})
+        except (json.JSONDecodeError, AttributeError) as exc:
+            manager.warnings.append(f"{config_path}: not valid MCP configuration ({exc})")
+            return manager
+    if extra_servers:
+        for name, settings in extra_servers.items():
+            servers.setdefault(name, settings)
+    if not servers:
         return manager
 
     if mode == "auto":

@@ -45,6 +45,12 @@ if it isn't exactly one `*.py` file at the repo's root). It's written into
 `~/.quark/plugins/` (or the workspace's `.agents/plugins/` with `--project`) only after
 it imports cleanly and defines a real `PLUGIN` — same trust model as any other plugin,
 it still needs `--plugins-mode` to actually load.
+
+A plugin can also register a provider or an MCP server instead of (or alongside) tools —
+override `providers(self) -> dict[str, factory]` to make a name selectable with
+`--provider`, or `mcp_servers(self) -> dict[str, dict]` to contribute extra `mcpServers`-
+shaped entries. Both default to `{}` and are read once, while plugins load, well before
+any tool runs.
 """
 
 from __future__ import annotations
@@ -56,12 +62,15 @@ import tempfile
 import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from .tools.approval import ApprovalCallback, stdin_approver
 
 if TYPE_CHECKING:
+    from .providers.base import Provider
     from .session import Session
+
+    ProviderFactory = Callable[[str, str, str | None], Provider]
 from .tools.base import Tool
 
 PLUGIN_QUESTION = "Load plugins?"
@@ -238,6 +247,28 @@ class Plugin(ABC):
         for this request only. Chained like `before_tool_call`."""
         return None
 
+    # Registration hooks — contribute things Quark itself knows how to build (a
+    # provider, an MCP server), rather than something the plugin builds itself (a
+    # Tool). Called once, while plugins are loaded, well before any tool runs.
+
+    def providers(self) -> dict[str, "ProviderFactory"]:
+        """Extra providers this plugin makes selectable with `--provider <name>`.
+        Each factory takes the same (api_key, model, base_url) a built-in provider's
+        `get_provider()` call would get — a plugin provider is never asked for a
+        Quark-managed API key (see `PROVIDERS_WITHOUT_REQUIRED_KEY`), so a factory
+        that needs credentials reads its own environment variable, the same way
+        `BedrockProvider` does. Empty dict (the default) contributes none."""
+        return {}
+
+    def mcp_servers(self) -> dict[str, dict]:
+        """Extra MCP server configs this plugin contributes, keyed by server name,
+        each value shaped like one entry of `mcpServers` in `mcp.json` (e.g.
+        `{"command": "npx", "args": [...]}`). Merged in only where the user's own
+        `mcp.json` doesn't already define that name — a plugin can add a server, not
+        override one the user configured themselves. Empty dict (the default)
+        contributes none."""
+        return {}
+
 
 def plugin_roots(workspace: Path, user_dir: Path) -> list[Path]:
     return [user_dir / "plugins", workspace / ".agents" / "plugins"]
@@ -335,6 +366,47 @@ def system_prompt_from_plugins(plugins: list[Plugin], workspace: Path) -> str:
         if text:
             sections.append(f"{plugin.name} plugin guidance:\n{text}")
     return "\n\n".join(sections)
+
+
+def providers_from_plugins(plugins: list[Plugin]) -> dict[str, "ProviderFactory"]:
+    """Every provider every plugin in `plugins` contributes, keyed by name. Each
+    plugin's `providers()` runs in its own try/except, matching `tools_from_plugins()`.
+    First plugin to claim a name wins; a later one is skipped with a warning rather
+    than silently overwriting it."""
+    factories: dict[str, "ProviderFactory"] = {}
+    for plugin in plugins:
+        try:
+            contributed = plugin.providers()
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide providers: {exc}", file=sys.stderr)
+            continue
+        for name, factory in contributed.items():
+            if name in factories:
+                print(f"Plugin '{plugin.name}' tried to register provider '{name}' again; ignored", file=sys.stderr)
+                continue
+            factories[name] = factory
+    return factories
+
+
+def mcp_servers_from_plugins(plugins: list[Plugin]) -> dict[str, dict]:
+    """Every MCP server config every plugin in `plugins` contributes, keyed by name.
+    Each plugin's `mcp_servers()` runs in its own try/except, matching
+    `tools_from_plugins()`. First plugin to claim a name wins, same as
+    `providers_from_plugins()` — the caller then layers the user's own `mcp.json` on
+    top so a plugin can add a server but never override one the user configured."""
+    servers: dict[str, dict] = {}
+    for plugin in plugins:
+        try:
+            contributed = plugin.mcp_servers()
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide MCP servers: {exc}", file=sys.stderr)
+            continue
+        for name, settings in contributed.items():
+            if name in servers:
+                print(f"Plugin '{plugin.name}' tried to register MCP server '{name}' again; ignored", file=sys.stderr)
+                continue
+            servers[name] = settings
+    return servers
 
 
 def fire_hook(plugins: list[Plugin], hook_name: str, *args, **kwargs) -> None:

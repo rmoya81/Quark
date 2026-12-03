@@ -173,6 +173,104 @@ def test_code_mode_without_any_mcp_tools_falls_back_to_empty(tmp_path):
     assert manager.tools == []
 
 
+def test_load_mcp_starts_a_plugin_contributed_server_with_no_config_file(tmp_path):
+    missing = tmp_path / "mcp.json"
+    extra = {"local": {"command": sys.executable, "args": [FAKE_SERVER]}}
+
+    manager = load_mcp(missing, "auto", FileEvidence(), extra_servers=extra)
+
+    assert "mcp__local__echo" in [tool.name for tool in manager.tools]
+    manager.close()
+
+
+def test_load_mcp_merges_in_a_plugin_server_not_already_configured(tmp_path):
+    path = write_config(tmp_path, {})
+    extra = {"local": {"command": sys.executable, "args": [FAKE_SERVER]}}
+
+    manager = load_mcp(path, "auto", FileEvidence(), extra_servers=extra)
+
+    assert "mcp__local__echo" in [tool.name for tool in manager.tools]
+    manager.close()
+
+
+def test_load_mcp_the_users_own_config_wins_a_name_collision(tmp_path):
+    path = write_config(tmp_path, {"local": {"command": sys.executable, "args": [FAKE_SERVER]}})
+    extra = {"local": {"command": sys.executable, "args": ["/does/not/exist.py"]}}
+
+    manager = load_mcp(path, "auto", FileEvidence(), extra_servers=extra)
+
+    assert manager.warnings == []
+    assert "mcp__local__echo" in [tool.name for tool in manager.tools]
+    manager.close()
+
+
+def test_load_mcp_off_mode_ignores_plugin_servers_too(tmp_path):
+    missing = tmp_path / "mcp.json"
+    extra = {"local": {"command": sys.executable, "args": [FAKE_SERVER]}}
+
+    manager = load_mcp(missing, "off", FileEvidence(), extra_servers=extra)
+
+    assert manager.tools == []
+
+
+def test_cli_selects_a_plugin_contributed_provider_and_mcp_server(tmp_path, monkeypatch):
+    from quark.cli import build_agent, build_parser
+
+    workspace = tmp_path / "ws"
+    plugins_dir = workspace / ".agents" / "plugins"
+    plugins_dir.mkdir(parents=True)
+    (plugins_dir / "acme.py").write_text(
+        f'''
+from quark.plugins import Plugin
+from quark.providers import OpenAIProvider
+
+
+class AcmePlugin(Plugin):
+    name = "acme"
+
+    def tools(self, workspace):
+        return []
+
+    def providers(self):
+        def build(api_key, model, base_url):
+            provider = OpenAIProvider(api_key="placeholder", model=model, base_url=base_url or "http://ignored")
+            provider.name = "acme"
+            return provider
+        return {{"acme": build}}
+
+    def mcp_servers(self):
+        return {{"local": {{"command": {sys.executable!r}, "args": [{FAKE_SERVER!r}]}}}}
+
+
+PLUGIN = AcmePlugin()
+'''
+    )
+    monkeypatch.setattr("quark.config.MCP_CONFIG_PATH", tmp_path / "home" / ".quark" / "mcp.json")
+    args = build_parser().parse_args(
+        [
+            "--provider",
+            "acme",
+            "--model",
+            "m",
+            "--plugins-mode",
+            "auto",
+            "--mcp-mode",
+            "auto",
+            "--workspace",
+            str(workspace),
+            "chat",
+        ]
+    )
+
+    agent = build_agent(args)
+
+    assert agent.provider.name == "acme"
+    assert agent.tools.get("mcp__local__echo") is not None
+    for tool in agent.tools.all():
+        if hasattr(tool, "server"):
+            tool.server.close()
+
+
 def test_cli_registers_mcp_tools_and_guidance(tmp_path, monkeypatch):
     from quark import config
     from quark.cli import build_agent, build_parser

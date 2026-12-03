@@ -334,6 +334,27 @@ A plugin can also override four lifecycle hooks to observe a turn as it happens,
 
 Two more hooks genuinely change what happens, for when observing isn't enough: `before_tool_call(name, arguments)` runs just before `on_tool_call`, and can return `{"arguments": {...}}` to replace a call's arguments, or `{"block": True, "reason": "..."}` to stop it from running at all (its result becomes that reason, reported to the model as an error) — handy for a policy plugin that refuses `run_shell` with certain commands, say. `before_request(messages, tools, system)` runs just before the provider is asked to complete, and can return a dict with any of those three keys to override it for that request only — e.g. to append something to the system prompt based on what's in the conversation so far. Both are no-ops by default; when more than one plugin defines one, each sees the previous plugin's override, and a plugin's own exception is caught and logged rather than breaking the turn, same as the observation-only hooks. A plugin that intercepts like this can still break your workflow if it's buggy or malicious — exactly why `--plugins-mode` defaults to off.
 
+A plugin can also register a whole provider or MCP server, not just tools. `providers(self) -> dict[str, factory]` makes a name selectable with `--provider <name>`, where `factory` takes `(api_key, model, base_url)` and returns a `Provider` — a plugin provider manages its own credentials (reading its own environment variable, the same way the built-in Bedrock provider does), since it's never asked for a Quark-managed API key. `mcp_servers(self) -> dict[str, dict]` contributes extra entries shaped like `mcp.json`'s `mcpServers`, started the same way a hand-written one is — your own `~/.quark/mcp.json` always wins a name collision, so a plugin can add a server but never override one you configured yourself. Both default to `{}` (nothing contributed) and are read once, while plugins load — well before any tool runs, since the provider itself may need to already exist:
+
+```python
+class AcmeProvider(Plugin):
+    name = "acme"
+
+    def tools(self, workspace):
+        return []
+
+    def providers(self):
+        def build(api_key, model, base_url):
+            from acme_sdk import AcmeClientProvider
+            return AcmeClientProvider(model=model)
+        return {"acme": build}
+
+    def mcp_servers(self):
+        return {"acme-search": {"command": "acme-mcp-server"}}
+
+PLUGIN = AcmeProvider()
+```
+
 ### Standard MCP servers from a built-in catalog
 
 Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.

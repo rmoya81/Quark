@@ -6,6 +6,17 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- A plugin can now register a provider or an MCP server, not just tools: `Plugin.providers()`
+  returns a `{name: factory}` map, making `name` selectable with `--provider`, where `factory`
+  takes `(api_key, model, base_url)` the same way `get_provider()`'s built-ins do — a plugin
+  provider manages its own credentials (same pattern as `BedrockProvider`), so it's never
+  asked for a Quark-managed key. `Plugin.mcp_servers()` returns extra `mcpServers`-shaped
+  entries, started by `load_mcp()`'s new `extra_servers` param; the user's own `mcp.json`
+  always wins a name collision. Both run while plugins load, in `cli.build_agent()`, before
+  the provider is built — plugins are now loaded once, early, and passed into
+  `default_registry(plugins=...)` instead of being imported a second time. `--provider` no
+  longer restricts its `choices` to the built-in names, since a plugin's name isn't known
+  until after plugins load.
 - `quark plugin install <source>`: fetches a plugin instead of writing one from scratch — a
   local `*.py` file, an http(s) URL to one, or a git repo (`#path/to/plugin.py` to disambiguate
   one that doesn't have exactly one `*.py` at its root). Validated with `load_plugin()` before

@@ -8,7 +8,9 @@ from quark.plugins import (
     list_plugin_files,
     load_plugin,
     load_plugins,
+    mcp_servers_from_plugins,
     plugin_roots,
+    providers_from_plugins,
     run_before_request_hooks,
     run_before_tool_call_hooks,
     scaffold_plugin,
@@ -383,6 +385,22 @@ def test_default_registry_registers_and_runs_plugin_tools(tmp_path):
     assert registry.execute("plugin_echo", {"text": "hi"}) == "echo: hi"
 
 
+def test_default_registry_with_preloaded_plugins_does_not_import_them_again(tmp_path, monkeypatch):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    preloaded = load_plugin(_write_plugin(tmp_path, "echo", VALID_PLUGIN))
+
+    def boom(*args, **kwargs):
+        raise AssertionError("load_plugins() should not run when plugins= is already given")
+
+    monkeypatch.setattr("quark.plugins.load_plugins", boom)
+
+    registry = default_registry(workspace=workspace, plugins_mode="auto", plugins=[preloaded])
+
+    assert registry.plugins == [preloaded]
+    assert registry.execute("plugin_echo", {"text": "hi"}) == "echo: hi"
+
+
 class RecordingPlugin(Plugin):
     name = "recording-plugin"
 
@@ -574,3 +592,117 @@ def test_run_before_request_hooks_lets_a_plugin_rewrite_the_system_prompt():
     result = run_before_request_hooks([RequestRewritingPlugin()], ["m"], ["t"], "sys")
 
     assert result == {"messages": ["m"], "tools": ["t"], "system": "sys [extended]"}
+
+
+class ProviderPlugin(Plugin):
+    name = "acme-provider"
+
+    def tools(self, workspace):
+        return []
+
+    def providers(self):
+        return {"acme": lambda api_key, model, base_url: ("acme-provider", api_key, model, base_url)}
+
+
+class McpPlugin(Plugin):
+    name = "acme-mcp"
+
+    def tools(self, workspace):
+        return []
+
+    def mcp_servers(self):
+        return {"acme-search": {"command": "acme-mcp-server"}}
+
+
+def test_plugin_providers_and_mcp_servers_default_to_empty():
+    class MinimalPlugin(Plugin):
+        name = "minimal"
+
+        def tools(self, workspace):
+            return []
+
+    assert MinimalPlugin().providers() == {}
+    assert MinimalPlugin().mcp_servers() == {}
+
+
+def test_providers_from_plugins_collects_every_plugins_factories():
+    factories = providers_from_plugins([ProviderPlugin()])
+
+    assert set(factories) == {"acme"}
+    assert factories["acme"]("key", "model-x", None) == ("acme-provider", "key", "model-x", None)
+
+
+def test_providers_from_plugins_is_empty_with_no_plugins():
+    assert providers_from_plugins([]) == {}
+
+
+def test_providers_from_plugins_ignores_a_later_plugin_reusing_a_name(capsys):
+    class DuplicateProviderPlugin(Plugin):
+        name = "second-acme"
+
+        def tools(self, workspace):
+            return []
+
+        def providers(self):
+            return {"acme": lambda api_key, model, base_url: "should not win"}
+
+    factories = providers_from_plugins([ProviderPlugin(), DuplicateProviderPlugin()])
+
+    assert factories["acme"]("k", "m", None) == ("acme-provider", "k", "m", None)
+    assert "second-acme" in capsys.readouterr().err
+
+
+def test_providers_from_plugins_one_broken_plugin_does_not_drop_the_rest(capsys):
+    class BrokenProviderPlugin(Plugin):
+        name = "broken-provider"
+
+        def tools(self, workspace):
+            return []
+
+        def providers(self):
+            raise RuntimeError("boom")
+
+    factories = providers_from_plugins([BrokenProviderPlugin(), ProviderPlugin()])
+
+    assert set(factories) == {"acme"}
+    assert "boom" in capsys.readouterr().err
+
+
+def test_mcp_servers_from_plugins_collects_every_plugins_servers():
+    assert mcp_servers_from_plugins([McpPlugin()]) == {"acme-search": {"command": "acme-mcp-server"}}
+
+
+def test_mcp_servers_from_plugins_is_empty_with_no_plugins():
+    assert mcp_servers_from_plugins([]) == {}
+
+
+def test_mcp_servers_from_plugins_ignores_a_later_plugin_reusing_a_name(capsys):
+    class DuplicateMcpPlugin(Plugin):
+        name = "second-acme-mcp"
+
+        def tools(self, workspace):
+            return []
+
+        def mcp_servers(self):
+            return {"acme-search": {"command": "should-not-win"}}
+
+    servers = mcp_servers_from_plugins([McpPlugin(), DuplicateMcpPlugin()])
+
+    assert servers == {"acme-search": {"command": "acme-mcp-server"}}
+    assert "second-acme-mcp" in capsys.readouterr().err
+
+
+def test_mcp_servers_from_plugins_one_broken_plugin_does_not_drop_the_rest(capsys):
+    class BrokenMcpPlugin(Plugin):
+        name = "broken-mcp"
+
+        def tools(self, workspace):
+            return []
+
+        def mcp_servers(self):
+            raise RuntimeError("boom")
+
+    servers = mcp_servers_from_plugins([BrokenMcpPlugin(), McpPlugin()])
+
+    assert servers == {"acme-search": {"command": "acme-mcp-server"}}
+    assert "boom" in capsys.readouterr().err

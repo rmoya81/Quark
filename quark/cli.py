@@ -23,9 +23,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--provider",
         default=None,
-        choices=list(PROVIDER_NAMES),
+        # Not restricted to PROVIDER_NAMES via `choices`: a plugin can register one
+        # more (see Plugin.providers()), and that name isn't known until plugins are
+        # loaded, well after argument parsing. get_provider() rejects an unknown one.
         help=(
-            "LLM provider to use (default: from `quark init`, QUARK_PROVIDER, or 'anthropic'). "
+            f"LLM provider to use: one of {', '.join(PROVIDER_NAMES)}, or one a loaded plugin "
+            "registers (default: from `quark init`, QUARK_PROVIDER, or 'anthropic'). "
             "'ollama' talks to a local Ollama instance (no API key needed)."
         ),
     )
@@ -323,18 +326,34 @@ def build_parser() -> argparse.ArgumentParser:
 def build_agent(args: argparse.Namespace) -> Agent:
     config.load_environment()
 
+    workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
+    plugins_mode = config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode)
+    minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
+
+    # Loaded here, before the provider, so a plugin-contributed provider can be
+    # selected with --provider; passed into default_registry() below instead of
+    # letting it load plugins a second time (importing a plugin file runs it).
+    from .plugins import load_plugins, mcp_servers_from_plugins, providers_from_plugins
+
+    plugins = load_plugins(workspace, config.CONFIG_DIR, plugins_mode)
+    provider_specs = providers_from_plugins(plugins)
+
     provider_name = config.resolve_provider(args.provider)
     model = config.resolve_model(provider_name, args.model)
-    api_key = config.resolve_api_key(provider_name, args.api_key)
+    # A plugin provider manages its own credentials (see Plugin.providers()), the
+    # same way BedrockProvider reads straight from the environment — it's never
+    # asked for a Quark-managed key.
+    if provider_name in provider_specs:
+        api_key = args.api_key or ""
+    else:
+        api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
-    provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url)
+    provider = get_provider(provider_name, api_key=api_key, model=model, base_url=base_url, extra=provider_specs)
     provider.timeout = config.resolve_request_timeout(args.request_timeout)
     provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
     provider.supports_images = config.resolve_images(getattr(args, "images", None))
-    workspace = Path(config.resolve_workspace(args.workspace)).expanduser().resolve()
     session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
-    minimal_tools = config.resolve_minimal_tools(args.minimal_tools)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
     tools = default_registry(
         workspace=workspace,
@@ -349,8 +368,9 @@ def build_agent(args: argparse.Namespace) -> Agent:
             "QUARK_SUBAGENTS_MODE", "subagents_mode", args.subagents_mode
         ),
         provider=provider,
-        plugins_mode=config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", args.plugins_mode),
+        plugins_mode=plugins_mode,
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
+        plugins=plugins,
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
@@ -370,6 +390,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
             mcp_mode,
             tools.evidence,
             code_mode=config.resolve_mcp_code_mode(getattr(args, "mcp_code_mode", None)),
+            extra_servers=mcp_servers_from_plugins(plugins),
         )
         atexit.register(mcp.close)
         print_warnings(mcp)

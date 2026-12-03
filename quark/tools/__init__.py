@@ -52,6 +52,7 @@ def default_registry(
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
     shell_sandbox: bool = False,
+    plugins: list | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -85,6 +86,7 @@ def default_registry(
             provider,
             plugins_mode,
             plugin_confirm,
+            plugins,
         )
         return registry
     else:
@@ -107,6 +109,7 @@ def default_registry(
         provider,
         plugins_mode,
         plugin_confirm,
+        plugins,
     )
     return registry
 
@@ -121,6 +124,7 @@ def _register_extensions(
     provider: Provider | None = None,
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
+    plugins: list | None = None,
 ) -> None:
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
@@ -132,7 +136,12 @@ def _register_extensions(
     # cycle with this module (quark.tools) when quark.plugins is imported first.
     from ..plugins import load_plugins, tools_from_plugins
 
-    plugins = load_plugins(workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm)
+    # A caller that already loaded plugins itself (e.g. cli.build_agent, to resolve a
+    # plugin-contributed provider before this registry exists) passes them in here
+    # instead — importing a plugin file a second time would run its top-level code
+    # twice, which is exactly the side effect `load_plugins()` warns about.
+    if plugins is None:
+        plugins = load_plugins(workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm)
     for plugin_tool in tools_from_plugins(plugins, workspace):
         registry.register(plugin_tool)
     # Exposed so a caller building the system prompt (e.g. cli.build_agent) can add
