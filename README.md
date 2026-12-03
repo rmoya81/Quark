@@ -412,6 +412,7 @@ This is deliberately not a heuristic: matching intent from text (keywords, embed
 - `read_file`: up to 500 lines or 64 KB per call with `offset` to continue; a single line longer than that is shown in pieces with `column`. Files over 10 MiB are refused, and a file that changes while being read is reported instead of returned.
 - `list_dir`: 500 entries by default (`limit` up to 10,000); symlinks are shown as `l` and never followed.
 - `search_files`: 100 results by default (`limit` up to 500), content hits as `path:line:column`, files up to 10 MiB, 64 MiB read in total and 15 seconds per search; Esc stops it and keeps the partial results. Binary and unreadable files are skipped and counted.
+- `edit_file`: takes either a single `old_text`/`new_text` pair, or `edits` — a list of pairs applied to the same file in one call instead of one round trip each. They're applied in order (a later edit can target text a previous one in the same call left behind) and atomically: if any of them doesn't match (not found, or matches more than once), none of them are written, and the error names which one failed.
 
 ### Loop limits
 

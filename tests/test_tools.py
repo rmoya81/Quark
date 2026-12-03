@@ -186,6 +186,122 @@ def test_edit_file_missing_old_text(tmp_path):
     assert "not found" in result
 
 
+def test_edit_file_applies_several_edits_in_one_call(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\ny = 2\nz = 3\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py",
+        edits=[
+            {"old_text": "x = 1", "new_text": "x = 10"},
+            {"old_text": "z = 3", "new_text": "z = 30"},
+        ],
+    )
+
+    assert "2 changes" in result
+    assert target.read_text() == "x = 10\ny = 2\nz = 30\n"
+
+
+def test_edit_file_edits_apply_in_order_against_the_running_text(tmp_path):
+    # "START" alone is ambiguous (two matches) until the first edit, applied against
+    # already-read context, removes one of them — the second edit only becomes valid
+    # against the text as the first edit left it, not the original file.
+    target = tmp_path / "code.py"
+    target.write_text("A\nSTART\nB\nSTART\nC\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py",
+        edits=[
+            {"old_text": "A\nSTART\n", "new_text": "A\nX\n"},
+            {"old_text": "START", "new_text": "Y"},
+        ],
+    )
+
+    assert "Edited" in result
+    assert target.read_text() == "A\nX\nB\nY\nC\n"
+
+
+def test_edit_file_edits_are_atomic_nothing_written_if_one_fails(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\ny = 2\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py",
+        edits=[
+            {"old_text": "x = 1", "new_text": "x = 10"},
+            {"old_text": "nope", "new_text": "whatever"},
+        ],
+    )
+
+    assert "not found" in result
+    assert "edit 2/2" in result
+    assert target.read_text() == "x = 1\ny = 2\n"
+
+
+def test_edit_file_edits_require_each_old_text_to_already_be_unique(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\nx = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py", edits=[{"old_text": "x = 1", "new_text": "x = 2"}]
+    )
+
+    assert "must be unique" in result
+    assert target.read_text() == "x = 1\nx = 1\n"
+
+
+def test_edit_file_edits_still_check_evidence_per_edit(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\ny = 2\n")
+    evidence = FileEvidence()
+    # Only read the first line, so "y = 2" hasn't been seen.
+    ReadFileTool(tmp_path, evidence).run(path="code.py", offset=1, limit=1)
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py",
+        edits=[
+            {"old_text": "x = 1", "new_text": "x = 10"},
+            {"old_text": "y = 2", "new_text": "y = 20"},
+        ],
+    )
+
+    assert "not in the part of" in result
+    assert target.read_text() == "x = 1\ny = 2\n"
+
+
+def test_edit_file_rejects_both_edits_and_a_single_pair_together(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py", old_text="x = 1", new_text="x = 2", edits=[{"old_text": "x = 1", "new_text": "x = 3"}]
+    )
+
+    assert "not both" in result
+    assert target.read_text() == "x = 1\n"
+
+
+def test_edit_file_requires_old_text_or_edits(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(path="code.py")
+
+    assert "give either" in result
+
+
 def test_delete_file(tmp_path):
     target = tmp_path / "gone.txt"
     target.write_text("bye")

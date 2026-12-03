@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `edit_file` now accepts `edits` (a list of `old_text`/`new_text` pairs) alongside the
+  existing single-pair form, applying them to the same file in one call instead of one
+  round trip per change — applied in order and atomically (nothing is written if any one
+  of them fails to match). Measured against pi head-to-head on the same task: pi's own
+  `edit` already batches several changes per call, which is most of why it finished in
+  about half the turns Quark needed for an equivalent multi-location edit.
 - Full session tree: `/clone <name>` (also `quark sessions clone`) copies a session's whole
   active branch into a new, independent one, alongside the existing `/fork`. Every forked or
   cloned session now records where it came from (parent name, fork vs. clone, and the message

@@ -178,18 +178,54 @@ class WriteFileTool(_FileTool):
 
 class EditFileTool(_FileTool):
     name = "edit_file"
-    description = "Replace one exact, unique text match in a file you have read."
+    description = (
+        "Replace one or more exact, unique text matches in a file you have read. Pass "
+        "old_text/new_text for a single edit, or edits (a list of {old_text, new_text}) to "
+        "make several changes to the same file in one call — applied in order, atomically: "
+        "if any of them doesn't match, none of them are written."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "File path."},
-            "old_text": {"type": "string", "description": "Exact text to find (must be unique)."},
-            "new_text": {"type": "string", "description": "Replacement text."},
+            "old_text": {"type": "string", "description": "Exact text to find (must be unique). Omit if using edits."},
+            "new_text": {"type": "string", "description": "Replacement text. Omit if using edits."},
+            "edits": {
+                "type": "array",
+                "description": (
+                    "Several old_text/new_text edits to apply together, in order, instead of a "
+                    "single old_text/new_text pair."
+                ),
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "old_text": {"type": "string", "description": "Exact text to find (must be unique)."},
+                        "new_text": {"type": "string", "description": "Replacement text."},
+                    },
+                    "required": ["old_text", "new_text"],
+                },
+                "minItems": 1,
+            },
         },
-        "required": ["path", "old_text", "new_text"],
+        "required": ["path"],
     }
 
-    def run(self, path: str, old_text: str, new_text: str) -> str:
+    def run(
+        self,
+        path: str,
+        old_text: str | None = None,
+        new_text: str | None = None,
+        edits: list[dict] | None = None,
+    ) -> str:
+        if edits:
+            if old_text is not None or new_text is not None:
+                return "Error: give either old_text/new_text or edits, not both"
+            pairs = [(edit.get("old_text"), edit.get("new_text")) for edit in edits]
+        elif old_text is not None and new_text is not None:
+            pairs = [(old_text, new_text)]
+        else:
+            return "Error: give either old_text/new_text or a non-empty edits list"
+
         target = resolve_within(self.workspace, path)
         if not target.is_file():
             return f"Error: {path} is not a file"
@@ -201,25 +237,30 @@ class EditFileTool(_FileTool):
         if error:
             return error
 
-        original = target.read_text(encoding="utf-8")
-        occurrences = original.count(old_text)
-        if occurrences == 0:
-            return f"Error: old_text not found in {path}"
-        if occurrences > 1:
-            return f"Error: old_text matches {occurrences} times in {path}; must be unique"
-        error = self.evidence.check_visible(target, path, old_text)
-        if error:
-            return error
+        text = target.read_text(encoding="utf-8")
+        for index, (old, new) in enumerate(pairs, start=1):
+            label = path if len(pairs) == 1 else f"{path} (edit {index}/{len(pairs)})"
+            occurrences = text.count(old)
+            if occurrences == 0:
+                return f"Error: old_text not found in {label}"
+            if occurrences > 1:
+                return f"Error: old_text matches {occurrences} times in {label}; must be unique"
+            error = self.evidence.check_visible(target, path, old)
+            if error:
+                return error
+            text = text.replace(old, new, 1)
 
-        expected = original.replace(old_text, new_text, 1)
-        _atomic_write(target, expected)
+        _atomic_write(target, text)
 
-        data = _verify_written(target, expected)
+        data = _verify_written(target, text)
         if data is None:
             self.evidence.forget(target)
             return f"Error: {path} does not contain the requested edit after writing; read it again"
-        self.evidence.record_edit(target, data, old_text, new_text)
-        return f"Edited {path}"
+        for old, new in pairs:
+            self.evidence.record_edit(target, data, old, new)
+        if len(pairs) == 1:
+            return f"Edited {path}"
+        return f"Edited {path} ({len(pairs)} changes)"
 
 
 class DeleteFileTool(_FileTool):
