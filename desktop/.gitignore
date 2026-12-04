@@ -4,3 +4,4 @@ core-dist/
 src-tauri/target/
 src-tauri/gen/
 build-core/
+!src/lib/

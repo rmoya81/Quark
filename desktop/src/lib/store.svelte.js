@@ -1,0 +1,579 @@
+// App state and the actions that change it. Components read `app` and call the exported
+// functions; everything the core reports arrives through the event handlers below.
+
+import { core, isTauri } from "./core.js";
+
+const RECENT_KEY = "quark.recentWorkspaces";
+const MAX_RECENT = 8;
+
+export const app = $state({
+  screen: "welcome", // welcome | starting | setup | chat | crashed
+  workspace: null,
+  info: null,
+  status: {},
+  setup: null,
+  timeline: [],
+  sessions: [],
+  sessionsCurrent: null,
+  queued: [],
+  busy: false,
+  error: null,
+  crash: null,
+  toast: null,
+  composer: { text: "", images: [] },
+  composerFocus: 0, // bumped to ask the composer to focus itself
+  palette: false,
+  modelPicker: false,
+  sidebar: true,
+  theme: localStorage.getItem("quark.theme") || "system",
+  recent: JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"),
+});
+
+let itemSeq = 0;
+const nextKey = () => `i${++itemSeq}`;
+
+// ---------------------------------------------------------------------------- helpers
+
+export function toast(text, tone = "info") {
+  const id = nextKey();
+  app.toast = { id, text, tone };
+  setTimeout(() => {
+    if (app.toast?.id === id) app.toast = null;
+  }, tone === "error" ? 7000 : 3500);
+}
+
+async function attempt(promise) {
+  try {
+    return await promise;
+  } catch (err) {
+    toast(err.message || String(err), "error");
+    return null;
+  }
+}
+
+export function system(text, tone = "info") {
+  app.timeline.push({ key: nextKey(), kind: "system", text, tone });
+}
+
+function rememberWorkspace(path) {
+  app.recent = [path, ...app.recent.filter((p) => p !== path)].slice(0, MAX_RECENT);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(app.recent));
+}
+
+export function forgetWorkspace(path) {
+  app.recent = app.recent.filter((p) => p !== path);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(app.recent));
+}
+
+export function setTheme(theme) {
+  app.theme = theme;
+  localStorage.setItem("quark.theme", theme);
+}
+
+export async function confirmAction(message, okLabel = "Delete") {
+  if (isTauri) {
+    const { ask } = await import("@tauri-apps/plugin-dialog");
+    return ask(message, { title: "Quark", kind: "warning", okLabel, cancelLabel: "Cancel" });
+  }
+  return window.confirm(message);
+}
+
+export function focusComposer() {
+  app.composerFocus++;
+}
+
+// History messages -> timeline items: each user message, then one assistant item holding
+// every assistant/tool message up to the next user message.
+export function historyToTimeline(messages) {
+  const items = [];
+  let turn = null;
+  const results = new Map();
+  for (const m of messages) if (m.role === "tool") results.set(m.tool_call_id, m);
+  for (const m of messages) {
+    if (m.role === "user") {
+      turn = null;
+      items.push({ key: nextKey(), kind: "user", text: m.content, images: m.images || 0 });
+    } else if (m.role === "assistant") {
+      if (!turn) {
+        turn = { key: nextKey(), kind: "assistant", turn: null, blocks: [], done: true };
+        items.push(turn);
+      }
+      if (m.content) turn.blocks.push({ type: "text", text: m.content });
+      for (const call of m.tool_calls || []) {
+        const result = results.get(call.id);
+        turn.blocks.push({
+          type: "tool",
+          call: call.id,
+          name: call.name,
+          arguments: call.arguments,
+          label: describeCall(call.name, call.arguments),
+          output: result?.content ?? "",
+          error: (result?.content ?? "").startsWith("Error"),
+          running: false,
+        });
+      }
+    }
+  }
+  return items;
+}
+
+export function describeCall(name, args = {}) {
+  for (const key of ["path", "command", "query", "pattern", "url", "task", "name", "topics"]) {
+    let value = args[key];
+    if (value) {
+      if (Array.isArray(value)) value = value.join(", ");
+      const text = String(value).split(/\s+/).join(" ");
+      return `${name} ${text.length > 120 ? text.slice(0, 120) + "…" : text}`;
+    }
+  }
+  return name;
+}
+
+function applyHistory(result) {
+  app.timeline = historyToTimeline(result.messages || []);
+  app.sessionsCurrent = result.session;
+}
+
+function turnItem(turnId) {
+  for (let i = app.timeline.length - 1; i >= 0; i--) {
+    const item = app.timeline[i];
+    if (item.kind === "assistant" && item.turn === turnId) return item;
+  }
+  return null;
+}
+
+// Deltas arrive many times a second; batch them per animation frame.
+const pendingText = new Map();
+let frame = 0;
+function queueText(turnId, type, text) {
+  const key = `${turnId}\u0000${type}`;
+  pendingText.set(key, (pendingText.get(key) || "") + text);
+  if (!frame) frame = requestAnimationFrame(flushText);
+}
+
+function flushText() {
+  frame = 0;
+  for (const [key, text] of pendingText) {
+    const [turnId, type] = key.split("\u0000");
+    const item = turnItem(turnId);
+    if (!item) continue;
+    const last = item.blocks.at(-1);
+    if (last && last.type === type) last.text += text;
+    else item.blocks.push({ type, text, open: type === "reasoning" });
+  }
+  pendingText.clear();
+}
+
+// ---------------------------------------------------------------------------- core events
+
+core.on("ready", (info) => {
+  app.info = info;
+  if (!info.ready) {
+    app.error = info.error;
+    loadSetup();
+    return;
+  }
+  app.error = null;
+  app.status = info.status || {};
+  app.screen = "chat";
+  refreshHistory();
+  refreshSessions();
+  focusComposer();
+});
+
+core.on("status", (status) => {
+  app.status = status;
+  app.busy = !!status.busy;
+});
+
+core.on("queued", ({ turn, text, mode }) => {
+  app.queued.push({ turn, text, mode });
+});
+
+core.on("turn_start", ({ turn, text, mode }) => {
+  app.queued = app.queued.filter((q) => q.turn !== turn);
+  app.busy = true;
+  app.timeline.push({ key: nextKey(), kind: "user", text, mode, turn });
+  app.timeline.push({ key: nextKey(), kind: "assistant", turn, mode, blocks: [], done: false });
+});
+
+core.on("delta", ({ turn, text }) => queueText(turn, "text", text));
+core.on("reasoning", ({ turn, text }) => queueText(turn, "reasoning", text));
+
+core.on("tool_start", ({ turn, call, name, arguments: args, label }) => {
+  flushText();
+  const item = turnItem(turn);
+  if (!item) return;
+  for (const b of item.blocks) if (b.type === "reasoning") b.open = false;
+  item.blocks.push({ type: "tool", call, name, arguments: args, label, output: null, error: false, running: true });
+});
+
+core.on("tool_end", ({ turn, call, output, error }) => {
+  const item = turnItem(turn);
+  const block = item?.blocks.find((b) => b.type === "tool" && b.call === call);
+  if (block) Object.assign(block, { output, error, running: false });
+});
+
+// An approval belongs to the tool call that's waiting on it (tool_start comes first); if
+// there's none (e.g. an MCP server at start-up), it's shown on its own.
+core.on("approval_request", ({ id, question, detail }) => {
+  const approval = { type: "approval", id, question, detail, state: "pending" };
+  const item = app.timeline.findLast((i) => i.kind === "assistant" && !i.done);
+  const tool = item?.blocks.findLast((b) => b.type === "tool" && b.running);
+  if (tool) tool.approval = approval;
+  else if (item) item.blocks.push(approval);
+  else app.timeline.push({ key: nextKey(), kind: "assistant", turn: null, blocks: [approval], done: false });
+  if (isTauri) import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().requestUserAttention?.(2)).catch(() => {});
+});
+
+core.on("approval_done", ({ id, approved }) => {
+  for (const item of app.timeline) {
+    if (item.kind !== "assistant") continue;
+    for (const b of item.blocks) {
+      const approval = b.type === "approval" ? b : b.approval;
+      if (approval?.id === id) approval.state = approved ? "approved" : "denied";
+    }
+  }
+});
+
+core.on("turn_end", ({ turn, text, error, cancelled }) => {
+  flushText();
+  const item = turnItem(turn);
+  if (!item) return;
+  item.done = true;
+  item.cancelled = !!cancelled;
+  for (const b of item.blocks) if (b.type === "reasoning") b.open = false;
+  if (error) {
+    item.error = error;
+  } else if (text) {
+    const last = item.blocks.at(-1);
+    if (last?.type === "text") last.text = text;
+    else item.blocks.push({ type: "text", text });
+  }
+  refreshSessions();
+  notifyIfHidden(error ? "Quark hit an error" : "Quark finished", error || text || "");
+});
+
+core.on("notice", ({ text }) => system(text));
+
+core.on("job_start", ({ job, kind }) => {
+  app.busy = true;
+  const label = kind === "compact" ? "Compacting the conversation…" : "Investigating the project to write QUARK.md…";
+  app.timeline.push({ key: nextKey(), kind: "assistant", turn: job, blocks: [], done: false, job: kind, label });
+});
+
+core.on("job_end", ({ job, text, error, history }) => {
+  if (history) app.timeline = historyToTimeline(history);
+  const item = turnItem(job);
+  if (item) {
+    item.done = true;
+    if (error) item.error = error;
+    else item.blocks.push({ type: "text", text });
+  } else {
+    system(error || text, error ? "error" : "info");
+  }
+});
+
+core.on("session_changed", ({ session }) => {
+  app.sessionsCurrent = session;
+  refreshSessions();
+});
+
+core.on("abandoned_summary", () => refreshSessions());
+
+core.on("exit", (info) => {
+  if (app.screen === "welcome") return;
+  app.busy = false;
+  app.crash = info?.stderr || info?.message || "The Quark core stopped unexpectedly.";
+  app.screen = "crashed";
+});
+
+async function notifyIfHidden(title, body) {
+  if (!document.hidden) return;
+  try {
+    if (Notification.permission === "default") await Notification.requestPermission();
+    if (Notification.permission === "granted") new Notification(title, { body: body.slice(0, 160) });
+  } catch {
+    /* notifications are a nicety */
+  }
+}
+
+// ---------------------------------------------------------------------------- actions
+
+export async function openWorkspace(path) {
+  if (!path) return;
+  app.workspace = path;
+  app.screen = "starting";
+  app.timeline = [];
+  app.queued = [];
+  app.sessions = [];
+  app.crash = null;
+  rememberWorkspace(path);
+  document.title = `${baseName(path)} — Quark`;
+  try {
+    await core.start(path);
+  } catch (err) {
+    app.crash = err.message || String(err);
+    app.screen = "crashed";
+  }
+}
+
+export async function closeWorkspace() {
+  await attempt(core.stop());
+  app.workspace = null;
+  app.screen = "welcome";
+  document.title = "Quark";
+}
+
+export async function pickWorkspace() {
+  if (isTauri) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
+    if (path) await openWorkspace(path);
+  } else {
+    const path = prompt("Folder to open");
+    if (path) await openWorkspace(path);
+  }
+}
+
+export async function newWindow() {
+  if (!isTauri) return window.open(location.href, "_blank");
+  const { invoke } = await import("@tauri-apps/api/core");
+  await attempt(invoke("new_window"));
+}
+
+export async function loadSetup() {
+  app.setup = await attempt(core.request("setup.get"));
+  app.screen = "setup";
+}
+
+export async function saveSetup(values) {
+  const info = await core.request("setup.save", values); // errors shown by the form
+  app.info = info;
+  return info;
+}
+
+export async function refreshHistory() {
+  const result = await attempt(core.request("history"));
+  if (result) applyHistory(result);
+}
+
+export async function refreshSessions() {
+  const result = await core.request("sessions").catch(() => null);
+  if (result) {
+    app.sessions = result.nodes;
+    app.sessionsCurrent = result.current;
+  }
+}
+
+export async function send(text, images = []) {
+  text = text.trim();
+  if (!text && !images.length) return false;
+  if (text.startsWith("/") && !images.length) return runSlash(text);
+  const result = await attempt(
+    core.request("send", {
+      text,
+      mode: app.status.mode,
+      images: images.map(({ name, media_type, data }) => ({ name, media_type, data })),
+    }),
+  );
+  return !!result;
+}
+
+export async function cancel() {
+  const result = await attempt(core.request("cancel"));
+  if (result?.dropped) app.queued = [];
+}
+
+export async function approve(id, approved) {
+  await attempt(core.request("approve", { id, approved }));
+}
+
+export async function setMode(mode) {
+  const status = await attempt(core.request("set_mode", { mode }));
+  if (status) app.status = status;
+}
+
+export function toggleMode() {
+  return setMode(app.status.mode === "plan" ? "build" : "plan");
+}
+
+export async function listModels() {
+  return core.request("models");
+}
+
+export async function setModel(model) {
+  const result = await attempt(core.request("set_model", { model }));
+  if (result) {
+    app.status = result.status;
+    system(result.message);
+  }
+}
+
+export async function openSession(name) {
+  if (name === app.sessionsCurrent) return;
+  const result = await attempt(core.request("open_session", { name }));
+  if (result) applyHistory(result);
+}
+
+export async function newSession() {
+  const name = `chat-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
+  const result = await attempt(core.request("new_session", { name: uniqueName(name) }));
+  if (result) {
+    applyHistory(result);
+    focusComposer();
+  }
+}
+
+function uniqueName(base) {
+  const taken = new Set(app.sessions.map((s) => s.name));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n++;
+  return `${base}-${n}`;
+}
+
+export async function deleteSession(name) {
+  const result = await attempt(core.request("delete_session", { name }));
+  if (result) app.sessions = result.nodes;
+}
+
+export async function fork(argument = "") {
+  const result = await attempt(core.request("fork", { argument }));
+  if (result) {
+    applyHistory(result);
+    toast(`Forked into “${result.session}”. The original is unchanged.`);
+  }
+}
+
+export async function clone(argument = "") {
+  const result = await attempt(core.request("clone", { argument }));
+  if (result) {
+    applyHistory(result);
+    toast(`Cloned into “${result.session}”.`);
+  }
+}
+
+export async function rewind(back) {
+  const result = await attempt(core.request("rewind", { back }));
+  if (result) {
+    applyHistory(result);
+    system(result.abandoned ? `Rewound ${back} message(s); the dropped part is kept as “${result.abandoned}”.` : `Rewound ${back} message(s).`);
+  }
+}
+
+// `ordinal` counts user messages from the end (1 = the last one).
+export async function editFrom(ordinal) {
+  const result = await attempt(core.request("edit_from", { ordinal }));
+  if (result) {
+    applyHistory(result);
+    app.composer.text = result.text;
+    focusComposer();
+  }
+}
+
+export async function forkFrom(ordinal) {
+  const result = await attempt(core.request("fork_from", { ordinal }));
+  if (result) {
+    applyHistory(result);
+    app.composer.text = result.text;
+    toast(`New branch “${result.session}”. Change the message and send it.`);
+    focusComposer();
+  }
+}
+
+export async function compact(focus = "") {
+  await attempt(core.request("compact", { focus }));
+}
+
+export async function initGuide(focus = "") {
+  await attempt(core.request("init", { focus }));
+}
+
+export async function mentions(fragment, refresh = false) {
+  const result = await core.request("mentions", { fragment, refresh }).catch(() => null);
+  return result?.matches ?? [];
+}
+
+export const BUILTIN_COMMANDS = [
+  { name: "new", description: "Start a new chat" },
+  { name: "fork", description: "Branch this chat into a new session", hint: "[name] [messages-back]" },
+  { name: "clone", description: "Copy this chat into a new session", hint: "[name]" },
+  { name: "rewind", description: "Drop the last N messages (kept as an abandoned branch)", hint: "N" },
+  { name: "compact", description: "Summarize older turns to free context", hint: "[focus]" },
+  { name: "model", description: "Switch the model" },
+  { name: "plan", description: "Plan mode: read-only, Quark proposes changes" },
+  { name: "build", description: "Build mode: Quark can change files" },
+  { name: "init", description: "Write QUARK.md, the project guide", hint: "[focus]" },
+  { name: "read-dir", description: "List, add or remove read-only folders", hint: "[add|remove PATH]" },
+];
+
+export async function runSlash(text) {
+  const [head, ...rest] = text.slice(1).split(" ");
+  const command = head.toLowerCase();
+  const argument = rest.join(" ").trim();
+  switch (command) {
+    case "new":
+      await newSession();
+      return true;
+    case "fork":
+      await fork(argument);
+      return true;
+    case "clone":
+      await clone(argument);
+      return true;
+    case "rewind": {
+      const back = parseInt(argument, 10);
+      if (!(back > 0)) {
+        toast("Usage: /rewind N (how many messages to drop)", "error");
+        return false;
+      }
+      await rewind(back);
+      return true;
+    }
+    case "compact":
+      await compact(argument);
+      return true;
+    case "init":
+      await initGuide(argument);
+      return true;
+    case "model":
+      if (argument) await setModel(argument);
+      else app.modelPicker = true;
+      return true;
+    case "plan":
+    case "build":
+      await setMode(command);
+      return true;
+    case "tree":
+      app.sidebar = true;
+      return true;
+    case "read-dir": {
+      const result = await attempt(core.request("read_dir", { argument }));
+      if (result) system(result.text);
+      return true;
+    }
+    default: {
+      const custom = app.info?.commands?.find((c) => c.name.toLowerCase() === command);
+      if (custom) return !!(await attempt(core.request("command", { name: custom.name, argument })));
+      toast(`Unknown command /${command}`, "error");
+      return false;
+    }
+  }
+}
+
+export function baseName(path) {
+  return (path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+}
+
+export async function startCore() {
+  await core.connect();
+  if (isTauri) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const initial = await invoke("initial_workspace").catch(() => null);
+    if (initial) return openWorkspace(initial);
+  } else {
+    const ws = new URLSearchParams(location.search).get("workspace");
+    if (ws) return openWorkspace(ws);
+  }
+}
