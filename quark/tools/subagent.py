@@ -3,7 +3,6 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
-import uuid
 from pathlib import Path
 
 from ..config import subprocess_env
@@ -52,8 +51,9 @@ class SpawnAgentTool(Tool):
     approval_question = SPAWN_QUESTION
     description = (
         "Delegate a bounded, self-contained sub-task to a short-lived side agent that works "
-        "alone in its own isolated copy of the workspace (a git worktree on a throwaway branch, "
-        "or a plain directory copy outside a git repository) and never sees this conversation. "
+        "alone in its own isolated copy of the workspace, including your uncommitted changes (a "
+        "throwaway git worktree, or a plain directory copy outside a git repository), and never "
+        "sees this conversation. "
         "Good for something you can describe completely in one message and check on its own, "
         "e.g. 'add docstrings to every function in utils.py' or 'write unit tests for parser.py'. "
         "In a git workspace, its file changes are merged back into the real workspace "
@@ -90,50 +90,44 @@ class SpawnAgentTool(Tool):
         if is_cancelled():
             return "Error: side agent not started: stopped by the user"
 
-        is_git = _is_git_repo(self.workspace)
-        branch = f"quark-agent-{uuid.uuid4().hex[:8]}"
         isolated = Path(tempfile.mkdtemp(prefix="quark-agent-"))
-        base_commit = None
 
-        if is_git:
-            # Captured before the side agent touches anything: the common ancestor
-            # for the 3-way merge back, whatever the real workspace's own working
-            # tree looks like by the time the side agent finishes.
-            base_commit = _run_git(["rev-parse", "HEAD"], self.workspace).stdout.strip()
-            created = _run_git(["worktree", "add", "-b", branch, str(isolated)], self.workspace)
-            if created.returncode != 0:
-                shutil.rmtree(isolated, ignore_errors=True)
-                return f"Error: could not create an isolated worktree: {created.stderr.strip()}"
-        else:
+        if not _is_git_repo(self.workspace):
             try:
                 _copy_workspace(self.workspace, isolated)
             except OSError as exc:
                 shutil.rmtree(isolated, ignore_errors=True)
                 return f"Error: could not copy the workspace: {exc}"
-
-        answer = self._run_side_agent(isolated, task)
-
-        if not is_git:
+            answer = self._run_side_agent(isolated, task)
             location = (
                 f"isolated copy at {isolated} (not under version control; copy over what you "
                 "want to keep, then delete the directory yourself)"
             )
             return f"{answer}\n\n[Side agent finished. Its work is in an {location}.]"
 
-        merged, conflicted, error = self._merge_back(isolated, base_commit)
+        top = Path(_run_git(["rev-parse", "--show-toplevel"], self.workspace).stdout.strip())
+        # The workspace may be a subdirectory of the repository: the side agent works in
+        # the same subdirectory of its copy, never above it.
+        prefix = _run_git(["rev-parse", "--show-prefix"], self.workspace).stdout.strip()
+        error = self._prepare_worktree(top, isolated)
         if error:
-            location = (
-                f"isolated git worktree at {isolated} on branch '{branch}' (review with "
-                f"`git -C {self.workspace} diff HEAD...{branch}`, then merge it or discard it "
-                f"with `git -C {self.workspace} worktree remove --force {isolated} && "
-                f"git -C {self.workspace} branch -D {branch}`)"
-            )
-            return (
-                f"{answer}\n\n[Side agent finished, but its changes couldn't be merged "
-                f"automatically ({error}). Its work is in an {location}.]"
-            )
+            shutil.rmtree(isolated, ignore_errors=True)
+            return f"Error: could not create an isolated worktree: {error}"
+        base_commit = _run_git(["rev-parse", "HEAD"], isolated).stdout.strip()
 
-        self._discard_worktree(isolated, branch)
+        answer = self._run_side_agent(isolated / prefix, task)
+
+        merged, conflicted, unmerged = self._merge_back(top, isolated, base_commit, prefix)
+        if unmerged:
+            return (
+                f"{answer}\n\n[Side agent finished. Merged into the workspace: "
+                f"{', '.join(merged) or '(none)'}. Left with conflict markers to resolve: "
+                f"{', '.join(conflicted) or '(none)'}. Couldn't be merged at all (binary, or "
+                f"deleted in the workspace meanwhile), so the side agent's version is still in "
+                f"its isolated worktree at {isolated}: {', '.join(unmerged)}. Remove it afterwards "
+                f"with `git -C {top} worktree remove --force {isolated}`.]"
+            )
+        self._discard_worktree(top, isolated)
         if not merged and not conflicted:
             return f"{answer}\n\n[No files changed.]"
         if conflicted:
@@ -143,6 +137,41 @@ class SpawnAgentTool(Tool):
                 f"resolve, same as a merge conflict: {', '.join(conflicted)}.]"
             )
         return f"{answer}\n\n[Side agent finished; its changes were merged into the workspace. Changed: {', '.join(merged)}]"
+
+    @staticmethod
+    def _prepare_worktree(top: Path, isolated: Path) -> str | None:
+        """A detached worktree of HEAD, then the real workspace's uncommitted state
+        (modified, new and deleted files, not ignored ones) copied on top and committed
+        there as the snapshot the side agent starts from — so it sees what the main
+        agent sees right now, not the last commit, and that snapshot is the common
+        ancestor for the merge back. The snapshot commit lives only on the throwaway
+        worktree's detached HEAD: it's never on a branch, and goes when the worktree does."""
+        created = _run_git(["worktree", "add", "--detach", str(isolated), "HEAD"], top)
+        if created.returncode != 0:
+            return created.stderr.strip()
+        status = _run_git(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], top)
+        for entry in status.stdout.split("\0"):
+            if len(entry) < 4:
+                continue
+            name = entry[3:]
+            source, target = top / name, isolated / name
+            if source.is_file():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+            elif target.is_file():
+                target.unlink()
+        _run_git(["add", "-A"], isolated)
+        snapshot = _run_git(
+            [
+                "-c", "user.name=quark", "-c", "user.email=quark@localhost", "-c", "commit.gpgsign=false",
+                "commit", "-q", "--no-verify", "--allow-empty", "-m", "quark side agent snapshot",
+            ],
+            isolated,
+        )
+        if snapshot.returncode != 0:
+            _run_git(["worktree", "remove", "--force", str(isolated)], top)
+            return snapshot.stderr.strip() or snapshot.stdout.strip()
+        return None
 
     def _run_side_agent(self, isolated: Path, task: str) -> str:
         # Deferred: quark.agent and quark.tools (this package, mid-definition of
@@ -165,80 +194,94 @@ class SpawnAgentTool(Tool):
             return f"Error: side agent failed: {exc}"
 
     @staticmethod
-    def _changed_files(isolated: Path) -> list[str]:
-        status = _run_git(["status", "--porcelain"], isolated)
-        return [line[3:] for line in status.stdout.splitlines() if line.strip()]
+    def _changed_files(isolated: Path, base_commit: str, prefix: str) -> list[str]:
+        """Every file the side agent created, changed or deleted since the snapshot,
+        repository-relative — including files inside directories it created, which a
+        plain `git status --porcelain` would collapse to just the directory."""
+        _run_git(["add", "-A"], isolated)
+        diff = _run_git(
+            ["diff", "--cached", "--name-only", "-z", "--no-renames", base_commit, "--", prefix or "."], isolated
+        )
+        return [name for name in diff.stdout.split("\0") if name]
 
-    def _merge_back(self, isolated: Path, base_commit: str) -> tuple[list[str], list[str], str | None]:
+    def _merge_back(
+        self, top: Path, isolated: Path, base_commit: str, prefix: str
+    ) -> tuple[list[str], list[str], list[str]]:
         """3-way merges every file the side agent touched into the real workspace, using
         `git merge-file` directly on file content rather than `git apply`/`git merge` —
         those need the real workspace's index and working tree to already match, which
-        isn't true in general (the user, or another side agent, may have touched it
-        meanwhile). `base_commit` is the workspace's HEAD at the moment `isolated` was
-        created: the common ancestor for the merge. Binary-safe (works in bytes, never
-        decodes). Returns (files merged cleanly — including a clean create or delete,
-        files left with conflict markers to resolve by hand, a fatal error if a file
-        couldn't even be read)."""
-        changed = self._changed_files(isolated)
-        if not changed:
-            return [], [], None
+        isn't true while the main agent keeps working. `base_commit` is the snapshot the
+        side agent started from: the common ancestor. Works in bytes, never decodes.
+        Returns (paths merged cleanly — including a clean create or delete, paths left with
+        conflict markers, paths that couldn't be merged at all and were left untouched in
+        the workspace), all relative to the workspace."""
         merged: list[str] = []
         conflicted: list[str] = []
-        try:
-            with tempfile.TemporaryDirectory(prefix="quark-agent-merge-") as scratch:
-                base_dir = Path(scratch)
-                for name in changed:
-                    theirs_path = isolated / name
-                    ours_path = self.workspace / name
-                    theirs_exists = theirs_path.is_file()
-                    ours_exists = ours_path.is_file()
-                    shown = _run_git_bytes(["show", f"{base_commit}:{name}"], self.workspace)
-                    base_bytes = shown.stdout if shown.returncode == 0 else None
+        unmerged: list[str] = []
+        with tempfile.TemporaryDirectory(prefix="quark-agent-merge-") as scratch:
+            scratch_dir = Path(scratch)
+            for name in self._changed_files(isolated, base_commit, prefix):
+                label = name[len(prefix):]
+                theirs_path = isolated / name
+                ours_path = top / name
+                shown = _run_git_bytes(["show", f"{base_commit}:{name}"], isolated)
+                base_bytes = shown.stdout if shown.returncode == 0 else None
+                ours_bytes = ours_path.read_bytes() if ours_path.is_file() else None
 
-                    if not theirs_exists:
-                        # The side agent deleted it.
-                        if not ours_exists:
-                            continue
-                        if base_bytes is not None and ours_path.read_bytes() == base_bytes:
-                            ours_path.unlink()
-                            merged.append(name)
-                        else:
-                            # The real workspace changed it too since base_commit — a
-                            # delete-vs-modify conflict text markers can't represent,
-                            # so leave it as is and flag it instead of guessing.
-                            conflicted.append(name)
+                if not theirs_path.is_file():
+                    # The side agent deleted it.
+                    if ours_bytes is None:
                         continue
+                    if ours_bytes == base_bytes:
+                        ours_path.unlink()
+                        merged.append(label)
+                    else:
+                        # Changed in the workspace meanwhile: keep that, don't guess.
+                        conflicted.append(label)
+                    continue
 
-                    theirs_bytes = theirs_path.read_bytes()
-                    if not ours_exists:
-                        ours_path.parent.mkdir(parents=True, exist_ok=True)
-                        ours_path.write_bytes(theirs_bytes)
-                        merged.append(name)
+                theirs_bytes = theirs_path.read_bytes()
+                if ours_bytes is None:
+                    if base_bytes is not None:
+                        # Deleted in the workspace meanwhile, changed by the side agent.
+                        unmerged.append(label)
                         continue
+                    ours_path.parent.mkdir(parents=True, exist_ok=True)
+                    ours_path.write_bytes(theirs_bytes)
+                    merged.append(label)
+                    continue
+                if ours_bytes == theirs_bytes:
+                    merged.append(label)
+                    continue
+                if ours_bytes == base_bytes:
+                    ours_path.write_bytes(theirs_bytes)
+                    merged.append(label)
+                    continue
 
-                    ours_bytes = ours_path.read_bytes()
-                    if ours_bytes == theirs_bytes:
-                        merged.append(name)
-                        continue
+                files = {"ours": ours_bytes, "base": base_bytes or b"", "theirs": theirs_bytes}
+                for role, content in files.items():
+                    (scratch_dir / role).write_bytes(content)
+                result = _run_git_bytes(
+                    [
+                        "merge-file", "-p",
+                        "-L", "workspace", "-L", "before side agent", "-L", "side agent",
+                        str(scratch_dir / "ours"), str(scratch_dir / "base"), str(scratch_dir / "theirs"),
+                    ],
+                    top,
+                )
+                if result.returncode < 0 or result.returncode > 127:
+                    # merge-file failed outright (e.g. a binary file): its output is not
+                    # a merge, so writing it would wipe the workspace's copy.
+                    unmerged.append(label)
+                    continue
+                ours_path.write_bytes(result.stdout)
+                (merged if result.returncode == 0 else conflicted).append(label)
+        return merged, conflicted, unmerged
 
-                    base_file = base_dir / "base"
-                    ours_file = base_dir / "ours"
-                    theirs_file = base_dir / "theirs"
-                    base_file.write_bytes(base_bytes if base_bytes is not None else b"")
-                    ours_file.write_bytes(ours_bytes)
-                    theirs_file.write_bytes(theirs_bytes)
-                    result = _run_git_bytes(
-                        ["merge-file", "-p", str(ours_file), str(base_file), str(theirs_file)], self.workspace
-                    )
-                    ours_path.write_bytes(result.stdout)
-                    (merged if result.returncode == 0 else conflicted).append(name)
-        except OSError as exc:
-            return [], [], f"couldn't merge: {exc}"
-        return merged, conflicted, None
-
-    def _discard_worktree(self, isolated: Path, branch: str) -> None:
-        _run_git(["worktree", "remove", "--force", str(isolated)], self.workspace)
-        _run_git(["branch", "-D", branch], self.workspace)
+    @staticmethod
+    def _discard_worktree(top: Path, isolated: Path) -> None:
+        _run_git(["worktree", "remove", "--force", str(isolated)], top)
+        shutil.rmtree(isolated, ignore_errors=True)
 
 
 def build_subagent_tool(

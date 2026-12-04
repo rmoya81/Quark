@@ -5,6 +5,25 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- `spawn_agent`: files the side agent created inside a new directory (e.g. a new `tests/`
+  folder) were silently dropped instead of merged back — `git status` only listed the
+  directory. Every created, changed or deleted file is now listed individually.
+- `spawn_agent`: the side agent started from the last commit, so it couldn't see the main
+  agent's (or your) uncommitted work, and could redo or undo it. It now starts from the
+  workspace as it is right now — uncommitted, new and deleted files included — and that
+  snapshot is the common ancestor for the merge back. The worktree is detached, so no
+  `quark-agent-*` branch is created, and the snapshot commit disappears with it.
+- `spawn_agent` with a workspace that's a subdirectory of the repository: the side agent
+  worked at the repository root (outside `--workspace`) and its changes were merged back
+  to the wrong paths. It now works in the same subdirectory and merges back there.
+- `spawn_agent`: a file that can't be text-merged (a binary file changed on both sides) was
+  overwritten with an empty file. It's now left untouched and reported, and the side agent's
+  worktree is kept so its version isn't lost. Conflict markers now say `workspace` / `side
+  agent` instead of temporary file paths.
+- `edit_file`: `edits` sent as a JSON string (common with local models) is now accepted, and a
+  malformed `edits` list gets a clear error instead of a Python exception message.
+
 ## [0.7.1] - 2026-12-04
 
 ### Added

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import stat
@@ -217,10 +218,21 @@ class EditFileTool(_FileTool):
         new_text: str | None = None,
         edits: list[dict] | None = None,
     ) -> str:
+        if isinstance(edits, str):
+            # Some models (often local ones) send a nested array as a JSON string.
+            try:
+                edits = json.loads(edits)
+            except json.JSONDecodeError:
+                return "Error: edits must be a list of {old_text, new_text} objects"
         if edits:
             if old_text is not None or new_text is not None:
                 return "Error: give either old_text/new_text or edits, not both"
-            pairs = [(edit.get("old_text"), edit.get("new_text")) for edit in edits]
+            if not isinstance(edits, list) or not all(
+                isinstance(edit, dict) and isinstance(edit.get("old_text"), str) and isinstance(edit.get("new_text"), str)
+                for edit in edits
+            ):
+                return "Error: edits must be a list of {old_text, new_text} objects, both strings"
+            pairs = [(edit["old_text"], edit["new_text"]) for edit in edits]
         elif old_text is not None and new_text is not None:
             pairs = [(old_text, new_text)]
         else:

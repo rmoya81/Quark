@@ -484,3 +484,29 @@ def test_read_file_partial_line_continuation_reaches_the_exact_end(tmp_path):
 
     assert "characters 65537-70000 of 70000" in second
     assert "column=70001" not in second
+
+
+def test_edit_file_accepts_edits_sent_as_a_json_string(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\ny = 2\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+
+    result = EditFileTool(tmp_path, evidence).run(
+        path="code.py", edits='[{"old_text": "x = 1", "new_text": "x = 3"}, {"old_text": "y = 2", "new_text": "y = 4"}]'
+    )
+
+    assert "2 changes" in result
+    assert target.read_text() == "x = 3\ny = 4\n"
+
+
+def test_edit_file_rejects_malformed_edits_clearly(tmp_path):
+    target = tmp_path / "code.py"
+    target.write_text("x = 1\n")
+    evidence = FileEvidence()
+    ReadFileTool(tmp_path, evidence).run(path="code.py")
+    tool = EditFileTool(tmp_path, evidence)
+
+    for bad in (["x = 1"], [{"old_text": "x = 1"}], "not json", [{"old_text": 1, "new_text": "2"}]):
+        assert "edits must be a list" in tool.run(path="code.py", edits=bad)
+    assert target.read_text() == "x = 1\n"
