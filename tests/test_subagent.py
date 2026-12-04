@@ -144,18 +144,128 @@ def test_spawn_agent_merge_conflict_leaves_markers_in_the_real_workspace(tmp_pat
     assert "line two changed by the main agent" in merged
 
 
-def test_spawn_agent_outside_git_repo_copies_the_workspace(tmp_path):
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    (workspace / "a.txt").write_text("original")
+def side_agent_doing(tool, work):
+    """Replaces the side agent's model loop with `work(isolated)`."""
+
+    def run(isolated, task):
+        work(isolated)
+        return "Done."
+
+    tool._run_side_agent = run
+
+
+def leftover_copies(tmp_path):
+    import tempfile
+    from pathlib import Path
+
+    return [p for p in Path(tempfile.gettempdir()).glob("quark-agent-*") if p.exists()]
+
+
+def test_spawn_agent_outside_git_repo_with_nothing_changed(tmp_path):
+    (tmp_path / "a.txt").write_text("original")
     provider = FakeProvider([CompletionResult(content="Looked around.")])
-    tool = SpawnAgentTool(workspace, provider, confirm=lambda detail: True)
+    tool = SpawnAgentTool(tmp_path, provider, confirm=lambda detail: True)
+    before = set(leftover_copies(tmp_path))
 
     output = tool.run(task="look around")
 
     assert "Looked around." in output
+    assert "No files changed" in output
+    assert set(leftover_copies(tmp_path)) == before
+
+
+def test_spawn_agent_outside_git_repo_merges_changes_back(tmp_path):
+    (tmp_path / "a.txt").write_text("original\n")
+    (tmp_path / "gone.txt").write_text("bye\n")
+    write_call = ToolCall(id="1", name="write_file", arguments={"path": "pkg/new.py", "content": "x = 1\n"})
+    provider = FakeProvider([CompletionResult(content="", tool_calls=[write_call]), CompletionResult(content="Added.")])
+    tool = SpawnAgentTool(tmp_path, provider, confirm=lambda detail: True)
+    real_run = tool._run_side_agent
+
+    def run(isolated, task):
+        answer = real_run(isolated, task)
+        (isolated / "a.txt").write_text("changed by side agent\n")
+        (isolated / "gone.txt").unlink()
+        return answer
+
+    tool._run_side_agent = run
+    before = set(leftover_copies(tmp_path))
+
+    output = tool.run(task="add pkg/new.py")
+
+    assert "merged into the workspace" in output
+    assert (tmp_path / "pkg" / "new.py").read_text() == "x = 1\n"
+    assert (tmp_path / "a.txt").read_text() == "changed by side agent\n"
+    assert not (tmp_path / "gone.txt").exists()
+    assert set(leftover_copies(tmp_path)) == before
+
+
+def test_spawn_agent_outside_git_repo_starts_from_and_keeps_the_main_agents_changes(tmp_path):
+    (tmp_path / "shared.txt").write_text("one\ntwo\nthree\nfour\nfive\n")
+    tool = SpawnAgentTool(tmp_path, FakeProvider([]), confirm=lambda detail: True)
+
+    def work(isolated):
+        text = (isolated / "shared.txt").read_text()
+        (isolated / "shared.txt").write_text(text.replace("one", "ONE by side agent"))
+        (tmp_path / "shared.txt").write_text(
+            (tmp_path / "shared.txt").read_text().replace("five", "FIVE by main agent")
+        )
+
+    side_agent_doing(tool, work)
+
+    output = tool.run(task="edit shared.txt")
+
+    assert "merged into the workspace" in output
+    assert (tmp_path / "shared.txt").read_text() == "ONE by side agent\ntwo\nthree\nfour\nFIVE by main agent\n"
+
+
+def test_spawn_agent_outside_git_repo_leaves_conflict_markers(tmp_path):
+    (tmp_path / "shared.txt").write_text("line\n")
+    tool = SpawnAgentTool(tmp_path, FakeProvider([]), confirm=lambda detail: True)
+
+    def work(isolated):
+        (isolated / "shared.txt").write_text("side agent\n")
+        (tmp_path / "shared.txt").write_text("main agent\n")
+
+    side_agent_doing(tool, work)
+
+    output = tool.run(task="edit shared.txt")
+
+    assert "conflict markers" in output
+    merged = (tmp_path / "shared.txt").read_text()
+    assert "<<<<<<< workspace" in merged and "side agent" in merged and "main agent" in merged
+
+
+def test_spawn_agent_outside_git_repo_never_wipes_a_binary_it_cannot_merge(tmp_path):
+    (tmp_path / "image.bin").write_bytes(b"\x00original\xff")
+    tool = SpawnAgentTool(tmp_path, FakeProvider([]), confirm=lambda detail: True)
+
+    def work(isolated):
+        (isolated / "image.bin").write_bytes(b"\x00side agent\xff")
+        (tmp_path / "image.bin").write_bytes(b"\x00main agent\xff")
+
+    side_agent_doing(tool, work)
+
+    output = tool.run(task="change the image")
+
+    assert (tmp_path / "image.bin").read_bytes() == b"\x00main agent\xff"
+    assert "Couldn't be merged at all" in output
     assert "isolated copy at" in output
-    assert "not under version control" in output
+
+
+def test_spawn_agent_outside_git_repo_without_git_installed_hands_back_the_copy(tmp_path, monkeypatch):
+    import shutil as shutil_module
+
+    (tmp_path / "a.txt").write_text("original")
+    tool = SpawnAgentTool(tmp_path, FakeProvider([]), confirm=lambda detail: True)
+    side_agent_doing(tool, lambda isolated: (isolated / "a.txt").write_text("changed"))
+    real_which = shutil_module.which
+    monkeypatch.setattr(shutil_module, "which", lambda name: None if name == "git" else real_which(name))
+
+    output = tool.run(task="change a.txt")
+
+    assert "isolated copy at" in output
+    assert (tmp_path / "a.txt").read_text() == "original"
 
 
 def test_spawn_agent_approval_question_disappears_in_auto_mode(tmp_path):

@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- `spawn_agent` now merges its changes back automatically outside a git repository too
+  (before, only git workspaces did; elsewhere you got a temp copy to merge by hand, which
+  is why earlier benchmark rounds lost parallel side agents' work). A second copy of the
+  workspace taken at spawn time is the common ancestor, and the merge is the same 3-way
+  `git merge-file` per file, with the same conflict markers and the same handling of files
+  that can't be merged. Only if `git` isn't installed at all is the copy handed back as before.
+
 ### Fixed
 - `spawn_agent`: files the side agent created inside a new directory (e.g. a new `tests/`
   folder) were silently dropped instead of merged back — `git status` only listed the
