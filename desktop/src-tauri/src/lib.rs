@@ -43,6 +43,12 @@ fn folder_argument() -> Option<String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // WebKitGTK's DMA-BUF renderer leaves the window blank on many GPU/driver/VM setups
+    // (NVIDIA, Wayland, virtual displays); the plain renderer works everywhere.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     core::prefetch_login_path();
     let cores = Arc::new(Cores::default());
     let app = tauri::Builder::default()
