@@ -1,0 +1,322 @@
+<script>
+  import {
+    app, newSession, openSession, deleteSession, pickWorkspace, closeWorkspace, openWorkspace,
+    loadSetup, setTheme, baseName, newWindow, confirmAction,
+  } from "../lib/store.svelte.js";
+  import Icon from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
+
+  let menu = $state(false);
+
+  // Session.tree() nodes -> a flat list in tree order with depth, newest roots first.
+  let rows = $derived.by(() => {
+    const byName = new Map(app.sessions.map((n) => [n.name, n]));
+    const children = new Map();
+    for (const node of app.sessions) {
+      const parent = byName.has(node.parent) ? node.parent : null;
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent).push(node);
+    }
+    const out = [];
+    const walk = (parent, depth) => {
+      const list = (children.get(parent) || []).slice().sort((a, b) => (depth === 0 ? b.mtime - a.mtime : a.mtime - b.mtime));
+      for (const node of list) {
+        out.push({ ...node, depth });
+        walk(node.name, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+
+  function when(mtime) {
+    const seconds = Date.now() / 1000 - mtime;
+    if (seconds < 60) return "now";
+    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
+    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
+    if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)}d`;
+    return new Date(mtime * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  const RELATION = { fork: "forked", clone: "copy", abandoned: "rewound" };
+
+  function cycleTheme() {
+    setTheme(app.theme === "system" ? "dark" : app.theme === "dark" ? "light" : "system");
+  }
+
+  async function confirmDelete(name) {
+    if (await confirmAction(`Delete the session “${name}”? This can't be undone.`)) deleteSession(name);
+  }
+</script>
+
+<aside class="sidebar">
+  <div class="top" data-tauri-drag-region>
+    <div class="workspace-wrap">
+      <button class="workspace" onclick={() => (menu = !menu)} title={app.workspace}>
+        <Logo size={20} />
+        <span class="ws-name">{baseName(app.workspace)}</span>
+        <Icon name="down" size={14} />
+      </button>
+      {#if menu}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class="backdrop" onclick={() => (menu = false)}></div>
+        <div class="menu" role="menu">
+          <div class="menu-path">{app.workspace}</div>
+          <button role="menuitem" onclick={() => { menu = false; pickWorkspace(); }}><Icon name="folder" size={15} /> Open folder…</button>
+          <button role="menuitem" onclick={() => { menu = false; newWindow(); }}><Icon name="window" size={15} /> New window</button>
+          {#if app.recent.filter((p) => p !== app.workspace).length}
+            <div class="menu-sep"></div>
+            {#each app.recent.filter((p) => p !== app.workspace).slice(0, 5) as path (path)}
+              <button role="menuitem" onclick={() => { menu = false; openWorkspace(path); }} title={path}>
+                <Icon name="clock" size={15} /> {baseName(path)}
+              </button>
+            {/each}
+          {/if}
+          <div class="menu-sep"></div>
+          <button role="menuitem" onclick={() => { menu = false; closeWorkspace(); }}><Icon name="x" size={15} /> Close folder</button>
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <button class="new-chat" onclick={newSession} disabled={app.busy}>
+    <Icon name="plus" size={16} /> New chat
+  </button>
+
+  <div class="list">
+    <div class="list-title">Sessions</div>
+    {#each rows as row (row.name)}
+      <div class="row" class:active={row.name === app.sessionsCurrent} style="--depth: {row.depth}">
+        <button class="open" onclick={() => openSession(row.name)} disabled={app.busy && row.name !== app.sessionsCurrent}
+          title={row.summary || row.name}>
+          {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
+          <span class="sname">{row.name}</span>
+          {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
+          <span class="meta">{when(row.mtime)}</span>
+        </button>
+        {#if row.name !== app.sessionsCurrent}
+          <button class="icon-btn del" title="Delete session" onclick={() => confirmDelete(row.name)}>
+            <Icon name="trash" size={13} />
+          </button>
+        {/if}
+      </div>
+    {:else}
+      <p class="empty">No saved sessions yet. Your first message starts one.</p>
+    {/each}
+  </div>
+
+  <div class="bottom">
+    <button class="icon-btn" title="Settings" onclick={loadSetup} disabled={app.busy}><Icon name="settings" /></button>
+    <button class="icon-btn" title="Theme: {app.theme}" onclick={cycleTheme}>
+      <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "eye"} />
+    </button>
+    <button class="icon-btn" title="Commands" onclick={() => (app.palette = true)}><Icon name="command" /></button>
+    <span class="version">v{app.info?.version}</span>
+  </div>
+</aside>
+
+<style>
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+  }
+  .top {
+    padding: 12px 10px 6px;
+  }
+  :global([data-platform="mac"]) .top {
+    padding-top: 38px;
+  }
+  .workspace-wrap {
+    position: relative;
+  }
+  .workspace {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border-radius: 9px;
+    border: 0;
+    background: transparent;
+    font-weight: 650;
+    font-size: 14.5px;
+    text-align: left;
+  }
+  .workspace:hover {
+    background: var(--surface-2);
+  }
+  .ws-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+  }
+  .menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 11;
+    padding: 5px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow);
+    animation: fade-up 0.14s var(--ease);
+  }
+  .menu-path {
+    font: 11px var(--mono);
+    color: var(--muted);
+    padding: 6px 8px 8px;
+    overflow-wrap: anywhere;
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    text-align: left;
+    color: var(--text-2);
+  }
+  .menu button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .menu-sep {
+    height: 1px;
+    background: var(--border);
+    margin: 5px 4px;
+  }
+  .new-chat {
+    margin: 4px 10px 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    font-weight: 550;
+  }
+  .new-chat:hover:not(:disabled) {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .new-chat:disabled {
+    opacity: 0.5;
+  }
+  .list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 6px 10px;
+  }
+  .list-title {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    font-weight: 600;
+    padding: 8px 10px 6px;
+  }
+  .row {
+    position: relative;
+    padding-left: calc(var(--depth) * 14px);
+  }
+  .open {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    font-size: 13.5px;
+  }
+  .open:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .open:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .row.active .open {
+    background: var(--accent-soft);
+    color: var(--text);
+    font-weight: 560;
+  }
+  .branch {
+    color: var(--faint);
+  }
+  .sname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tag {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .tag-abandoned {
+    color: var(--warn);
+  }
+  .meta {
+    font-size: 11.5px;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .del {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    opacity: 0;
+    background: var(--panel);
+  }
+  .row:hover .del {
+    opacity: 1;
+  }
+  .row:hover .meta {
+    visibility: hidden;
+  }
+  .empty {
+    color: var(--muted);
+    font-size: 12.5px;
+    padding: 4px 10px;
+  }
+  .bottom {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--border);
+  }
+  .version {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--faint);
+  }
+</style>

@@ -84,3 +84,12 @@ jobs:
     uses: ./.github/workflows/windows-exe.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+
+  desktop:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

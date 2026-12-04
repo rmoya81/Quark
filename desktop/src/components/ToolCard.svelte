@@ -1,0 +1,219 @@
+<script>
+  import Icon from "./Icon.svelte";
+  import { highlight } from "../lib/markdown.js";
+  import Approval from "./Approval.svelte";
+
+  let { block } = $props();
+  let open = $state(false);
+
+  const ICONS = {
+    read_file: "file", write_file: "edit", edit_file: "edit", delete_file: "trash", delete_directory: "trash",
+    list_dir: "folder", search_files: "search", run_shell: "terminal", web_search: "globe",
+    spawn_agent: "bot", request_tools: "sparkle", load_skill: "sparkle",
+  };
+  let icon = $derived(ICONS[block.name] || "tool");
+
+  // The label is "<tool> <main argument>"; show the argument on its own.
+  let target = $derived(block.label?.startsWith(block.name) ? block.label.slice(block.name.length).trim() : "");
+
+  let summary = $derived.by(() => {
+    if (block.running) return "running";
+    if (block.output == null) return "";
+    if (block.error) return block.output.split("\n")[0].replace(/^Error:\s*/, "").slice(0, 90);
+    const lines = block.output.split("\n").length;
+    return lines > 1 ? `${lines} lines` : block.output.slice(0, 60);
+  });
+
+  // Edits are worth seeing without opening the card: show their diff-like arguments.
+  let preview = $derived.by(() => {
+    const a = block.arguments || {};
+    if (block.name === "edit_file") {
+      const edits = Array.isArray(a.edits) ? a.edits : [{ old_text: a.old_text ?? a.old_string, new_text: a.new_text ?? a.new_string }];
+      const lines = [];
+      for (const e of edits) {
+        if (e.old_text == null && e.new_text == null) continue;
+        for (const l of String(e.old_text ?? "").split("\n")) lines.push(`- ${l}`);
+        for (const l of String(e.new_text ?? "").split("\n")) lines.push(`+ ${l}`);
+      }
+      return lines.length ? { lang: "diff", text: lines.join("\n") } : null;
+    }
+    if (block.name === "write_file" && typeof a.content === "string") {
+      const ext = (a.path || "").split(".").pop();
+      return { lang: ext, text: a.content };
+    }
+    if (block.name === "run_shell" && a.command) return { lang: "bash", text: `$ ${a.command}` };
+    return null;
+  });
+</script>
+
+<div class="tool" class:error={block.error} class:running={block.running}>
+  <button class="head" onclick={() => (open = !open)} aria-expanded={open}>
+    <span class="status">
+      {#if block.running}
+        <span class="spinner"></span>
+      {:else if block.error}
+        <Icon name="x" size={13} stroke={2.4} />
+      {:else}
+        <Icon name="check" size={13} stroke={2.4} />
+      {/if}
+    </span>
+    <span class="ticon"><Icon name={icon} size={14} /></span>
+    <span class="name">{block.name}</span>
+    {#if target}<span class="target">{target}</span>{/if}
+    <span class="summary">{block.approval?.state === "pending" ? "waiting for you" : summary}</span>
+    {#if block.approval && block.approval.state !== "pending"}
+      <span class="verdict" class:denied={block.approval.state === "denied"}>{block.approval.state === "approved" ? "allowed" : "denied"}</span>
+    {/if}
+    <span class="chev" class:open><Icon name="chevron" size={13} /></span>
+  </button>
+  {#if open}
+    <div class="detail selectable">
+      {#if preview}
+        <pre class="code"><code class="hljs">{@html highlight(preview.text, preview.lang)}</code></pre>
+      {:else if block.arguments && Object.keys(block.arguments).length}
+        <pre class="code args"><code class="hljs">{@html highlight(JSON.stringify(block.arguments, null, 2), "json")}</code></pre>
+      {/if}
+      {#if block.output}
+        <div class="out-label">Result</div>
+        <pre class="code out">{block.output}</pre>
+      {/if}
+    </div>
+  {:else if preview && (block.name === "edit_file" || block.name === "run_shell") && block.approval?.state !== "pending"}
+    <pre class="code peek"><code class="hljs">{@html highlight(preview.text.split("\n").slice(0, 8).join("\n"), preview.lang)}</code></pre>
+  {/if}
+  {#if block.approval?.state === "pending"}
+    <div class="ask"><Approval block={block.approval} inline /></div>
+  {/if}
+</div>
+
+<style>
+  .tool {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    overflow: hidden;
+    font-size: 13px;
+  }
+  .tool.running {
+    border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+  .head:hover {
+    background: var(--surface-2);
+  }
+  .status {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 14%, transparent);
+    flex: none;
+  }
+  .error .status {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+  }
+  .running .status {
+    background: transparent;
+  }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid var(--accent-soft);
+    border-top-color: var(--accent);
+    animation: spin 0.8s linear infinite;
+  }
+  .ticon {
+    color: var(--muted);
+  }
+  .name {
+    font: 12.5px var(--mono);
+    font-weight: 600;
+    flex: none;
+  }
+  .target {
+    font: 12.5px var(--mono);
+    color: var(--text-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .summary {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 40%;
+    flex: none;
+  }
+  .error .summary {
+    color: var(--danger);
+  }
+  .chev {
+    color: var(--faint);
+    transition: transform 0.15s;
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .detail {
+    border-top: 1px solid var(--border);
+    padding: 8px 10px 10px;
+    display: grid;
+    gap: 6px;
+  }
+  .out-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--faint);
+    font-weight: 600;
+  }
+  .code {
+    margin: 0;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    font: 12px/1.55 var(--mono);
+    overflow: auto;
+    max-height: 360px;
+    white-space: pre;
+  }
+  .out {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--text-2);
+  }
+  .verdict {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--ok);
+    flex: none;
+  }
+  .verdict.denied {
+    color: var(--danger);
+  }
+  .ask {
+    padding: 0 10px 10px;
+  }
+  .peek {
+    margin: 0 10px 10px;
+    max-height: 170px;
+  }
+</style>

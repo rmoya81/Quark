@@ -1,0 +1,153 @@
+<script>
+  import { onMount } from "svelte";
+  import {
+    app, startCore, pickWorkspace, newSession, toggleMode, cancel, newWindow, focusComposer,
+    openWorkspace, closeWorkspace, loadSetup,
+  } from "./lib/store.svelte.js";
+  import Welcome from "./components/Welcome.svelte";
+  import Setup from "./components/Setup.svelte";
+  import Sidebar from "./components/Sidebar.svelte";
+  import Chat from "./components/Chat.svelte";
+  import Palette from "./components/Palette.svelte";
+  import ModelPicker from "./components/ModelPicker.svelte";
+  import Toast from "./components/Toast.svelte";
+  import Logo from "./components/Logo.svelte";
+
+  const isMac = navigator.userAgent.includes("Mac");
+  const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
+
+  let prefersDark = $state(window.matchMedia("(prefers-color-scheme: dark)").matches);
+  let theme = $derived(app.theme === "system" ? (prefersDark ? "dark" : "light") : app.theme);
+  $effect(() => {
+    document.documentElement.dataset.theme = theme;
+  });
+
+  onMount(() => {
+    document.documentElement.dataset.platform = isMac ? "mac" : navigator.userAgent.includes("Windows") ? "windows" : "linux";
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e) => (prefersDark = e.matches);
+    media.addEventListener("change", onChange);
+    startCore();
+    return () => media.removeEventListener("change", onChange);
+  });
+
+  function onKeydown(e) {
+    const inChat = app.screen === "chat";
+    if (mod(e) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      if (inChat) app.palette = !app.palette;
+    } else if (mod(e) && e.shiftKey && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      newWindow();
+    } else if (mod(e) && e.key.toLowerCase() === "n") {
+      e.preventDefault();
+      if (inChat && !app.busy) newSession();
+    } else if (mod(e) && e.key.toLowerCase() === "o") {
+      e.preventDefault();
+      pickWorkspace();
+    } else if (mod(e) && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      app.sidebar = !app.sidebar;
+    } else if (mod(e) && e.key === ".") {
+      e.preventDefault();
+      if (inChat) toggleMode();
+    } else if (mod(e) && e.key === ",") {
+      e.preventDefault();
+      if (inChat && !app.busy) loadSetup();
+    } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker) {
+      if (app.busy) {
+        e.preventDefault();
+        cancel();
+      } else {
+        focusComposer();
+      }
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+{#if app.screen === "welcome"}
+  <Welcome />
+{:else if app.screen === "setup"}
+  <Setup />
+{:else if app.screen === "starting"}
+  <div class="center" data-tauri-drag-region>
+    <div class="starting">
+      <div class="pulse"><Logo size={44} /></div>
+      <p>Starting Quark…</p>
+    </div>
+  </div>
+{:else if app.screen === "crashed"}
+  <div class="center" data-tauri-drag-region>
+    <div class="crash">
+      <h2>The Quark core stopped</h2>
+      <pre class="selectable">{app.crash}</pre>
+      <div class="row">
+        <button class="btn primary" onclick={() => openWorkspace(app.workspace)}>Restart</button>
+        <button class="btn" onclick={closeWorkspace}>Open another folder</button>
+      </div>
+    </div>
+  </div>
+{:else}
+  <div class="shell" class:collapsed={!app.sidebar}>
+    {#if app.sidebar}
+      <Sidebar />
+    {/if}
+    <Chat />
+  </div>
+  {#if app.palette}
+    <Palette />
+  {/if}
+  {#if app.modelPicker}
+    <ModelPicker />
+  {/if}
+{/if}
+
+<Toast />
+
+<style>
+  .shell {
+    display: grid;
+    grid-template-columns: var(--sidebar-w) 1fr;
+    height: 100%;
+  }
+  .shell.collapsed {
+    grid-template-columns: 1fr;
+  }
+  .center {
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+  .starting {
+    text-align: center;
+    color: var(--muted);
+  }
+  .pulse {
+    animation: pulse 1.4s ease-in-out infinite;
+    display: inline-block;
+  }
+  .crash {
+    width: min(640px, 90vw);
+  }
+  .crash h2 {
+    margin: 0 0 12px;
+    font-weight: 650;
+  }
+  .crash pre {
+    max-height: 50vh;
+    overflow: auto;
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px;
+    font: 12px/1.5 var(--mono);
+    white-space: pre-wrap;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+  }
+</style>

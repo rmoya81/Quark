@@ -1,0 +1,188 @@
+<script>
+  import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
+  import { app } from "../lib/store.svelte.js";
+  import ToolCard from "./ToolCard.svelte";
+  import Approval from "./Approval.svelte";
+  import Icon from "./Icon.svelte";
+
+  let { item } = $props();
+
+  let lastText = $derived(item.blocks.findLast((b) => b.type === "text")?.text ?? "");
+  let working = $derived(
+    !item.done &&
+      (item.blocks.length === 0 ||
+        (item.blocks.at(-1).type === "tool" && !item.blocks.at(-1).running) ||
+        item.blocks.at(-1).type === "reasoning"),
+  );
+  let copied = $state(false);
+
+  async function copy() {
+    await navigator.clipboard.writeText(lastText);
+    copied = true;
+    setTimeout(() => (copied = false), 1200);
+  }
+</script>
+
+<div class="turn" class:streaming={!item.done}>
+  <div class="who">
+    <span class="avatar" class:live={!item.done}></span>
+    <span>Quark</span>
+    {#if item.mode === "plan"}<span class="plan">Plan</span>{/if}
+    {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
+  </div>
+
+  <div class="body">
+    {#each item.blocks as block, i (i)}
+      {#if block.type === "text"}
+        <div class="md selectable" use:markdownClicks>{@html renderMarkdown(block.text)}</div>
+      {:else if block.type === "reasoning"}
+        <details class="reasoning" bind:open={block.open}>
+          <summary><Icon name="brain" size={14} /> Thinking{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
+          <div class="reasoning-text selectable">{block.text}</div>
+        </details>
+      {:else if block.type === "tool"}
+        <ToolCard {block} />
+      {:else if block.type === "approval"}
+        <Approval {block} />
+      {/if}
+    {/each}
+
+    {#if working}
+      <div class="working">
+        <span class="dots"><i></i><i></i><i></i></span>
+        {item.label || (item.blocks.length ? "Working" : "Thinking")}
+      </div>
+    {/if}
+
+    {#if item.error}
+      <div class="error selectable"><Icon name="alert" size={15} /> <span>{item.error}</span></div>
+    {/if}
+
+    {#if item.done && lastText && !app.busy}
+      <div class="actions">
+        <button class="icon-btn" title="Copy reply" onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /></button>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .turn {
+    animation: fade-up 0.22s var(--ease);
+  }
+  .who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 620;
+    color: var(--text-2);
+    margin-bottom: 6px;
+  }
+  .avatar {
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    background:
+      radial-gradient(circle at 50% 22%, #fff 0 2.6px, transparent 3px),
+      radial-gradient(circle at 22% 74%, #fff 0 2.6px, transparent 3px),
+      radial-gradient(circle at 78% 74%, #fff 0 2.6px, transparent 3px),
+      linear-gradient(135deg, #9b7bff, #6a3df0);
+  }
+  .avatar.live {
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .plan,
+  .job {
+    font-size: 10.5px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--warn);
+  }
+  .job {
+    color: var(--accent);
+    text-transform: none;
+    font-family: var(--mono);
+    letter-spacing: 0;
+  }
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-left: 26px;
+  }
+  .reasoning {
+    border-left: 2px solid var(--border-strong);
+    padding: 2px 0 2px 12px;
+    color: var(--muted);
+  }
+  .reasoning summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    font-size: 12.5px;
+    list-style: none;
+  }
+  .reasoning summary::-webkit-details-marker {
+    display: none;
+  }
+  .reasoning-text {
+    margin-top: 6px;
+    white-space: pre-wrap;
+    font-size: 13px;
+    line-height: 1.55;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .working {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .dots {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .dots i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .dots i:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .dots i:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+  .error {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 10px 12px;
+    border-radius: 10px;
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 9%, transparent);
+    border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .actions {
+    display: flex;
+    margin-top: -4px;
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .actions .icon-btn {
+    width: 26px;
+    height: 26px;
+  }
+  .turn:hover .actions {
+    opacity: 1;
+  }
+</style>

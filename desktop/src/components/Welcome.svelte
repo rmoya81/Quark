@@ -1,0 +1,151 @@
+<script>
+  import { app, pickWorkspace, openWorkspace, forgetWorkspace, baseName } from "../lib/store.svelte.js";
+  import Logo from "./Logo.svelte";
+  import Icon from "./Icon.svelte";
+
+  const isMac = navigator.userAgent.includes("Mac");
+  const modKey = isMac ? "⌘" : "Ctrl";
+</script>
+
+<div class="welcome" data-tauri-drag-region>
+  <div class="card">
+    <div class="brand">
+      <Logo size={56} />
+      <h1>Quark</h1>
+      <p>A lightweight coding agent for your projects.</p>
+    </div>
+
+    <button class="btn primary lg open" onclick={pickWorkspace}>
+      <Icon name="folder" size={18} /> Open a project folder
+      <span class="shortcut">{modKey} O</span>
+    </button>
+
+    {#if app.recent.length}
+      <div class="recent">
+        <h2>Recent</h2>
+        <ul>
+          {#each app.recent as path (path)}
+            <li>
+              <button class="item" onclick={() => openWorkspace(path)} title={path}>
+                <span class="glyph"><Icon name="folder" size={16} /></span>
+                <span class="text">
+                  <span class="name">{baseName(path)}</span>
+                  <span class="path">{path}</span>
+                </span>
+              </button>
+              <button class="icon-btn forget" title="Remove from the list" onclick={() => forgetWorkspace(path)}>
+                <Icon name="x" size={14} />
+              </button>
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </div>
+</div>
+
+<style>
+  .welcome {
+    height: 100%;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
+      var(--bg);
+  }
+  .card {
+    width: min(460px, 90vw);
+    animation: fade-up 0.4s var(--ease);
+  }
+  .brand {
+    text-align: center;
+    margin-bottom: 28px;
+  }
+  .brand h1 {
+    margin: 12px 0 4px;
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .brand p {
+    margin: 0;
+    color: var(--muted);
+  }
+  .open {
+    width: 100%;
+    position: relative;
+  }
+  .shortcut {
+    position: absolute;
+    right: 16px;
+    font-size: 12px;
+    opacity: 0.7;
+  }
+  .recent {
+    margin-top: 28px;
+  }
+  .recent h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    margin: 0 0 8px 4px;
+    font-weight: 600;
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  li {
+    position: relative;
+  }
+  .item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 40px 9px 10px;
+    border: 0;
+    background: transparent;
+    border-radius: 10px;
+    text-align: left;
+  }
+  .item:hover {
+    background: var(--surface);
+  }
+  .glyph {
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+  }
+  .text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .name {
+    font-weight: 550;
+  }
+  .path {
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .forget {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    opacity: 0;
+  }
+  li:hover .forget {
+    opacity: 1;
+  }
+</style>

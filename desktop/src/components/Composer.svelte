@@ -1,0 +1,514 @@
+<script>
+  import { onMount, tick } from "svelte";
+  import { app, send, cancel, toggleMode, mentions, BUILTIN_COMMANDS, toast } from "../lib/store.svelte.js";
+  import { isTauri } from "../lib/core.js";
+  import Icon from "./Icon.svelte";
+
+  const MAX_IMAGES = 4;
+  const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+  const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+  let textarea;
+  let menu = $state(null); // { kind: "mention"|"command", items, index, start }
+  let history = [];
+  let historyPos = -1;
+  let dragging = $state(false);
+  let sending = $state(false);
+
+  $effect(() => {
+    void app.composerFocus;
+    tick().then(() => {
+      textarea?.focus();
+      autosize();
+    });
+  });
+
+  $effect(() => {
+    void app.composer.text;
+    tick().then(autosize);
+  });
+
+  function autosize() {
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(textarea.scrollHeight, 280)}px`;
+  }
+
+  let placeholder = $derived(
+    app.status.mode === "plan" ? "Plan mode: Quark reads and proposes, changes nothing…" : "Ask Quark to build, fix or explain something…",
+  );
+
+  async function submit() {
+    if (sending) return;
+    const text = app.composer.text;
+    const images = app.composer.images;
+    if (!text.trim() && !images.length) return;
+    sending = true;
+    const ok = await send(text, images);
+    sending = false;
+    if (ok) {
+      if (text.trim()) history = [text, ...history.filter((h) => h !== text)].slice(0, 100);
+      historyPos = -1;
+      app.composer.text = "";
+      app.composer.images = [];
+      menu = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ @mentions and /commands
+
+  let mentionTimer;
+  async function updateMenu() {
+    const value = app.composer.text;
+    const caret = textarea.selectionStart;
+    const before = value.slice(0, caret);
+
+    const cmd = /^\/([\w-]*)$/.exec(before);
+    if (cmd) {
+      const q = cmd[1].toLowerCase();
+      const custom = (app.info?.commands || []).map((c) => ({ name: c.name, description: c.description || "Custom command" }));
+      const items = [...BUILTIN_COMMANDS, ...custom].filter((c) => c.name.toLowerCase().startsWith(q)).slice(0, 12);
+      menu = items.length ? { kind: "command", items, index: 0, start: 0 } : null;
+      return;
+    }
+
+    const at = /(^|\s)@([^\s@]*)$/.exec(before);
+    if (at) {
+      const fragment = at[2];
+      const start = caret - fragment.length - 1;
+      clearTimeout(mentionTimer);
+      mentionTimer = setTimeout(async () => {
+        const matches = fragment ? await mentions(fragment, !menu) : [];
+        if (app.composer.text.slice(0, textarea.selectionStart).endsWith(`@${fragment}`)) {
+          menu = matches.length
+            ? { kind: "mention", items: matches.map((m) => ({ name: m })), index: 0, start }
+            : fragment ? null : { kind: "mention", items: [], index: 0, start, hint: true };
+        }
+      }, 70);
+      return;
+    }
+    menu = null;
+  }
+
+  function accept(item) {
+    if (!menu) return;
+    const value = app.composer.text;
+    const caret = textarea.selectionStart;
+    let insert, start = menu.start;
+    if (menu.kind === "command") {
+      insert = `/${item.name} `;
+      start = 0;
+    } else {
+      insert = `@${item.name} `;
+    }
+    app.composer.text = value.slice(0, start) + insert + value.slice(caret);
+    menu = null;
+    tick().then(() => {
+      const pos = start + insert.length;
+      textarea.setSelectionRange(pos, pos);
+      textarea.focus();
+    });
+  }
+
+  function onKeydown(e) {
+    if (menu && menu.items.length) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const n = menu.items.length;
+        menu.index = (menu.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        accept(menu.items[menu.index]);
+        return;
+      }
+    }
+    if (menu && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      menu = null;
+      return;
+    }
+    if (e.key === "Tab" && e.shiftKey) {
+      e.preventDefault();
+      toggleMode();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      submit();
+      return;
+    }
+    // Shell-style history when the box is empty or you're already browsing it.
+    if ((e.key === "ArrowUp" || e.key === "ArrowDown") && history.length && (!app.composer.text || historyPos >= 0)) {
+      if (e.key === "ArrowUp" && textarea.selectionStart !== 0 && app.composer.text) return;
+      e.preventDefault();
+      historyPos = Math.max(-1, Math.min(history.length - 1, historyPos + (e.key === "ArrowUp" ? 1 : -1)));
+      app.composer.text = historyPos >= 0 ? history[historyPos] : "";
+    }
+  }
+
+  // ------------------------------------------------------------------ images
+
+  async function addFiles(files) {
+    for (const file of files) {
+      if (!IMAGE_TYPES.includes(file.type)) {
+        toast(`${file.name || "That file"} isn't an image Quark can read (PNG, JPEG, GIF or WebP).`, "error");
+        continue;
+      }
+      if (file.size > MAX_IMAGE_BYTES) {
+        toast(`${file.name || "The image"} is over 5 MB.`, "error");
+        continue;
+      }
+      if (app.composer.images.length >= MAX_IMAGES) {
+        toast(`At most ${MAX_IMAGES} images per message.`, "error");
+        break;
+      }
+      const data = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.readAsDataURL(file);
+      });
+      app.composer.images.push({
+        name: file.name || `pasted.${file.type.split("/")[1]}`,
+        media_type: file.type,
+        data: data.split(",")[1],
+        preview: data,
+      });
+    }
+  }
+
+  function onPaste(e) {
+    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith("image/"));
+    if (files.length) {
+      e.preventDefault();
+      addFiles(files);
+    }
+  }
+
+  function insertText(text) {
+    const value = app.composer.text;
+    const caret = textarea?.selectionStart ?? value.length;
+    const pad = caret > 0 && !/\s$/.test(value.slice(0, caret)) ? " " : "";
+    app.composer.text = value.slice(0, caret) + pad + text + " " + value.slice(caret);
+    app.composerFocus++;
+  }
+
+  // Files dropped from the OS: paths inside the project become @mentions; images outside
+  // it are attached by path (Quark reads image paths it's given).
+  function insertPaths(paths) {
+    const ws = (app.workspace || "").replace(/[\\/]+$/, "");
+    for (const path of paths) {
+      const rel = ws && path.startsWith(ws) ? path.slice(ws.length + 1).replace(/\\/g, "/") : null;
+      if (rel) insertText(`@${rel}`);
+      else if (/\.(png|jpe?g|gif|webp)$/i.test(path)) insertText(/\s/.test(path) ? `"${path}"` : path);
+      else toast(`${path} is outside this project; Quark can only read files inside it.`, "error");
+    }
+  }
+
+  onMount(() => {
+    if (!isTauri) return;
+    let unlisten;
+    import("@tauri-apps/api/webviewWindow").then(async ({ getCurrentWebviewWindow }) => {
+      unlisten = await getCurrentWebviewWindow().onDragDropEvent((event) => {
+        const t = event.payload.type;
+        if (t === "enter" || t === "over") dragging = true;
+        else if (t === "leave") dragging = false;
+        else if (t === "drop") {
+          dragging = false;
+          insertPaths(event.payload.paths || []);
+        }
+      });
+    });
+    return () => unlisten?.();
+  });
+
+  function onDrop(e) {
+    // Browser fallback (in the app, Tauri delivers drops as paths instead).
+    e.preventDefault();
+    dragging = false;
+    addFiles([...(e.dataTransfer?.files || [])]);
+  }
+
+  let attach;
+</script>
+
+<div class="composer-wrap">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    class="composer"
+    class:plan={app.status.mode === "plan"}
+    class:dragging
+    ondragover={(e) => { e.preventDefault(); dragging = true; }}
+    ondragleave={() => (dragging = false)}
+    ondrop={onDrop}
+  >
+    {#if menu}
+      <div class="menu" role="listbox">
+        {#if menu.hint}
+          <div class="menu-hint">Type to search files in this project</div>
+        {/if}
+        {#each menu.items as item, i (item.name)}
+          <button role="option" aria-selected={i === menu.index} class:sel={i === menu.index}
+            onmousedown={(e) => { e.preventDefault(); accept(item); }} onmouseenter={() => (menu.index = i)}>
+            {#if menu.kind === "command"}
+              <span class="cmd">/{item.name}</span>
+              {#if item.hint}<span class="arg">{item.hint}</span>{/if}
+              <span class="desc">{item.description}</span>
+            {:else}
+              <Icon name="file" size={14} />
+              <span class="path">{item.name}</span>
+            {/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if app.composer.images.length}
+      <div class="images">
+        {#each app.composer.images as img, i (i)}
+          <div class="thumb">
+            <img src={img.preview} alt={img.name} />
+            <button class="rm" title="Remove" onclick={() => app.composer.images.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
+    <textarea
+      bind:this={textarea}
+      bind:value={app.composer.text}
+      {placeholder}
+      rows="1"
+      spellcheck="true"
+      onkeydown={onKeydown}
+      oninput={updateMenu}
+      onclick={updateMenu}
+      onpaste={onPaste}
+      onblur={() => setTimeout(() => (menu = null), 120)}
+    ></textarea>
+
+    <div class="row">
+      <button class="icon-btn" title="Attach an image" onclick={() => attach.click()}><Icon name="paperclip" /></button>
+      <input bind:this={attach} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden
+        onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
+      <button class="mode" onclick={toggleMode} title="Switch mode (Shift+Tab)">
+        <span class="mode-dot"></span>{app.status.mode === "plan" ? "Plan" : "Build"}
+      </button>
+      <span class="hint">
+        {#if app.busy}
+          {app.queued.length ? `${app.queued.length} queued · ` : ""}Enter queues · Esc stops
+        {:else}
+          @ files · / commands · Shift+Enter new line
+        {/if}
+      </span>
+      {#if app.busy}
+        <button class="send stop" onclick={cancel} title="Stop (Esc)"><Icon name="stop" size={14} stroke={2.4} /></button>
+      {/if}
+      <button class="send" onclick={submit} disabled={!app.composer.text.trim() && !app.composer.images.length}
+        title={app.busy ? "Queue this message" : "Send (Enter)"}>
+        <Icon name="send" size={16} stroke={2.2} />
+      </button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .composer-wrap {
+    padding: 0 28px 18px;
+    flex: none;
+  }
+  .composer {
+    position: relative;
+    max-width: 820px;
+    margin: 0 auto;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--bg-elev);
+    box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
+    padding: 10px 10px 8px 14px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .composer:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 4px 18px rgba(0, 0, 0, 0.12);
+  }
+  .composer.plan:focus-within {
+    border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent), 0 4px 18px rgba(0, 0, 0, 0.12);
+  }
+  .composer.dragging {
+    border-style: dashed;
+    border-color: var(--accent);
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    resize: none;
+    border: 0;
+    outline: none;
+    background: transparent;
+    padding: 4px 0 6px;
+    font-size: 14.5px;
+    line-height: 1.5;
+    max-height: 280px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  textarea::placeholder {
+    color: var(--faint);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .mode {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    font-size: 12.5px;
+    font-weight: 560;
+    color: var(--text-2);
+  }
+  .mode-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .plan .mode-dot {
+    background: var(--warn);
+  }
+  .hint {
+    flex: 1;
+    font-size: 12px;
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+    padding-right: 4px;
+  }
+  .send {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 0;
+    background: var(--accent);
+    color: #fff;
+    transition: background 0.15s, opacity 0.15s;
+  }
+  .send:hover:not(:disabled) {
+    background: var(--accent-strong);
+  }
+  .send:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+  .send.stop {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .send.stop:hover {
+    background: color-mix(in srgb, var(--danger) 18%, var(--surface-2));
+  }
+  .images {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .thumb {
+    position: relative;
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .rm {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 0;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+  }
+  .menu {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: calc(100% + 6px);
+    max-height: 320px;
+    overflow-y: auto;
+    padding: 5px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow);
+    z-index: 5;
+    animation: fade-up 0.12s var(--ease);
+  }
+  .menu-hint {
+    padding: 6px 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 6px 9px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    text-align: left;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .menu button.sel {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .cmd,
+  .path {
+    font-family: var(--mono);
+    font-size: 12.5px;
+  }
+  .cmd {
+    font-weight: 600;
+    color: var(--text);
+  }
+  .arg {
+    font: 12px var(--mono);
+    color: var(--faint);
+  }
+  .desc {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: 12.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+</style>

@@ -1,0 +1,171 @@
+name: Desktop app
+
+on:
+  push:
+    paths:
+      - "desktop/**"
+      - "quark/**"
+      - "scripts/third_party_licenses.py"
+      - "pyproject.toml"
+      - ".github/workflows/desktop.yml"
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "quark/**"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to attach the installers to.
+        type: string
+        required: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows x64
+            os: windows-latest
+            slug: windows-x64
+          - name: macOS Apple Silicon
+            os: macos-latest
+            slug: macos-arm64
+          - name: macOS Intel
+            os: macos-15-intel
+            slug: macos-x64
+          - name: Linux x64
+            # The oldest supported Ubuntu, so the AppImage and .deb run on older glibc too.
+            os: ubuntu-22.04
+            slug: linux-x86_64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf xvfb
+
+      - name: Use the package version for the app
+        id: version
+        run: |
+          version=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+          python - "$version" <<'EOF'
+          import json, sys
+          path = "desktop/src-tauri/tauri.conf.json"
+          conf = json.load(open(path, encoding="utf-8"))
+          conf["version"] = sys.argv[1]
+          json.dump(conf, open(path, "w", encoding="utf-8"), indent=2)
+          EOF
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Bundle the Python core
+        run: |
+          pip install . "pyinstaller>=6.10,<7"
+          python desktop/scripts/build_core.py
+
+      - name: Check the core answers, and time it
+        run: |
+          exe=desktop/core-dist/quark-core/quark-core
+          [ "$RUNNER_OS" = "Windows" ] && exe="$exe.exe"
+          start=$(python -c "import time; print(time.time())")
+          out=$(printf '{"id":1,"method":"ping"}\n{"id":2,"method":"shutdown"}\n' | HOME="$RUNNER_TEMP" USERPROFILE="$RUNNER_TEMP" "$exe" --workspace . serve)
+          took=$(python -c "import time; print(round(time.time() - $start, 2))")
+          echo "$out" | head -c 400; echo
+          echo "$out" | grep -q '"result": "pong"' || { echo "the core didn't answer ping"; exit 1; }
+          size=$(du -sh desktop/core-dist/quark-core | cut -f1)
+          echo "${{ matrix.name }}: core $size, start to first answer ${took}s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build the app
+        working-directory: desktop
+        run: |
+          npm ci
+          npx tauri build
+
+      - name: Collect the installers
+        run: |
+          v=${{ steps.version.outputs.version }}
+          b=desktop/src-tauri/target/release/bundle
+          mkdir -p out
+          case "$RUNNER_OS" in
+            Windows)
+              cp $b/nsis/*.exe "out/Quark-$v-${{ matrix.slug }}-setup.exe"
+              cp $b/msi/*.msi "out/Quark-$v-${{ matrix.slug }}.msi" ;;
+            macOS)
+              cp $b/dmg/*.dmg "out/Quark-$v-${{ matrix.slug }}.dmg" ;;
+            Linux)
+              cp $b/appimage/*.AppImage "out/Quark-$v-${{ matrix.slug }}.AppImage"
+              cp $b/deb/*.deb "out/Quark-$v-${{ matrix.slug }}.deb"
+              cp $b/rpm/*.rpm "out/Quark-$v-${{ matrix.slug }}.rpm" ;;
+          esac
+          cd out
+          for f in *; do python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() + '  ' + sys.argv[1])" "$f" > "$f.sha256"; done
+          ls -la
+          for f in *; do case "$f" in *.sha256) ;; *) echo "- $f: $(du -h "$f" | cut -f1)" >> "$GITHUB_STEP_SUMMARY" ;; esac; done
+
+      - name: Launch the app and check it starts its core
+        run: |
+          mkdir -p "$RUNNER_TEMP/project"
+          case "$RUNNER_OS" in
+            Linux)
+              # The build copies the core next to the binary, where the app looks for it.
+              xvfb-run -a desktop/src-tauri/target/release/quark-desktop "$RUNNER_TEMP/project" &
+              ;;
+            macOS)
+              app=$(ls -d desktop/src-tauri/target/release/bundle/macos/*.app)
+              "$app/Contents/MacOS/quark-desktop" "$RUNNER_TEMP/project" &
+              ;;
+            Windows)
+              desktop/src-tauri/target/release/quark-desktop.exe "$(cygpath -w "$RUNNER_TEMP/project")" &
+              ;;
+          esac
+          for i in $(seq 1 30); do
+            if [ "$RUNNER_OS" = "Windows" ]; then
+              tasklist | grep -qi quark-core && found=1
+            else
+              pgrep -f quark-core >/dev/null && found=1
+            fi
+            [ -n "$found" ] && break
+            sleep 1
+          done
+          [ -n "$found" ] || { echo "the app didn't start its core within 30 s"; exit 1; }
+          echo "${{ matrix.name }}: the app started its core after ~${i}s" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM quark-desktop.exe || true; else pkill -f quark-desktop || true; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quark-desktop-${{ matrix.slug }}
+          path: out/*
+
+      - name: Attach to the release
+        if: inputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" out/* --clobber
