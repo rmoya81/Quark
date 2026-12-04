@@ -256,6 +256,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     subparsers.add_parser(
+        "serve",
+        help="Serve the agent over line-delimited JSON on stdin/stdout, for the desktop app "
+        "and other front ends (see quark/server.py for the protocol).",
+    )
+
+    subparsers.add_parser(
         "init",
         help="Interactive first-run setup (provider, model, workspace, tool mode). "
         "Saved to ~/.quark/config.json; re-run anytime to redo it.",
@@ -924,6 +930,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_init()
         if args.command == "eval":
             return run_eval(args)
+        if args.command == "serve":
+            from .server import serve
+
+            return serve(args)
         _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)

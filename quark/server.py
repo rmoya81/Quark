@@ -1,0 +1,880 @@
+"""`quark serve`: the agent behind a line-delimited JSON protocol on stdin/stdout.
+
+This is how the desktop app (and any other front end) drives Quark without reimplementing
+it: the same provider, tools, sessions, subagents, plugins and MCP servers that `quark tui`
+builds, reached through requests and events instead of a terminal.
+
+Wire format, one JSON object per line, UTF-8:
+
+  client -> server   {"id": 7, "method": "send", "params": {"text": "hi"}}
+  server -> client   {"id": 7, "result": {...}}           reply to a request
+                     {"id": 7, "error": {"message": "..."}} failed request
+                     {"event": "delta", "data": {...}}     something happened
+
+Everything the agent does while answering arrives as events (`turn_start`, `delta`,
+`reasoning`, `tool_start`, `tool_end`, `turn_end`, `approval_request`, `status`, `notice`),
+so a client only needs to render them. See `Server.METHODS` for the requests it accepts.
+
+Only protocol messages ever reach the real stdout: `serve()` moves it aside and points file
+descriptor 1 (and `sys.stdout`) at stderr, so a stray print() from a plugin, an MCP server or a
+child process can't corrupt the stream. File descriptor 0 is likewise swapped for /dev/null so a
+child process can't swallow requests meant for us.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import io
+import itertools
+import json
+import os
+import sys
+import threading
+import traceback
+from pathlib import Path
+from typing import Any, Callable, TextIO
+
+from . import __version__, config
+from .agent import Agent
+from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
+from .session import Session, validate_name
+
+PROTOCOL_VERSION = 1
+MAX_MENTIONS = 12
+MAX_HISTORY_TOOL_OUTPUT = 4000
+
+
+class RequestError(Exception):
+    """A request that can't be served; its message goes back to the client as is."""
+
+
+def message_to_wire(message) -> dict:
+    """A session Message as the client renders it (images reduced to a count)."""
+    data: dict[str, Any] = {"role": message.role, "content": message.content}
+    if message.tool_calls:
+        data["tool_calls"] = [{"id": tc.id, "name": tc.name, "arguments": tc.arguments} for tc in message.tool_calls]
+    if message.role == "tool":
+        data["tool_call_id"] = message.tool_call_id
+        data["name"] = message.name
+        if len(message.content) > MAX_HISTORY_TOOL_OUTPUT:
+            data["content"] = message.content[:MAX_HISTORY_TOOL_OUTPUT] + "\n…"
+    if message.images:
+        data["images"] = len(message.images)
+    return data
+
+
+def describe_call(name: str, arguments: dict) -> str:
+    """A one-line label for a tool call, e.g. `read_file quark/agent.py`."""
+    for key in ("path", "command", "query", "pattern", "url", "task", "name", "topics"):
+        value = arguments.get(key)
+        if value:
+            if isinstance(value, list):
+                value = ", ".join(str(v) for v in value)
+            text = " ".join(str(value).split())
+            return f"{name} {text[:120]}{'…' if len(text) > 120 else ''}"
+    return name
+
+
+def save_setup(params: dict) -> dict:
+    """Writes what the desktop setup screen collected: provider, model and options to
+    ~/.quark/config.json, and the API key (if one was given) to ~/.quark/.env, replacing an
+    older value for the same variable. Mirrors `quark init`, without the terminal."""
+    provider = params.get("provider")
+    if not provider:
+        raise RequestError("Choose a provider.")
+    saved = config.load_saved_config()
+    saved["provider"] = provider
+    saved["model"] = params.get("model") or config.DEFAULT_MODELS.get(provider, "")
+    for key in ("base_url", "tool_mode", "shell_mode"):
+        if key in params:
+            saved[key] = params[key] or None
+    config.save_config(saved)
+
+    api_key = (params.get("api_key") or "").strip()
+    env_var = config.API_KEY_ENV_VARS.get(provider)
+    if api_key and env_var:
+        config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        lines = []
+        if config.GLOBAL_ENV_PATH.is_file():
+            lines = [
+                line
+                for line in config.GLOBAL_ENV_PATH.read_text(encoding="utf-8").splitlines()
+                if line.split("=", 1)[0].strip() != env_var
+            ]
+        lines.append(f"{env_var}={api_key}")
+        config.GLOBAL_ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        try:
+            config.GLOBAL_ENV_PATH.chmod(0o600)
+        except OSError:
+            pass
+        os.environ[env_var] = api_key
+    return saved
+
+
+PASTE_DIR_NAME = "quark-pasted-images"
+IMAGE_EXTENSIONS = {"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
+
+
+def save_pasted_images(images: list[dict]) -> list[Path]:
+    import base64
+    import tempfile
+    import uuid
+
+    from .attachments import MAX_IMAGE_BYTES, MAX_IMAGES
+
+    if len(images) > MAX_IMAGES:
+        raise RequestError(f"At most {MAX_IMAGES} images per message.")
+    directory = Path(tempfile.gettempdir()) / PASTE_DIR_NAME
+    directory.mkdir(parents=True, exist_ok=True)
+    paths = []
+    for image in images:
+        suffix = IMAGE_EXTENSIONS.get(image.get("media_type", ""), "")
+        if not suffix:
+            suffix = Path(image.get("name") or "").suffix.lower()
+        if suffix not in IMAGE_EXTENSIONS.values() and suffix != ".jpeg":
+            raise RequestError(f"Unsupported image type: {image.get('name') or image.get('media_type')}")
+        try:
+            data = base64.b64decode(image["data"], validate=True)
+        except (KeyError, ValueError) as exc:
+            raise RequestError("An image wasn't valid base64.") from exc
+        if len(data) > MAX_IMAGE_BYTES:
+            raise RequestError(f"{image.get('name') or 'An image'} is over {MAX_IMAGE_BYTES // (1024 * 1024)} MB.")
+        path = directory / f"{uuid.uuid4().hex[:12]}{suffix}"
+        path.write_bytes(data)
+        paths.append(path)
+    return paths
+
+
+def setup_state() -> dict:
+    """What the setup screen needs: the providers, their default models, and what's set."""
+    from .onboarding import PROVIDER_CHOICES
+
+    config.load_environment()
+    saved = config.load_saved_config()
+    providers = []
+    for _, (name, description) in PROVIDER_CHOICES.items():
+        env_var = config.API_KEY_ENV_VARS.get(name)
+        providers.append(
+            {
+                "name": name,
+                "description": description,
+                "default_model": config.DEFAULT_MODELS.get(name, ""),
+                "key_env_var": env_var,
+                "needs_key": name not in config.PROVIDERS_WITHOUT_REQUIRED_KEY,
+                "has_key": bool(env_var and os.environ.get(env_var)),
+            }
+        )
+    current = saved.get("provider")
+    if current and all(p["name"] != current for p in providers):
+        # Configured outside the picker (custom endpoint, Azure, Bedrock, a plugin…): keep it listed.
+        env_var = config.API_KEY_ENV_VARS.get(current)
+        providers.append(
+            {
+                "name": current,
+                "description": "Configured in ~/.quark/config.json.",
+                "default_model": config.DEFAULT_MODELS.get(current, ""),
+                "key_env_var": env_var,
+                "needs_key": bool(env_var) and current not in config.PROVIDERS_WITHOUT_REQUIRED_KEY,
+                "has_key": bool(env_var and os.environ.get(env_var)),
+            }
+        )
+    return {
+        "providers": providers,
+        "provider": saved.get("provider"),
+        "model": saved.get("model"),
+        "base_url": saved.get("base_url"),
+        "tool_mode": saved.get("tool_mode") or "progressive",
+        "shell_mode": saved.get("shell_mode") or ("ask" if saved.get("allow_shell") else "off"),
+        "configured": bool(saved),
+    }
+
+
+class Server:
+    """Serves one agent (one workspace) to one client. Requests are handled on the reader
+    thread; a turn, /compact, /init and the rewind summary run on a worker thread so the client
+    can still cancel, answer approvals or switch modes while they do."""
+
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        out: TextIO,
+        build: Callable[[argparse.Namespace], Agent] | None = None,
+    ):
+        self.args = args
+        self.out = out
+        self._build = build
+        self._write_lock = threading.Lock()
+        self._state_lock = threading.RLock()
+        self.agent: Agent | None = None
+        self.workspace: Path | None = None
+        self.build_error: str | None = None
+        self.busy = False
+        self.queue: list[tuple[str, str, str]] = []  # (turn id, text to send, mode)
+        self._cancel: threading.Event | None = None
+        self._turn_ids = itertools.count(1)
+        self._approval_ids = itertools.count(1)
+        self._approvals: dict[str, tuple[threading.Event, list[bool]]] = {}
+        self._models: list[dict] = []
+        self._mention_index: list[str] | None = None
+        self._closed = threading.Event()
+
+    # -- wire -----------------------------------------------------------------------------
+
+    def _write(self, payload: dict) -> None:
+        line = json.dumps(payload, ensure_ascii=False, default=str)
+        with self._write_lock:
+            try:
+                self.out.write(line + "\n")
+                self.out.flush()
+            except (OSError, ValueError):
+                self._closed.set()  # the client went away
+
+    def emit(self, event: str, **data: Any) -> None:
+        self._write({"event": event, "data": data})
+
+    def handle_line(self, line: str) -> None:
+        line = line.strip()
+        if not line:
+            return
+        try:
+            request = json.loads(line)
+        except json.JSONDecodeError as exc:
+            self._write({"id": None, "error": {"message": f"invalid JSON: {exc}"}})
+            return
+        request_id = request.get("id")
+        method = request.get("method", "")
+        params = request.get("params") or {}
+        handler = self.METHODS.get(method)
+        if handler is None:
+            self._write({"id": request_id, "error": {"message": f"unknown method: {method}"}})
+            return
+        try:
+            result = handler(self, **params)
+        except RequestError as exc:
+            self._write({"id": request_id, "error": {"message": str(exc)}})
+            return
+        except TypeError as exc:
+            self._write({"id": request_id, "error": {"message": f"bad params for {method}: {exc}"}})
+            return
+        except Exception as exc:  # noqa: BLE001 - report, keep serving
+            traceback.print_exc(file=sys.stderr)
+            self._write({"id": request_id, "error": {"message": str(exc)}})
+            return
+        self._write({"id": request_id, "result": result})
+
+    def run(self, lines: io.TextIOBase) -> None:
+        self.start()
+        for line in lines:
+            self.handle_line(line)
+            if self._closed.is_set():
+                break
+        self.shutdown()
+
+    # -- agent lifecycle ------------------------------------------------------------------
+
+    def start(self) -> None:
+        self._try_build()
+        self.emit("ready", **self.info())
+
+    def _try_build(self) -> None:
+        build = self._build
+        if build is None:
+            from .cli import build_agent
+
+            build = build_agent
+        try:
+            agent = build(self.args)
+        except Exception as exc:  # noqa: BLE001 - e.g. no API key yet: the client shows setup
+            self.agent = None
+            self.build_error = str(exc)
+            return
+        self.build_error = None
+        self._attach(agent)
+
+    def _attach(self, agent: Agent) -> None:
+        self.agent = agent
+        self._mention_index = None
+        read_file = agent.tools.get("read_file")
+        self.workspace = getattr(read_file, "workspace", None)
+        registry = agent.tools
+        for tool in registry.all():
+            self._route_approval(tool)
+        # Tools a progressive topic unlocks later are registered then; route theirs too.
+        original_register = registry.register
+
+        def register(tool):
+            self._route_approval(tool)
+            original_register(tool)
+
+        registry.register = register
+
+    def _route_approval(self, tool) -> None:
+        from .tools.approval import approve_all
+
+        question = getattr(tool, "approval_question", None)
+        if question and getattr(tool, "confirm", approve_all) is not approve_all:
+            tool.confirm = functools.partial(self._ask_approval, question)
+
+    def _ask_approval(self, question: str, detail: str) -> bool:
+        """Runs on the worker thread; blocks it until the client answers `approve`."""
+        approval_id = f"a{next(self._approval_ids)}"
+        answered = threading.Event()
+        result: list[bool] = []
+        self._approvals[approval_id] = (answered, result)
+        self.emit("approval_request", id=approval_id, question=question, detail=detail)
+        cancel = self._cancel
+        while not answered.wait(0.2):
+            if self._closed.is_set() or (cancel is not None and cancel.is_set()):
+                result.append(False)
+                break
+        self._approvals.pop(approval_id, None)
+        self.emit("approval_done", id=approval_id, approved=bool(result and result[0]))
+        return bool(result and result[0])
+
+    def shutdown(self) -> None:
+        self._closed.set()
+        if self._cancel is not None:
+            self._cancel.set()
+        for answered, result in list(self._approvals.values()):
+            result.append(False)
+            answered.set()
+
+    def _require_agent(self) -> Agent:
+        if self.agent is None:
+            raise RequestError(self.build_error or "Quark isn't set up yet.")
+        return self.agent
+
+    def _require_idle(self) -> None:
+        if self.busy:
+            raise RequestError("Wait for the current reply to finish (or stop it) first.")
+
+    # -- state ----------------------------------------------------------------------------
+
+    def status(self) -> dict:
+        from .commands import format_status
+
+        agent = self.agent
+        if agent is None:
+            return {}
+        fraction = agent.context_fraction()
+        return {
+            "mode": agent.mode,
+            "running_mode": agent.running_mode,
+            "model": agent.provider.model,
+            "provider": getattr(agent.provider, "name", ""),
+            "session": agent.session.name,
+            "tokens": agent.context_tokens(),
+            "tokens_estimated": agent.context_is_estimated(),
+            "context_fraction": fraction,
+            "cost": agent.session_cost(),
+            "text": format_status(agent),
+            "busy": self.busy,
+            "queued": len(self.queue),
+        }
+
+    def _emit_status(self) -> None:
+        self.emit("status", **self.status())
+
+    def info(self) -> dict:
+        agent = self.agent
+        data: dict[str, Any] = {
+            "protocol": PROTOCOL_VERSION,
+            "version": __version__,
+            "ready": agent is not None,
+            "error": self.build_error,
+        }
+        if agent is None:
+            return data
+        data.update(
+            {
+                "workspace": str(self.workspace) if self.workspace else None,
+                "provider": config.resolve_provider(getattr(self.args, "provider", None)),
+                "model": agent.provider.model,
+                "mode": agent.mode,
+                "session": agent.session.name,
+                "tools": sorted(tool.name for tool in agent.tools.all()),
+                "commands": [
+                    {"name": c.name, "description": c.description} for c in agent.user_commands.values()
+                ],
+                "status": self.status(),
+            }
+        )
+        return data
+
+    # -- methods --------------------------------------------------------------------------
+
+    def m_info(self) -> dict:
+        return self.info()
+
+    def m_ping(self) -> str:
+        return "pong"
+
+    def m_setup_get(self) -> dict:
+        return setup_state()
+
+    def m_setup_save(self, **params) -> dict:
+        self._require_idle()
+        save_setup(params)
+        self._try_build()
+        info = self.info()
+        self.emit("ready", **info)
+        if self.agent is None:
+            raise RequestError(self.build_error or "Quark couldn't start with these settings.")
+        return info
+
+    def m_history(self) -> dict:
+        agent = self._require_agent()
+        return {
+            "session": agent.session.name,
+            "messages": [message_to_wire(m) for m in agent.session.messages if m.role != "system"],
+        }
+
+    def m_send(
+        self, text: str, mode: str | None = None, display: str | None = None, images: list[dict] | None = None
+    ) -> dict:
+        """Starts a turn, or queues it behind the running one. `display` is what the client
+        shows as the user's message when `text` differs (e.g. an expanded custom command).
+        `images` are pasted images, [{"name", "data": base64}]: saved to a temporary folder
+        and attached by path, the same way an image path typed in the terminal is."""
+        agent = self._require_agent()
+        text = text.strip()
+        if images:
+            display = display or text
+            paths = save_pasted_images(images)
+            text = "\n".join([text, *map(str, paths)]).strip()
+        if not text:
+            raise RequestError("Empty message.")
+        mode = mode or agent.mode
+        if mode not in ("build", "plan"):
+            raise RequestError(f"Unknown mode: {mode}")
+        turn_id = f"t{next(self._turn_ids)}"
+        with self._state_lock:
+            if self.busy:
+                self.queue.append((turn_id, text, mode))
+                self.emit("queued", turn=turn_id, text=display or text, mode=mode, position=len(self.queue))
+                self._emit_status()
+                return {"turn": turn_id, "queued": True}
+            self.busy = True
+        self._start_turn(turn_id, text, mode, display)
+        return {"turn": turn_id, "queued": False}
+
+    def m_command(self, name: str, argument: str = "") -> dict:
+        """Runs one of the project's or user's markdown commands (see user_commands.py)."""
+        from .user_commands import render_command
+
+        agent = self._require_agent()
+        command = agent.user_commands.get(name.lower().lstrip("/"))
+        if command is None:
+            raise RequestError(f"Unknown command: /{name}")
+        display = f"/{command.name} {argument}".strip()
+        return self.m_send(render_command(command, argument), display=display)
+
+    def m_cancel(self) -> dict:
+        with self._state_lock:
+            dropped = len(self.queue)
+            self.queue.clear()
+            if self._cancel is not None:
+                self._cancel.set()
+        self._emit_status()
+        return {"dropped": dropped}
+
+    def m_approve(self, id: str, approved: bool) -> dict:
+        pending = self._approvals.get(id)
+        if pending is None:
+            raise RequestError("That approval is no longer pending.")
+        answered, result = pending
+        result.append(bool(approved))
+        answered.set()
+        return {}
+
+    def m_set_mode(self, mode: str) -> dict:
+        agent = self._require_agent()
+        if mode not in ("build", "plan"):
+            raise RequestError(f"Unknown mode: {mode}")
+        agent.mode = mode
+        self._emit_status()
+        return self.status()
+
+    def m_models(self) -> dict:
+        agent = self._require_agent()
+        try:
+            self._models = agent.provider.list_models()
+        except Exception as exc:  # noqa: BLE001 - offline, or no /models endpoint
+            return {"current": agent.provider.model, "models": [], "error": str(exc)}
+        return {"current": agent.provider.model, "models": self._models}
+
+    def m_set_model(self, model: str) -> dict:
+        agent = self._require_agent()
+        try:
+            message = apply_model(agent, self._models, model)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        self._emit_status()
+        return {"message": message, "status": self.status()}
+
+    def m_sessions(self) -> dict:
+        agent = self._require_agent()
+        return {"current": agent.session.name, "nodes": Session.tree(agent.session.directory)}
+
+    def _switch_session(self, session: Session) -> dict:
+        agent = self._require_agent()
+        agent.session = session
+        agent.invalidate_usage()
+        agent.tools.evidence.clear()
+        self.emit("session_changed", session=session.name)
+        self._emit_status()
+        return self.m_history()
+
+    def m_open_session(self, name: str) -> dict:
+        self._require_idle()
+        agent = self._require_agent()
+        try:
+            validate_name(name)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        # Same directory as the open session (sessions are kept per workspace).
+        session = Session.__new__(Session)
+        session.name = name
+        session.directory = agent.session.directory
+        session.path = session.directory / f"{name}.json"
+        session.messages, session.usage, session.parent = [], {}, None
+        session.load()
+        return self._switch_session(session)
+
+    def m_new_session(self, name: str | None = None) -> dict:
+        """Starts an empty conversation: under a new name if given, otherwise by clearing
+        the current one (like /new in the TUI)."""
+        self._require_idle()
+        agent = self._require_agent()
+        if not name:
+            agent.session.clear()
+            agent.tools.evidence.clear()
+            agent.invalidate_usage()
+            self.emit("session_changed", session=agent.session.name)
+            self._emit_status()
+            return self.m_history()
+        try:
+            validate_name(name)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        if (agent.session.directory / f"{name}.json").is_file():
+            raise RequestError(f"Session '{name}' already exists.")
+        return self.m_open_session(name)
+
+    def m_delete_session(self, name: str) -> dict:
+        agent = self._require_agent()
+        if name == agent.session.name:
+            raise RequestError("Can't delete the session that's open; switch to another first.")
+        validate_name(name)
+        path = agent.session.directory / f"{name}.json"
+        if not path.is_file():
+            raise RequestError(f"No session named '{name}'.")
+        path.unlink()
+        return self.m_sessions()
+
+    def m_fork(self, argument: str = "") -> dict:
+        self._require_idle()
+        agent = self._require_agent()
+        if not argument.strip():
+            argument = self._free_name(f"{agent.session.name}-fork")
+        try:
+            name, keep = parse_fork_argument(agent.session, argument)
+            forked = agent.session.fork(name, keep=keep)
+        except (ValueError, FileExistsError) as exc:
+            raise RequestError(str(exc)) from exc
+        return self._switch_session(forked)
+
+    def m_clone(self, argument: str = "") -> dict:
+        self._require_idle()
+        agent = self._require_agent()
+        if not argument.strip():
+            argument = self._free_name(f"{agent.session.name}-copy")
+        try:
+            cloned = agent.session.clone(parse_clone_argument(argument))
+        except (ValueError, FileExistsError) as exc:
+            raise RequestError(str(exc)) from exc
+        return self._switch_session(cloned)
+
+    def m_rewind(self, back: int) -> dict:
+        """Drops the last `back` messages (archived as an '-abandoned' session, summarized in
+        the background) and returns the new history."""
+        self._require_idle()
+        agent = self._require_agent()
+        try:
+            abandoned = agent.session.rewind(int(back))
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        agent.session.save()
+        agent.invalidate_usage()
+        if abandoned is not None:
+            tail = abandoned.messages[len(abandoned.messages) - int(back) :]
+            threading.Thread(target=self._summarize_abandoned, args=(abandoned, tail), daemon=True).start()
+        history = self.m_history()
+        history["abandoned"] = abandoned.name if abandoned is not None else None
+        self._emit_status()
+        return history
+
+    def _user_index(self, ordinal: int) -> int:
+        """Index in the session of the `ordinal`-th user message counting from the end
+        (1 = the last one). Counting from the end keeps working after compaction rewrote
+        the start of the history."""
+        messages = self._require_agent().session.messages
+        users = [i for i, m in enumerate(messages) if m.role == "user"]
+        ordinal = int(ordinal)
+        if not 1 <= ordinal <= len(users):
+            raise RequestError("That message is no longer in this session.")
+        return users[-ordinal]
+
+    def _free_name(self, base: str) -> str:
+        directory = self._require_agent().session.directory
+        base = base[:56]
+        if not (directory / f"{base}.json").is_file():
+            return base
+        n = 2
+        while (directory / f"{base}-{n}.json").is_file():
+            n += 1
+        return f"{base}-{n}"
+
+    def m_edit_from(self, ordinal: int) -> dict:
+        """Rewinds to just before the `ordinal`-th user message from the end, so the client
+        can put its text back in the composer to edit and resend. The dropped tail is archived
+        like /rewind."""
+        agent = self._require_agent()
+        index = self._user_index(ordinal)
+        text = agent.session.messages[index].content
+        result = self.m_rewind(len(agent.session.messages) - index)
+        result["text"] = text
+        return result
+
+    def m_fork_from(self, ordinal: int, name: str | None = None) -> dict:
+        """A new session branched just before the `ordinal`-th user message from the end,
+        so that message can be tried another way; the current session is left as it is."""
+        self._require_idle()
+        agent = self._require_agent()
+        index = self._user_index(ordinal)
+        text = agent.session.messages[index].content
+        name = name or self._free_name(f"{agent.session.name}-fork")
+        try:
+            forked = agent.session.fork(name, keep=index)
+        except (ValueError, FileExistsError) as exc:
+            raise RequestError(str(exc)) from exc
+        result = self._switch_session(forked)
+        result["text"] = text
+        return result
+
+    def _summarize_abandoned(self, abandoned: Session, tail: list) -> None:
+        from .compact import summarize_abandoned_branch
+
+        try:
+            summary = summarize_abandoned_branch(tail, self.agent.provider)
+        except Exception:  # noqa: BLE001 - the rewind already happened; a summary is a bonus
+            return
+        if summary:
+            abandoned.set_abandoned_summary(summary)
+            self.emit("abandoned_summary", session=abandoned.name, summary=summary)
+
+    def m_compact(self, focus: str = "") -> dict:
+        agent = self._require_agent()
+        with self._state_lock:
+            if self.busy:
+                raise RequestError("Wait for the current reply to finish (or stop it) first.")
+            self.busy = True
+        job = f"j{next(self._turn_ids)}"
+        threading.Thread(target=self._run_compact, args=(job, focus), daemon=True).start()
+        return {"job": job}
+
+    def _run_compact(self, job: str, focus: str) -> None:
+        from .compact import compact_now
+
+        agent = self.agent
+        self.emit("job_start", job=job, kind="compact")
+        end: dict[str, Any] = {"job": job, "kind": "compact"}
+        try:
+            messages = agent.session.messages
+            if not messages:
+                end["text"] = "Nothing to compact: the conversation is empty."
+            else:
+                before = agent.context_tokens()
+                agent.session.messages = compact_now(messages, agent.provider, focus)
+                agent.session.save()
+                agent.invalidate_usage()
+                after = agent.context_tokens()
+                end["text"] = f"Compacted the conversation: context ~{before:,} → ~{after:,} tokens."
+                end["history"] = [message_to_wire(m) for m in agent.session.messages]
+        except Exception as exc:  # noqa: BLE001
+            end["error"] = str(exc)
+        self._finish_busy("job_end", end)
+
+    def m_init(self, focus: str = "") -> dict:
+        agent = self._require_agent()
+        if agent.mode == "plan":
+            raise RequestError("/init writes a file, so it isn't available in Plan mode.")
+        with self._state_lock:
+            if self.busy:
+                raise RequestError("Wait for the current reply to finish (or stop it) first.")
+            self.busy = True
+        job = f"j{next(self._turn_ids)}"
+        threading.Thread(target=self._run_init, args=(job, focus), daemon=True).start()
+        return {"job": job}
+
+    def _run_init(self, job: str, focus: str) -> None:
+        from .init_project import InitError, generate_guide
+
+        self.emit("job_start", job=job, kind="init")
+        self._cancel = threading.Event()
+        end: dict[str, Any] = {"job": job, "kind": "init"}
+        try:
+            path = generate_guide(self.agent, focus, on_tool=self._tool_reporter(job), cancel=self._cancel)
+            end["text"] = f"Saved {path.name}. It's part of the context from the next message."
+        except InitError as exc:
+            end["text"] = str(exc)
+        except Exception as exc:  # noqa: BLE001
+            end["error"] = str(exc)
+        self._finish_busy("job_end", end)
+
+    def m_read_dir(self, argument: str = "") -> dict:
+        agent = self._require_agent()
+        return {"text": read_dir_command(agent.tools.read_roots, argument)}
+
+    def m_mentions(self, fragment: str, refresh: bool = False) -> dict:
+        """Workspace paths matching `fragment`, best first, for @-completion."""
+        from .attachments import index_workspace, rank_mentions
+
+        agent = self._require_agent()
+        read_file = agent.tools.get("read_file")
+        if read_file is None:
+            return {"matches": []}
+        if self._mention_index is None or refresh:
+            self._mention_index = index_workspace(read_file.workspace)
+        return {"matches": rank_mentions(fragment, self._mention_index, limit=MAX_MENTIONS)}
+
+    def m_shutdown(self) -> dict:
+        self._closed.set()
+        return {}
+
+    METHODS: dict[str, Callable[..., Any]] = {
+        "info": m_info,
+        "ping": m_ping,
+        "setup.get": m_setup_get,
+        "setup.save": m_setup_save,
+        "history": m_history,
+        "send": m_send,
+        "command": m_command,
+        "cancel": m_cancel,
+        "approve": m_approve,
+        "set_mode": m_set_mode,
+        "models": m_models,
+        "set_model": m_set_model,
+        "sessions": m_sessions,
+        "open_session": m_open_session,
+        "new_session": m_new_session,
+        "delete_session": m_delete_session,
+        "fork": m_fork,
+        "clone": m_clone,
+        "rewind": m_rewind,
+        "edit_from": m_edit_from,
+        "fork_from": m_fork_from,
+        "compact": m_compact,
+        "init": m_init,
+        "read_dir": m_read_dir,
+        "mentions": m_mentions,
+        "shutdown": m_shutdown,
+    }
+
+    # -- turns ----------------------------------------------------------------------------
+
+    def _tool_reporter(self, turn: str):
+        calls = itertools.count(1)
+        current: list[str] = []
+
+        def on_tool(name: str, arguments: dict, output: str | None) -> None:
+            if output is None:
+                call_id = f"{turn}.{next(calls)}"
+                current[:] = [call_id]
+                self.emit(
+                    "tool_start", turn=turn, call=call_id, name=name, arguments=arguments, label=describe_call(name, arguments)
+                )
+            else:
+                call_id = current[0] if current else f"{turn}.?"
+                failed = output.startswith("Error")
+                self.emit("tool_end", turn=turn, call=call_id, name=name, output=output, error=failed)
+                self._emit_status()
+
+        return on_tool
+
+    def _start_turn(self, turn_id: str, text: str, mode: str, display: str | None = None) -> None:
+        self._cancel = threading.Event()
+        self.emit("turn_start", turn=turn_id, text=display or text, mode=mode)
+        self._emit_status()
+        threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel), daemon=True).start()
+
+    def _run_turn(self, turn_id: str, text: str, mode: str, cancel: threading.Event) -> None:
+        agent = self.agent
+        end: dict[str, Any] = {"turn": turn_id}
+        notices: list[str] = []
+        try:
+            answer = agent.step(
+                text,
+                on_delta=lambda chunk: self.emit("delta", turn=turn_id, text=chunk),
+                on_reasoning=lambda chunk: self.emit("reasoning", turn=turn_id, text=chunk),
+                on_tool=self._tool_reporter(turn_id),
+                cancel=cancel,
+                mode=mode,
+            )
+            end.update(text=answer, cancelled=cancel.is_set())
+            notices = agent.pop_notices()
+        except Exception as exc:  # noqa: BLE001 - the client shows it on the turn
+            traceback.print_exc(file=sys.stderr)
+            end["error"] = _describe_error(exc)
+        self._finish_busy("turn_end", end, notices)
+
+    def _finish_busy(self, event: str, data: dict, notices: list[str] | None = None) -> None:
+        """Marks the server idle (or claims the next queued turn) *before* announcing the end,
+        so a client reacting to the end event never finds the server still busy."""
+        with self._state_lock:
+            next_turn = self.queue.pop(0) if self.queue else None
+            if next_turn is None:
+                self.busy = False
+                self._cancel = None
+        self.emit(event, **data)
+        for notice in notices or []:
+            self.emit("notice", text=notice)
+        if next_turn is not None and not self._closed.is_set():
+            turn_id, text, mode = next_turn
+            self._start_turn(turn_id, text, mode)
+        else:
+            self._emit_status()
+
+
+def _describe_error(exc: Exception) -> str:
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        return f"{exc.response.status_code} from the provider API: {exc.response.text[:500]}"
+    if isinstance(exc, httpx.HTTPError):
+        return f"Network request to the provider API failed: {exc}"
+    return str(exc) or exc.__class__.__name__
+
+
+def _protocol_streams() -> tuple[TextIO, TextIO]:
+    """Takes the real stdin/stdout for the protocol and leaves fds 0/1 pointing elsewhere."""
+    in_fd = os.dup(0)
+    out_fd = os.dup(1)
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.close(devnull)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    sys.stdin = open(os.devnull, encoding="utf-8")  # noqa: SIM115 - lives for the process
+    reader = open(in_fd, encoding="utf-8", errors="replace", newline="\n")  # noqa: SIM115
+    writer = open(out_fd, "w", encoding="utf-8", newline="\n", buffering=1)  # noqa: SIM115
+    return reader, writer
+
+
+def serve(args: argparse.Namespace) -> int:
+    reader, writer = _protocol_streams()
+    server = Server(args, writer)
+    server.run(reader)
+    return 0
+
