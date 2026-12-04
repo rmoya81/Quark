@@ -140,10 +140,15 @@ class SearchFilesTool(Tool):
                 stop = f"stopped after {MAX_SEARCH_SECONDS}s; partial results, narrow the path or query"
                 break
 
-            rel_path = file_path.relative_to(self.workspace) if file_path.is_relative_to(self.workspace) else file_path
-            # Always forward slashes in reported paths, even on Windows: callers
-            # (and the model) see one path style regardless of host OS.
-            rel = rel_path.as_posix()
+            # Inside the workspace: always forward slashes, even on Windows, so
+            # callers (and the model) see one path style regardless of host OS.
+            # Outside it (a read_dir elsewhere on disk): keep the native path as
+            # given, since that's what the caller would pass back to another
+            # tool to act on it.
+            if file_path.is_relative_to(self.workspace):
+                rel = file_path.relative_to(self.workspace).as_posix()
+            else:
+                rel = str(file_path)
 
             if want_filename:
                 haystack = file_path.name if case_sensitive else file_path.name.lower()

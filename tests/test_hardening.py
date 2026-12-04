@@ -69,14 +69,18 @@ def test_shell_timeout_kills_the_whole_process_tree(tmp_path):
     # (via subprocess.Popen, inherited by both _kill_tree paths: killpg on
     # POSIX, taskkill /T on Windows) and invoked with a plain "exe arg..."
     # command line that both shells run identically.
+    # The marker path is passed as an argv, never embedded as a string literal
+    # in generated source: a Windows path's backslashes (e.g. "\Users") would
+    # otherwise be parsed as unicode escapes by the nested -c script.
     marker = tmp_path / "survivor.txt"
     child_script = tmp_path / "spawn_survivor.py"
     child_script.write_text(
         "import subprocess, sys, time\n"
-        f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2); open(r\"{marker}\", \"w\").write(\"alive\")'])\n"
+        "subprocess.Popen([sys.executable, '-c',"
+        " 'import sys, time; time.sleep(2); open(sys.argv[1], \"w\").write(\"alive\")', sys.argv[1]])\n"
         "time.sleep(30)\n"
     )
-    command = f'{sys.executable} "{child_script}"'
+    command = f'{sys.executable} "{child_script}" "{marker}"'
     tool = RunShellTool(tmp_path, confirm=lambda c: True)
 
     started = time.monotonic()
