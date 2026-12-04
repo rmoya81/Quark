@@ -382,8 +382,8 @@ All notable changes to this project are documented here. Format loosely follows
   dependency instead of the optional `[tui]` extra, so `pip install
   quark-ai` pulls it in automatically. `quark chat` and `quark tui` keep
   their existing behavior.
-- In-session TUI commands: `/model`, `/compact`, and `/new`. ([#15](https://github.com/rmoya81/Quark/pull/15))
-- Per-command approval for `run_shell`, instead of an all-or-nothing switch. ([#14](https://github.com/rmoya81/Quark/pull/14))
+- In-session TUI commands: `/model`, `/compact`, and `/new`.
+- Per-command approval for `run_shell`, instead of an all-or-nothing switch.
 - `search_files` tool: recursive filename/content search confined to the
   workspace, filling the clearest gap against comparable minimal agents
   (no more relying on `read_file`/`list_dir` alone to find things in an
@@ -392,14 +392,14 @@ All notable changes to this project are documented here. Format loosely follows
   generated/vendor directories (`.git`, `node_modules`, `__pycache__`,
   `venv`, `dist`, `build`, caches, `.idea`, `.vscode`, ...) and symlinks,
   silently skips binary/unreadable files and files over 2MB for content
-  search, and caps results at 200 with a truncation marker. ([#12](https://github.com/rmoya81/Quark/pull/12))
+  search, and caps results at 200 with a truncation marker.
 - `quark init`: interactive first-run setup wizard. Asks for provider,
   model (including a picker for locally pulled Ollama models), workspace,
   tool mode, and whether to allow `run_shell`, then saves non-secret
   answers to `~/.quark/config.json`. An entered API key is written to
   `~/.quark/.env` (mode 600) instead, never into the JSON config. Purely
   local file I/O and terminal prompts — no model call, no added token
-  overhead. ([#11](https://github.com/rmoya81/Quark/pull/11))
+  overhead.
 
 ### Fixed
 - `quark/__init__.py`'s `__version__` was stuck at `0.1.0` while
