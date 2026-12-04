@@ -1,0 +1,40 @@
+name: Demo GIFs
+
+# Records Quark's demo GIF on each OS (scripts/record_demo.py): the shell, paths and
+# output in each one come from that runner. Download the "demo-<os>" artifacts and
+# commit them under docs/assets/ to update the README and the docs site.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - scripts/record_demo.py
+      - .github/workflows/demo.yml
+
+jobs:
+  record:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: linux
+          - os: windows-latest
+            name: windows
+          - os: macos-latest
+            name: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e . playwright pillow
+      - run: python -m playwright install --with-deps chromium
+        if: runner.os == 'Linux'
+      - run: python -m playwright install chromium
+        if: runner.os != 'Linux'
+      - run: python scripts/record_demo.py demo-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo-${{ matrix.name }}
+          path: demo-out/
