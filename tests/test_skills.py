@@ -53,7 +53,7 @@ def test_bundled_skills_are_available_in_any_workspace(tmp_path):
     empty.mkdir()
     registry = default_registry(workspace=empty, skills_mode="auto", user_dir=tmp_path / "home")
 
-    assert "pruebas-concurrencia" in registry.get("load_skill").description
+    assert "concurrency-testing" in registry.get("load_skill").description
 
 
 def test_load_skill_auto_reads_instructions_and_resources(tmp_path):
