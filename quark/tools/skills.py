@@ -23,11 +23,17 @@ class Skill:
     directory: Path
 
 
+BUNDLED_SKILLS_DIR = Path(__file__).resolve().parent.parent / "skills"
+
+
 def skill_roots(workspace: Path, user_dir: Path) -> list[Path]:
+    # User and project skills come first so one of them can override a bundled
+    # skill of the same name (discover_skills keeps the first match per name).
     return [
         user_dir / "skills",
         workspace / "skills",
         workspace / ".agents" / "skills",
+        BUNDLED_SKILLS_DIR,
     ]
 
 

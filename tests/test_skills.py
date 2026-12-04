@@ -30,15 +30,30 @@ def test_discovery_order_and_validation(tmp_path):
 
     skills = discover_skills(skill_roots(workspace, user_dir))
 
-    assert [(s.name, s.description) for s in skills] == [("review", "from home"), ("deploy", "Deploy it")]
+    # Project/user skills come first; Quark's own bundled skills (if any) trail behind them,
+    # never shadowing a same-named project/user skill.
+    assert [(s.name, s.description) for s in skills[:2]] == [("review", "from home"), ("deploy", "Deploy it")]
 
 
-def test_skills_off_by_default_and_hidden_without_skills(tmp_path):
+def test_skills_off_by_default_and_hidden_without_skills(tmp_path, monkeypatch):
+    import quark.tools.skills as skills_module
+
+    # Isolate from Quark's own bundled skills so "no skills anywhere" is actually empty.
+    monkeypatch.setattr(skills_module, "BUNDLED_SKILLS_DIR", tmp_path / "no-such-bundled-dir")
+
     write_skill(tmp_path / "skills", "review")
     assert default_registry(workspace=tmp_path, user_dir=tmp_path / "home").get("load_skill") is None
     empty = tmp_path / "empty"
     empty.mkdir()
     assert default_registry(workspace=empty, skills_mode="auto", user_dir=tmp_path / "home").get("load_skill") is None
+
+
+def test_bundled_skills_are_available_in_any_workspace(tmp_path):
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    registry = default_registry(workspace=empty, skills_mode="auto", user_dir=tmp_path / "home")
+
+    assert "pruebas-concurrencia" in registry.get("load_skill").description
 
 
 def test_load_skill_auto_reads_instructions_and_resources(tmp_path):
