@@ -63,6 +63,12 @@ def test_real_environment_still_wins_over_project_env(project, monkeypatch):
     assert os.environ["OPENAI_API_KEY"] == "from-shell"
 
 
+def _quoted(path) -> str:
+    # Forward slashes and double quotes: the same text works in sh, Git Bash and cmd.exe,
+    # where a bare Windows path's backslashes would be eaten by bash.
+    return '"' + str(path).replace("\\", "/") + '"'
+
+
 def test_shell_timeout_kills_the_whole_process_tree(tmp_path):
     # Bash's "(sleep 2; ...) & sleep 30" job-control syntax has no cmd.exe
     # equivalent, so the background grandchild is spawned from Python instead
@@ -80,7 +86,7 @@ def test_shell_timeout_kills_the_whole_process_tree(tmp_path):
         " 'import sys, time; time.sleep(2); open(sys.argv[1], \"w\").write(\"alive\")', sys.argv[1]])\n"
         "time.sleep(30)\n"
     )
-    command = f'{sys.executable} "{child_script}" "{marker}"'
+    command = f"{_quoted(sys.executable)} {_quoted(child_script)} {_quoted(marker)}"
     tool = RunShellTool(tmp_path, confirm=lambda c: True)
 
     started = time.monotonic()
@@ -100,7 +106,7 @@ def test_shell_reports_output_and_exit_code(tmp_path):
     tool = RunShellTool(tmp_path, confirm=lambda c: True)
     script = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
 
-    result = tool.run(command=f'{sys.executable} -c "{script}"')
+    result = tool.run(command=f'{_quoted(sys.executable)} -c "{script}"')
 
     assert "out" in result and "err" in result and result.endswith("[exit code 3]")
 

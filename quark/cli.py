@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx
 
-from . import config
+from . import __version__, config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
 from .commands import (
     format_tree,
@@ -28,6 +28,7 @@ from .user_commands import command_roots, discover_commands, render_command
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="quark", description="Quark: a lightning-fast micro-agent.")
+    parser.add_argument("--version", action="version", version=f"quark {__version__}")
     parser.add_argument(
         "--provider",
         default=None,

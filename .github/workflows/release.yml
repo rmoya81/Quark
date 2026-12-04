@@ -12,6 +12,8 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.exists == 'false' && format('v{0}', steps.version.outputs.version) || '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -73,3 +75,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run publish.yml --ref main
+
+  windows-exe:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/windows-exe.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}

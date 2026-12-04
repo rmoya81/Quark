@@ -13,6 +13,7 @@ from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
 from .sandbox import BWRAP_UNAVAILABLE_WARNING, build_sandboxed_argv, bwrap_path
+from .winshell import WindowsShell, find_windows_shell
 
 SHELL_QUESTION = "Run shell command?"
 # Test suites and builds often take more than half a minute.
@@ -53,6 +54,7 @@ class RunShellTool(Tool):
         confirm: ApprovalCallback | None = None,
         evidence: FileEvidence | None = None,
         sandbox: bool = False,
+        windows_shell: WindowsShell | None = None,
     ):
         self.workspace = workspace
         self.confirm = confirm if confirm is not None else stdin_approver(SHELL_QUESTION, "--shell-mode auto")
@@ -62,19 +64,26 @@ class RunShellTool(Tool):
             self.description = "Run a shell command in the workspace and return its output."
         if self.sandbox and bwrap_path():
             self.description += " Sandboxed: can write only inside the workspace."
+        self.windows_shell = windows_shell
+        if self.windows_shell is None and os.name == "nt":
+            self.windows_shell = find_windows_shell()
+        if self.windows_shell is not None:
+            self.description += self.windows_shell.description
         self.evidence = evidence if evidence is not None else FileEvidence()
 
     def _argv(self, command: str) -> tuple[list[str] | str, bool]:
         """The Popen target for `command`, and whether it needs shell=True."""
-        if not self.sandbox:
-            return command, True
-        bwrap = bwrap_path()
-        if bwrap is None:
+        if self.sandbox:
+            bwrap = bwrap_path()
+            if bwrap is not None:
+                return build_sandboxed_argv(bwrap, command, self.workspace), False
             if not self._warned_sandbox_unavailable:
                 print(BWRAP_UNAVAILABLE_WARNING, file=sys.stderr)
                 self._warned_sandbox_unavailable = True
-            return command, True
-        return build_sandboxed_argv(bwrap, command, self.workspace), False
+        if self.windows_shell is not None:
+            argv = self.windows_shell.argv(command)
+            return argv, isinstance(argv, str)
+        return command, True
 
     def run(self, command: str, timeout: int | None = None) -> str:
         timeout = int(timeout or DEFAULT_TIMEOUT)
@@ -94,6 +103,8 @@ class RunShellTool(Tool):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=subprocess_env(),
             **_NEW_GROUP,
         )

@@ -24,7 +24,7 @@ If you've used another terminal coding agent, most of what you know carries over
 <!-- --8<-- [start:getting-started] -->
 ## Install
 
-Requires Python 3.10+. Works anywhere Python does, including WSL2 — nothing platform-specific.
+Requires Python 3.10+ (or nothing at all on Windows, with the standalone `quark.exe` below). Tested on Linux, macOS and Windows; WSL2 works like Linux.
 
 From [PyPI](https://pypi.org/project/quark-ai/):
 
@@ -42,6 +42,18 @@ pipx ensurepath
 # open a new terminal (or: source ~/.bashrc)
 pipx install quark-ai
 ```
+
+### Windows
+
+Quark runs natively on Windows (no WSL needed). Either `pip install quark-ai` with Python 3.10+, or use the standalone `quark.exe`, which needs no Python: in PowerShell,
+
+```powershell
+irm https://raw.githubusercontent.com/rmoya81/Quark/main/install.ps1 | iex
+```
+
+This downloads `quark-windows-x64.exe` from the latest [GitHub Release](https://github.com/rmoya81/Quark/releases), checks its SHA-256, installs it as `%LOCALAPPDATA%\Programs\Quark\quark.exe` and adds that folder to your user `PATH` (open a new terminal afterwards). Run it again to update. For a specific release, download `install.ps1` and run `.\install.ps1 -Version v0.7.0`. To uninstall, delete that folder and remove it from `PATH`. You can also download the `.exe` from the release page by hand; the browser may show a SmartScreen warning because it isn't code-signed. Python plugins (`~/.quark/plugins/`) can use the standard library and Quark's own dependencies (`httpx`, `textual`), but not other packages, since the `.exe` has no `pip`.
+
+On Windows, `run_shell` runs commands in **Git Bash** when [Git for Windows](https://gitforwindows.org/) is installed (found in its usual install folders or next to `git` on `PATH`; WSL's `bash.exe` is never used), so the bash commands models usually write just work. Without Git Bash it uses **PowerShell**, and tells the model so, so that it writes PowerShell instead of bash.
 
 For local development, clone the repo instead:
 
@@ -494,6 +506,7 @@ quark/
     fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
     shell.py             run_shell (opt-in)
+    winshell.py          Which shell run_shell uses on Windows (Git Bash, else PowerShell)
     meta.py              request_tools, the topic index (--progressive-tools)
     approval.py          Approval prompts shared by run_shell, skills, MCP and side agents
     skills.py            Skill discovery and load_skill

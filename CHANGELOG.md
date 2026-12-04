@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Native Windows support, tested in CI on Windows and macOS as well as Linux. On Windows,
+  `run_shell` runs commands in Git Bash when Git for Windows is installed (never WSL's
+  `bash.exe`), and otherwise in PowerShell; the tool description tells the model which
+  one, so it writes the right syntax. Before, commands went to `cmd.exe`, which
+  understands neither. Command output is now decoded as UTF-8 on every platform.
+- A standalone `quark-windows-x64.exe` (built with PyInstaller, no Python needed) is
+  attached to every GitHub Release, with its SHA-256, and `install.ps1` installs it:
+  `irm https://raw.githubusercontent.com/rmoya81/Quark/main/install.ps1 | iex`.
+- `quark --version`.
 - `spawn_agent`'s file changes are now merged back into the real workspace automatically
   when it finishes, in a git workspace, instead of being left behind in an isolated
   worktree for the user to merge by hand. A head-to-head benchmark against pi with a

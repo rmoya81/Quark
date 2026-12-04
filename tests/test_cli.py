@@ -1,3 +1,5 @@
+import pytest
+
 from quark import cli, config
 
 
@@ -571,3 +573,17 @@ def test_run_chat_rejects_unknown_slash_command(tmp_path, monkeypatch, capsys):
     assert exit_code == 0
     assert provider.seen == []
     assert "Unknown command" in capsys.readouterr().out
+
+
+def test_version_flag_matches_pyproject(capsys):
+    import re
+    from pathlib import Path
+
+    from quark.cli import main
+
+    pyproject = (Path(__file__).parent.parent / "pyproject.toml").read_text()
+    expected = re.search(r'^version = "(.+)"', pyproject, re.M).group(1)
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--version"])
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.strip() == f"quark {expected}"
