@@ -43,6 +43,9 @@ jobs:
             # The oldest supported Ubuntu, so the AppImage and .deb run on older glibc too.
             os: ubuntu-22.04
             slug: linux-x86_64
+          - name: Linux x64 (24.04 check)
+            os: ubuntu-24.04
+            slug: linux-x86_64-noble
     defaults:
       run:
         shell: bash
@@ -155,7 +158,7 @@ jobs:
             [ -n "$found" ] && break
             sleep 1
           done
-          [ -n "$found" ] || { echo "the app didn't start its core within 30 s"; cat app.log 2>/dev/null; ps aux | grep -i quark; exit 1; }
+          [ -n "$found" ] || { echo "the app didn't start its core within 30 s"; cat app.log 2>/dev/null; ps aux | grep -iE "quark|webkit" ; DISPLAY=:99 xwininfo -root -tree 2>&1 | head -20; exit 1; }
           echo "${{ matrix.name }}: the app started its core after ~${i}s" >> "$GITHUB_STEP_SUMMARY"
           if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM quark-desktop.exe || true; else pkill -f quark-desktop || true; fi
 
@@ -163,7 +166,7 @@ jobs:
         if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
         with:
-          name: linux-window
+          name: linux-window-${{ matrix.slug }}
           path: linux-window.png
           if-no-files-found: ignore
 
