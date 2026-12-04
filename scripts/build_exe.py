@@ -5,7 +5,8 @@
 
 One file that needs no Python installed. Textual loads its widgets and Rich its
 Unicode tables lazily, which PyInstaller's import analysis can't see, so both
-packages are collected whole."""
+packages are collected whole. Also writes dist/THIRD-PARTY-LICENSES.txt, the
+licenses of everything bundled, which is published next to the .exe."""
 
 from __future__ import annotations
 
@@ -13,6 +14,8 @@ import sys
 from pathlib import Path
 
 import PyInstaller.__main__
+
+import third_party_licenses
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -40,6 +43,7 @@ def main() -> None:
             *sys.argv[1:],
         ]
     )
+    third_party_licenses.main([str(ROOT / "dist" / "THIRD-PARTY-LICENSES.txt")])
 
 
 if __name__ == "__main__":

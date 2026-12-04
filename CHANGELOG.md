@@ -5,6 +5,21 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
+### Added
+- `THIRD-PARTY-LICENSES.txt` is now attached to every GitHub Release next to
+  `quark-windows-x64.exe`: the name, version, declared license and full license text of every
+  package the standalone executable bundles, plus the Python runtime's own license. The MIT/BSD
+  licenses of Quark's dependencies require those notices to accompany binary copies too.
+  `scripts/third_party_licenses.py` generates it from the build environment, and
+  `scripts/build_exe.py` runs it after every build.
+
+### Changed
+- The copyright holder in `LICENSE` is now `rmoya81`, matching the package's author on PyPI.
+- `pyproject.toml` no longer repeats the license as a `License ::` classifier next to
+  `license = "MIT"`, as PEP 639 asks.
+
 ## [0.7.0] - 2026-12-04
 
 ### Added
