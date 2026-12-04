@@ -69,4 +69,4 @@ jobs:
         if: inputs.tag
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.tag }}" dist\quark-windows-x64.exe dist\quark-windows-x64.exe.sha256 --clobber
+        run: gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" dist\quark-windows-x64.exe dist\quark-windows-x64.exe.sha256 --clobber

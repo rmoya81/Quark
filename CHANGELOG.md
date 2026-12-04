@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-04
+
 ### Added
 - Native Windows support, tested in CI on Windows and macOS as well as Linux. On Windows,
   `run_shell` runs commands in Git Bash when Git for Windows is installed (never WSL's
@@ -122,6 +124,21 @@ All notable changes to this project are documented here. Format loosely follows
   the UI, agent loop and `run_shell` call are all genuine, only the model's replies are canned.
   Needs Playwright's Chromium (already used for nothing else in this project) to convert the
   SVG screenshots it captures into PNGs/GIF.
+
+### Changed
+- The default system prompt now asks the model to work in as few turns as possible: issue
+  every independent tool call at once (unrelated reads, edits to different files), trust file
+  paths the user already gave instead of re-listing directories, and verify once near the end
+  rather than after every small change. With `--progressive-tools`, it also asks for every tool
+  topic the task obviously needs in the first response instead of unlocking them one round trip
+  at a time. Together with multi-edit `edit_file` and the `spawn_agent` merge-back above, this
+  took Quark from roughly even with pi to 17-39% fewer turns on simple bug-fixing tasks, with a
+  local and a cloud model alike (same tests passing on both sides).
+- `search` now always reports paths inside the workspace with `/`, also on Windows, so they can
+  be passed straight back to the other tools. Paths outside it (`read_dirs`) stay native.
+- The test suite runs in CI on macOS and Windows as well as Linux (Python 3.10-3.12 on each),
+  and the release workflow also builds `quark-windows-x64.exe` from the new tag, checks that it
+  runs and that `install.ps1` installs it, and attaches it to the Release.
 
 ## [0.6.0] - 2026-12-03
 
