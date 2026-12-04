@@ -1,5 +1,3 @@
-from pathlib import Path
-
 from quark.tools.sandbox import build_sandboxed_argv, bwrap_path
 
 
@@ -36,11 +34,14 @@ def test_build_sandboxed_argv_binds_workspace_writable(tmp_path):
 
 
 def test_build_sandboxed_argv_workspace_under_tmp_overlays_tmpfs(tmp_path):
-    # pytest's tmp_path lives under /tmp; the workspace bind must come after
-    # the tmpfs mount of /tmp so it overlays (and isn't masked by) it.
+    # On Linux, pytest's tmp_path lives under /tmp; the workspace bind must come
+    # after the tmpfs mount of /tmp so it overlays (and isn't masked by) it. This
+    # is argv string-building only, so it's exercised on every host OS even
+    # though bwrap itself only runs on Linux; skip the /tmp-location sanity
+    # check there, since macOS resolves tmp_path through /private and Windows
+    # has no /tmp at all.
     workspace = tmp_path / "workspace"
     workspace.mkdir()
-    assert str(workspace).startswith("/tmp") or Path("/tmp") in workspace.parents
 
     argv = build_sandboxed_argv("/usr/bin/bwrap", "pwd", workspace)
 
