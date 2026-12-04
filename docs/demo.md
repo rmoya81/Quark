@@ -6,8 +6,11 @@ Two ways to produce it, depending on what you want:
   site): needs no provider, no API key, and no terminal-recording tool — it drives the real
   `quark tui` app headlessly with Textual's own pilot and a scripted fake provider, capturing real
   screenshots of the real UI (the model's replies are canned, everything else — the agent loop,
-  `run_shell`, session branching — is genuine). Run `python scripts/record_demo.py [out-dir]`
-  (default `docs/assets`); converting its SVG screenshots to PNG/GIF needs Playwright's Chromium
+  `run_shell` in the OS's own shell, a `spawn_agent` side agent merging its work back, the
+  session tree — is genuine). Run `python scripts/record_demo.py [out-dir]` (default
+  `docs/assets`); it writes `demo-<os>.gif` and `screenshots/<os>/` for the OS it runs on, with
+  that OS's terminal window around it. The **Demo GIFs** workflow (`.github/workflows/demo.yml`)
+  runs it on Linux, Windows and macOS and uploads each as an artifact. Converting its SVG screenshots to PNG/GIF needs Playwright's Chromium
   (`pip install playwright`, then either `playwright install chromium` or point
   `QUARK_DEMO_CHROMIUM` at an existing one). Deterministic and reproducible, so prefer it unless
   you specifically want a recording against a real model's own replies.

@@ -10,7 +10,21 @@ Two things it optimizes for on purpose:
 - **Lightweight**: no framework, no heavy SDKs (just `httpx`), a short default system prompt, and an `edit_file` tool so the model can make targeted changes instead of re-sending whole files.
 - **Productive by default, secure by default**: file tools are confined to a workspace directory (symlink escapes included), `run_shell` is off unless you opt in, and if a `QUARK.md`/`AGENTS.md` file exists it's folded into the system prompt automatically so the agent already knows about your project.
 
-![Quark's terminal UI: asking a question, running a sandboxed shell command, and forking the session](docs/assets/demo.gif)
+![Quark's terminal UI on Linux: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](docs/assets/demo-linux.gif)
+
+<details>
+<summary>On Windows (Windows Terminal, <code>run_shell</code> in Git Bash)</summary>
+
+![Quark's terminal UI on Windows: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](docs/assets/demo-windows.gif)
+
+</details>
+
+<details>
+<summary>On macOS (Terminal)</summary>
+
+![Quark's terminal UI on macOS: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](docs/assets/demo-macos.gif)
+
+</details>
 
 <!-- --8<-- [start:coming-from] -->
 ### Coming from pi or Claude Code

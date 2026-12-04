@@ -13,7 +13,17 @@ Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, exec
 
 </div>
 
-![Quark's terminal UI: asking a question, running a sandboxed shell command, and forking the session](assets/demo.gif)
+=== "Linux"
+
+    ![Quark's terminal UI on Linux: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](assets/demo-linux.gif)
+
+=== "Windows"
+
+    ![Quark's terminal UI on Windows: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](assets/demo-windows.gif)
+
+=== "macOS"
+
+    ![Quark's terminal UI on macOS: asking about a project, running a shell command, delegating tests to a side agent that merges its work back, then forking the session and viewing the session tree](assets/demo-macos.gif)
 
 <div class="grid cards" markdown>
 

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Changed
+- New demo GIFs for Linux, Windows and macOS (README and docs site), each recorded on that OS
+  by the new **Demo GIFs** workflow: a real `run_shell` call in that OS's shell, a side agent
+  writing tests and merging them back, `/fork` and `/tree`. `scripts/record_demo.py` now draws
+  each OS's own terminal window around the screen and animates the typing.
 - `spawn_agent` now merges its changes back automatically outside a git repository too
   (before, only git workspaces did; elsewhere you got a temp copy to merge by hand, which
   is why earlier benchmark rounds lost parallel side agents' work). A second copy of the
