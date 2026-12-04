@@ -130,7 +130,9 @@ jobs:
               echo "apparmor userns restriction: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo n/a)"
               # Newer runner images restrict unprivileged user namespaces, which WebKit's sandbox uses.
               echo 0 | sudo tee /proc/sys/kernel/apparmor_restrict_unprivileged_userns >/dev/null 2>&1 || true
-              xvfb-run -a -s "-screen 0 1280x860x24" bash -c 'desktop/src-tauri/target/release/quark-desktop "$0" & sleep 20; import -window root linux-window.png || true; wait' "$RUNNER_TEMP/project" > app.log 2>&1 &
+              # A private D-Bus session: the runner's own bus can leave GTK waiting on desktop
+              # services (portals, accessibility) that a headless runner doesn't answer.
+              dbus-run-session -- xvfb-run -a -s "-screen 0 1280x860x24" bash -c 'desktop/src-tauri/target/release/quark-desktop "$0" & sleep 45; import -window root linux-window.png || true; wait' "$RUNNER_TEMP/project" > app.log 2>&1 &
               ;;
             macOS)
               app=$(ls -d desktop/src-tauri/target/release/bundle/macos/*.app)
@@ -140,7 +142,7 @@ jobs:
               desktop/src-tauri/target/release/quark-desktop.exe "$(cygpath -w "$RUNNER_TEMP/project")" &
               ;;
           esac
-          for i in $(seq 1 30); do
+          for i in $(seq 1 60); do
             if [ "$RUNNER_OS" = "Windows" ]; then
               tasklist | grep -qi quark-core && found=1
             else
@@ -149,7 +151,7 @@ jobs:
             [ -n "$found" ] && break
             sleep 1
           done
-          [ -n "$found" ] || { echo "the app didn't start its core within 30 s"; cat app.log 2>/dev/null; ps aux | grep -iE "quark|webkit" ; DISPLAY=:99 xwininfo -root -tree 2>&1 | head -20; exit 1; }
+          [ -n "$found" ] || { echo "the app didn't start its core within 60 s"; cat app.log 2>/dev/null; ps aux | grep -iE "quark|webkit" ; DISPLAY=:99 xwininfo -root -tree 2>&1 | head -20; exit 1; }
           echo "${{ matrix.name }}: the app started its core after ~${i}s" >> "$GITHUB_STEP_SUMMARY"
           if [ "$RUNNER_OS" = "Windows" ]; then taskkill //F //IM quark-desktop.exe || true; else pkill -f quark-desktop || true; fi
 
