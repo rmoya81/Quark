@@ -30,7 +30,11 @@ def test_write_is_atomic_and_keeps_mode(tmp_path):
     f.chmod(0o755)
     reg.execute("read_file", {"path": "x.sh"})
     assert reg.execute("write_file", {"path": "x.sh", "content": "new\n"}).startswith("Wrote")
-    assert f.read_text() == "new\n" and (f.stat().st_mode & 0o777) == 0o755
+    assert f.read_text() == "new\n"
+    # Windows' os.chmod only flips the read-only attribute, not POSIX mode
+    # bits, so the exact mode isn't preserved there the way it is on POSIX.
+    if os.name != "nt":
+        assert (f.stat().st_mode & 0o777) == 0o755
     assert [p.name for p in tmp_path.iterdir()] == ["x.sh"]
 
 

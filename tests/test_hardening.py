@@ -64,8 +64,19 @@ def test_real_environment_still_wins_over_project_env(project, monkeypatch):
 
 
 def test_shell_timeout_kills_the_whole_process_tree(tmp_path):
+    # Bash's "(sleep 2; ...) & sleep 30" job-control syntax has no cmd.exe
+    # equivalent, so the background grandchild is spawned from Python instead
+    # (via subprocess.Popen, inherited by both _kill_tree paths: killpg on
+    # POSIX, taskkill /T on Windows) and invoked with a plain "exe arg..."
+    # command line that both shells run identically.
     marker = tmp_path / "survivor.txt"
-    command = f"(sleep 2; echo alive > {marker}) & sleep 30"
+    child_script = tmp_path / "spawn_survivor.py"
+    child_script.write_text(
+        "import subprocess, sys, time\n"
+        f"subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(2); open(r\"{marker}\", \"w\").write(\"alive\")'])\n"
+        "time.sleep(30)\n"
+    )
+    command = f'{sys.executable} "{child_script}"'
     tool = RunShellTool(tmp_path, confirm=lambda c: True)
 
     started = time.monotonic()
@@ -79,9 +90,13 @@ def test_shell_timeout_kills_the_whole_process_tree(tmp_path):
 
 
 def test_shell_reports_output_and_exit_code(tmp_path):
+    # Written as a single python -c invocation, not "echo out; echo err >&2;
+    # exit 3", so it runs the same under both sh (bash) and cmd.exe — ";" and
+    # ">&2" aren't portable shell syntax.
     tool = RunShellTool(tmp_path, confirm=lambda c: True)
+    script = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
 
-    result = tool.run(command="echo out; echo err >&2; exit 3")
+    result = tool.run(command=f'{sys.executable} -c "{script}"')
 
     assert "out" in result and "err" in result and result.endswith("[exit code 3]")
 

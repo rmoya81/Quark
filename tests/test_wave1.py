@@ -186,7 +186,10 @@ def test_sessions_are_per_workspace_atomic_and_private(tmp_path, monkeypatch):
     a.save()
     assert Session("default", workspace=tmp_path / "b").messages == []
     assert Session("default", workspace=tmp_path / "a").messages[0].content == "from a"
-    assert stat.S_IMODE(a.path.stat().st_mode) == 0o600
+    # Windows' os.chmod only flips the read-only attribute, not POSIX mode
+    # bits, so the exact mode isn't preserved there the way it is on POSIX.
+    if os.name != "nt":
+        assert stat.S_IMODE(a.path.stat().st_mode) == 0o600
     assert Session.list_sessions(tmp_path / "a") == ["default"]
     with pytest.raises(ValueError):
         Session("../../evil")

@@ -1,4 +1,25 @@
+from pathlib import Path
+
 import pytest
+
+# Test fixtures across the suite call Path.write_text(...) with plain "\n" in
+# the content and expect to read back exactly that. Path.write_text's default
+# newline=None translates "\n" to os.linesep on write, which is "\r\n" on
+# Windows — fixtures would then round-trip as CRLF while every assertion is
+# written against LF. Quark's own writer (_atomic_write in quark/tools/fs.py)
+# already opens with newline="" for this reason; fixtures should behave the
+# same way, so pin write_text's newline here instead of touching every
+# call site in the suite.
+_original_write_text = Path.write_text
+
+
+def _write_text_lf(self, data, encoding=None, errors=None, newline=None):
+    if newline is None:
+        newline = ""
+    return _original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
+
+
+Path.write_text = _write_text_lf
 
 
 @pytest.fixture(autouse=True)
