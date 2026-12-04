@@ -425,6 +425,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+    if progressive_tools:
+        system_prompt += (
+            "\n\nTool topics unlock on request (request_tools). If you can already tell from "
+            "the task which topics you'll need — editing files, running shell commands, "
+            "delegating to agents — request all of them now, in this same first response "
+            "alongside your first exploratory calls, instead of waiting until you hit the need."
+        )
     if tools.plugins:
         from .plugins import system_prompt_from_plugins
 

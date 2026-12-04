@@ -31,7 +31,13 @@ from .tools.cancel import current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are Quark, a lightweight AI agent. Use the available tools when they "
-    "help you complete the user's request, then reply concisely."
+    "help you complete the user's request, then reply concisely. Work in as few "
+    "turns as possible: issue every independent tool call you can right now "
+    "(unrelated reads, edits to different files, a request to unlock a tool "
+    "topic) in this same response instead of spreading them one per turn; trust "
+    "file paths the user already gave you instead of re-listing directories to "
+    "rediscover them; and verify with one check near the end rather than after "
+    "every small change."
 )
 
 PLAN_PROMPT = (
