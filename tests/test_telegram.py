@@ -1,5 +1,6 @@
 import argparse
 import itertools
+import os
 import threading
 import time
 
@@ -272,7 +273,8 @@ def test_pair_saves_the_user_who_sends_the_code(tmp_path, monkeypatch):
 
     saved = json.loads((tmp_path / "telegram.json").read_text())
     assert saved == {"token": "123:abc", "allowed_users": [OWNER], "language": "en"}
-    assert (tmp_path / "telegram.json").stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no POSIX modes; the file sits in the user's profile
+        assert (tmp_path / "telegram.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_pair_rejects_a_bad_token(tmp_path, monkeypatch):
