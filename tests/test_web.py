@@ -92,3 +92,96 @@ def test_empty_query_and_network_error_return_messages(monkeypatch):
 
     monkeypatch.setattr(web.httpx, "post", boom)
     assert "Error searching" in WebSearchTool().run(query="algo")
+
+
+# --- web_fetch ---------------------------------------------------------------
+
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+from quark.tools.web import WebFetchTool, html_to_markdown
+
+
+class _PageHandler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):  # noqa: N802
+        pages = {
+            "/page": ("text/html; charset=utf-8", (
+                "<html><head><title>Hola</title><style>x{}</style></head><body>"
+                "<nav>menu</nav><main><h1>Título</h1><p>Texto con <a href='/otra'>enlace</a>.</p>"
+                + "<p>" + "relleno " * 40 + "</p></main><footer>pie</footer></body></html>"
+            ).encode()),
+            "/data": ("application/json", b'{"a": [1, 2]}'),
+            "/long": ("text/plain", b"x" * 50_000),
+            "/image": ("image/png", b"\x89PNG"),
+        }
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/page")
+            self.end_headers()
+            return
+        if self.path not in pages:
+            self.send_response(404)
+            self.end_headers()
+            return
+        content_type, body = pages[self.path]
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def site(monkeypatch):
+    monkeypatch.setenv("QUARK_WEB_FETCH_ALLOW_PRIVATE", "1")
+    server = HTTPServer(("127.0.0.1", 0), _PageHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+
+
+def test_web_fetch_converts_html_to_markdown_and_keeps_main_content(site):
+    result = WebFetchTool().run(f"{site}/redirect")
+    assert f"URL: {site}/page" in result
+    assert "Title: Hola" in result
+    assert "# Título" in result
+    assert f"[enlace]({site}/otra)" in result
+    assert "menu" not in result and "pie" not in result and "x{}" not in result
+    assert "untrusted" in result
+
+
+def test_web_fetch_pretty_prints_json_and_pages_long_text(site):
+    assert '"a": [\n    1,' in WebFetchTool().run(f"{site}/data")
+    first = WebFetchTool().run(f"{site}/long")
+    assert "offset=40000" in first
+    rest = WebFetchTool().run(f"{site}/long", offset=40_000)
+    assert "more characters" not in rest and rest.count("x") >= 10_000
+
+
+def test_web_fetch_rejects_binary_bad_urls_and_errors(site):
+    assert "unsupported content type" in WebFetchTool().run(f"{site}/image")
+    assert "404" in WebFetchTool().run(f"{site}/missing")
+    assert "http:// or https://" in WebFetchTool().run("file:///etc/passwd")
+    assert WebFetchTool().run("  ").startswith("Error")
+
+
+def test_web_fetch_blocks_private_addresses_by_default(monkeypatch):
+    monkeypatch.delenv("QUARK_WEB_FETCH_ALLOW_PRIVATE", raising=False)
+    for url in ("http://127.0.0.1:9/", "http://169.254.169.254/latest/meta-data", "http://localhost/"):
+        assert "non-public address" in WebFetchTool().run(url)
+
+
+def test_html_to_markdown_lists_code_and_tables():
+    title, text = html_to_markdown(
+        "<title>T</title><ul><li>uno<ul><li>dos</li></ul></li></ul><ol><li>a</li><li>b</li></ol>"
+        "<pre>def f():\n    return 1</pre><table><tr><th>A</th><td>1</td></tr></table>",
+        "https://ex.com/",
+    )
+    assert title == "T"
+    assert "- uno\n  - dos" in text
+    assert "1. a\n2. b" in text
+    assert "```\ndef f():\n    return 1\n```" in text
+    assert "| A | 1 |" in text

@@ -8,7 +8,7 @@ from .evidence import FileEvidence
 from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
 from .meta import RequestToolsTool, ToolTopic
 from .search import SearchFilesTool
-from .web import WebSearchTool
+from .web import WebFetchTool, WebSearchTool
 from .approval import ApprovalCallback, approve_all
 from .shell import RunShellTool
 from .skills import LoadSkillTool, build_skill_tool
@@ -87,7 +87,11 @@ def default_registry(
                 "write_file, edit_file, delete_file, delete_directory — create, change or delete files/directories.",
                 lambda: _mutating_tools(workspace, evidence),
             ),
-            ToolTopic("web", "web_search — search the web.", lambda: [WebSearchTool()]),
+            ToolTopic(
+                "web",
+                "web_search, web_fetch — search the web and read a page.",
+                lambda: [WebSearchTool(), WebFetchTool()],
+            ),
         ]
         if allow_shell:
             topics.append(
@@ -143,6 +147,7 @@ def default_registry(
             *_read_only_tools(workspace, evidence, roots),
             *_mutating_tools(workspace, evidence),
             WebSearchTool(),
+            WebFetchTool(),
         ]
 
     if allow_shell:

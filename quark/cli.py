@@ -404,14 +404,21 @@ def build_parser() -> argparse.ArgumentParser:
     plugin_install_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
 
     mcp_parser = subparsers.add_parser(
-        "mcp", help="Add a standard MCP server to ~/.quark/mcp.json, or import ones from another tool."
+        "mcp",
+        help="Manage MCP servers in ~/.quark/mcp.json: add from the catalog or by URL, import, "
+        "and log in to remote servers that use OAuth.",
     )
     mcp_sub = mcp_parser.add_subparsers(dest="mcp_command")
     mcp_sub.add_parser("list", help="List the catalog and which of its servers are already configured.")
-    mcp_add_parser = mcp_sub.add_parser("add", help="Add a catalog server.")
-    mcp_add_parser.add_argument("name", help="Catalog entry name, e.g. 'filesystem' or 'fetch'.")
+    mcp_add_parser = mcp_sub.add_parser("add", help="Add a catalog server, or a remote one with --url.")
+    mcp_add_parser.add_argument(
+        "name", help="Catalog entry name, e.g. 'filesystem' or 'fetch' (any name with --url)."
+    )
     mcp_add_parser.add_argument(
         "path", nargs="?", default=None, help="Directory/repository path, for servers that need one."
+    )
+    mcp_add_parser.add_argument(
+        "--url", default=None, help="Add a remote (HTTP) MCP server at this URL instead of a catalog entry."
     )
     mcp_add_parser.add_argument("--force", action="store_true", help="Overwrite an already-configured entry.")
     mcp_import_parser = mcp_sub.add_parser(
@@ -423,6 +430,25 @@ def build_parser() -> argparse.ArgumentParser:
     mcp_import_parser.add_argument(
         "--force", action="store_true", help="Overwrite entries already configured under the same name."
     )
+
+    mcp_login_parser = mcp_sub.add_parser(
+        "login", help="Authorize Quark with a remote MCP server that uses OAuth (opens the browser)."
+    )
+    mcp_login_parser.add_argument("name", help="The server's name in ~/.quark/mcp.json.")
+    mcp_login_parser.add_argument(
+        "--port", type=int, default=None, help="Local port for the login redirect (default 33418)."
+    )
+    mcp_login_parser.add_argument(
+        "--no-browser", action="store_true", help="Only print the authorization URL; don't open a browser."
+    )
+    mcp_login_parser.add_argument(
+        "--paste",
+        action="store_true",
+        help="Paste the URL the browser ends up on instead of waiting for it "
+        "(for a browser on another machine, e.g. over SSH).",
+    )
+    mcp_logout_parser = mcp_sub.add_parser("logout", help="Forget the stored OAuth tokens for a server.")
+    mcp_logout_parser.add_argument("name", help="The server's name in ~/.quark/mcp.json.")
 
     return parser
 
@@ -952,6 +978,20 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
             mark = "configured" if server.name in configured else "not configured"
             print(f"{server.name} ({mark}): {server.description}")
         return 0
+    if args.mcp_command == "add" and args.url:
+        if not args.url.startswith(("https://", "http://")):
+            print("Error: --url must be an http:// or https:// URL.", file=sys.stderr)
+            return 1
+        if not mcp_catalog.add_server(
+            args.name, {"url": args.url}, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
+        ):
+            print(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            return 1
+        print(f"Added '{args.name}' ({args.url}) to {mcp_catalog.MCP_CONFIG_PATH}.")
+        print(f"If it needs an account, run: quark mcp login {args.name}")
+        return 0
+    if args.mcp_command in ("login", "logout"):
+        return run_mcp_auth(args)
     if args.mcp_command == "add":
         server = mcp_catalog.find(args.name)
         if server is None:
@@ -992,8 +1032,43 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
         if added:
             print("Start them with --mcp-mode ask (or auto).")
         return 0
-    print("Unknown mcp command. Use 'list', 'add' or 'import'.")
+    print("Unknown mcp command. Use 'list', 'add', 'import', 'login' or 'logout'.")
     return 1
+
+
+def run_mcp_auth(args: argparse.Namespace) -> int:
+    from . import mcp_catalog, mcp_oauth
+
+    store = mcp_oauth.TokenStore()
+    if args.mcp_command == "logout":
+        if store.remove_server(args.name):
+            print(f"Forgot the stored login for '{args.name}'.")
+            return 0
+        print(f"No stored login for '{args.name}'.", file=sys.stderr)
+        return 1
+    settings = mcp_catalog.load_configured(mcp_catalog.MCP_CONFIG_PATH).get(args.name)
+    if not isinstance(settings, dict):
+        print(f"Error: no MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
+        return 1
+    try:
+        entry = mcp_oauth.login(
+            args.name,
+            settings,
+            store=store,
+            port=args.port,
+            open_browser=None if (args.no_browser or args.paste) else mcp_oauth.webbrowser.open,
+            paste=(lambda: input("Paste the full URL the browser was sent to: ")) if args.paste else None,
+        )
+    except (mcp_oauth.OAuthError, httpx.HTTPError) as exc:
+        print(f"Error: login to '{args.name}' failed: {exc}", file=sys.stderr)
+        return 1
+    except (KeyboardInterrupt, EOFError):
+        print("\nLogin cancelled.", file=sys.stderr)
+        return 1
+    scope = f" (scope: {entry['scope']})" if entry.get("scope") else ""
+    refresh = "" if entry.get("refresh_token") else " No refresh token was issued, so you'll log in again when it expires."
+    print(f"Logged in to '{args.name}'{scope}. Tokens saved in {store.path}.{refresh}")
+    return 0
 
 
 def _maybe_run_onboarding(command: str | None) -> None:

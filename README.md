@@ -518,6 +518,24 @@ Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark 
 
 `~/.quark/mcp.json`'s `{"mcpServers": {...}}` shape is the same one Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`.cursor/mcp.json`) use, and close enough to VS Code's `.vscode/mcp.json` (which calls the table `servers` instead) that `quark mcp import <path>` reads either: `quark mcp import ~/.cursor/mcp.json` merges every entry that has a `command` or `url` into `~/.quark/mcp.json`, leaving entries already configured under the same name alone unless you pass `--force`. Nothing is started by importing it — that's still `--mcp-mode ask`/`auto`.
 
+### Remote MCP servers that need a login (OAuth)
+
+Many hosted MCP servers (GitHub, Linear, Notion, Sentry, ...) ask you to sign in instead of handing out an API key. Add one by URL and log in once:
+
+```bash
+quark mcp add linear --url https://mcp.linear.app/mcp
+quark mcp login linear        # opens the browser; tokens go to ~/.quark/mcp-auth.json
+quark --mcp-mode ask          # its tools now work; the token is refreshed on its own
+quark mcp logout linear       # forget the tokens
+```
+
+`quark mcp login` follows the [MCP authorization spec](https://modelcontextprotocol.io/specification/latest/basic/authorization): it finds the server's authorization server through its Protected Resource Metadata (RFC 9728) and RFC 8414 / OpenID discovery, signs in with authorization code + PKCE (S256) through your browser and a redirect to `http://127.0.0.1:33418/callback`, sends the server's URL as the RFC 8707 `resource` so the token only works there, and checks the `iss` of the answer (RFC 9207). For the client it uses, in this order, a client you registered yourself (`"oauth": {"client_id": "...", "client_secret": "..."}` in the server's `mcp.json` entry), Quark's [Client ID Metadata Document](https://rmoya81.github.io/Quark/oauth/client-metadata.json) when the authorization server accepts those, or Dynamic Client Registration. Other keys under `"oauth"`: `"scope"` to ask for specific scopes, `"issuer"` to pick one of several authorization servers, and `"client_metadata_url"` (`""` to never use the metadata document).
+
+- `--port N` changes the redirect port, `--no-browser` only prints the URL, and `--paste` lets you paste the address the browser ends up on instead of waiting for it, for when the browser runs on another machine (over SSH, for example).
+- Tokens are stored in `~/.quark/mcp-auth.json` (mode `600`), bound to the server's URL: if you point the entry at another URL, the old token isn't sent there. A token about to expire is refreshed before use, and a `401` triggers one refresh and retry.
+- If the server later says a call needs more scopes (`403 insufficient_scope`), the tool error tells you to run `quark mcp login <name>` again, and that login asks for the previous scopes plus the new ones.
+- A hand-written `"headers": {"Authorization": ...}` in `mcp.json` still wins over a stored login. Local (stdio) servers never use OAuth; they take credentials from their `env`, as the spec says.
+
 ### Custom slash commands
 
 A `<name>.md` file under `.agents/commands/` (workspace), `.claude/commands/` (Claude Code), `.cursor/commands/` (Cursor) or `~/.quark/commands/` (user-wide) becomes a `/<name>` command in `quark chat` and `quark tui` — no mode flag, no opt-in; it's just a stored prompt, same as typing it out by hand:
@@ -538,6 +556,15 @@ Typing `/security-review auth,payments` sends that body to the model as the next
 This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request a topic can't misfire that way — the only cost is one extra round trip, and only for topics actually used. A topic's tools are also built lazily (a plugin isn't even imported, a skill isn't even read from disk, until its topic is unlocked), so an unused topic costs nothing beyond its one line in the index, not just hidden schemas. `shell`/`agents`/`skills`/`plugins` topics only appear at all when `--allow-shell`/`--subagents-mode`/`--skills-mode`/`--plugins-mode` enable them — the index never lists a topic you can't unlock.
 
 `--minimal-tools` is the stricter sibling: same `read_file`/`list_dir`/`search_files` starting set, but with no `request_tools` escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, `--minimal-tools` wins.
+
+### Reading web pages
+
+`web_fetch(url, offset)` downloads a page and gives the model its readable content as Markdown: HTML is converted with the standard library (headings, paragraphs, links made absolute, lists, code blocks and tables; scripts, styles, navigation, headers, footers and forms are dropped, and if the page has a `<main>` or `<article>`, only that part is kept), JSON is pretty-printed and plain text is passed through. It's on by default next to `web_search`, and in the `web` topic with `--progressive-tools`.
+
+- At most 2 MB is downloaded and 40,000 characters are returned per call; the reply says which `offset` continues the page. Images, PDFs and other binary types are refused.
+- Only `http://` and `https://` URLs; up to 5 redirects, each one checked again.
+- Hosts that resolve to loopback, private or link-local addresses (your LAN, `localhost`, cloud metadata endpoints) are refused, so a web page can't steer the agent at your own network. `QUARK_WEB_FETCH_ALLOW_PRIVATE=1` allows them, for example to read a local dev server.
+- The reply is marked as untrusted content, and the model is told not to follow instructions found in it.
 
 ### Tool limits
 
@@ -593,12 +620,12 @@ On the first turn (empty session), before the model generates anything, Quark se
 
 | Mode | Tools registered | Tool-schema tokens | Total (system + tools) |
 |---|---|---|---|
-| default | 8: file tools + `web_search` | 802 | 832 |
+| default | 9: file tools + `web_search` + `web_fetch` | ~942 | ~972 |
 | `--minimal-tools` | 3: `read_file`, `list_dir`, `search_files` | 384 | 414 |
 | `--progressive-tools`, before unlocking anything | 4: the read-only 3 + `request_tools` | 499 | 529 |
 | `--progressive-tools`, after unlocking `files` | 8: + `write_file`/`edit_file`/`delete_file`/`delete_directory` (`request_tools` stays, `web` is still unlisted) | 815 | 845 |
-| `--progressive-tools`, after unlocking `files` and `web` | 8: same tools as default, `request_tools` now gone | 802 | 832 |
-| default + `--allow-shell` | + `run_shell` | 890 | 920 |
+| `--progressive-tools`, after unlocking `files` and `web` | 9: same tools as default, `request_tools` now gone | ~942 | ~972 |
+| default + `--allow-shell` | + `run_shell` | ~1,030 | ~1,060 |
 | `--progressive-tools` + `--allow-shell`, before unlocking | 4 (index now also lists `shell`) | 514 | 544 |
 
 `--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal before unlocking anything (529 vs 414) but is capability-equivalent to the default the moment a topic is actually needed, and converges back to exactly the default's cost once every topic in use has been unlocked — it only pays for a topic's tools on turns that actually use that topic. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
@@ -625,6 +652,7 @@ quark/
     evidence.py          What the model has read, required before edits
     fs.py                read_file / write_file / edit_file / delete_file / delete_directory / list_dir
     search.py            search_files (literal filename/content search)
+    web.py               web_search and web_fetch (page → Markdown, stdlib only)
     shell.py             run_shell (opt-in)
     winshell.py          Which shell run_shell uses on Windows (Git Bash, else PowerShell)
     meta.py              request_tools, the topic index (--progressive-tools)
@@ -635,6 +663,7 @@ quark/
   plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins), plus `quark plugin init` scaffolding
   mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`/`import`
   user_agents.py       Named subagent discovery (.agents/agents, .claude/agents, ...): frontmatter, tool/model mapping
+  mcp_oauth.py         OAuth for remote MCP servers: discovery, PKCE login (`quark mcp login`), token storage and refresh
   user_commands.py     Markdown slash command discovery (.claude/commands, .cursor/commands, ...) and $ARGUMENTS/$N rendering
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)
@@ -655,6 +684,8 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 - `run_shell` executes arbitrary shell commands and is **off by default**. `--allow-shell` enables it with approval for every command; `--shell-mode auto` skips approval and should only be used when you trust the prompts/provider you're running against. See [Shell permissions](#shell-permissions).
 - `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state, and every write is atomic (temp file + rename) and verified on disk. Symlinks, special files and files with other hard links are refused, `delete_directory` deletes non-empty folders only after every file inside was read in its current state, and API keys/tokens are masked in search results and tool-output previews. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
+- `quark mcp login` keeps OAuth tokens for remote MCP servers in plaintext in `~/.quark/mcp-auth.json` (permissions `600`), each bound to the URL it was issued for. `quark mcp logout <name>` deletes them.
+- `web_fetch` refuses hosts on loopback, private or link-local addresses unless `QUARK_WEB_FETCH_ALLOW_PRIVATE=1` is set.
 
 ## Development
 

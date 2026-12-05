@@ -101,35 +101,73 @@ class _StdioTransport:
 
 
 class _HttpTransport:
-    """Streamable HTTP: each JSON-RPC message is a POST answered with JSON or SSE."""
+    """Streamable HTTP: each JSON-RPC message is a POST answered with JSON or SSE.
+    With `auth` (an OAuth login from `quark mcp login`), every request carries the
+    bearer token, refreshed when it expires or the server answers 401."""
 
-    def __init__(self, url: str, headers: dict[str, str] | None):
+    def __init__(self, url: str, headers: dict[str, str] | None, auth: Any = None):
         self.url = url
         self.headers = {
             "Accept": "application/json, text/event-stream",
             "Content-Type": "application/json",
             **(headers or {}),
         }
+        # A hand-written Authorization header in mcp.json wins over a stored login.
+        has_own_auth = any(key.lower() == "authorization" for key in self.headers)
+        self.auth = None if has_own_auth else auth
+
+    def _request_headers(self) -> dict[str, str]:
+        headers = dict(self.headers)
+        if self.auth is not None:
+            token = self.auth.access_token()
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+        return headers
+
+    def _auth_error(self, response: httpx.Response) -> McpError | None:
+        from ..mcp_oauth import parse_www_authenticate
+
+        challenge = parse_www_authenticate(response.headers.get("www-authenticate"))
+        hint = self.auth.login_hint() if self.auth is not None else "run `quark mcp login <name>`"
+        if response.status_code == 401:
+            return McpError(f"the server needs authorization; {hint}")
+        if response.status_code == 403 and challenge.get("error") == "insufficient_scope":
+            if self.auth is not None:
+                self.auth.note_needed_scope(challenge.get("scope", ""))
+            needed = f" ({challenge['scope']})" if challenge.get("scope") else ""
+            return McpError(f"the server needs more permissions{needed}; {hint} again")
+        return None
 
     def send(self, message: dict) -> None:
-        httpx.post(self.url, json=message, headers=self.headers, timeout=STARTUP_TIMEOUT)
+        httpx.post(self.url, json=message, headers=self._request_headers(), timeout=STARTUP_TIMEOUT)
 
     def request(self, message: dict, timeout: float) -> dict:
-        with httpx.stream("POST", self.url, json=message, headers=self.headers, timeout=timeout) as response:
-            response.raise_for_status()
-            session_id = response.headers.get("mcp-session-id")
-            if session_id:
-                self.headers["Mcp-Session-Id"] = session_id
-            if response.headers.get("content-type", "").startswith("text/event-stream"):
-                for line in response.iter_lines():
-                    if not line.startswith("data:"):
+        for attempt in range(2):
+            with httpx.stream(
+                "POST", self.url, json=message, headers=self._request_headers(), timeout=timeout
+            ) as response:
+                if response.status_code in (401, 403):
+                    response.read()
+                    if response.status_code == 401 and attempt == 0 and self.auth is not None and self.auth.refresh():
                         continue
-                    incoming = json.loads(line[len("data:"):].strip())
-                    if incoming.get("id") == message["id"] and "method" not in incoming:
-                        return incoming
-                raise McpError("the server's event stream ended without a response")
-            response.read()
-            return response.json()
+                    error = self._auth_error(response)
+                    if error is not None:
+                        raise error
+                response.raise_for_status()
+                session_id = response.headers.get("mcp-session-id")
+                if session_id:
+                    self.headers["Mcp-Session-Id"] = session_id
+                if response.headers.get("content-type", "").startswith("text/event-stream"):
+                    for line in response.iter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        incoming = json.loads(line[len("data:"):].strip())
+                        if incoming.get("id") == message["id"] and "method" not in incoming:
+                            return incoming
+                    raise McpError("the server's event stream ended without a response")
+                response.read()
+                return response.json()
+        raise McpError("the server keeps refusing authorization")
 
     def close(self) -> None:
         pass
@@ -143,7 +181,11 @@ class McpServer:
                 settings["command"], settings.get("args", []), settings.get("cwd"), settings.get("env")
             )
         elif "url" in settings:
-            self.transport = _HttpTransport(settings["url"], settings.get("headers"))
+            from ..mcp_oauth import McpOAuth
+
+            self.transport = _HttpTransport(
+                settings["url"], settings.get("headers"), auth=McpOAuth(name, settings["url"])
+            )
         else:
             raise McpError("needs either 'command' or 'url'")
         self._next_id = 0

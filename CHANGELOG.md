@@ -40,6 +40,23 @@ All notable changes to this project are documented here. Format loosely follows
   editor's buffers when it offers that, and Build/Plan modes, the model, `/compact`, `/init`
   and custom commands are available from the editor. MCP servers the editor passes are started
   for the session. Setup for each editor is in `docs/editors.md`.
+- `web_fetch` tool: downloads a web page and returns its readable content as Markdown (HTML
+  converted with the standard library, JSON pretty-printed, text as-is), up to 2 MB downloaded
+  and 40,000 characters per call with an `offset` to continue. Hosts on loopback, private or
+  link-local addresses are refused unless `QUARK_WEB_FETCH_ALLOW_PRIVATE=1`. On by default next
+  to `web_search`, and part of the `web` topic with `--progressive-tools`.
+- OAuth for remote MCP servers, following the MCP authorization spec (2026-07-28):
+  `quark mcp login <name>` discovers the authorization server (RFC 9728 Protected Resource
+  Metadata, RFC 8414 / OpenID discovery), registers Quark (pre-registered client, Client ID
+  Metadata Document, or Dynamic Client Registration), and signs in through the browser with
+  PKCE (S256), the RFC 8707 `resource` parameter and RFC 9207 `iss` checks. Tokens are kept in
+  `~/.quark/mcp-auth.json` (mode 600), sent on every request and refreshed automatically; a
+  `403 insufficient_scope` is remembered so the next login asks for the extra scopes.
+  `--port`, `--no-browser` and `--paste` cover remote machines. `quark mcp logout <name>`
+  forgets the tokens.
+- `quark mcp add <name> --url <url>` adds a remote (HTTP) MCP server that isn't in the catalog.
+- Quark's OAuth Client ID Metadata Document, served at
+  `https://rmoya81.github.io/Quark/oauth/client-metadata.json` (`docs/oauth/`).
 
 ## [0.8.1] - 2026-12-05
 
