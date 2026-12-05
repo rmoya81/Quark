@@ -247,7 +247,7 @@ Snapshots live in a private git repository under `~/.quark/checkpoints/`, one pe
 }
 ```
 
-It's the same agent and the same sessions as `quark tui`: replies and reasoning stream into the editor, tool calls show with diffs, approvals become the editor's permission prompts, edits go through the editor's buffers, and Build/Plan modes and the model are picked from its UI. See [docs/editors.md](docs/editors.md) for JetBrains and Neovim, and for the details.
+It's the same agent and the same sessions as `quark tui`: replies and reasoning stream into the editor, tool calls show with diffs, approvals become the editor's permission prompts, edits go through the editor's buffers, and Build/Plan modes and the model are picked from its UI. See [the editors guide](https://rmoya81.github.io/Quark/editors/) for JetBrains and Neovim, and for the details.
 
 ### Telegram
 
