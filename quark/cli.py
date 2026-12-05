@@ -161,11 +161,22 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=None,
         help=(
-            "Confine run_shell's writes to the workspace using bubblewrap (bwrap), on Linux "
-            "when it's installed; the whole filesystem stays readable, just not writable "
-            "outside the workspace (network is unaffected). Falls back to unsandboxed if bwrap "
-            "isn't available. Off by default. Also QUARK_SHELL_SANDBOX, or shell_sandbox in the "
-            "saved config."
+            "Confine run_shell's writes to the workspace: bubblewrap (bwrap) on Linux when "
+            "it's installed, Seatbelt (sandbox-exec) on macOS. The whole filesystem stays "
+            "readable, just not writable outside the workspace (network is unaffected unless "
+            "--shell-network off). Falls back to unsandboxed if no sandbox is available. Off by "
+            "default. Also QUARK_SHELL_SANDBOX, or shell_sandbox in the saved config."
+        ),
+    )
+    parser.add_argument(
+        "--shell-network",
+        choices=["on", "off"],
+        default=None,
+        help=(
+            "Whether run_shell commands may use the network (default on). off runs every "
+            "command sandboxed (implies --shell-sandbox) with no network access; if no sandbox "
+            "is available, commands are refused rather than run with the network. Also "
+            "QUARK_SHELL_NETWORK, or shell_network in the saved config."
         ),
     )
     parser.add_argument(
@@ -439,6 +450,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         provider=provider,
         plugins_mode=plugins_mode,
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
+        shell_network=config.resolve_shell_network(getattr(args, "shell_network", None)),
         plugins=plugins,
     )
 

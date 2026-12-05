@@ -82,22 +82,23 @@ def test_shell_tool_asks_before_each_command(tmp_path):
     assert calls == ["echo one", "echo two"]
 
 
-def test_shell_tool_sandbox_runs_command_when_bwrap_available(tmp_path, monkeypatch):
-    monkeypatch.setattr("quark.tools.shell.bwrap_path", lambda: "/usr/bin/bwrap")
+def test_shell_tool_sandbox_runs_command_when_sandbox_available(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: ("bwrap", "/usr/bin/bwrap"))
     calls = []
     monkeypatch.setattr(
-        "quark.tools.shell.build_sandboxed_argv",
-        lambda bwrap, command, workspace: calls.append((bwrap, command, workspace)) or ["echo", "sandboxed"],
+        "quark.tools.shell.sandbox_argv",
+        lambda sandbox, command, workspace, network: calls.append((sandbox, command, workspace, network))
+        or ["echo", "sandboxed"],
     )
 
     output = RunShellTool(tmp_path, confirm=lambda command: True, sandbox=True).run(command="echo hello")
 
     assert "sandboxed" in output
-    assert calls == [("/usr/bin/bwrap", "echo hello", tmp_path)]
+    assert calls == [(("bwrap", "/usr/bin/bwrap"), "echo hello", tmp_path, True)]
 
 
-def test_shell_tool_sandbox_falls_back_when_bwrap_missing(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("quark.tools.shell.bwrap_path", lambda: None)
+def test_shell_tool_sandbox_falls_back_when_no_sandbox(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: None)
 
     tool = RunShellTool(tmp_path, confirm=lambda command: True, sandbox=True)
     output = tool.run(command="echo hello")
@@ -108,7 +109,7 @@ def test_shell_tool_sandbox_falls_back_when_bwrap_missing(tmp_path, monkeypatch,
 
 
 def test_shell_tool_sandbox_warns_only_once(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr("quark.tools.shell.bwrap_path", lambda: None)
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: None)
     tool = RunShellTool(tmp_path, confirm=lambda command: True, sandbox=True)
 
     tool.run(command="echo one")
@@ -117,12 +118,39 @@ def test_shell_tool_sandbox_warns_only_once(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().err.count("bwrap") == 1
 
 
-def test_shell_tool_sandbox_off_ignores_bwrap(tmp_path, monkeypatch):
-    monkeypatch.setattr("quark.tools.shell.bwrap_path", lambda: "/usr/bin/bwrap")
+def test_shell_tool_sandbox_off_ignores_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: ("bwrap", "/usr/bin/bwrap"))
 
     output = RunShellTool(tmp_path, confirm=lambda command: True).run(command="echo hello")
 
     assert "hello" in output
+
+
+def test_shell_tool_network_off_implies_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: ("seatbelt", "/usr/bin/sandbox-exec"))
+    calls = []
+    monkeypatch.setattr(
+        "quark.tools.shell.sandbox_argv",
+        lambda sandbox, command, workspace, network: calls.append(network) or ["echo", "sandboxed"],
+    )
+
+    tool = RunShellTool(tmp_path, confirm=lambda command: True, network=False)
+    output = tool.run(command="curl example.com")
+
+    assert "sandboxed" in output
+    assert calls == [False]
+    assert "No network access." in tool.description
+
+
+def test_shell_tool_network_off_refuses_without_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: None)
+
+    tool = RunShellTool(tmp_path, confirm=lambda command: True, network=False)
+    output = tool.run(command="echo ran > ran.txt")
+
+    assert output.startswith("Error: command not run")
+    assert "--shell-network" in output
+    assert not (tmp_path / "ran.txt").exists()
 
 
 def test_write_then_read_file(tmp_path):

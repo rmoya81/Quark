@@ -37,7 +37,7 @@ Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, exec
 
     ---
 
-    File tools confined to the workspace (symlink escapes included). `run_shell` is off unless you opt in, and `--shell-sandbox` confines its writes too, via bubblewrap.
+    File tools confined to the workspace (symlink escapes included). `run_shell` is off unless you opt in, and `--shell-sandbox` confines its writes too (bubblewrap on Linux, Seatbelt on macOS), with `--shell-network off` to cut its network.
 
 -   **Multi-provider**
 

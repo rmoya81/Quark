@@ -344,6 +344,23 @@ def resolve_shell_sandbox(override: bool | None = None) -> bool:
     return bool(load_saved_config().get("shell_sandbox", False))
 
 
+SHELL_NETWORK_MODES = ("on", "off")
+
+
+def resolve_shell_network(override: str | None = None) -> bool:
+    """Whether run_shell commands may use the network (--shell-network on/off,
+    QUARK_SHELL_NETWORK, or shell_network in the saved config). On by default;
+    off runs every command sandboxed with no network, or refuses it when no
+    sandbox is available."""
+    saved = load_saved_config().get("shell_network")
+    if isinstance(saved, bool):
+        saved = "on" if saved else "off"
+    mode = (override or os.environ.get("QUARK_SHELL_NETWORK", "").strip().lower() or saved or "on").lower()
+    if mode not in SHELL_NETWORK_MODES:
+        raise ValueError(f"Invalid shell_network '{mode}'; use one of: {', '.join(SHELL_NETWORK_MODES)}")
+    return mode == "on"
+
+
 def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
     separated), else read_dirs in the saved config."""

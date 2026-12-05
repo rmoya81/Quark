@@ -12,7 +12,7 @@ from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
-from .sandbox import BWRAP_UNAVAILABLE_WARNING, build_sandboxed_argv, bwrap_path
+from .sandbox import NETWORK_UNAVAILABLE_ERROR, SANDBOX_UNAVAILABLE_WARNING, find_sandbox, sandbox_argv
 from .winshell import WindowsShell, find_windows_shell
 
 SHELL_QUESTION = "Run shell command?"
@@ -55,15 +55,20 @@ class RunShellTool(Tool):
         evidence: FileEvidence | None = None,
         sandbox: bool = False,
         windows_shell: WindowsShell | None = None,
+        network: bool = True,
     ):
         self.workspace = workspace
         self.confirm = confirm if confirm is not None else stdin_approver(SHELL_QUESTION, "--shell-mode auto")
-        self.sandbox = sandbox
+        # Cutting the network needs the sandbox to enforce it.
+        self.network = network
+        self.sandbox = sandbox or not network
         self._warned_sandbox_unavailable = False
         if self.confirm is approve_all:
             self.description = "Run a shell command in the workspace and return its output."
-        if self.sandbox and bwrap_path():
+        if self.sandbox and find_sandbox():
             self.description += " Sandboxed: can write only inside the workspace."
+            if not self.network:
+                self.description += " No network access."
         self.windows_shell = windows_shell
         if self.windows_shell is None and os.name == "nt":
             self.windows_shell = find_windows_shell()
@@ -71,14 +76,17 @@ class RunShellTool(Tool):
             self.description += self.windows_shell.description
         self.evidence = evidence if evidence is not None else FileEvidence()
 
-    def _argv(self, command: str) -> tuple[list[str] | str, bool]:
-        """The Popen target for `command`, and whether it needs shell=True."""
+    def _argv(self, command: str) -> tuple[list[str] | str, bool] | None:
+        """The Popen target for `command`, and whether it needs shell=True. None
+        when the network must be cut but there's no sandbox to cut it."""
         if self.sandbox:
-            bwrap = bwrap_path()
-            if bwrap is not None:
-                return build_sandboxed_argv(bwrap, command, self.workspace), False
+            sandbox = find_sandbox()
+            if sandbox is not None:
+                return sandbox_argv(sandbox, command, self.workspace, network=self.network), False
+            if not self.network:
+                return None
             if not self._warned_sandbox_unavailable:
-                print(BWRAP_UNAVAILABLE_WARNING, file=sys.stderr)
+                print(SANDBOX_UNAVAILABLE_WARNING, file=sys.stderr)
                 self._warned_sandbox_unavailable = True
         if self.windows_shell is not None:
             argv = self.windows_shell.argv(command)
@@ -93,9 +101,13 @@ class RunShellTool(Tool):
         if is_cancelled():
             return "Error: command not run: stopped by the user"
 
+        target = self._argv(command)
+        if target is None:
+            return NETWORK_UNAVAILABLE_ERROR
+        argv, use_shell = target
+
         # A command can change any file, so nothing read before it can be trusted.
         self.evidence.clear()
-        argv, use_shell = self._argv(command)
         process = subprocess.Popen(
             argv,
             shell=use_shell,

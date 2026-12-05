@@ -80,6 +80,35 @@ def test_resolve_shell_sandbox_from_saved_config(monkeypatch):
     assert config.resolve_shell_sandbox() is True
 
 
+def test_resolve_shell_network_defaults_on(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_NETWORK", raising=False)
+    assert config.resolve_shell_network() is True
+
+
+def test_resolve_shell_network_override_wins(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_NETWORK", "on")
+    assert config.resolve_shell_network(override="off") is False
+
+
+def test_resolve_shell_network_from_env(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_NETWORK", "OFF")
+    assert config.resolve_shell_network() is False
+
+
+def test_resolve_shell_network_from_saved_config(monkeypatch):
+    monkeypatch.delenv("QUARK_SHELL_NETWORK", raising=False)
+    config.save_config({"shell_network": "off"})
+    assert config.resolve_shell_network() is False
+    config.save_config({"shell_network": False})
+    assert config.resolve_shell_network() is False
+
+
+def test_resolve_shell_network_rejects_unknown(monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_NETWORK", "maybe")
+    with pytest.raises(ValueError):
+        config.resolve_shell_network()
+
+
 def test_resolve_progressive_tools_defaults_false(monkeypatch):
     monkeypatch.delenv("QUARK_PROGRESSIVE_TOOLS", raising=False)
     assert config.resolve_progressive_tools() is False

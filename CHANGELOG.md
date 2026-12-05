@@ -14,6 +14,13 @@ All notable changes to this project are documented here. Format loosely follows
   `spawn_agent` lists them and takes an `agent` argument to run one: its own instructions, its
   tools (Claude Code's, agy's or Quark's tool names) and its model (`inherit`, `sonnet`/`opus`/
   `haiku`/`fable` on Anthropic, `flash`/`pro` on Gemini, or a full model id).
+- `--shell-sandbox` now works on macOS too, using the built-in Seatbelt sandbox (`sandbox-exec`):
+  `run_shell` commands can read everything but write only inside the workspace, the temp
+  directories and `/dev`. Linux keeps using bubblewrap.
+- `--shell-network off` (also `QUARK_SHELL_NETWORK=off`, or `shell_network` in
+  `~/.quark/config.json`) cuts the network for `run_shell`: `bwrap --unshare-net` on Linux,
+  `(deny network*)` on macOS. It implies `--shell-sandbox`, and where no sandbox can enforce it
+  commands are refused instead of run with the network. Default `on`.
 
 ## [0.8.1] - 2026-12-05
 

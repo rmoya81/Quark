@@ -56,6 +56,7 @@ def default_registry(
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
     shell_sandbox: bool = False,
+    shell_network: bool = True,
     plugins: list | None = None,
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
@@ -93,7 +94,7 @@ def default_registry(
                 ToolTopic(
                     "shell",
                     "run_shell — run a shell command.",
-                    lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox)],
+                    lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network)],
                 )
             )
         if subagents_mode != "off":
@@ -145,7 +146,7 @@ def default_registry(
         ]
 
     if allow_shell:
-        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox))
+        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network))
     registry = ToolRegistry(tools, evidence, roots)
     _register_extensions(
         registry,
