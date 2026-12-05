@@ -6,6 +6,7 @@ import shutil
 import stat
 import tempfile
 from pathlib import Path
+from typing import Callable
 
 from .base import Tool
 from .evidence import FileEvidence
@@ -19,9 +20,25 @@ MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
 class _FileTool(Tool):
+    # Set by `quark acp` when the editor can write files (fs/write_text_file): called with the
+    # target and its new content, it returns False when the editor refused, and the tool then
+    # writes the file itself.
+    client_write: Callable[[Path, str], bool] | None = None
+
     def __init__(self, workspace: Path, evidence: FileEvidence | None = None):
         self.workspace = workspace
         self.evidence = evidence if evidence is not None else FileEvidence()
+
+    def _write(self, target: Path, content: str) -> None:
+        """Writes `content` to `target`: through the editor when Quark runs inside one (so the
+        change lands in its open buffer), checked against the disk, else atomically itself."""
+        if self.client_write is not None and self.client_write(target, content):
+            try:
+                if _verify_written(target, content) is not None:
+                    return
+            except OSError:
+                pass
+        _atomic_write(target, content)
 
 
 MAX_DELETE_FILES = 200
@@ -167,7 +184,7 @@ class WriteFileTool(_FileTool):
                 return error
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(target, content)
+        self._write(target, content)
 
         data = _verify_written(target, content)
         if data is None:
@@ -262,7 +279,7 @@ class EditFileTool(_FileTool):
                 return error
             text = text.replace(old, new, 1)
 
-        _atomic_write(target, text)
+        self._write(target, text)
 
         data = _verify_written(target, text)
         if data is None:

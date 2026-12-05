@@ -235,6 +235,19 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 **Files go back too.** Before the agent runs any tool that can change files (`write_file`, `edit_file`, `run_shell`, a side agent, an MCP tool...), Quark snapshots the workspace, and it takes one more snapshot when that turn ends. `/rewind` uses them to put back the files the dropped messages changed, exactly as they were, including files they created (deleted again) or deleted (brought back). Files you changed some other way in the meantime, e.g. by hand in your editor, are left alone. `/undo` is the short form for the most common case: it undoes the last turn, its messages and its file changes. Add `--keep-files` to either to rewind only the conversation. Every restore first snapshots what it's about to overwrite and tells you how to get it back (`quark checkpoints restore <id>`); `quark checkpoints list` shows the recent snapshots. The same works in `quark chat`, the desktop app (`/undo`, `/rewind`, and editing an earlier message) and Telegram (`/undo`, `/rewind <n>`).
 
 Snapshots live in a private git repository under `~/.quark/checkpoints/`, one per workspace, so they work the same inside and outside a git project and never touch your own repository, index or stash (git must be installed). Your `.gitignore` is honoured, `node_modules/`, `.venv/` and similar are always skipped, as are files over 10 MB, and a workspace with more than 20,000 files isn't snapshotted at all. Turn it off with `--no-checkpoints`, `QUARK_CHECKPOINTS=0` or `"checkpoints": false` in `~/.quark/config.json`.
+### Editors (Zed, JetBrains, Neovim)
+
+`quark acp` runs Quark as an [Agent Client Protocol](https://agentclientprotocol.com) agent, so it works inside any editor that speaks ACP, with no plugin of its own: Zed, the JetBrains IDEs, and Neovim through CodeCompanion or avante.nvim. In Zed, for example, add this to `settings.json` and pick **Quark** in the Agent Panel:
+
+```json
+{
+  "agent_servers": {
+    "Quark": { "type": "custom", "command": "quark", "args": ["acp"] }
+  }
+}
+```
+
+It's the same agent and the same sessions as `quark tui`: replies and reasoning stream into the editor, tool calls show with diffs, approvals become the editor's permission prompts, edits go through the editor's buffers, and Build/Plan modes and the model are picked from its UI. See [docs/editors.md](docs/editors.md) for JetBrains and Neovim, and for the details.
 
 ### Telegram
 

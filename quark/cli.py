@@ -281,6 +281,12 @@ def build_parser() -> argparse.ArgumentParser:
         "and other front ends (see quark/server.py for the protocol).",
     )
 
+    subparsers.add_parser(
+        "acp",
+        help="Run as an Agent Client Protocol agent on stdin/stdout, so editors such as Zed, "
+        "JetBrains IDEs and Neovim can use Quark (see docs/editors.md).",
+    )
+
     telegram_parser = subparsers.add_parser(
         "telegram",
         help="Talk to Quark from Telegram: replies, tool calls and approvals in a private chat "
@@ -497,15 +503,19 @@ def build_agent(args: argparse.Namespace) -> Agent:
             system_prompt += f"\n\n{plugin_guidance}"
 
     mcp_mode = config.resolve_extension_mode("QUARK_MCP_MODE", "mcp_mode", args.mcp_mode)
-    if mcp_mode != "off" and not minimal_tools:
+    # MCP servers an editor passes over ACP (session/new). They load even when the user's own
+    # mcp.json is off, with each call asked about unless MCP mode is auto.
+    client_mcp = getattr(args, "extra_mcp_servers", None) or {}
+    if (mcp_mode != "off" or client_mcp) and not minimal_tools:
         from .tools.mcp import load_mcp, print_warnings
 
+        extra = {**mcp_servers_from_plugins(plugins), **client_mcp} if mcp_mode != "off" else dict(client_mcp)
         mcp = load_mcp(
-            config.MCP_CONFIG_PATH,
-            mcp_mode,
+            config.MCP_CONFIG_PATH if mcp_mode != "off" else None,
+            mcp_mode if mcp_mode != "off" else "ask",
             tools.evidence,
             code_mode=config.resolve_mcp_code_mode(getattr(args, "mcp_code_mode", None)),
-            extra_servers=mcp_servers_from_plugins(plugins),
+            extra_servers=extra,
         )
         atexit.register(mcp.close)
         print_warnings(mcp)
@@ -1025,6 +1035,10 @@ def main(argv: list[str] | None = None) -> int:
             from .server import serve
 
             return serve(args)
+        if args.command == "acp":
+            from .acp import serve_acp
+
+            return serve_acp(args)
         if args.command == "telegram":
             from .telegram import run as run_telegram
 

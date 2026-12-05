@@ -335,7 +335,7 @@ class McpManager:
 
 
 def load_mcp(
-    config_path: Path,
+    config_path: Path | None,
     mode: str,
     evidence: FileEvidence,
     confirm: ApprovalCallback | None = None,
@@ -352,7 +352,7 @@ def load_mcp(
     if mode == "off":
         return manager
     servers: dict = {}
-    if config_path.is_file():
+    if config_path is not None and config_path.is_file():
         try:
             servers = json.loads(config_path.read_text(encoding="utf-8")).get("mcpServers", {})
         except (json.JSONDecodeError, AttributeError) as exc:

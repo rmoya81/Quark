@@ -40,6 +40,7 @@ nav:
   - Home: index.md
   - Getting started: getting-started.md
   - Configuration & tools: reference.md
+  - Editors (Zed, JetBrains, Neovim): editors.md
   - Architecture & development: architecture.md
   - Community plugins: PLUGINS.md
   - Recording the demo GIF: demo.md

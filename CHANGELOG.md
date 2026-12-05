@@ -31,6 +31,15 @@ All notable changes to this project are documented here. Format loosely follows
   without touching the project's own repository. New `quark checkpoints list|restore <id>`;
   every restore can itself be undone. Off with `--no-checkpoints`, `QUARK_CHECKPOINTS=0` or
   `"checkpoints": false`.
+- `quark acp`: Quark as an [Agent Client Protocol](https://agentclientprotocol.com) agent, so
+  it runs inside Zed, JetBrains IDEs, Neovim (CodeCompanion, avante.nvim) and any other ACP
+  editor. Each editor thread is a Quark session for the opened folder (listable, reloadable
+  with its history, and shared with `quark tui`); replies, reasoning and tool calls stream in,
+  file edits come with diffs, approvals (`run_shell`, MCP, subagents, plugins) become the
+  editor's permission prompts with "always allow in this session", writes go through the
+  editor's buffers when it offers that, and Build/Plan modes, the model, `/compact`, `/init`
+  and custom commands are available from the editor. MCP servers the editor passes are started
+  for the session. Setup for each editor is in `docs/editors.md`.
 
 ## [0.8.1] - 2026-12-05
 
