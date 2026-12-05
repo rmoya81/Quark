@@ -533,3 +533,41 @@ def test_before_request_hook_rewrites_the_system_prompt(tmp_path, monkeypatch):
     agent.step("hi")
 
     assert provider.seen_systems[0].endswith("[extended by plugin]")
+
+
+def test_system_prompt_names_the_current_model(tmp_path, monkeypatch):
+    """Asked "which model are you?", the agent knows from its prompt instead of
+    hunting through config files for it."""
+    session = make_session(tmp_path, monkeypatch)
+    provider = ModeRecordingProvider([CompletionResult(content="a"), CompletionResult(content="b")])
+    provider.model = "gpt-5-mini"
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+
+    agent.step("which model are you?")
+    assert "You are running on the model gpt-5-mini via the fake provider." in provider.calls[0]["system"]
+
+
+def test_system_prompt_follows_a_model_switch(tmp_path, monkeypatch):
+    from quark.commands import apply_model
+
+    session = make_session(tmp_path, monkeypatch)
+    provider = ModeRecordingProvider([CompletionResult(content="a"), CompletionResult(content="b")])
+    provider.model = "old-model"
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+
+    agent.step("hi")
+    apply_model(agent, [], "new-model")
+    agent.step("which model now?")
+
+    assert "the model old-model" in provider.calls[0]["system"]
+    assert "the model new-model" in provider.calls[1]["system"]
+    assert "old-model" not in provider.calls[1]["system"]
+
+
+def test_system_prompt_skips_the_model_line_without_a_model(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider([])
+    provider.model = ""
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+
+    assert "running on the model" not in agent.full_system_prompt()

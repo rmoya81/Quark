@@ -106,7 +106,7 @@ class Agent:
 
     def full_system_prompt(self) -> str:
         """The system prompt plus the project guide, reread so edits (or /init) apply at once."""
-        prompt = self.system_prompt
+        prompt = self.system_prompt + self._model_line()
         roots = list(self.tools.read_roots)
         if roots:
             listing = "\n".join(f"- {root}" for root in roots)
@@ -118,6 +118,20 @@ class Agent:
         if context:
             prompt += f"\n\nProject context:\n{context}"
         return prompt
+
+    def _model_line(self) -> str:
+        """Which provider and model are answering, read on every request so a /model switch
+        shows up in the next turn. Lets the model answer "which model are you?" directly
+        instead of hunting through config files for it."""
+        model = getattr(self.provider, "model", "") or ""
+        if not model:
+            return ""
+        name = getattr(self.provider, "name", "") or ""
+        where = f" via the {name} provider" if name else ""
+        return (
+            f"\n\nYou are running on the model {model}{where}. If the user asks which model "
+            "you are, say so directly without using tools."
+        )
 
     def overhead_tokens(self) -> int:
         """System prompt plus tool schemas, sent with every request."""
