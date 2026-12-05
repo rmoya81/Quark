@@ -5,6 +5,16 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `quark telegram`: talk to Quark from Telegram through your own bot. Replies stream into the
+  chat, tool calls show as they run, and approvals (`run_shell` in `ask` mode, MCP tools) come
+  with ✅/❌ buttons. It's the same core as `quark serve` and the same session as `quark tui`.
+  `quark telegram pair` saves the bot token and allows your account with a one-time code; only
+  private chats with paired users are served. Commands: `/stop`, `/status`, `/new`, `/plan`,
+  `/build`, `/sh <command>` (asks before destructive ones) and your custom slash commands.
+  Optional fallback models take over when the main one fails before replying. Long polling
+  only: no open port, no new dependency. English and Spanish.
+
 ### Changed
 - New demo GIFs for Linux, Windows and macOS (README and docs site), each recorded on that OS
   by the new **Demo GIFs** workflow: a real `run_shell` call in that OS's shell, a side agent
