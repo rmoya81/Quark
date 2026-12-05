@@ -1,0 +1,854 @@
+"""`quark telegram`: talk to the agent from Telegram while it runs on your computer.
+
+The bot is a front end for the same core as `quark serve` (see server.py): one agent, the
+same session on disk as `quark tui` in that workspace, replies streamed into the chat,
+tool calls shown as they happen and approvals (run_shell in `ask` mode, MCP tools, ...)
+answered with inline buttons.
+
+It uses long polling (`getUpdates`) over httpx, so it needs no public address, no open port
+and no extra dependency. Only private chats with a paired Telegram user are served: anyone
+else gets a one-line refusal, and a button pressed by someone else does nothing.
+
+Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`, mode 600):
+
+    {
+      "token": "123456:ABC...",          # or QUARK_TELEGRAM_TOKEN
+      "allowed_users": [111111111],       # numeric Telegram user ids
+      "language": "es",                   # optional; default: the user's Telegram language
+      "approval_timeout": 600,            # seconds before an unanswered approval is denied
+      "shell_command": true,              # allow /sh <command>
+      "shell_timeout": 90,
+      "notify_start": true,               # say hello when the bot comes online
+      "api_base": "https://api.telegram.org",  # or a self-hosted Bot API server
+      "fallbacks": [                      # optional: tried in order when the model fails
+        {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
+      ]
+    }
+
+Telegram doesn't encrypt chats with bots end to end: don't send anything through it you
+wouldn't put in a cloud service.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable
+
+from . import config
+from .server import RequestError, Server
+
+TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
+STATE_PATH = config.CONFIG_DIR / "telegram-state.json"
+LEGACY_TOKEN_PATH = config.CONFIG_DIR / "telegram.token"
+TOKEN_ENV = "QUARK_TELEGRAM_TOKEN"
+
+MAX_MESSAGE = 4000  # Telegram's limit is 4096 characters; leave room for a prefix
+EDIT_INTERVAL = 1.2  # seconds between edits of a streaming message (Telegram rate limits)
+STALE_UPDATE_SECONDS = 600  # messages older than this when the bot starts are skipped
+RETRY_PRIMARY_AFTER = 1800  # seconds on a fallback model before trying the main one again
+DANGEROUS_SHELL = re.compile(
+    r"\bmkfs|\bdd\s+if=|:\(\)\s*\{|\bshutdown\b|\breboot\b|>\s*/dev/sd|\brm\s+-[a-z]*r[a-z]*f?\s+/(\s|$)|"
+    r"chmod\s+-R\s*777\s*/"
+)
+
+STRINGS: dict[str, dict[str, str]] = {
+    "en": {
+        "online": "🟢 Quark is online — {model} · session {session} · {workspace}\n/help for commands.",
+        "private": "🔒 This is a private bot.",
+        "help": (
+            "Write normally to talk to Quark (same session as `quark tui`).\n"
+            "/stop — stop the current reply\n"
+            "/status — model, session, context and cost\n"
+            "/new — clear the current session\n"
+            "/plan · /build — switch mode\n"
+            "/sh <command> — run a shell command directly\n"
+            "/help — this message"
+        ),
+        "queued": "⏳ Queued ({position}).",
+        "thinking": "…",
+        "tools": "🔧 {count} tool calls",
+        "no_text": "(no text in the reply)",
+        "error": "⚠️ {error}",
+        "stopped": "⏹ Stopped.",
+        "nothing_running": "Nothing is running.",
+        "approve": "✅ Approve",
+        "deny": "❌ Deny",
+        "approved": "✅ Approved",
+        "denied": "❌ Denied",
+        "expired": "That request is no longer pending.",
+        "not_ready": "⚠️ Quark isn't ready: {error}",
+        "new": "🧹 Session {session} cleared.",
+        "mode": "Mode: {mode}",
+        "busy": "Wait for the current reply to finish (or /stop it) first.",
+        "sh_disabled": "/sh is turned off (shell_command in ~/.quark/telegram.json).",
+        "sh_usage": "Usage: /sh <command>",
+        "sh_confirm": "🛑 This looks destructive:\n{command}\nRun it anyway?",
+        "run": "▶️ Run",
+        "cancel": "✖️ Cancel",
+        "cancelled": "Cancelled.",
+        "sh_timeout": "⏱️ Timed out after {seconds} s.",
+        "fallback": "⚠️ {model} failed ({error}). Trying {next}…",
+        "primary_back": "↩️ Back on {model}.",
+        "unknown_command": "Unknown command. /help",
+    },
+    "es": {
+        "online": "🟢 Quark en línea — {model} · sesión {session} · {workspace}\n/help para ver los comandos.",
+        "private": "🔒 Este bot es privado.",
+        "help": (
+            "Escribe normal para hablar con Quark (misma sesión que `quark tui`).\n"
+            "/stop — parar la respuesta en curso\n"
+            "/status — modelo, sesión, contexto y coste\n"
+            "/new — vaciar la sesión actual\n"
+            "/plan · /build — cambiar de modo\n"
+            "/sh <comando> — ejecutar un comando de shell directamente\n"
+            "/help — este mensaje"
+        ),
+        "queued": "⏳ En cola ({position}).",
+        "thinking": "…",
+        "tools": "🔧 {count} herramientas",
+        "no_text": "(la respuesta no trae texto)",
+        "error": "⚠️ {error}",
+        "stopped": "⏹ Parado.",
+        "nothing_running": "No hay nada en marcha.",
+        "approve": "✅ Aprobar",
+        "deny": "❌ Rechazar",
+        "approved": "✅ Aprobado",
+        "denied": "❌ Rechazado",
+        "expired": "Esa petición ya no está pendiente.",
+        "not_ready": "⚠️ Quark no está listo: {error}",
+        "new": "🧹 Sesión {session} vaciada.",
+        "mode": "Modo: {mode}",
+        "busy": "Espera a que termine la respuesta (o páralo con /stop).",
+        "sh_disabled": "/sh está desactivado (shell_command en ~/.quark/telegram.json).",
+        "sh_usage": "Uso: /sh <comando>",
+        "sh_confirm": "🛑 Esto parece destructivo:\n{command}\n¿Lo ejecuto igualmente?",
+        "run": "▶️ Ejecutar",
+        "cancel": "✖️ Cancelar",
+        "cancelled": "Cancelado.",
+        "sh_timeout": "⏱️ Cortado a los {seconds} s.",
+        "fallback": "⚠️ {model} ha fallado ({error}). Pruebo con {next}…",
+        "primary_back": "↩️ De vuelta a {model}.",
+        "unknown_command": "Comando desconocido. /help",
+    },
+}
+
+
+# -- configuration ------------------------------------------------------------------------
+
+
+def load_telegram_config(path: Path | None = None) -> dict:
+    path = path or TELEGRAM_CONFIG_PATH
+    data: dict = {}
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{path} isn't valid JSON: {exc}") from exc
+    return data
+
+
+def save_telegram_config(data: dict, path: Path | None = None) -> None:
+    path = path or TELEGRAM_CONFIG_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+def resolve_token(settings: dict) -> str:
+    token = os.environ.get(TOKEN_ENV) or settings.get("token") or ""
+    if not token and LEGACY_TOKEN_PATH.is_file():
+        token = LEGACY_TOKEN_PATH.read_text(encoding="utf-8").strip()
+    return token.strip()
+
+
+def split_text(text: str, limit: int = MAX_MESSAGE) -> list[str]:
+    """Splits `text` into Telegram-sized pieces, preferring line breaks."""
+    text = text.strip()
+    pieces: list[str] = []
+    while len(text) > limit:
+        cut = text.rfind("\n", limit // 2, limit)
+        if cut <= 0:
+            cut = limit
+        pieces.append(text[:cut].rstrip())
+        text = text[cut:].lstrip("\n")
+    if text:
+        pieces.append(text)
+    return pieces
+
+
+# -- Bot API ------------------------------------------------------------------------------
+
+
+class TelegramError(RuntimeError):
+    pass
+
+
+class BotAPI:
+    """The few Bot API methods the bridge uses, over httpx."""
+
+    BASE = "https://api.telegram.org"
+
+    def __init__(self, token: str, base: str = BASE):
+        import httpx
+
+        self._url = f"{base.rstrip('/')}/bot{token}"
+        self._client = httpx.Client(timeout=httpx.Timeout(15.0, read=60.0))
+
+    def call(self, method: str, **params: Any) -> Any:
+        import httpx
+
+        payload = {k: v for k, v in params.items() if v is not None}
+        timeout = None
+        if method == "getUpdates":
+            timeout = httpx.Timeout(15.0, read=float(payload.get("timeout", 0)) + 15.0)
+        for attempt in range(3):
+            try:
+                response = self._client.post(f"{self._url}/{method}", json=payload, timeout=timeout or httpx.USE_CLIENT_DEFAULT)
+                data = response.json()
+            except (httpx.HTTPError, ValueError) as exc:
+                if attempt == 2:
+                    # Never put the URL (it holds the token) in the message.
+                    raise TelegramError(f"{method}: {exc.__class__.__name__}") from None
+                time.sleep(2 * (attempt + 1))
+                continue
+            if data.get("ok"):
+                return data.get("result")
+            retry = (data.get("parameters") or {}).get("retry_after")
+            if retry and attempt < 2:
+                time.sleep(min(float(retry), 30.0))
+                continue
+            raise TelegramError(f"{method}: {data.get('description', 'error')}")
+        raise TelegramError(method)
+
+
+# -- the bridge ---------------------------------------------------------------------------
+
+
+class Turn:
+    """What one agent turn looks like in the chat: a single message, edited as it grows."""
+
+    def __init__(self, turn_id: str, chat: int):
+        self.id = turn_id
+        self.chat = chat
+        self.text = ""
+        self.tools: list[str] = []
+        self.message_id: int | None = None
+        self.shown = ""
+        self.last_edit = 0.0
+        self.user_text = ""
+
+
+class TelegramBridge(Server):
+    """A Server whose client is a Telegram chat instead of a stdin/stdout pipe."""
+
+    def __init__(
+        self,
+        args: argparse.Namespace,
+        api: Any,
+        settings: dict,
+        build: Callable[[argparse.Namespace], Any] | None = None,
+        state_path: Path | None = None,
+    ):
+        super().__init__(args, out=None, build=build)  # type: ignore[arg-type]
+        self.api = api
+        self.settings = settings
+        self.allowed = {int(u) for u in settings.get("allowed_users", [])}
+        self.state_path = state_path or STATE_PATH
+        self.chat: int | None = next(iter(sorted(self.allowed)), None)
+        self.language = settings.get("language")
+        self.turns: dict[str, Turn] = {}
+        self.approvals: dict[str, tuple[int, int, str]] = {}  # approval id -> (chat, message id, text)
+        self.pending_shell: dict[str, str] = {}
+        self._events: list[tuple[str, dict]] = []
+        self._events_cond = threading.Condition()
+        self._send_lock = threading.RLock()
+        self._primary_args = argparse.Namespace(**vars(args)) if args is not None else None
+        self._fallbacks: list[dict] = list(settings.get("fallbacks") or [])
+        self._fallback_index = 0  # 0 = the main model
+        self._fallback_since = 0.0
+        self._offset = self._load_offset()
+
+    # -- Server hooks ---------------------------------------------------------------------
+
+    def _write(self, payload: dict) -> None:  # replies to requests aren't needed here
+        pass
+
+    def emit(self, event: str, **data: Any) -> None:
+        with self._events_cond:
+            self._events.append((event, data))
+            self._events_cond.notify()
+
+    # -- strings / sending ----------------------------------------------------------------
+
+    def t(self, key: str, **values: Any) -> str:
+        table = STRINGS.get((self.language or "en")[:2], STRINGS["en"])
+        return table.get(key, STRINGS["en"][key]).format(**values)
+
+    def send(self, chat: int, text: str, keyboard: list | None = None) -> int | None:
+        message_id = None
+        pieces = split_text(text) or [text or "…"]
+        for i, piece in enumerate(pieces):
+            markup = {"inline_keyboard": keyboard} if keyboard and i == len(pieces) - 1 else None
+            try:
+                result = self.api.call("sendMessage", chat_id=chat, text=piece, reply_markup=markup)
+                message_id = result.get("message_id") if isinstance(result, dict) else None
+            except TelegramError as exc:
+                print(f"telegram: {exc}", file=sys.stderr)
+        return message_id
+
+    def edit(self, chat: int, message_id: int, text: str, keyboard: list | None = None) -> bool:
+        markup = {"inline_keyboard": keyboard} if keyboard else {"inline_keyboard": []}
+        try:
+            self.api.call("editMessageText", chat_id=chat, message_id=message_id, text=text, reply_markup=markup)
+            return True
+        except TelegramError as exc:
+            if "not modified" in str(exc):
+                return True
+            print(f"telegram: {exc}", file=sys.stderr)
+            return False
+
+    # -- offsets --------------------------------------------------------------------------
+
+    def _load_offset(self) -> int:
+        try:
+            return int(json.loads(self.state_path.read_text(encoding="utf-8")).get("offset", 0))
+        except (OSError, ValueError, AttributeError):
+            return 0
+
+    def _save_offset(self) -> None:
+        try:
+            self.state_path.parent.mkdir(parents=True, exist_ok=True)
+            self.state_path.write_text(json.dumps({"offset": self._offset}), encoding="utf-8")
+        except OSError:
+            pass
+
+    # -- incoming updates -----------------------------------------------------------------
+
+    def poll_once(self, timeout: int = 30, started: float | None = None) -> None:
+        updates = self.api.call(
+            "getUpdates",
+            offset=self._offset or None,
+            timeout=timeout,
+            allowed_updates=["message", "callback_query"],
+        )
+        for update in updates or []:
+            self._offset = int(update["update_id"]) + 1
+            self._save_offset()
+            try:
+                self.handle_update(update, started)
+            except Exception as exc:  # noqa: BLE001 - one bad update mustn't stop the bot
+                print(f"telegram: update failed: {exc}", file=sys.stderr)
+
+    def handle_update(self, update: dict, started: float | None = None) -> None:
+        if "callback_query" in update:
+            self._handle_button(update["callback_query"])
+            return
+        message = update.get("message") or {}
+        chat = message.get("chat") or {}
+        sender = message.get("from") or {}
+        if not chat:
+            return
+        if chat.get("type") != "private" or sender.get("id") not in self.allowed:
+            if chat.get("type") == "private":
+                self.send(chat["id"], self.t("private"))
+            return
+        if started is not None and message.get("date", started) < started - STALE_UPDATE_SECONDS:
+            return
+        if not self.settings.get("language") and sender.get("language_code"):
+            self.language = sender["language_code"]
+        self.chat = chat["id"]
+        text = (message.get("text") or message.get("caption") or "").strip()
+        if not text:
+            return
+        if text.startswith("/"):
+            self._handle_command(chat["id"], text)
+        else:
+            self._send_to_agent(chat["id"], text)
+
+    def _handle_command(self, chat: int, text: str) -> None:
+        name, _, argument = text[1:].partition(" ")
+        name = name.split("@", 1)[0].lower()
+        argument = argument.strip()
+        if name in ("start", "help"):
+            self.send(chat, self.t("help"))
+        elif name == "stop":
+            running = self.busy
+            self.m_cancel()
+            self.send(chat, self.t("stopped" if running else "nothing_running"))
+        elif name == "status":
+            if self.agent is None:
+                self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+                return
+            status = self.status()
+            lines = [
+                f"🤖 {status['provider']} · {status['model']}"
+                + (" (fallback)" if self._fallback_index else ""),
+                f"💬 {status['session']} · {status['mode']}",
+                f"📁 {self.workspace}",
+                f"📊 {status['text']}",
+            ]
+            if self.busy:
+                lines.append(f"⏳ busy · {status['queued']} queued")
+            self.send(chat, "\n".join(lines))
+        elif name == "new":
+            try:
+                self.m_new_session()
+            except RequestError:
+                self.send(chat, self.t("busy"))
+                return
+            self.send(chat, self.t("new", session=self.agent.session.name))
+        elif name in ("plan", "build"):
+            try:
+                self.m_set_mode(name)
+            except RequestError as exc:
+                self.send(chat, self.t("error", error=exc))
+                return
+            self.send(chat, self.t("mode", mode=name))
+        elif name == "sh":
+            self._shell_command(chat, argument)
+        elif self.agent is not None and name in self.agent.user_commands:
+            try:
+                result = self.m_command(name, argument)
+            except RequestError as exc:
+                self.send(chat, self.t("error", error=exc))
+                return
+            self._register_turn(result, chat, text)
+        else:
+            self.send(chat, self.t("unknown_command"))
+
+    def _send_to_agent(self, chat: int, text: str) -> None:
+        self._maybe_back_to_primary(chat)
+        if self.agent is None:
+            self._try_build()
+            if self.agent is None:
+                self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+                return
+        try:
+            result = self.m_send(text)
+        except RequestError as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
+        self._register_turn(result, chat, text)
+
+    def _register_turn(self, result: dict, chat: int, text: str) -> None:
+        with self._send_lock:
+            # The turn may already be over (and gone) by the time we get here.
+            turn = self.turns.get(result["turn"])
+            if turn is not None:
+                turn.chat = chat
+                turn.user_text = text
+
+    def _handle_button(self, query: dict) -> None:
+        sender = (query.get("from") or {}).get("id")
+        data = query.get("data") or ""
+        message = query.get("message") or {}
+        if sender not in self.allowed:
+            self._answer(query, self.t("private"))
+            return
+        kind, _, rest = data.partition(":")
+        if kind == "ap":
+            approval_id, _, verdict = rest.partition(":")
+            try:
+                self.m_approve(approval_id, verdict == "1")
+            except RequestError:
+                self._answer(query, self.t("expired"))
+                return
+            self._answer(query, self.t("approved" if verdict == "1" else "denied"))
+        elif kind == "sh":
+            key, _, verdict = rest.partition(":")
+            command = self.pending_shell.pop(key, None)
+            chat = (message.get("chat") or {}).get("id", sender)
+            if command is None:
+                self._answer(query, self.t("expired"))
+                return
+            self._answer(query)
+            if verdict == "1":
+                self.edit(chat, message["message_id"], f"$ {command}")
+                self._run_shell_async(chat, command)
+            else:
+                self.edit(chat, message["message_id"], self.t("cancelled"))
+        else:
+            self._answer(query)
+
+    def _answer(self, query: dict, text: str | None = None) -> None:
+        try:
+            self.api.call("answerCallbackQuery", callback_query_id=query.get("id"), text=text)
+        except TelegramError:
+            pass
+
+    # -- /sh ------------------------------------------------------------------------------
+
+    def _shell_command(self, chat: int, command: str) -> None:
+        if not self.settings.get("shell_command", True):
+            self.send(chat, self.t("sh_disabled"))
+            return
+        if not command:
+            self.send(chat, self.t("sh_usage"))
+            return
+        if DANGEROUS_SHELL.search(command):
+            key = secrets.token_hex(4)
+            self.pending_shell[key] = command
+            keyboard = [[{"text": self.t("run"), "callback_data": f"sh:{key}:1"},
+                         {"text": self.t("cancel"), "callback_data": f"sh:{key}:0"}]]
+            self.send(chat, self.t("sh_confirm", command=command), keyboard)
+            return
+        self._run_shell_async(chat, command)
+
+    def _run_shell_async(self, chat: int, command: str) -> None:
+        threading.Thread(target=self._run_shell, args=(chat, command), daemon=True).start()
+
+    def _run_shell(self, chat: int, command: str) -> None:
+        seconds = int(self.settings.get("shell_timeout", 90))
+        argv: Any = ["bash", "-lc", command] if os.name != "nt" else command
+        try:
+            completed = subprocess.run(
+                argv,
+                shell=os.name == "nt",
+                cwd=str(self.workspace or Path.cwd()),
+                env=config.subprocess_env(),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=seconds,
+                stdin=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            self.send(chat, self.t("sh_timeout", seconds=seconds))
+            return
+        except OSError as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
+        output = (completed.stdout or "") + (f"\n[stderr]\n{completed.stderr}" if completed.stderr.strip() else "")
+        output = output.strip() or "(no output)"
+        if len(output) > 3 * MAX_MESSAGE:
+            output = "…\n" + output[-3 * MAX_MESSAGE:]
+        self.send(chat, f"$ {command}\nexit={completed.returncode}\n{output}")
+
+    # -- fallback models ------------------------------------------------------------------
+
+    def _switch_to(self, index: int) -> bool:
+        """Rebuilds the agent on the main model (0) or fallback `index` (1-based)."""
+        args = argparse.Namespace(**vars(self._primary_args))
+        if index:
+            spec = self._fallbacks[index - 1]
+            for key in ("provider", "model", "base_url", "api_key"):
+                if spec.get(key):
+                    setattr(args, key, spec[key])
+            if spec.get("provider") and not spec.get("base_url"):
+                args.base_url = None
+        session_name = self.agent.session.name if self.agent else None
+        mode = self.agent.mode if self.agent else None
+        if session_name:
+            args.session = session_name
+        self.args = args
+        self._try_build()
+        if self.agent is None:
+            return False
+        if mode:
+            self.agent.mode = mode
+        self._fallback_index = index
+        self._fallback_since = time.monotonic()
+        return True
+
+    def _label(self, index: int) -> str:
+        if index == 0:
+            return getattr(self._primary_args, "model", None) or "main model"
+        spec = self._fallbacks[index - 1]
+        return spec.get("model") or spec.get("provider") or f"fallback {index}"
+
+    def _maybe_back_to_primary(self, chat: int) -> None:
+        if not self._fallback_index or self.busy:
+            return
+        if time.monotonic() - self._fallback_since < RETRY_PRIMARY_AFTER:
+            return
+        if self._switch_to(0):
+            self.send(chat, self.t("primary_back", model=self.agent.provider.model))
+
+    def _try_fallback(self, turn: Turn, error: str) -> bool:
+        """After a turn failed before producing anything, retries it on the next model."""
+        if self._primary_args is None or self._fallback_index >= len(self._fallbacks):
+            return False
+        if turn.text or turn.tools or not turn.user_text or self.busy or self.queue:
+            return False
+        agent = self.agent
+        if agent is not None:
+            messages = agent.session.messages
+            if messages and messages[-1].role == "user":
+                messages.pop()
+                agent.session.save()
+        current = self._label(self._fallback_index) if agent is None else agent.provider.model
+        while self._fallback_index < len(self._fallbacks):
+            target = self._fallback_index + 1
+            self.send(turn.chat, self.t("fallback", model=current, error=error[:200], next=self._label(target)))
+            if self._switch_to(target):
+                try:
+                    result = self.m_send(turn.user_text)
+                except RequestError:
+                    return False
+                self._register_turn(result, turn.chat, turn.user_text)
+                return True
+            self._fallback_index = target
+            current = self._label(target)
+            error = self.build_error or "?"
+        return False
+
+    # -- outgoing events ------------------------------------------------------------------
+
+    def _next_event(self, timeout: float) -> tuple[str, dict] | None:
+        with self._events_cond:
+            if not self._events:
+                self._events_cond.wait(timeout)
+            return self._events.pop(0) if self._events else None
+
+    def pump_events(self, timeout: float = 0.5) -> None:
+        """Handles queued events, and flushes streaming turns whose edit is due."""
+        event = self._next_event(timeout)
+        while event is not None:
+            self.handle_event(*event)
+            event = self._next_event(0)
+        for turn in list(self.turns.values()):
+            self._flush(turn)
+
+    def handle_event(self, event: str, data: dict) -> None:
+        with self._send_lock:
+            if event == "turn_start":
+                turn = self.turns.setdefault(data["turn"], Turn(data["turn"], self.chat or 0))
+                turn.user_text = turn.user_text or data.get("text", "")
+                turn.message_id = self.send(turn.chat, self.t("thinking"))
+                turn.shown = self.t("thinking")
+                turn.last_edit = time.monotonic()
+            elif event == "queued":
+                turn = self.turns.setdefault(data["turn"], Turn(data["turn"], self.chat or 0))
+                self.send(turn.chat, self.t("queued", position=data.get("position", 1)))
+            elif event == "delta":
+                turn = self.turns.get(data["turn"])
+                if turn is not None:
+                    turn.text += data.get("text", "")
+            elif event == "tool_start":
+                turn = self.turns.get(data["turn"])
+                if turn is not None:
+                    turn.tools.append(data.get("label") or data.get("name", "tool"))
+                    # Text before a tool call was the model thinking aloud; start fresh.
+                    turn.text = ""
+            elif event == "approval_request":
+                self._show_approval(data)
+            elif event == "approval_done":
+                self._close_approval(data)
+            elif event == "turn_end":
+                self._finish_turn(data)
+            elif event == "notice":
+                if self.chat:
+                    self.send(self.chat, f"ℹ️ {data.get('text', '')}")
+
+    def _draft(self, turn: Turn) -> str:
+        lines = [f"🔧 {label}" for label in turn.tools[-4:]]
+        if len(turn.tools) > 4:
+            lines.insert(0, f"🔧 … +{len(turn.tools) - 4}")
+        body = turn.text.strip()
+        if body:
+            lines.append(("\n" if lines else "") + body)
+        draft = "\n".join(lines) or self.t("thinking")
+        if len(draft) > MAX_MESSAGE:
+            draft = "…" + draft[-(MAX_MESSAGE - 1):]
+        return draft
+
+    def _flush(self, turn: Turn, force: bool = False) -> None:
+        if turn.message_id is None:
+            return
+        if not force and time.monotonic() - turn.last_edit < EDIT_INTERVAL:
+            return
+        draft = self._draft(turn)
+        if draft != turn.shown:
+            turn.shown = draft
+            turn.last_edit = time.monotonic()
+            self.edit(turn.chat, turn.message_id, draft)
+
+    def _finish_turn(self, data: dict) -> None:
+        turn = self.turns.pop(data["turn"], None)
+        if turn is None:
+            return
+        error = data.get("error")
+        if error and self._try_fallback(turn, error):
+            if turn.message_id is not None:
+                self.edit(turn.chat, turn.message_id, self.t("error", error=error[:500]))
+            return
+        if error:
+            text = self.t("error", error=error)
+        else:
+            text = (data.get("text") or "").strip() or self.t("no_text")
+        if turn.tools:
+            text = self.t("tools", count=len(turn.tools)) + "\n\n" + text
+        pieces = split_text(text) or [text]
+        if turn.message_id is not None:
+            self.edit(turn.chat, turn.message_id, pieces[0])
+        else:
+            self.send(turn.chat, pieces[0])
+        for piece in pieces[1:]:
+            self.send(turn.chat, piece)
+
+    def _show_approval(self, data: dict) -> None:
+        chat = self.chat
+        if chat is None:
+            return
+        approval_id = data["id"]
+        text = f"{data.get('question', '?')}\n\n{data.get('detail', '')}".strip()
+        if len(text) > MAX_MESSAGE:
+            text = text[: MAX_MESSAGE - 1] + "…"
+        keyboard = [[{"text": self.t("approve"), "callback_data": f"ap:{approval_id}:1"},
+                     {"text": self.t("deny"), "callback_data": f"ap:{approval_id}:0"}]]
+        message_id = self.send(chat, text, keyboard)
+        if message_id is not None:
+            self.approvals[approval_id] = (chat, message_id, text)
+        timeout = float(self.settings.get("approval_timeout", 600))
+        if timeout > 0:
+            timer = threading.Timer(timeout, self._expire_approval, args=(approval_id,))
+            timer.daemon = True
+            timer.start()
+
+    def _expire_approval(self, approval_id: str) -> None:
+        try:
+            self.m_approve(approval_id, False)
+        except RequestError:
+            pass  # already answered
+
+    def _close_approval(self, data: dict) -> None:
+        where = self.approvals.pop(data["id"], None)
+        if where is None:
+            return
+        chat, message_id, text = where
+        verdict = self.t("approved" if data.get("approved") else "denied")
+        # Keep the question, replace the buttons with the outcome.
+        self.edit(chat, message_id, f"{text}\n\n{verdict}")
+
+    # -- main loop ------------------------------------------------------------------------
+
+    def run_forever(self) -> None:
+        started = time.time()
+        self.start()
+        if self.agent is None:
+            print(f"Quark couldn't start: {self.build_error}", file=sys.stderr)
+        stop = threading.Event()
+
+        def events_loop() -> None:
+            while not stop.is_set():
+                try:
+                    self.pump_events()
+                except Exception as exc:  # noqa: BLE001
+                    print(f"telegram: {exc}", file=sys.stderr)
+
+        threading.Thread(target=events_loop, daemon=True).start()
+        if self.settings.get("notify_start", True) and self.agent is not None:
+            for user in sorted(self.allowed):
+                self.send(
+                    user,
+                    self.t("online", model=self.agent.provider.model, session=self.agent.session.name, workspace=self.workspace),
+                )
+        print(f"Quark is listening on Telegram (workspace {self.workspace}). Ctrl+C to stop.", file=sys.stderr)
+        try:
+            while True:
+                try:
+                    self.poll_once(timeout=30, started=started)
+                except TelegramError as exc:
+                    print(f"telegram: {exc}", file=sys.stderr)
+                    time.sleep(5)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            stop.set()
+            self.shutdown()
+
+
+# -- commands -----------------------------------------------------------------------------
+
+
+def pair(args: argparse.Namespace, api_factory: Callable[[str], Any] = BotAPI, wait: float = 600.0) -> int:
+    """`quark telegram pair`: saves the bot token and adds your Telegram user to the allowlist
+    by having you send the bot a one-time code."""
+    settings = load_telegram_config()
+    token = getattr(args, "token", None) or resolve_token(settings)
+    if not token:
+        if not sys.stdin.isatty():
+            print("Error: no bot token. Pass --token or set QUARK_TELEGRAM_TOKEN.", file=sys.stderr)
+            return 1
+        print("Create a bot with @BotFather in Telegram (/newbot) and paste its token here.")
+        import getpass
+
+        token = getpass.getpass("Bot token: ").strip()
+    if api_factory is BotAPI:
+        api = BotAPI(token, settings.get("api_base") or BotAPI.BASE)
+    else:
+        api = api_factory(token)
+    try:
+        bot = api.call("getMe")
+    except TelegramError as exc:
+        print(f"Error: Telegram rejected the token ({exc}).", file=sys.stderr)
+        return 1
+    code = f"{secrets.randbelow(10**6):06d}"
+    print(f"Send this message to @{bot.get('username')} from your own Telegram account:\n\n    /pair {code}\n")
+    print(f"Waiting up to {int(wait // 60)} minutes…")
+    deadline = time.monotonic() + wait
+    offset = None
+    while time.monotonic() < deadline:
+        try:
+            updates = api.call("getUpdates", offset=offset, timeout=20, allowed_updates=["message"])
+        except TelegramError as exc:
+            print(f"telegram: {exc}", file=sys.stderr)
+            time.sleep(3)
+            continue
+        for update in updates or []:
+            offset = int(update["update_id"]) + 1
+            message = update.get("message") or {}
+            chat = message.get("chat") or {}
+            text = (message.get("text") or "").strip()
+            if chat.get("type") != "private":
+                continue
+            if text.split()[-1:] == [code] and text.startswith("/pair"):
+                user = message["from"]["id"]
+                allowed = [u for u in settings.get("allowed_users", []) if u != user] + [user]
+                if token != os.environ.get(TOKEN_ENV):
+                    settings["token"] = token
+                settings["allowed_users"] = allowed
+                language = (message["from"].get("language_code") or "")[:2]
+                if language in STRINGS and not settings.get("language"):
+                    settings["language"] = language
+                save_telegram_config(settings)
+                api.call("getUpdates", offset=offset, timeout=0)  # mark it read
+                try:
+                    api.call("sendMessage", chat_id=chat["id"], text="✅ Paired. Start it with: quark telegram")
+                except TelegramError:
+                    pass
+                name = message["from"].get("username") or message["from"].get("first_name", "")
+                print(f"Paired with {name} (id {user}). Saved to {TELEGRAM_CONFIG_PATH}.")
+                print("Start the bot with: quark telegram")
+                return 0
+    print("Error: no code received in time; run `quark telegram pair` again.", file=sys.stderr)
+    return 1
+
+
+def run(args: argparse.Namespace) -> int:
+    config.load_environment()
+    if getattr(args, "telegram_command", None) == "pair":
+        return pair(args)
+    settings = load_telegram_config()
+    token = resolve_token(settings)
+    if not token:
+        print("Error: no Telegram bot token. Run `quark telegram pair` first.", file=sys.stderr)
+        return 1
+    if not settings.get("allowed_users"):
+        print("Error: no Telegram user is allowed yet. Run `quark telegram pair` first.", file=sys.stderr)
+        return 1
+    bridge = TelegramBridge(args, BotAPI(token, settings.get("api_base") or BotAPI.BASE), settings)
+    bridge.run_forever()
+    return 0
