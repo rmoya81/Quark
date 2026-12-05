@@ -47,6 +47,10 @@ All notable changes to this project are documented here. Format loosely follows
   that can't be merged. Only if `git` isn't installed at all is the copy handed back as before.
 
 ### Fixed
+- OpenAI-compatible providers: an empty assistant message without tool calls (left in a saved
+  session by a failed turn) was sent as `"content": null`, which Ollama rejects with a 400
+  ("invalid message content type: <nil>") on every later request in that session. It's now
+  sent as an empty string.
 - `spawn_agent`: files the side agent created inside a new directory (e.g. a new `tests/`
   folder) were silently dropped instead of merged back — `git status` only listed the
   directory. Every created, changed or deleted file is now listed individually.

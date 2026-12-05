@@ -673,3 +673,21 @@ def test_get_provider_built_in_name_wins_over_a_same_named_plugin_factory():
     provider = get_provider("anthropic", api_key="key", model="m", extra={"anthropic": lambda *a: "should not win"})
 
     assert isinstance(provider, AnthropicProvider)
+
+
+def test_openai_empty_assistant_message_sends_empty_string_not_null():
+    # Ollama rejects {"role": "assistant", "content": null} without tool_calls
+    # ("invalid message content type: <nil>"); a failed turn can leave such a message.
+    from quark.message import Message, ToolCall
+    from quark.providers.openai import _to_openai_messages
+
+    out = _to_openai_messages(
+        [
+            Message(role="user", content="hi"),
+            Message(role="assistant", content=""),
+            Message(role="assistant", content="", tool_calls=[ToolCall(id="c1", name="list_dir", arguments={})]),
+        ],
+        "sys",
+    )
+    assert out[2] == {"role": "assistant", "content": ""}
+    assert out[3]["content"] is None and out[3]["tool_calls"][0]["id"] == "c1"
