@@ -5,7 +5,23 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-05
+
 ### Added
+- **Quark desktop app** for Windows, macOS and Linux (Tauri + Svelte, in `desktop/`). It runs
+  Quark's own core through `quark serve`, one process per window: streaming chat, tool cards,
+  inline approvals, the session tree, a model picker, a command palette, `@files`, `/commands`,
+  pasted images and a first-run setup screen. The Python core is bundled inside, so nothing
+  else needs installing. Every GitHub Release now carries the installers, built and
+  launch-checked on each OS: `Quark-<version>-windows-x64-setup.exe` and `.msi`,
+  `Quark-<version>-macos-arm64.dmg` and `macos-x64.dmg`, and `Quark-<version>-linux-x86_64`
+  `.AppImage`, `.deb` and `.rpm`, each with a `.sha256`. The installers aren't code-signed
+  yet, so Windows SmartScreen and macOS Gatekeeper will warn on first launch.
+- `quark serve`: the agent over line-delimited JSON on stdin/stdout, for front ends. It builds
+  the same agent as `quark tui` (providers, tools, session tree, side agents, plugins, MCP) and
+  exposes it as requests and events: streaming turns with tool calls, approvals answered by
+  the client, queued messages, cancel, modes, models, fork/clone/rewind/edit-from, compact
+  and init.
 - `quark telegram`: talk to Quark from Telegram through your own bot. Replies stream into the
   chat, tool calls show as they run, and approvals (`run_shell` in `ask` mode, MCP tools) come
   with ✅/❌ buttons. It's the same core as `quark serve` and the same session as `quark tui`.
@@ -16,6 +32,9 @@ All notable changes to this project are documented here. Format loosely follows
   only: no open port, no new dependency. English and Spanish.
 
 ### Changed
+- The system prompt now names the model and provider Quark is running on, read on every
+  request, so asking "which model are you?" gets a straight answer (and a `/model` switch
+  shows up on the next turn) instead of the agent searching config files.
 - New demo GIFs for Linux, Windows and macOS (README and docs site), each recorded on that OS
   by the new **Demo GIFs** workflow: a real `run_shell` call in that OS's shell, a side agent
   writing tests and merging them back, `/fork` and `/tree`. `scripts/record_demo.py` now draws
