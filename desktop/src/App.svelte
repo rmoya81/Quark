@@ -11,6 +11,8 @@
   import Palette from "./components/Palette.svelte";
   import ModelPicker from "./components/ModelPicker.svelte";
   import Toast from "./components/Toast.svelte";
+  import UpdateBanner from "./components/UpdateBanner.svelte";
+  import { startUpdateChecks } from "./lib/updater.svelte.js";
   import Logo from "./components/Logo.svelte";
 
   const isMac = navigator.userAgent.includes("Mac");
@@ -28,6 +30,7 @@
     const onChange = (e) => (prefersDark = e.matches);
     media.addEventListener("change", onChange);
     startCore();
+    startUpdateChecks();
     return () => media.removeEventListener("change", onChange);
   });
 
@@ -104,6 +107,7 @@
   {/if}
 {/if}
 
+<UpdateBanner />
 <Toast />
 
 <style>

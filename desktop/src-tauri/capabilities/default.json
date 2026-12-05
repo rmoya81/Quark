@@ -12,6 +12,8 @@
     "dialog:allow-ask",
     "dialog:allow-message",
     "opener:default",
+    "process:allow-restart",
+    "updater:default",
     "window-state:default"
   ]
 }

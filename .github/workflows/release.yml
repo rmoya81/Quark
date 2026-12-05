@@ -93,3 +93,5 @@ jobs:
     uses: ./.github/workflows/desktop.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+    # The updater signing key (TAURI_SIGNING_PRIVATE_KEY and its password).
+    secrets: inherit

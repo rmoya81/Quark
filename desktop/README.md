@@ -47,6 +47,23 @@ CI (`.github/workflows/desktop.yml`) builds the Windows installer (.exe and .msi
 disk images (Apple Silicon and Intel) and Linux packages (AppImage, .deb, .rpm), launches each
 app to check it starts its core, and attaches them to the GitHub Release on a version bump.
 
+### Updates
+
+The app updates itself from GitHub Releases with
+[tauri-plugin-updater](https://v2.tauri.app/plugin/updater/). It reads
+`releases/latest/download/latest.json`, which the `updater-manifest` job in `desktop.yml`
+writes from the installers' `.sig` files once every platform is attached
+(`scripts/updater_manifest.py`). The installers are signed with the updater key in the
+`TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` secrets; its public half
+is `plugins.updater.pubkey` in `tauri.conf.json`. This key is separate from code signing, and
+losing it means installed apps can't take updates any more, so keep a backup of it. Builds
+without the secret (forks) skip the update signatures.
+
+To try an update locally, build an older version with `--config` pointing
+`plugins.updater.endpoints` at a local `latest.json` (plus `"dangerousInsecureTransportProtocol":
+true` for plain http), sign the newer build with a throwaway key from
+`npx tauri signer generate`, and use that key's public half in both builds.
+
 The macOS build is signed ad hoc, not notarized: the first time, open it with right-click →
 Open (or System Settings → Privacy & Security → Open Anyway). Windows SmartScreen may warn
 until the installer is code-signed.

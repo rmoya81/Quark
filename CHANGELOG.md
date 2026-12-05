@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- The desktop app updates itself: it checks GitHub Releases at start and every few hours, shows
+  what's new, and downloads, verifies and installs the update, then restarts. Also from the
+  command palette ("Check for updates"). Releases now carry a signed `latest.json` and updater
+  signatures (`.sig`) for each installer, plus `.app.tar.gz` for macOS.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

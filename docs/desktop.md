@@ -36,6 +36,19 @@ On first launch, a setup screen asks for a provider, model and API key, the same
 `quark init`. If you've already run `quark init`, it's skipped. You can reopen it later with
 **Ctrl/⌘+,**.
 
+## Updates
+
+The app checks for a new release when it starts, and every few hours while it's open. When
+there is one, a card in the corner shows what's new; **Update and restart** downloads the
+installer for your system, installs it and reopens Quark. **Later** hides the card until the
+next start. You can also check by hand from the command palette (**Ctrl/⌘+K → Check for
+updates**).
+
+Each update is signed, and the app refuses one whose signature doesn't match the key it was
+built with. How it installs follows how you installed it: the Windows installer runs with a
+small progress window, the macOS app is replaced in place, an AppImage replaces its own file,
+and a `.deb` or `.rpm` asks for your password to install the new package.
+
 ## What it does
 
 - **Streaming chat** with rendered Markdown, code blocks and tables, and the model's reasoning

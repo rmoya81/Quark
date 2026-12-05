@@ -105,30 +105,54 @@ jobs:
 
       - name: Build the app
         working-directory: desktop
+        env:
+          # Signs the installers for the in-app updater. Without the key (forks, PRs from forks)
+          # the app still builds, just without the update signatures.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           npm ci
-          npx tauri build
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build
+          else
+            echo "::warning::No TAURI_SIGNING_PRIVATE_KEY secret: building without updater signatures."
+            npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
 
       - name: Collect the installers
         run: |
           v=${{ steps.version.outputs.version }}
           b=desktop/src-tauri/target/release/bundle
           mkdir -p out
+          # Copies an installer and, when the build signed it for the updater, its .sig.
+          take() {
+            cp $1 "out/$2"
+            if ls $1.sig >/dev/null 2>&1; then cp $1.sig "out/$2.sig"; fi
+          }
           case "$RUNNER_OS" in
             Windows)
-              cp $b/nsis/*.exe "out/Quark-$v-${{ matrix.slug }}-setup.exe"
-              cp $b/msi/*.msi "out/Quark-$v-${{ matrix.slug }}.msi" ;;
+              take "$b/nsis/*.exe" "Quark-$v-${{ matrix.slug }}-setup.exe"
+              take "$b/msi/*.msi" "Quark-$v-${{ matrix.slug }}.msi" ;;
             macOS)
-              cp $b/dmg/*.dmg "out/Quark-$v-${{ matrix.slug }}.dmg" ;;
+              take "$b/dmg/*.dmg" "Quark-$v-${{ matrix.slug }}.dmg"
+              # What the updater installs on macOS: the .app, compressed.
+              if ls $b/macos/*.app.tar.gz >/dev/null 2>&1; then
+                take "$b/macos/*.app.tar.gz" "Quark-$v-${{ matrix.slug }}.app.tar.gz"
+              fi ;;
             Linux)
-              cp $b/appimage/*.AppImage "out/Quark-$v-${{ matrix.slug }}.AppImage"
-              cp $b/deb/*.deb "out/Quark-$v-${{ matrix.slug }}.deb"
-              cp $b/rpm/*.rpm "out/Quark-$v-${{ matrix.slug }}.rpm" ;;
+              take "$b/appimage/*.AppImage" "Quark-$v-${{ matrix.slug }}.AppImage"
+              take "$b/deb/*.deb" "Quark-$v-${{ matrix.slug }}.deb"
+              take "$b/rpm/*.rpm" "Quark-$v-${{ matrix.slug }}.rpm" ;;
           esac
           cd out
-          for f in *; do python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() + '  ' + sys.argv[1])" "$f" > "$f.sha256"; done
+          for f in *; do
+            case "$f" in *.sig) continue ;; esac
+            python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() + '  ' + sys.argv[1])" "$f" > "$f.sha256"
+          done
           ls -la
-          for f in *; do case "$f" in *.sha256) ;; *) echo "- $f: $(du -h "$f" | cut -f1)" >> "$GITHUB_STEP_SUMMARY" ;; esac; done
+          for f in *; do case "$f" in *.sha256|*.sig) ;; *) echo "- $f: $(du -h "$f" | cut -f1)" >> "$GITHUB_STEP_SUMMARY" ;; esac; done
+          n=$(ls *.sig 2>/dev/null | wc -l)
+          echo "${{ matrix.name }}: $n installers signed for the updater" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Launch the app and check it starts its core
         run: |
@@ -182,3 +206,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" out/* --clobber
+
+  # latest.json tells installed apps there is a new version and where its signed installers are.
+  # It goes up last, once every installer is attached: until then the newest release has no
+  # manifest and apps simply find no update. A platform whose build failed is left out.
+  updater-manifest:
+    name: Update manifest
+    needs: build
+    if: ${{ !cancelled() && inputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: quark-desktop-*
+          path: installers
+          merge-multiple: true
+
+      - name: Write latest.json
+        run: |
+          tag="${{ inputs.tag }}"
+          version="${tag#v}"
+          awk -v ver="$version" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && $0 ~ /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          python3 desktop/scripts/updater_manifest.py installers "$version" \
+            "https://github.com/${{ github.repository }}/releases/download/$tag" notes.md > latest.json
+          python3 -c "import json; m = json.load(open('latest.json')); print('\n'.join(sorted(m['platforms'])))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" --repo "${{ github.repository }}" latest.json --clobber
