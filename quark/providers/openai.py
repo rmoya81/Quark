@@ -26,7 +26,9 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
             else:
                 out.append({"role": "user", "content": msg.content})
         elif msg.role == "assistant":
-            entry: dict = {"role": "assistant", "content": msg.content or None}
+            # null content is only valid next to tool_calls: some servers (Ollama) reject a
+            # bare assistant message with content null, e.g. one left empty by a failed turn.
+            entry: dict = {"role": "assistant", "content": msg.content or (None if msg.tool_calls else "")}
             if msg.tool_calls:
                 entry["tool_calls"] = [
                     {
