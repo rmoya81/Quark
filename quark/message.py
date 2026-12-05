@@ -33,6 +33,11 @@ class Message:
     name: str | None = None
     # Images attached to a user message: {"media_type": "image/png", "data": <base64>}.
     images: list[dict[str, str]] = field(default_factory=list)
+    # On an assistant message whose tool calls could change files: the snapshot of the
+    # workspace taken just before they ran (see quark/checkpoints.py).
+    checkpoint: str | None = None
+    # On the last message of a turn that took a checkpoint: the snapshot taken when it ended.
+    checkpoint_after: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -40,6 +45,9 @@ class Message:
         for tc in data["tool_calls"]:
             if tc.get("invalid_arguments") is None:
                 tc.pop("invalid_arguments", None)
+        for key in ("checkpoint", "checkpoint_after"):
+            if data.get(key) is None:
+                data.pop(key, None)
         return data
 
     @classmethod
@@ -54,4 +62,6 @@ class Message:
             tool_call_id=data.get("tool_call_id"),
             name=data.get("name"),
             images=list(data.get("images", [])),
+            checkpoint=data.get("checkpoint"),
+            checkpoint_after=data.get("checkpoint_after"),
         )

@@ -670,3 +670,35 @@ async def test_tui_welcome_text_lists_custom_commands(tmp_path, monkeypatch):
         await pilot.pause()
         welcome = app.query_one(".welcome")
         assert "/greet" in str(welcome.render())
+
+
+async def test_tui_undo_restores_files(tmp_path, monkeypatch):
+    from quark.checkpoints import CheckpointStore
+    from quark.message import ToolCall
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    write = ToolCall(id="w", name="write_file", arguments={"path": "a.txt", "content": "x"})
+    agent = Agent(
+        provider=FakeProvider(
+            [CompletionResult(content="", tool_calls=[write]), CompletionResult(content="written"), CompletionResult(content="s")]
+        ),
+        tools=default_registry(workspace=ws),
+        session=make_session(tmp_path, monkeypatch),
+        checkpoints=CheckpointStore(ws),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+
+    async with app.run_test() as pilot:
+        await pilot.press(*"write it")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not app._busy and len(agent.session.messages) == 4)
+        assert (ws / "a.txt").exists()
+
+        await pilot.press(*"/undo")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: not (ws / "a.txt").exists())
+        assert agent.session.messages == []
+        assert await _wait_for(pilot, lambda: "Restored 1 file(s)" in app.query(".bubble.system .content")[-1].source)

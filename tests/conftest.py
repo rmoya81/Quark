@@ -32,3 +32,9 @@ def isolate_quark_home(tmp_path, monkeypatch):
     monkeypatch.setattr("quark.config.SAVED_CONFIG_PATH", quark_home / "config.json")
     monkeypatch.setattr("quark.config.GLOBAL_ENV_PATH", quark_home / ".env")
     monkeypatch.setattr("quark.config.MCP_CONFIG_PATH", quark_home / "mcp.json")
+
+
+@pytest.fixture(autouse=True)
+def isolate_checkpoints(tmp_path, monkeypatch):
+    """File snapshots (quark/checkpoints.py) go to a per-test folder, never ~/.quark/checkpoints."""
+    monkeypatch.setattr("quark.checkpoints.CHECKPOINTS_DIR", tmp_path / ".quark-checkpoints")

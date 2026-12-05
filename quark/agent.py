@@ -5,6 +5,7 @@ import threading
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
+    from .checkpoints import CheckpointStore
     from .user_commands import UserCommand
 
 from .compact import (
@@ -48,6 +49,8 @@ PLAN_PROMPT = (
 )
 
 READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files"})
+# Tools that never change files: no checkpoint is taken before a response that only uses these.
+NO_CHECKPOINT_TOOLS = READ_ONLY_TOOLS | {"web_search", "web_fetch", "request_tools", "load_skill"}
 MODES = ("build", "plan")
 
 MAX_TOOL_ITERATIONS = 32
@@ -79,6 +82,7 @@ class Agent:
         context_loader: Callable[[], str | None] | None = None,
         max_tool_iterations: int = MAX_TOOL_ITERATIONS,
         user_commands: dict[str, "UserCommand"] | None = None,
+        checkpoints: "CheckpointStore | None" = None,
     ):
         self.provider = provider
         self.tools = tools
@@ -92,6 +96,10 @@ class Agent:
         # .agents/commands or ~/.quark/commands; see user_commands.py. Keyed by name,
         # without the leading '/'.
         self.user_commands = user_commands or {}
+        # Snapshots of the workspace's files before each response that could change them,
+        # so /rewind and /undo can restore them; None turns that off (side agents, tests).
+        self.checkpoints = checkpoints
+        self._checkpoint_warned = False
         self.running_mode: str | None = None
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
         self.notices: list[str] = []
@@ -196,6 +204,32 @@ class Agent:
         self.session.save()
         return text
 
+    def _checkpoint(self, calls: list) -> None:
+        """Snapshots the workspace before a response's tool calls run, if any of them could
+        change files, and records it on that response (the last message) for /rewind and /undo."""
+        if self.checkpoints is None or not self.checkpoints.enabled:
+            return
+        if all(tc.name in NO_CHECKPOINT_TOOLS or tc.invalid_arguments is not None for tc in calls):
+            return
+        try:
+            self.session.messages[-1].checkpoint = self.checkpoints.snapshot()
+            self._turn_checkpointed = True
+        except Exception as exc:  # noqa: BLE001 - never stop a turn for this
+            if not self._checkpoint_warned:
+                self._checkpoint_warned = True
+                self.notices.append(f"File checkpoints are off for this workspace ({exc}); /rewind and /undo will only rewind the conversation.")
+
+    def _checkpoint_after(self) -> None:
+        """At the end of a turn that took a checkpoint, snapshots the result too, so a later
+        /undo can tell the agent's changes apart from ones made afterwards by hand."""
+        if not getattr(self, "_turn_checkpointed", False) or not self.session.messages:
+            return
+        try:
+            self.session.messages[-1].checkpoint_after = self.checkpoints.snapshot("after turn")
+            self.session.save()
+        except Exception:  # noqa: BLE001 - without it, /undo just restores every changed file
+            pass
+
     def step(
         self,
         user_input: str,
@@ -214,8 +248,10 @@ class Agent:
         self.provider.on_reasoning = on_reasoning
         self.running_mode = mode or self.mode
         fire_hook(self.tools.plugins, "on_turn_start", self.session)
+        self._turn_checkpointed = False
         try:
             result = self._step(user_input, on_delta, on_tool, cancel)
+            self._checkpoint_after()
             fire_hook(self.tools.plugins, "on_turn_end", self.session, result)
             return result
         finally:
@@ -337,6 +373,8 @@ class Agent:
                     return self._finish("Stopped: the model's replies kept hitting the output token limit.")
                 continue
             too_many = len(calls) > MAX_TOOL_CALLS_PER_RESPONSE
+            if not too_many and not plan:
+                self._checkpoint(calls)
             if too_many or any(tc.invalid_arguments is not None for tc in calls):
                 invalid_rounds += 1
             stop_reason = None

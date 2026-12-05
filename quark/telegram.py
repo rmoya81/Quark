@@ -69,6 +69,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "/stop — stop the current reply\n"
             "/status — model, session, context and cost\n"
             "/new — clear the current session\n"
+            "/undo — undo the last turn, file changes included\n"
+            "/rewind <n> — drop the last n messages and their file changes\n"
             "/plan · /build — switch mode\n"
             "/sh <command> — run a shell command directly\n"
             "/help — this message"
@@ -99,6 +101,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "fallback": "⚠️ {model} failed ({error}). Trying {next}…",
         "primary_back": "↩️ Back on {model}.",
         "unknown_command": "Unknown command. /help",
+        "undone": "↩️ Last turn undone.",
+        "rewound": "↩️ Rewound {count} message(s).",
+        "files_restored": "📁 {count} file(s) restored: {names}",
+        "files_failed": "⚠️ Files not restored: {error}",
+        "rewind_usage": "Usage: /rewind <n> [--keep-files]",
     },
     "es": {
         "online": "🟢 Quark en línea — {model} · sesión {session} · {workspace}\n/help para ver los comandos.",
@@ -108,6 +115,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "/stop — parar la respuesta en curso\n"
             "/status — modelo, sesión, contexto y coste\n"
             "/new — vaciar la sesión actual\n"
+            "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
+            "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
             "/plan · /build — cambiar de modo\n"
             "/sh <comando> — ejecutar un comando de shell directamente\n"
             "/help — este mensaje"
@@ -138,6 +147,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "fallback": "⚠️ {model} ha fallado ({error}). Pruebo con {next}…",
         "primary_back": "↩️ De vuelta a {model}.",
         "unknown_command": "Comando desconocido. /help",
+        "undone": "↩️ Último turno deshecho.",
+        "rewound": "↩️ Quitados {count} mensaje(s).",
+        "files_restored": "📁 {count} fichero(s) restaurado(s): {names}",
+        "files_failed": "⚠️ No se han restaurado los ficheros: {error}",
+        "rewind_usage": "Uso: /rewind <n> [--keep-files]",
     },
 }
 
@@ -416,6 +430,8 @@ class TelegramBridge(Server):
                 self.send(chat, self.t("error", error=exc))
                 return
             self.send(chat, self.t("mode", mode=name))
+        elif name in ("undo", "rewind"):
+            self._rewind_command(chat, name, argument)
         elif name == "sh":
             self._shell_command(chat, argument)
         elif self.agent is not None and name in self.agent.user_commands:
@@ -427,6 +443,38 @@ class TelegramBridge(Server):
             self._register_turn(result, chat, text)
         else:
             self.send(chat, self.t("unknown_command"))
+
+    def _rewind_command(self, chat: int, name: str, argument: str) -> None:
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return
+        words = argument.split()
+        keep_files = "--keep-files" in words
+        words = [w for w in words if w != "--keep-files"]
+        try:
+            if name == "undo":
+                result = self.m_undo(keep_files=keep_files)
+                lines = [self.t("undone")]
+            else:
+                try:
+                    back = int(words[0]) if len(words) == 1 else 0
+                except ValueError:
+                    back = 0
+                if back <= 0:
+                    self.send(chat, self.t("rewind_usage"))
+                    return
+                result = self.m_rewind(back, keep_files=keep_files)
+                lines = [self.t("rewound", count=back)]
+        except RequestError as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
+        restored = result.get("restored") or []
+        if restored:
+            names = ", ".join(restored[:5]) + (f" (+{len(restored) - 5})" if len(restored) > 5 else "")
+            lines.append(self.t("files_restored", count=len(restored), names=names))
+        if result.get("files_error"):
+            lines.append(self.t("files_failed", error=result["files_error"]))
+        self.send(chat, "\n".join(lines))
 
     def _send_to_agent(self, chat: int, text: str) -> None:
         self._maybe_back_to_primary(chat)

@@ -353,3 +353,30 @@ def test_provider_errors_and_startup_failures_reach_the_chat(tmp_path, monkeypat
     monkeypatch.setattr(down, "poll_once", lambda **kw: (_ for _ in ()).throw(KeyboardInterrupt()))
     down.run_forever()
     assert any("no API key" in s for s in api2.sent(OWNER))
+
+
+def test_undo_restores_files_and_reports_them(tmp_path, monkeypatch):
+    from quark.checkpoints import CheckpointStore
+    from quark.tools import default_registry
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    write = ToolCall(id="w", name="write_file", arguments={"path": "a.txt", "content": "x"})
+    bridge, api, agent = make_bridge(
+        tmp_path,
+        monkeypatch,
+        [CompletionResult(content="", tool_calls=[write]), CompletionResult(content="written"), CompletionResult(content="s")],
+        tools=default_registry(workspace=ws),
+    )
+    agent.checkpoints = CheckpointStore(ws)
+    api.push_text("write a.txt")
+    run_until(bridge, api, lambda: any("written" in e for e in api.edits()))
+    assert (ws / "a.txt").exists()
+    api.push_text("/undo")
+    run_until(bridge, api, lambda: any("Last turn undone" in s for s in api.sent()))
+    assert "1 file(s) restored: a.txt" in api.sent()[-1]
+    assert not (ws / "a.txt").exists()
+    assert agent.session.messages == []
+    api.push_text("/rewind nope")
+    bridge.poll_once(timeout=0)
+    assert api.sent()[-1].startswith("Usage: /rewind")

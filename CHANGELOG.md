@@ -21,6 +21,16 @@ All notable changes to this project are documented here. Format loosely follows
   `~/.quark/config.json`) cuts the network for `run_shell`: `bwrap --unshare-net` on Linux,
   `(deny network*)` on macOS. It implies `--shell-sandbox`, and where no sandbox can enforce it
   commands are refused instead of run with the network. Default `on`.
+- **File checkpoints.** Quark snapshots the workspace before the agent runs any tool that can
+  change files, and `/rewind` now puts back the files the dropped messages changed (created
+  files are removed, deleted ones come back; files you edited by hand since are left alone).
+  New `/undo` undoes the last turn, messages and file changes. `--keep-files` on either rewinds
+  only the conversation. Works in `quark tui`, `quark chat`, `quark sessions rewind`, the
+  desktop app (including editing an earlier message) and Telegram. Snapshots are kept in a
+  private git repository under `~/.quark/checkpoints/`, inside or outside a git project,
+  without touching the project's own repository. New `quark checkpoints list|restore <id>`;
+  every restore can itself be undone. Off with `--no-checkpoints`, `QUARK_CHECKPOINTS=0` or
+  `"checkpoints": false`.
 
 ## [0.8.1] - 2026-12-05
 

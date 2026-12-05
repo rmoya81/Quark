@@ -15,7 +15,6 @@ from .commands import (
     model_command,
     parse_clone_argument,
     parse_fork_argument,
-    parse_rewind_argument,
     read_dir_command,
 )
 from .compact import summarize_abandoned_branch
@@ -213,6 +212,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--no-checkpoints",
+        action="store_true",
+        default=None,
+        help=(
+            "Don't snapshot the workspace's files before the agent changes them, so /rewind and "
+            "/undo only rewind the conversation (also QUARK_CHECKPOINTS=0, or \"checkpoints\": false "
+            "in ~/.quark/config.json)."
+        ),
+    )
+    parser.add_argument(
         "--progressive-tools",
         action="store_true",
         default=None,
@@ -338,6 +347,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     rewind_parser.add_argument("name", help="Session to rewind.")
     rewind_parser.add_argument("back", type=int, help="How many of its last messages to drop and archive.")
+    rewind_parser.add_argument(
+        "--keep-files",
+        action="store_true",
+        help="Only rewind the conversation; leave the workspace's files as they are now.",
+    )
+
+    checkpoints_parser = subparsers.add_parser(
+        "checkpoints",
+        help="File snapshots Quark takes before the agent changes files (what /rewind and /undo restore).",
+    )
+    checkpoints_sub = checkpoints_parser.add_subparsers(dest="checkpoints_command")
+    checkpoints_list = checkpoints_sub.add_parser("list", help="List the most recent snapshots of this workspace.")
+    checkpoints_list.add_argument("-n", type=int, default=20, help="How many to show (default 20).")
+    checkpoints_restore = checkpoints_sub.add_parser(
+        "restore",
+        help="Put this workspace's files back as they were in a snapshot (the current state is snapshotted first).",
+    )
+    checkpoints_restore.add_argument("id", help="Snapshot id (or a prefix of it), from 'quark checkpoints list'.")
 
     usage_parser = subparsers.add_parser(
         "usage",
@@ -491,6 +518,11 @@ def build_agent(args: argparse.Namespace) -> Agent:
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
     commands = discover_commands(command_roots(workspace, config.CONFIG_DIR))
+    checkpoints = None
+    if config.resolve_checkpoints(False if getattr(args, "no_checkpoints", None) else None):
+        from .checkpoints import CheckpointStore
+
+        checkpoints = CheckpointStore(workspace)
 
     return Agent(
         provider=provider,
@@ -501,6 +533,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         mode="plan" if args.plan else "build",
         context_loader=lambda: config.load_project_context(workspace),
         user_commands={command.name.lower(): command for command in commands},
+        checkpoints=checkpoints,
     )
 
 
@@ -522,7 +555,8 @@ def run_chat(args: argparse.Namespace) -> int:
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had, "
+        f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
+        f"(files included; /undo for just the last turn), "
         f"/tree to see how sessions branch, "
         f"@file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
@@ -561,6 +595,9 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/rewind" or command.startswith("/rewind "):
             _run_rewind_command(agent, user_input.strip()[len("/rewind"):].strip())
+            continue
+        if command == "/undo" or command.startswith("/undo "):
+            _run_rewind_command(agent, user_input.strip()[len("/undo"):].strip(), undo=True)
             continue
         if command == "/tree":
             nodes = Session.tree(agent.session.directory)
@@ -638,25 +675,21 @@ def _run_clone_command(agent: Agent, argument: str) -> None:
     print(f"Cloned into session '{name}' ({len(cloned.messages)} message(s)) — now continuing there.")
 
 
-def _run_rewind_command(agent: Agent, argument: str) -> None:
+def _run_rewind_command(agent: Agent, argument: str, undo: bool = False) -> None:
+    from .checkpoints import describe_rewind, rewind_command
+
     try:
-        back = parse_rewind_argument(argument)
+        result = rewind_command(agent, argument, undo=undo)
     except ValueError as exc:
         print(exc)
         return
-    try:
-        abandoned = agent.session.rewind(back)
-    except ValueError as exc:
-        print(f"Error: {exc}")
-        return
-    agent.session.save()
-    agent.invalidate_usage()
+    print(describe_rewind(result, undo=undo))
+    abandoned = result.abandoned
     if abandoned is None:
-        print(f"Rewound {back} message(s). Nothing to archive.")
         return
-    print(f"Rewound {back} message(s), archived as '{abandoned.name}' (see /tree). Summarizing what was abandoned…")
+    print("Summarizing what was abandoned…")
     try:
-        tail = abandoned.messages[len(abandoned.messages) - back :]
+        tail = abandoned.messages[len(abandoned.messages) - result.back :]
         summary = summarize_abandoned_branch(tail, agent.provider)
         if summary:
             abandoned.set_abandoned_summary(summary)
@@ -732,6 +765,40 @@ def run_init() -> int:
     return 0
 
 
+def run_checkpoints(args: argparse.Namespace) -> int:
+    from .checkpoints import CheckpointError, CheckpointStore
+
+    config.load_environment()
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    store = CheckpointStore(workspace)
+    if not store.enabled:
+        print(f"Error: {store.disabled_reason}", file=sys.stderr)
+        return 1
+    try:
+        if args.checkpoints_command == "list":
+            entries = store.log(args.n) if store.git_dir.is_dir() else []
+            if not entries:
+                print(f"No file snapshots for {workspace} yet.")
+            for commit, date, label in entries:
+                print(f"{commit[:12]}  {date}  {label}")
+            return 0
+        if args.checkpoints_command == "restore":
+            restored = store.restore(store.resolve(args.id))
+            if not restored.files:
+                print("The files already match that snapshot; nothing changed.")
+                return 0
+            print(f"Restored {len(restored.files)} file(s):")
+            for name in restored.files:
+                print(f"  {name}")
+            print(f"To undo this: quark checkpoints restore {restored.saved[:12]}")
+            return 0
+    except CheckpointError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print("Unknown checkpoints command. Use 'list' or 'restore'.")
+    return 1
+
+
 def run_sessions(args: argparse.Namespace) -> int:
     if args.sessions_command == "list":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -775,20 +842,19 @@ def run_sessions(args: argparse.Namespace) -> int:
         print(format_tree(nodes, current=getattr(args, "session", None) or "default"))
         return 0
     if args.sessions_command == "rewind":
+        from .checkpoints import CheckpointStore, describe_rewind, rewind_session
+
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         session = Session(args.name, workspace=workspace)
+        store = CheckpointStore(workspace) if config.resolve_checkpoints() else None
         try:
-            abandoned = session.rewind(args.back)
+            result = rewind_session(session, args.back, store, restore_files=not args.keep_files)
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
-        session.save()
-        if abandoned is None:
-            print(f"Rewound {args.back} message(s). Nothing to archive.")
-            return 0
-        print(f"Rewound {args.back} message(s), archived as '{abandoned.name}' (see 'quark sessions tree').")
         # No live provider here to ask for a summary (unlike /rewind in `quark chat`/`quark tui`) —
         # the archived session is still fully usable, just without one in `quark sessions tree`.
+        print(describe_rewind(result).replace("(see /tree)", "(see 'quark sessions tree')"))
         return 0
     print("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone', 'rewind' or 'tree'.")
     return 1
@@ -943,6 +1009,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "sessions":
             return run_sessions(args)
+        if args.command == "checkpoints":
+            return run_checkpoints(args)
         if args.command == "usage":
             return run_usage(args)
         if args.command == "plugin":

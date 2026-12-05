@@ -596,22 +596,45 @@ class Server:
             raise RequestError(str(exc)) from exc
         return self._switch_session(cloned)
 
-    def m_rewind(self, back: int) -> dict:
+    def m_rewind(self, back: int, keep_files: bool = False) -> dict:
         """Drops the last `back` messages (archived as an '-abandoned' session, summarized in
-        the background) and returns the new history."""
+        the background), puts back the files those messages changed unless `keep_files`, and
+        returns the new history plus "abandoned", "restored" (file paths) and "files" (a
+        sentence about the files for the user, or "")."""
         self._require_idle()
         agent = self._require_agent()
+        from .checkpoints import rewind_session
+
         try:
-            abandoned = agent.session.rewind(int(back))
+            result = rewind_session(agent.session, int(back), getattr(agent, "checkpoints", None), restore_files=not keep_files)
         except ValueError as exc:
             raise RequestError(str(exc)) from exc
-        agent.session.save()
         agent.invalidate_usage()
+        return self._after_rewind(result)
+
+    def m_undo(self, keep_files: bool = False) -> dict:
+        """Undoes the last turn: its messages (archived, like /rewind) and, unless
+        `keep_files`, the file changes it made. Same result as m_rewind."""
+        self._require_idle()
+        agent = self._require_agent()
+        from .checkpoints import undo_back
+
+        try:
+            back = undo_back(agent.session)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        return self.m_rewind(back, keep_files=keep_files)
+
+    def _after_rewind(self, result) -> dict:
+        abandoned = result.abandoned
         if abandoned is not None:
-            tail = abandoned.messages[len(abandoned.messages) - int(back) :]
+            tail = abandoned.messages[len(abandoned.messages) - result.back :]
             threading.Thread(target=self._summarize_abandoned, args=(abandoned, tail), daemon=True).start()
         history = self.m_history()
         history["abandoned"] = abandoned.name if abandoned is not None else None
+        history["restored"] = result.restored
+        history["files"] = result.describe_files()
+        history["files_error"] = result.files_error
         self._emit_status()
         return history
 
@@ -636,14 +659,14 @@ class Server:
             n += 1
         return f"{base}-{n}"
 
-    def m_edit_from(self, ordinal: int) -> dict:
+    def m_edit_from(self, ordinal: int, keep_files: bool = False) -> dict:
         """Rewinds to just before the `ordinal`-th user message from the end, so the client
         can put its text back in the composer to edit and resend. The dropped tail is archived
         like /rewind."""
         agent = self._require_agent()
         index = self._user_index(ordinal)
         text = agent.session.messages[index].content
-        result = self.m_rewind(len(agent.session.messages) - index)
+        result = self.m_rewind(len(agent.session.messages) - index, keep_files=keep_files)
         result["text"] = text
         return result
 
@@ -773,6 +796,7 @@ class Server:
         "fork": m_fork,
         "clone": m_clone,
         "rewind": m_rewind,
+        "undo": m_undo,
         "edit_from": m_edit_from,
         "fork_from": m_fork_from,
         "compact": m_compact,

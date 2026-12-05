@@ -24,11 +24,11 @@ from .commands import (
     format_tree,
     parse_clone_argument,
     parse_fork_argument,
-    parse_rewind_argument,
     read_dir_command,
     resolve_model,
 )
 from .session import Session
+from .checkpoints import describe_rewind, rewind_command
 from .compact import compact_now, estimate_tokens, summarize_abandoned_branch
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
@@ -40,7 +40,7 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /fork, /clone, /rewind, /tree, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /compact, /new, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -51,6 +51,7 @@ SLASH_COMMANDS = (
     "/fork",
     "/clone",
     "/rewind",
+    "/undo",
     "/tree",
     "/plan",
     "/build",
@@ -571,6 +572,8 @@ class QuarkTUI(App):
             self._cmd_clone(argument)
         elif command == "/rewind":
             self._cmd_rewind(argument)
+        elif command == "/undo":
+            self._cmd_rewind(argument, undo=True)
         elif command == "/tree":
             self._cmd_tree()
         elif command == "/read-dir":
@@ -689,48 +692,33 @@ class QuarkTUI(App):
         self._add_message("system", f"```\n{text}\n```")
 
     @work(thread=True)
-    def _cmd_rewind(self, argument: str) -> None:
+    def _cmd_rewind(self, argument: str, undo: bool = False) -> None:
         try:
-            back = parse_rewind_argument(argument)
+            result = rewind_command(self.agent, argument, undo=undo)
         except ValueError as exc:
             self.call_from_thread(self._add_message, "system", str(exc))
             return
-        try:
-            abandoned = self.agent.session.rewind(back)
-        except ValueError as exc:
-            self.call_from_thread(self._add_message, "system", f"Error: {exc}")
-            return
-        self.agent.session.save()
-        self.agent.invalidate_usage()
+        abandoned = result.abandoned
+        headline = describe_rewind(result, undo=undo).replace("(see /tree)", "(see `/tree`)")
         log = self.query_one("#log", VerticalScroll)
         self.call_from_thread(log.remove_children)
         self.call_from_thread(log.mount, Static(self._welcome_text(), classes="welcome"))
         self.call_from_thread(self._mount_history)
         self.call_from_thread(self._refresh_mode)
         if abandoned is None:
-            self.call_from_thread(self._add_message, "system", f"Rewound {back} message(s). Nothing to archive.")
+            self.call_from_thread(self._add_message, "system", headline)
             return
         _, content = self.call_from_thread(
-            self._add_message,
-            "system",
-            f"Rewound {back} message(s), archived as '{abandoned.name}' (see `/tree`). "
-            f"_Summarizing what was abandoned…_",
+            self._add_message, "system", f"{headline} _Summarizing what was abandoned…_"
         )
+        tail = abandoned.messages[len(abandoned.messages) - result.back :]
         try:
-            summary = summarize_abandoned_branch(abandoned.messages[len(abandoned.messages) - back :], self.agent.provider)
+            summary = summarize_abandoned_branch(tail, self.agent.provider)
+            self.call_from_thread(content.update, f"{headline} {summary}" if summary else headline)
             if summary:
                 abandoned.set_abandoned_summary(summary)
-                self.call_from_thread(
-                    content.update,
-                    f"Rewound {back} message(s), archived as '{abandoned.name}': {summary}",
-                )
-            else:
-                self.call_from_thread(content.update, f"Rewound {back} message(s), archived as '{abandoned.name}'.")
         except Exception:  # noqa: BLE001 - the rewind itself already succeeded; a failed summary isn't fatal
-            self.call_from_thread(
-                content.update,
-                f"Rewound {back} message(s), archived as '{abandoned.name}' (couldn't summarize it).",
-            )
+            self.call_from_thread(content.update, f"{headline} (Couldn't summarize it.)")
 
     @work(thread=True)
     def _cmd_compact(self, focus: str = "") -> None:

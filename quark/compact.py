@@ -197,6 +197,8 @@ def maybe_compact(
         tool_call_id=first.tool_call_id,
         name=first.name,
         images=first.images,
+        checkpoint=first.checkpoint,
+        checkpoint_after=first.checkpoint_after,
     )
     return [merged_first, *recent[1:]]
 

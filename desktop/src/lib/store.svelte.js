@@ -454,11 +454,22 @@ export async function clone(argument = "") {
   }
 }
 
-export async function rewind(back) {
-  const result = await attempt(core.request("rewind", { back }));
+export async function rewind(back, keepFiles = false) {
+  const result = await attempt(core.request("rewind", { back, keep_files: keepFiles }));
   if (result) {
     applyHistory(result);
-    system(result.abandoned ? `Rewound ${back} message(s); the dropped part is kept as “${result.abandoned}”.` : `Rewound ${back} message(s).`);
+    const text = result.abandoned ? `Rewound ${back} message(s); the dropped part is kept as “${result.abandoned}”.` : `Rewound ${back} message(s).`;
+    system(result.files ? `${text} ${result.files}` : text);
+  }
+}
+
+// Undoes the last turn: its messages and (unless keepFiles) the file changes it made.
+export async function undo(keepFiles = false) {
+  const result = await attempt(core.request("undo", { keep_files: keepFiles }));
+  if (result) {
+    applyHistory(result);
+    const text = result.abandoned ? `Undid the last turn; it's kept as “${result.abandoned}”.` : "Undid the last turn.";
+    system(result.files ? `${text} ${result.files}` : text);
   }
 }
 
@@ -467,6 +478,7 @@ export async function editFrom(ordinal) {
   const result = await attempt(core.request("edit_from", { ordinal }));
   if (result) {
     applyHistory(result);
+    if (result.files) toast(result.files);
     app.composer.text = result.text;
     focusComposer();
   }
@@ -499,7 +511,8 @@ export const BUILTIN_COMMANDS = [
   { name: "new", description: "Start a new chat" },
   { name: "fork", description: "Branch this chat into a new session", hint: "[name] [messages-back]" },
   { name: "clone", description: "Copy this chat into a new session", hint: "[name]" },
-  { name: "rewind", description: "Drop the last N messages (kept as an abandoned branch)", hint: "N" },
+  { name: "rewind", description: "Drop the last N messages and undo their file changes (kept as an abandoned branch)", hint: "N [--keep-files]" },
+  { name: "undo", description: "Undo the last turn, file changes included", hint: "[--keep-files]" },
   { name: "compact", description: "Summarize older turns to free context", hint: "[focus]" },
   { name: "model", description: "Switch the model" },
   { name: "plan", description: "Plan mode: read-only, Quark proposes changes" },
@@ -523,14 +536,19 @@ export async function runSlash(text) {
       await clone(argument);
       return true;
     case "rewind": {
-      const back = parseInt(argument, 10);
+      const words = argument.split(/\s+/).filter(Boolean);
+      const keepFiles = words.includes("--keep-files");
+      const back = parseInt(words.find((w) => w !== "--keep-files") ?? "", 10);
       if (!(back > 0)) {
-        toast("Usage: /rewind N (how many messages to drop)", "error");
+        toast("Usage: /rewind N [--keep-files] (how many messages to drop)", "error");
         return false;
       }
-      await rewind(back);
+      await rewind(back, keepFiles);
       return true;
     }
+    case "undo":
+      await undo(argument.split(/\s+/).includes("--keep-files"));
+      return true;
     case "compact":
       await compact(argument);
       return true;

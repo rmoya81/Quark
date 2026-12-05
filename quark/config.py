@@ -273,6 +273,17 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     return load_saved_config().get("tool_mode") == "progressive"
 
 
+def resolve_checkpoints(override: bool | None = None) -> bool:
+    """Whether to snapshot files before the agent changes them (on unless --no-checkpoints,
+    QUARK_CHECKPOINTS=0 or "checkpoints": false in the config)."""
+    if override is not None:
+        return override
+    value = os.environ.get("QUARK_CHECKPOINTS", "").strip().lower()
+    if value:
+        return value in TRUTHY
+    return load_saved_config().get("checkpoints", True) is not False
+
+
 def resolve_max_tokens(override: int | None = None) -> int | None:
     """Cap on each reply's output tokens (--max-tokens, QUARK_MAX_TOKENS, or max_tokens in the config)."""
     if override is not None:

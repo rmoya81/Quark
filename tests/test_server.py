@@ -322,3 +322,26 @@ def test_pasted_images_are_saved_and_attached(tmp_path, monkeypatch):
     assert len(agent.session.messages[0].images) == 1
     bad = call(server, out, "send", request_id=2, text="x", images=[{"name": "a.exe", "data": png}])
     assert "Unsupported" in bad["error"]["message"]
+
+
+def test_undo_drops_the_last_turn_and_its_file_changes(tmp_path, monkeypatch):
+    from quark.checkpoints import CheckpointStore
+    from quark.tools import default_registry
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    write = ToolCall(id="w", name="write_file", arguments={"path": "a.txt", "content": "x"})
+    server, out, agent = make_server(
+        tmp_path,
+        monkeypatch,
+        [CompletionResult(content="", tool_calls=[write]), CompletionResult(content="ok"), CompletionResult(content="s")],
+        tools=default_registry(workspace=ws),
+    )
+    agent.checkpoints = CheckpointStore(ws)
+    call(server, out, "send", text="write")
+    out.wait_for("turn_end")
+    result = call(server, out, "undo", request_id=2)["result"]
+    assert result["messages"] == [] and result["restored"] == ["a.txt"]
+    assert "Restored 1 file(s)" in result["files"]
+    assert not (ws / "a.txt").exists()
+    assert "Nothing to undo" in call(server, out, "undo", request_id=3)["error"]["message"]
