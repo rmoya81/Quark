@@ -332,3 +332,24 @@ def test_bot_api_network_errors_never_include_the_url(monkeypatch):
         assert "SECRET" not in str(exc)
     else:
         raise AssertionError("expected TelegramError")
+
+
+def test_provider_errors_and_startup_failures_reach_the_chat(tmp_path, monkeypatch):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+
+    class Broken(FakeProvider):
+        def complete(self, *args, **kwargs):
+            raise RuntimeError("400 from the provider API: invalid message content type")
+
+    agent = Agent(provider=Broken([]), tools=ToolRegistry(), session=Session("default", workspace=tmp_path))
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], build=lambda args: agent)
+    api.push_text("hi")
+    run_until(bridge, api, lambda: any("invalid message content type" in e for e in api.edits()))
+
+    def fail(args):
+        raise RuntimeError("no API key for provider")
+
+    down, api2, _ = make_bridge(tmp_path, monkeypatch, [], build=fail)
+    monkeypatch.setattr(down, "poll_once", lambda **kw: (_ for _ in ()).throw(KeyboardInterrupt()))
+    down.run_forever()
+    assert any("no API key" in s for s in api2.sent(OWNER))
