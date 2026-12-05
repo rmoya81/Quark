@@ -61,14 +61,14 @@ On Windows, with [`wingetcreate`](https://github.com/microsoft/winget-create) (`
 
 ```powershell
 git clone https://github.com/rmoya81/Quark; cd Quark\packaging\winget\manifests\r\rmoya81\Quark
-winget validate --manifest 0.8.1
-winget validate --manifest Desktop\0.8.1
+winget validate --manifest 0.9.0
+winget validate --manifest Desktop\0.9.0
 # Test locally (needs: winget settings --enable LocalManifestFiles, as admin)
-winget install --manifest 0.8.1
-winget install --manifest Desktop\0.8.1
+winget install --manifest 0.9.0
+winget install --manifest Desktop\0.9.0
 # Submit: opens a pull request on microsoft/winget-pkgs from your account
-wingetcreate submit --token <a GitHub token with public_repo> 0.8.1
-wingetcreate submit --token <a GitHub token with public_repo> Desktop\0.8.1
+wingetcreate submit --token <a GitHub token with public_repo> 0.9.0
+wingetcreate submit --token <a GitHub token with public_repo> Desktop\0.9.0
 ```
 
 Microsoft's pipeline scans each installer. Unsigned binaries are accepted, but a SmartScreen or Defender flag on a new, unsigned file can delay the review; reply on the pull request if a moderator asks.
