@@ -685,6 +685,7 @@ class TelegramBridge(Server):
                 self.edit(turn.chat, turn.message_id, self.t("error", error=error[:500]))
             return
         if error:
+            print(f"telegram: turn failed: {error}", file=sys.stderr)  # for the service log
             text = self.t("error", error=error)
         else:
             text = (data.get("text") or "").strip() or self.t("no_text")
@@ -749,7 +750,11 @@ class TelegramBridge(Server):
                     print(f"telegram: {exc}", file=sys.stderr)
 
         threading.Thread(target=events_loop, daemon=True).start()
-        if self.settings.get("notify_start", True) and self.agent is not None:
+        if self.agent is None:
+            # Tell the phone too: from there, a silent bot looks the same as one that's off.
+            for user in sorted(self.allowed):
+                self.send(user, self.t("not_ready", error=self.build_error or "?"))
+        elif self.settings.get("notify_start", True):
             for user in sorted(self.allowed):
                 self.send(
                     user,
