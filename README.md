@@ -31,7 +31,7 @@ Two things it optimizes for on purpose:
 
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
-- **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, a full session tree (`/fork`, `/clone`, `/rewind`, `/tree`) where rewinding also restores the files the agent changed (`/undo` for the last turn), with lineage tracked across saved sessions and abandoned branches auto-summarized, a live status bar (context/cost), `--shell-sandbox` (write-confinement for `run_shell`: bubblewrap on Linux, Seatbelt on macOS, with an optional network cut), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones.
+- **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, a full session tree (`/fork`, `/clone`, `/rewind`, `/tree`) where rewinding also restores the files the agent changed (`/undo` for the last turn), with lineage tracked across saved sessions and abandoned branches auto-summarized, a live status bar (context/cost), `--shell-sandbox` (write-confinement for `run_shell`: bubblewrap on Linux, Seatbelt on macOS, with an optional network cut), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones. For a task-level comparison with the same model, [`bench/`](https://github.com/rmoya81/Quark/tree/main/bench) runs both agents on the same bug-fixing tasks and grades them with hidden tests; anyone can rerun it with their own model.
 - **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents, and your `.claude/agents/*.md` subagents load as they are (see [Named subagents](#named-subagents)); `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
 <!-- --8<-- [end:coming-from] -->
 
@@ -686,6 +686,20 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 - `quark mcp login` keeps OAuth tokens for remote MCP servers in plaintext in `~/.quark/mcp-auth.json` (permissions `600`), each bound to the URL it was issued for. `quark mcp logout <name>` deletes them.
 - `web_fetch` refuses hosts on loopback, private or link-local addresses unless `QUARK_WEB_FETCH_ALLOW_PRIVATE=1` is set.
+
+## Code signing policy
+
+<!-- Once SignPath Foundation accepts the project, replace the first paragraph with:
+Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+-->
+Release binaries for Windows (`quark-windows-x64.exe` and the desktop installers) are not code-signed yet, so Windows may show a SmartScreen warning. Each release lists the SHA-256 of every file, and every binary is built from this repository by GitHub Actions (`.github/workflows/`), from the tagged commit.
+
+- Committers and reviewers: [rmoya81](https://github.com/rmoya81). Changes from anyone else (pull requests) are reviewed by a committer before they are merged.
+- Approvers: [rmoya81](https://github.com/rmoya81). Every signing request is approved by hand.
+
+**Privacy policy**: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Quark has no telemetry and no update checks. It sends your prompts, and the files and command output the model asks for, only to the model provider you configure (or to your own machine, for local models), and it contacts other services only for features you use: the `web_search` tool (it queries DuckDuckGo when the model searches the web), the `web_fetch` tool (it downloads the pages the model asks for), MCP servers you add, plugins you install and the Telegram bridge. Those services' own privacy policies apply to what you send them.
+
+**Uninstall**: `pipx uninstall quark-ai` or `pip uninstall quark-ai`; for `quark.exe`, delete `%LOCALAPPDATA%\Programs\Quark` and remove it from your user `PATH`; the desktop app uninstalls from the system's app settings. Settings and sessions are in `~/.quark/`, which you can delete.
 
 ## Development
 

@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: rmoya81.Quark
+PackageVersion: 0.8.1
+PackageLocale: en-US
+Publisher: rmoya81
+PublisherUrl: https://github.com/rmoya81
+PublisherSupportUrl: https://github.com/rmoya81/Quark/issues
+License: MIT
+LicenseUrl: https://github.com/rmoya81/Quark/blob/main/LICENSE
+Copyright: Copyright (c) rmoya81
+PackageUrl: https://github.com/rmoya81/Quark
+ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.8.1
+PackageName: Quark
+ShortDescription: Lightweight AI coding agent for the terminal.
+Description: |-
+  Quark is a small, fast AI coding agent for the terminal. It works with Anthropic, OpenAI,
+  Gemini, OpenRouter, Bedrock, Vertex and local models through Ollama or any OpenAI-compatible
+  server. It edits files, runs commands with approval, delegates to subagents and supports
+  MCP servers, skills and plugins.
+Moniker: quark
+Tags:
+- ai
+- agent
+- coding-assistant
+- cli
+- llm
+- ollama
+- mcp
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0
