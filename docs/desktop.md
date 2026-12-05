@@ -1,0 +1,81 @@
+# Desktop app
+
+Quark also comes as a native desktop app for Windows, macOS and Linux. It's not a second agent:
+each window runs Quark's own core (`quark serve`) for the folder you open, so providers, tools,
+sessions and their tree, subagents, plugins, skills and MCP servers behave exactly as in
+`quark tui`, and it reads the same `~/.quark` settings. A conversation started in the terminal
+shows up in the app, and the other way round.
+
+![Quark's desktop app: a chat with tool cards for read_file and run_shell, a rendered code block and table](assets/desktop/chat-light.png)
+
+## Install
+
+Download the installer for your system from the
+[latest GitHub Release](https://github.com/rmoya81/Quark/releases/latest). Quark's Python core is
+bundled inside, so nothing else needs installing.
+
+| System | File |
+| --- | --- |
+| Windows (x64) | `Quark-<version>-windows-x64-setup.exe` (per-user installer) or `.msi` |
+| macOS, Apple Silicon | `Quark-<version>-macos-arm64.dmg` |
+| macOS, Intel | `Quark-<version>-macos-x64.dmg` |
+| Linux (x86_64) | `Quark-<version>-linux-x86_64.AppImage`, `.deb` or `.rpm` |
+
+Every file has a `.sha256` next to it on the release page, and every installer is built from
+the tagged commit by GitHub Actions and launch-checked on its OS before it's attached.
+
+!!! warning "The installers aren't code-signed yet"
+    - **Windows**: SmartScreen may say it "protected your PC". Click **More info → Run anyway**.
+    - **macOS**: the app is signed ad hoc, not notarized. The first time, right-click it in
+      Applications and choose **Open**, or go to **System Settings → Privacy & Security → Open
+      Anyway**.
+
+    See the [code signing policy](architecture.md#code-signing-policy) for the plan.
+
+On first launch, a setup screen asks for a provider, model and API key, the same as
+`quark init`. If you've already run `quark init`, it's skipped. You can reopen it later with
+**Ctrl/⌘+,**.
+
+## What it does
+
+- **Streaming chat** with rendered Markdown, code blocks and tables, and the model's reasoning
+  when it streams one.
+- **Tool cards**: every tool call shows inline with its arguments and result, and expands for
+  the full output.
+- **Approvals inline**: in `ask` mode, `run_shell`, MCP tools and subagents ask before they run,
+  right in the conversation (**Enter** allows, **Esc** denies).
+- **Build and Plan modes**, a **model picker**, and a live context gauge.
+- **Sessions and their tree** in the sidebar, one window per folder.
+- **Undo**: `/undo`, `/rewind`, or editing an earlier message puts back the files the agent
+  changed since then (see [file checkpoints](getting-started.md#terminal-ui)).
+- **`@files`**, **`/commands`** (including your custom ones), pasted and dropped **images**,
+  and a **command palette**.
+- Light and dark themes: follows the system by default, or pick one from the sidebar.
+
+![Approving a shell command in the desktop app, dark theme](assets/desktop/approval-dark.png)
+
+## Keyboard
+
+| Keys | Action |
+| --- | --- |
+| Enter / Shift+Enter | send / new line |
+| Shift+Tab or Ctrl/⌘+. | switch Build ↔ Plan |
+| Esc | stop the reply (and drop queued messages) |
+| Ctrl/⌘+K | command palette |
+| Ctrl/⌘+N | new chat |
+| Ctrl/⌘+O | open a folder |
+| Ctrl/⌘+Shift+N | new window |
+| Ctrl/⌘+B | toggle the sidebar |
+| Ctrl/⌘+, | settings |
+
+## Uninstall
+
+Uninstall it from the system's app settings (Windows **Settings → Apps**, dragging `Quark.app`
+to the Trash on macOS, or your package manager on Linux). Settings and sessions are in
+`~/.quark/`, shared with the CLI, and are left alone.
+
+## Building it yourself
+
+The app lives in [`desktop/`](https://github.com/rmoya81/Quark/tree/main/desktop) (Tauri 2 +
+Svelte 5). Its README covers developing it, building the installers and how it talks to
+`quark serve`.

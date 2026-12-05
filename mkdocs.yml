@@ -31,20 +31,37 @@ theme:
     - navigation.sections
     - navigation.top
     - navigation.indexes
+    - navigation.footer
+    - search.suggest
+    - search.highlight
     - content.code.copy
+    - content.tabs.link
+
+copyright: Quark is MIT-licensed.
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/rmoya81/Quark
+    - icon: fontawesome/brands/python
+      link: https://pypi.org/project/quark-ai/
 
 extra_css:
   - stylesheets/extra.css
 
 nav:
   - Home: index.md
-  - Getting started: getting-started.md
-  - Configuration & tools: reference.md
-  - Editors (Zed, JetBrains, Neovim): editors.md
-  - Architecture & development: architecture.md
-  - Community plugins: PLUGINS.md
-  - Recording the demo GIF: demo.md
-  - Changelog: changelog.md
+  - Use Quark:
+      - Getting started: getting-started.md
+      - Desktop app: desktop.md
+      - Editors (Zed, JetBrains, Neovim): editors.md
+  - Reference:
+      - Configuration & tools: reference.md
+      - Community plugins: PLUGINS.md
+  - Project:
+      - Architecture & development: architecture.md
+      - Recording the demo GIF: demo.md
+      - Changelog: changelog.md
 
 markdown_extensions:
   - attr_list
@@ -56,5 +73,8 @@ markdown_extensions:
   - pymdownx.snippets:
       base_path: ["."]
       check_paths: true
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
   - toc:
       permalink: true
