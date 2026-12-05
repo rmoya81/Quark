@@ -232,6 +232,63 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 
 `/rewind <messages-back>` is for when you don't want a new session name at all — just to go back and try something different right here. It drops the last N messages from the session you're in, saves them first as `<name>-abandoned` (so nothing is lost — it shows up in `/tree`), and, since the model is right there, asks it for a one-line summary of what that abandoned attempt was doing, so a `/tree` later tells you at a glance whether it's worth going back to. The summary is best-effort: if it fails, the rewind itself still succeeded.
 
+### Telegram
+
+`quark telegram` lets you talk to Quark from your phone while it runs on your computer: send it a task, watch the reply being written, see each tool call, and approve or deny commands with buttons. It's the same agent as `quark tui` in that workspace, on the same session, so a conversation started in one continues in the other.
+
+```bash
+quark telegram pair    # once: paste your bot token, then send the bot the code it shows
+quark telegram         # start the bot (Ctrl+C to stop)
+```
+
+1. Create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and copy its token.
+2. Run `quark telegram pair`. It checks the token, shows a one-time code, and waits for you to send `/pair <code>` to your bot from your own Telegram account. Your numeric user id and the token are saved to `~/.quark/telegram.json` (readable only by you). Run it again from another account to allow a second one. The token can also come from `QUARK_TELEGRAM_TOKEN`.
+3. Run `quark telegram` with the same flags as `quark tui` (`--workspace`, `--provider`, `--model`, `--shell-mode`, `--session`, …).
+
+In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session, `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
+
+How it stays private:
+
+- It uses long polling, so there's no web server, no open port and nothing to expose; it works behind NAT.
+- Only private chats with the paired users are served. Anyone else gets "This is a private bot" and nothing else; a button pressed by someone else does nothing. Group chats are ignored.
+- Approvals follow `--shell-mode` / `--mcp-mode` as in the TUI. In `ask` mode each request arrives with ✅/❌ buttons, and an unanswered one is denied after 10 minutes (`approval_timeout`).
+- Messages that arrived while the bot was off and are more than 10 minutes old are skipped, so an old instruction doesn't run when it starts.
+- Telegram does **not** encrypt chats with bots end to end, and the bot token is a password: anyone with it can read what the bot receives. Don't send anything you wouldn't put in a cloud service.
+
+Optional settings in `~/.quark/telegram.json`:
+
+```json
+{
+  "language": "es",
+  "approval_timeout": 600,
+  "shell_command": true,
+  "shell_timeout": 90,
+  "notify_start": true,
+  "fallbacks": [
+    {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
+  ]
+}
+```
+
+`fallbacks` are tried in order when a reply fails before anything was written (the server is off, a quota ran out, …); the bot says which model it switched to, and goes back to the main one after 30 minutes. `"shell_command": false` turns `/sh` off.
+
+To keep it running on Linux, a systemd user service works (`systemctl --user enable --now quark-telegram`):
+
+```ini
+# ~/.config/systemd/user/quark-telegram.service
+[Unit]
+Description=Quark on Telegram
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/quark --workspace %h/projects/my-app telegram
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
+```
+
 ### Local models and every OpenAI-compatible provider
 
 ```bash
@@ -536,6 +593,8 @@ quark/
   init_project.py      /init: investigate the workspace and write QUARK.md
   evaluation.py        Live model evaluation tasks (quark eval --live)
   tui.py               Textual UI (default bare `quark` invocation, also `quark tui`)
+  server.py            `quark serve`: the agent over line-delimited JSON (the desktop app's core)
+  telegram.py          `quark telegram`: the same core driven from a private Telegram chat
 ```
 
 Adding a provider means implementing `Provider.complete()` in `quark/providers/` and registering it in `quark/providers/__init__.py`. Adding a tool means subclassing `Tool` in `quark/tools/` and adding it to `default_registry()`.

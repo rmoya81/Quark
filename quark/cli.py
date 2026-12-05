@@ -261,6 +261,17 @@ def build_parser() -> argparse.ArgumentParser:
         "and other front ends (see quark/server.py for the protocol).",
     )
 
+    telegram_parser = subparsers.add_parser(
+        "telegram",
+        help="Talk to Quark from Telegram: replies, tool calls and approvals in a private chat "
+        "with your own bot (pair it first with `quark telegram pair`).",
+    )
+    telegram_sub = telegram_parser.add_subparsers(dest="telegram_command")
+    telegram_pair = telegram_sub.add_parser(
+        "pair", help="Save the bot token and allow your Telegram account (sends you a one-time code)."
+    )
+    telegram_pair.add_argument("--token", default=None, help="Bot token from @BotFather (otherwise asked).")
+
     subparsers.add_parser(
         "init",
         help="Interactive first-run setup (provider, model, workspace, tool mode). "
@@ -934,6 +945,10 @@ def main(argv: list[str] | None = None) -> int:
             from .server import serve
 
             return serve(args)
+        if args.command == "telegram":
+            from .telegram import run as run_telegram
+
+            return run_telegram(args)
         _maybe_run_onboarding(args.command)
         if args.command == "tui":
             return run_tui(args)
