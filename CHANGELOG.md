@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-05
+
 ### Added
 - Named subagents defined in markdown, in the same format as Claude Code and Antigravity CLI
   (`agy`): a file under `.agents/agents/`, `.claude/agents/`, `~/.quark/agents/`,
@@ -57,6 +59,13 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark mcp add <name> --url <url>` adds a remote (HTTP) MCP server that isn't in the catalog.
 - Quark's OAuth Client ID Metadata Document, served at
   `https://rmoya81.github.io/Quark/oauth/client-metadata.json` (`docs/oauth/`).
+
+- `bench/`: a reproducible Quark vs [pi](https://github.com/earendil-works/pi) benchmark with four
+  coding tasks, hidden tests and a runner (`bench/run.py`) that records pass/fail, requests,
+  tool calls and tokens for each agent.
+- `packaging/`: a Homebrew formula and cask (for the `rmoya81/quark` tap) and winget manifests
+  for `rmoya81.Quark` (`quark.exe`) and `rmoya81.Quark.Desktop` (the desktop app installer).
+- README: code signing policy.
 
 ## [0.8.1] - 2026-12-05
 
