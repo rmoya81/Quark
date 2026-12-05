@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quark-ai"
-version = "0.8.0"
+version = "0.8.1"
 description = "Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents, executing tasks with minimal prompt overhead."
 readme = "README.md"
 requires-python = ">=3.10"

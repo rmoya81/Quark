@@ -5,6 +5,16 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-05
+
+### Fixed
+- OpenAI-compatible providers: an empty assistant message without tool calls (left in a saved
+  session by a failed turn) was sent as `"content": null`, which Ollama rejects with a 400
+  ("invalid message content type: <nil>") on every later request in that session. It's now
+  sent as an empty string.
+- `quark telegram`: when Quark can't start (no API key, bad configuration) the bot now says so
+  in the chat instead of staying silent, and failed replies are also written to the service log.
+
 ## [0.8.0] - 2026-12-05
 
 ### Added
