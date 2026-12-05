@@ -701,4 +701,7 @@ async def test_tui_undo_restores_files(tmp_path, monkeypatch):
         await pilot.press("enter")
         assert await _wait_for(pilot, lambda: not (ws / "a.txt").exists())
         assert agent.session.messages == []
-        assert await _wait_for(pilot, lambda: "Restored 1 file(s)" in app.query(".bubble.system .content")[-1].source)
+        # The log is cleared and re-mounted after the rewind, so the bubble may not be there yet.
+        assert await _wait_for(
+            pilot, lambda: any("Restored 1 file(s)" in c.source for c in app.query(".bubble.system .content"))
+        ), [c.source for c in app.query(".bubble.system .content")]
