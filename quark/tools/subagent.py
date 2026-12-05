@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import os
 import shutil
 import subprocess
@@ -8,6 +9,7 @@ from pathlib import Path
 
 from ..config import subprocess_env
 from ..providers.base import Provider
+from ..user_agents import AgentDefinition, agent_roots, discover_agents
 from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .cancel import is_cancelled
@@ -174,17 +176,48 @@ class SpawnAgentTool(Tool):
         "required": ["task"],
     }
 
-    def __init__(self, workspace: Path, provider: Provider, confirm: ApprovalCallback | None = None):
+    def __init__(
+        self,
+        workspace: Path,
+        provider: Provider,
+        confirm: ApprovalCallback | None = None,
+        agents: list[AgentDefinition] | None = None,
+    ):
         self.workspace = workspace
         self.provider = provider
         self.confirm = confirm if confirm is not None else stdin_approver(SPAWN_QUESTION, "--subagents-mode auto")
         if self.confirm is approve_all:
             self.description = self.description.replace(" Each call needs approval.", "")
+        # Named subagents from .agents/agents/*.md, .claude/agents/*.md, ... (see
+        # quark/user_agents.py), keyed by lower-cased name.
+        self.agents = {agent.name.lower(): agent for agent in agents or []}
+        if self.agents:
+            listing = "\n".join(f"- {agent.name}: {agent.description}" for agent in self.agents.values())
+            self.description += (
+                " Pass `agent` to run one of the project's or user's named subagents instead of a "
+                "generic one: it gets that agent's own instructions, tools and model. When a "
+                "task matches one's description, use it. Available:\n" + listing
+            )
+            self.parameters = copy.deepcopy(self.parameters)
+            self.parameters["properties"]["agent"] = {
+                "type": "string",
+                "enum": [agent.name for agent in self.agents.values()],
+                "description": "Optional: the named subagent to run the task with.",
+            }
 
-    def run(self, task: str) -> str:
+    def run(self, task: str, agent: str | None = None) -> str:
         if not task.strip():
             return "Error: task is empty"
-        if not self.confirm(task if len(task) <= 200 else task[:197] + "..."):
+        definition = None
+        if agent:
+            definition = self.agents.get(agent.strip().lower())
+            if definition is None:
+                known = ", ".join(a.name for a in self.agents.values()) or "(none defined)"
+                return f"Error: no subagent named '{agent}'. Available: {known}"
+        preview = task if len(task) <= 200 else task[:197] + "..."
+        if definition is not None:
+            preview = f"[{definition.name}] {preview}"
+        if not self.confirm(preview):
             return "Error: side agent rejected by user"
         if is_cancelled():
             return "Error: side agent not started: stopped by the user"
@@ -192,7 +225,7 @@ class SpawnAgentTool(Tool):
         isolated = Path(tempfile.mkdtemp(prefix="quark-agent-"))
 
         if not _is_git_repo(self.workspace):
-            return self._run_without_git(isolated, task)
+            return self._run_without_git(isolated, task, definition)
 
         top = Path(_run_git(["rev-parse", "--show-toplevel"], self.workspace).stdout.strip())
         # The workspace may be a subdirectory of the repository: the side agent works in
@@ -204,7 +237,7 @@ class SpawnAgentTool(Tool):
             return f"Error: could not create an isolated worktree: {error}"
         base_commit = _run_git(["rev-parse", "HEAD"], isolated).stdout.strip()
 
-        answer = self._run_side_agent(isolated / prefix, task)
+        answer = self._run_side_agent(isolated / prefix, task, definition)
 
         merged, conflicted, unmerged = self._merge_back(top, isolated, base_commit, prefix)
         kept = (
@@ -215,7 +248,7 @@ class SpawnAgentTool(Tool):
             self._discard_worktree(top, isolated)
         return _summary(answer, merged, conflicted, unmerged, kept)
 
-    def _run_without_git(self, isolated: Path, task: str) -> str:
+    def _run_without_git(self, isolated: Path, task: str, definition: AgentDefinition | None = None) -> str:
         """Outside a git repository: the same merge back, with a second copy of the
         workspace taken at spawn time as the common ancestor instead of a commit."""
         base = Path(tempfile.mkdtemp(prefix="quark-agent-base-"))
@@ -226,7 +259,7 @@ class SpawnAgentTool(Tool):
             shutil.rmtree(isolated, ignore_errors=True)
             shutil.rmtree(base, ignore_errors=True)
             return f"Error: could not copy the workspace: {exc}"
-        answer = self._run_side_agent(isolated, task)
+        answer = self._run_side_agent(isolated, task, definition)
         try:
             if shutil.which("git") is None:
                 return (
@@ -284,7 +317,7 @@ class SpawnAgentTool(Tool):
             return snapshot.stderr.strip() or snapshot.stdout.strip()
         return None
 
-    def _run_side_agent(self, isolated: Path, task: str) -> str:
+    def _run_side_agent(self, isolated: Path, task: str, definition: AgentDefinition | None = None) -> str:
         # Deferred: quark.agent and quark.tools (this package, mid-definition of
         # default_registry when this module is first imported) would otherwise cycle.
         from ..agent import Agent
@@ -292,17 +325,52 @@ class SpawnAgentTool(Tool):
         from . import default_registry
 
         side_tools = default_registry(workspace=isolated)
+        provider = self.provider
+        system_prompt = SIDE_AGENT_SYSTEM_PROMPT
+        max_iterations = MAX_SIDE_AGENT_ITERATIONS
+        notes: list[str] = []
+        if definition is not None:
+            available = [tool.name for tool in side_tools.all()]
+            allowed, unknown = definition.allowed_tools(available)
+            for name in available:
+                if name not in allowed:
+                    side_tools.unregister(name)
+            if unknown:
+                notes.append(f"ignored tool names Quark doesn't have: {', '.join(unknown)}")
+            if not allowed:
+                return (
+                    f"Error: subagent '{definition.name}' has none of the tools a side agent can use "
+                    f"({', '.join(available)}); check `tools` in {definition.path}"
+                )
+            model = definition.resolve_model(getattr(self.provider, "name", ""))
+            if model and model != self.provider.model:
+                # A shallow copy shares the HTTP client and credentials; only the model differs,
+                # and the main agent's own provider is left as it was.
+                provider = copy.copy(self.provider)
+                provider.model = model
+            elif definition.model and definition.model.lower() != "inherit" and not model:
+                notes.append(
+                    f"model '{definition.model}' has no equivalent on this provider, so it ran on "
+                    f"{self.provider.model}"
+                )
+            if definition.prompt:
+                system_prompt = f"{definition.prompt}\n\n{SIDE_AGENT_SYSTEM_PROMPT}"
+            if definition.max_turns:
+                max_iterations = definition.max_turns
         side_agent = Agent(
-            provider=self.provider,
+            provider=provider,
             tools=side_tools,
             session=MemorySession(name=f"side-{isolated.name}"),
-            system_prompt=SIDE_AGENT_SYSTEM_PROMPT,
-            max_tool_iterations=MAX_SIDE_AGENT_ITERATIONS,
+            system_prompt=system_prompt,
+            max_tool_iterations=max_iterations,
         )
         try:
-            return side_agent.step(task)
+            answer = side_agent.step(task)
         except Exception as exc:  # noqa: BLE001 - surface it as a tool result, not a crash
-            return f"Error: side agent failed: {exc}"
+            answer = f"Error: side agent failed: {exc}"
+        if notes:
+            answer += f"\n\n[Subagent '{definition.name}': {'; '.join(notes)}.]"
+        return answer
 
     @staticmethod
     def _changed_files(isolated: Path, base_commit: str, prefix: str) -> list[str]:
@@ -339,8 +407,14 @@ class SpawnAgentTool(Tool):
 
 
 def build_subagent_tool(
-    workspace: Path, provider: Provider | None, mode: str, confirm: ApprovalCallback | None = None
+    workspace: Path,
+    provider: Provider | None,
+    mode: str,
+    confirm: ApprovalCallback | None = None,
+    user_dir: Path | None = None,
 ) -> SpawnAgentTool | None:
     if mode == "off" or provider is None:
         return None
-    return SpawnAgentTool(workspace, provider, confirm=approve_all if mode == "auto" else confirm)
+    workspace = Path(workspace) if workspace is not None else Path.cwd()
+    agents = discover_agents(agent_roots(workspace, user_dir or Path.home() / ".quark"))
+    return SpawnAgentTool(workspace, provider, confirm=approve_all if mode == "auto" else confirm, agents=agents)

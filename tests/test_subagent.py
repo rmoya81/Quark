@@ -105,8 +105,8 @@ def diverge_during_run(tool, change):
     keeps changing the real workspace meanwhile."""
     real_run = tool._run_side_agent
 
-    def run_and_diverge(isolated, task):
-        answer = real_run(isolated, task)
+    def run_and_diverge(isolated, task, definition=None):
+        answer = real_run(isolated, task, definition)
         change()
         return answer
 
@@ -147,7 +147,7 @@ def test_spawn_agent_merge_conflict_leaves_markers_in_the_real_workspace(tmp_pat
 def side_agent_doing(tool, work):
     """Replaces the side agent's model loop with `work(isolated)`."""
 
-    def run(isolated, task):
+    def run(isolated, task, definition=None):
         work(isolated)
         return "Done."
 
@@ -182,8 +182,8 @@ def test_spawn_agent_outside_git_repo_merges_changes_back(tmp_path):
     tool = SpawnAgentTool(tmp_path, provider, confirm=lambda detail: True)
     real_run = tool._run_side_agent
 
-    def run(isolated, task):
-        answer = real_run(isolated, task)
+    def run(isolated, task, definition=None):
+        answer = real_run(isolated, task, definition)
         (isolated / "a.txt").write_text("changed by side agent\n")
         (isolated / "gone.txt").unlink()
         return answer
@@ -398,7 +398,7 @@ def test_spawn_agent_never_wipes_a_file_it_cannot_merge(tmp_path):
     commit_all(tmp_path)
     tool = SpawnAgentTool(tmp_path, FakeProvider([]), confirm=lambda detail: True)
 
-    def side_agent(isolated, task):
+    def side_agent(isolated, task, definition=None):
         (isolated / "image.bin").write_bytes(b"\x00side agent\xff")
         (tmp_path / "image.bin").write_bytes(b"\x00main agent\xff")
         return "Done."

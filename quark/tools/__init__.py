@@ -101,7 +101,11 @@ def default_registry(
                 ToolTopic(
                     "agents",
                     "spawn_agent — delegate a sub-task to an isolated side agent.",
-                    lambda: _as_list(build_subagent_tool(workspace, provider, subagents_mode, confirm=subagent_confirm)),
+                    lambda: _as_list(
+                        build_subagent_tool(
+                            workspace, provider, subagents_mode, confirm=subagent_confirm, user_dir=user_dir
+                        )
+                    ),
                 )
             )
         if skills_mode != "off":
@@ -173,7 +177,9 @@ def _register_extensions(
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
         registry.register(skill_tool)
-    subagent_tool = build_subagent_tool(workspace, provider, subagents_mode, confirm=subagent_confirm)
+    subagent_tool = build_subagent_tool(
+        workspace, provider, subagents_mode, confirm=subagent_confirm, user_dir=user_dir
+    )
     if subagent_tool is not None:
         registry.register(subagent_tool)
     # Deferred: quark.plugins imports quark.tools.approval/base, which would otherwise

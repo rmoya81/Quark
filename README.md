@@ -32,7 +32,7 @@ Two things it optimizes for on purpose:
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
 - **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, a full session tree (`/fork`, `/clone`, `/rewind`, `/tree`) with lineage tracked across saved sessions and abandoned branches auto-summarized, a live status bar (context/cost), `--shell-sandbox` (bubblewrap write-confinement for `run_shell`), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones.
-- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents; `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents, and your `.claude/agents/*.md` subagents load as they are (see [Named subagents](#named-subagents)); `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
 <!-- --8<-- [end:coming-from] -->
 
 <!-- --8<-- [start:getting-started] -->
@@ -402,6 +402,31 @@ The side agent never sees this conversation and works alone in its own isolated 
 
 Its file changes are merged back into the real workspace automatically once it finishes — a 3-way merge per file (`git merge-file`, with the snapshot the side agent started from as the common ancestor: a snapshot commit in a git workspace, a second copy of the workspace otherwise), including files it creates in new directories, so it works even if you, the main agent or another side agent changed the workspace in the meantime. In a git workspace your index is never touched, and no branch or commit is left behind. A change that applies cleanly just lands in the file; one that doesn't is left with normal `<<<<<<< workspace`/`=======`/`>>>>>>> side agent` conflict markers to resolve, the same as a merge conflict, and `spawn_agent`'s result says which files landed cleanly and which didn't. A file that can't be merged at all (a binary file changed on both sides, or one you deleted meanwhile) is left exactly as it is in your workspace, and the worktree (or copy) is kept so the side agent's version isn't lost — the result names the files and what to remove afterwards. Otherwise it's cleaned up. Only if `git` isn't installed at all is the copy left under your temp directory for you to merge by hand. `ask` approves each spawn (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs it directly; `off` doesn't offer the tool at all.
 
+#### Named subagents
+
+You can also define reusable subagents in markdown files, in the same format Claude Code and Antigravity CLI (`agy`) use, so the ones you already have work as they are:
+
+```markdown
+---
+name: code-reviewer
+description: Reviews a diff for bugs and security issues. Use after changing code.
+tools: Read, Grep, Glob
+model: opus
+---
+You are a rigorous code reviewer. Report each issue with file, line and a suggested fix.
+```
+
+Quark looks for them in `.agents/agents/` and `.claude/agents/` (workspace), then `~/.quark/agents/`, `~/.claude/agents/` and `~/.gemini/config/agents/` (user-wide); the first definition of a name wins. Each folder is searched recursively, and both `<name>.md` and agy's `<name>/agent.md` layout work. A file without a `description` is skipped, so a README in one of these folders is ignored.
+
+When `--subagents-mode` is `ask` or `auto`, `spawn_agent` lists every definition it found (name and description) and takes an optional `agent` argument, so the model can pick one whose description matches the task. That side agent runs exactly like any other (isolated copy, merged back), but with:
+
+- **the file's body as its instructions**, ahead of Quark's own short side-agent note;
+- **`tools`** (and `disallowedTools`) limiting which of the side agent's tools it gets. Claude Code's names (`Read`, `Write`, `Edit`, `Grep`, `Glob`, `LS`, `WebSearch`), agy's (`read_file`, `edit_file`, `write_file`, `run_command`, ...) and Quark's own are all understood. Names Quark doesn't have are ignored and mentioned in the result. Side agents never get a shell, so `Bash`/`run_command` is ignored too. Omitting `tools` gives every side-agent tool;
+- **`model`**: `inherit` (the default) keeps the current model; `sonnet`, `opus`, `haiku` and `fable` map to Claude models on `--provider anthropic`, and `flash`/`pro` to Gemini models on `--provider gemini`; any other value is used as a full model id on the current provider. A short name with no equivalent on the current provider (say `flash` on Anthropic) falls back to the current model and the result says so;
+- **`maxTurns`** replacing the default budget of 12 tool rounds.
+
+Other fields (`color`, `permissionMode`, `hooks`, `mcpServers`, `skills`, `mainAgent`, ...) are ignored, the same way both tools ignore fields they don't know. agy's `subagent: false` (main-agent only) skips the file.
+
 ### Plugins
 
 With `--plugins-mode ask` or `auto` (also `QUARK_PLUGINS_MODE`, or `plugins_mode` in `~/.quark/config.json`; default `off`), Quark loads Python plugins: `*.py` files directly under `~/.quark/plugins/` or the workspace's `.agents/plugins/` (first match per filename wins), each defining a module-level `PLUGIN = MyPlugin()` that contributes its own `Tool` subclasses — for when a skill (text) or an MCP server (a separate process) isn't enough and you're willing to write Python that runs inside Quark itself:
@@ -585,6 +610,7 @@ quark/
     subagent.py          spawn_agent: isolated git worktree / copy, and the side Agent run in it
   plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins), plus `quark plugin init` scaffolding
   mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`/`import`
+  user_agents.py       Named subagent discovery (.agents/agents, .claude/agents, ...): frontmatter, tool/model mapping
   user_commands.py     Markdown slash command discovery (.claude/commands, .cursor/commands, ...) and $ARGUMENTS/$N rendering
   cli.py               argparse-based entry point
   onboarding.py        Interactive first-run setup (quark init)

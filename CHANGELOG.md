@@ -5,6 +5,16 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Named subagents defined in markdown, in the same format as Claude Code and Antigravity CLI
+  (`agy`): a file under `.agents/agents/`, `.claude/agents/`, `~/.quark/agents/`,
+  `~/.claude/agents/` or `~/.gemini/config/agents/` (`<name>.md` or `<name>/agent.md`) with
+  `name`, `description` and optional `tools`, `disallowedTools`, `model` and `maxTurns` in its
+  frontmatter, and its instructions as the body. With `--subagents-mode ask`/`auto`,
+  `spawn_agent` lists them and takes an `agent` argument to run one: its own instructions, its
+  tools (Claude Code's, agy's or Quark's tool names) and its model (`inherit`, `sonnet`/`opus`/
+  `haiku`/`fable` on Anthropic, `flash`/`pro` on Gemini, or a full model id).
+
 ## [0.8.1] - 2026-12-05
 
 ### Fixed
