@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark telegram`: files arrive as attachments. The agent gets a `send_file` tool there (and
+  is told the user is on a phone), so "make me a snake game in HTML" ends with `snake.html` in
+  the chat as a document instead of pasted code, a local path or a localhost link. Workspace
+  and read-only directories only, up to 50 MB.
 - The desktop app updates itself: it checks GitHub Releases at start and every few hours, shows
   what's new, and downloads, verifies and installs the update, then restarts. Also from the
   command palette ("Check for updates"). Releases now carry a signed `latest.json` and updater

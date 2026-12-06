@@ -380,3 +380,60 @@ def test_undo_restores_files_and_reports_them(tmp_path, monkeypatch):
     api.push_text("/rewind nope")
     bridge.poll_once(timeout=0)
     assert api.sent()[-1].startswith("Usage: /rewind")
+
+
+def test_send_file_delivers_a_workspace_file_as_a_document(tmp_path, monkeypatch):
+    (tmp_path / "snake.html").write_text("<canvas></canvas>")
+    responses = [
+        CompletionResult(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="send_file", arguments={"path": "snake.html", "caption": "Snake"})],
+        ),
+        CompletionResult(content="Here it is."),
+    ]
+    from quark.tools.fs import ReadFileTool
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, responses, tools=ToolRegistry([ReadFileTool(tmp_path)]))
+    assert "send_file" in [s.name for s in agent.tools.specs()]
+    assert "Telegram" in agent.system_prompt
+    api.push_text("make me a snake game")
+    run_until(bridge, api, lambda: any("Here it is." in e for e in api.edits()))
+    docs = [p for m, p in api.calls if m == "sendDocument"]
+    assert docs == [{"chat_id": OWNER, "document": tmp_path / "snake.html", "caption": "Snake"}]
+    tool_output = [m.content for m in agent.session.messages if m.role == "tool"]
+    assert tool_output[0].startswith("Sent snake.html")
+
+
+def test_send_file_refuses_paths_outside_the_workspace_and_empty_files(tmp_path, monkeypatch):
+    from quark.tools.fs import ReadFileTool
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [], tools=ToolRegistry([ReadFileTool(tmp_path)]))
+    tool = agent.tools.get("send_file")
+    (tmp_path / "empty.txt").write_text("")
+    assert "empty" in tool.run(path="empty.txt")
+    assert tool.run(path="missing.txt").startswith("Error")
+    result = agent.tools.execute("send_file", {"path": "/etc/passwd"})
+    assert "Error" in result
+    assert not [m for m, _ in api.calls if m == "sendDocument"]
+
+
+def test_bot_api_uploads_files_as_multipart(tmp_path):
+    import httpx
+
+    from quark.telegram import BotAPI
+
+    seen = []
+
+    def handler(request):
+        seen.append((request.headers["content-type"], request.read()))
+        return httpx.Response(200, json={"ok": True, "result": {"message_id": 9}})
+
+    path = tmp_path / "snake.html"
+    path.write_text("<canvas id=game></canvas>")
+    api = BotAPI("123:SECRET")
+    api._client = httpx.Client(transport=httpx.MockTransport(handler))
+    api.call("sendDocument", chat_id=5, document=path, caption="hi")
+    content_type, body = seen[0]
+    assert content_type.startswith("multipart/form-data")
+    assert b'filename="snake.html"' in body and b"<canvas id=game>" in body
+    assert b'name="chat_id"\r\n\r\n5' in body and b'name="caption"\r\n\r\nhi' in body

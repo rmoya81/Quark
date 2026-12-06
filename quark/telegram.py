@@ -45,6 +45,7 @@ from typing import Any, Callable
 
 from . import config
 from .server import RequestError, Server
+from .tools.base import Tool
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
 STATE_PATH = config.CONFIG_DIR / "telegram-state.json"
@@ -227,9 +228,27 @@ class BotAPI:
         timeout = None
         if method == "getUpdates":
             timeout = httpx.Timeout(15.0, read=float(payload.get("timeout", 0)) + 15.0)
+        uploads = {k: v for k, v in payload.items() if isinstance(v, Path)}
+        if uploads:  # sendDocument & co.: multipart, other fields as form values
+            timeout = httpx.Timeout(15.0, write=300.0, read=120.0)
         for attempt in range(3):
             try:
-                response = self._client.post(f"{self._url}/{method}", json=payload, timeout=timeout or httpx.USE_CLIENT_DEFAULT)
+                if uploads:
+                    fields = {
+                        k: v if isinstance(v, str) else json.dumps(v)
+                        for k, v in payload.items()
+                        if k not in uploads
+                    }
+                    handles = {k: (p.name, p.open("rb")) for k, p in uploads.items()}
+                    try:
+                        response = self._client.post(f"{self._url}/{method}", data=fields, files=handles, timeout=timeout)
+                    finally:
+                        for _, handle in handles.values():
+                            handle.close()
+                else:
+                    response = self._client.post(
+                        f"{self._url}/{method}", json=payload, timeout=timeout or httpx.USE_CLIENT_DEFAULT
+                    )
                 data = response.json()
             except (httpx.HTTPError, ValueError) as exc:
                 if attempt == 2:
@@ -245,6 +264,62 @@ class BotAPI:
                 continue
             raise TelegramError(f"{method}: {data.get('description', 'error')}")
         raise TelegramError(method)
+
+
+# -- send_file ----------------------------------------------------------------------------
+
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # the Bot API's limit for files a bot sends
+
+TELEGRAM_PROMPT = (
+    "You are talking to the user through Telegram, on their phone. They can't open paths or "
+    "localhost links on this computer. When they ask for a file (a page, a game, a script, a "
+    "document, an image...), write it in the workspace and then call send_file with its path "
+    "so it arrives in the chat as an attachment; don't paste a whole file into the reply. Keep "
+    "replies short: Markdown isn't rendered there."
+)
+
+
+class SendFileTool(Tool):
+    """Sends a workspace file to the Telegram chat as a document. Only exists in `quark telegram`."""
+
+    name = "send_file"
+    description = (
+        "Send a file to the user's Telegram chat as an attachment (they're on their phone and "
+        "can't open local paths). Use it whenever they ask for a file or to see one."
+    )
+    parameters = {
+        "type": "object",
+        "properties": {
+            "path": {"type": "string", "description": "File path (in the workspace)."},
+            "caption": {"type": "string", "description": "Optional short caption."},
+        },
+        "required": ["path"],
+    }
+
+    def __init__(self, bridge: "TelegramBridge", workspace: Path, read_roots: Any = None):
+        self.bridge = bridge
+        self.workspace = workspace
+        self.read_roots = read_roots
+
+    def run(self, path: str, caption: str = "") -> str:
+        from .tools.workspace import resolve_readable
+
+        target = resolve_readable(self.workspace, self.read_roots, path)
+        if not target.is_file():
+            return f"Error: {path} is not a file"
+        size = target.stat().st_size
+        if size == 0:
+            return f"Error: {path} is empty; Telegram doesn't accept empty files"
+        if size > MAX_UPLOAD_BYTES:
+            return f"Error: {path} is {size // (1024 * 1024)} MiB; bots can send at most 50 MiB"
+        chat = self.bridge.chat
+        if chat is None:
+            return "Error: no Telegram chat to send it to yet"
+        try:
+            self.bridge.api.call("sendDocument", chat_id=chat, document=target, caption=caption[:1024] or None)
+        except TelegramError as exc:
+            return f"Error: Telegram didn't take the file: {exc}"
+        return f"Sent {target.name} ({size:,} bytes) to the user's Telegram chat."
 
 
 # -- the bridge ---------------------------------------------------------------------------
@@ -295,6 +370,13 @@ class TelegramBridge(Server):
         self._offset = self._load_offset()
 
     # -- Server hooks ---------------------------------------------------------------------
+
+    def _attach(self, agent: Any) -> None:
+        super()._attach(agent)
+        read_roots = getattr(agent.tools, "read_roots", None)
+        agent.tools.register(SendFileTool(self, self.workspace or Path.cwd(), read_roots))
+        if TELEGRAM_PROMPT not in agent.system_prompt:
+            agent.system_prompt += "\n\n" + TELEGRAM_PROMPT
 
     def _write(self, payload: dict) -> None:  # replies to requests aren't needed here
         pass

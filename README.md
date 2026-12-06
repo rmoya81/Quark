@@ -270,6 +270,8 @@ quark telegram         # start the bot (Ctrl+C to stop)
 
 In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session, `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
 
+Files come as attachments. In Telegram mode the agent gets a `send_file` tool and is told you're on your phone: ask for "a snake game in HTML" and it writes `snake.html` in the workspace and sends it to the chat as a document you can open or share, instead of pasting the code or giving you a path you can't reach. It can send any file in the workspace (or the read-only directories) up to 50 MB, Telegram's limit for bots.
+
 How it stays private:
 
 - It uses long polling, so there's no web server, no open port and nothing to expose; it works behind NAT.
