@@ -85,6 +85,39 @@ The run prints one line per run and ends with the summary table, also saved as `
 
 ## Results
 
+### Qwen4-35B-A3B on a 4 GB laptop GPU (December 2026)
+
+Quark 0.9.0 and pi 1.7.0 (with `pi-subagents` 0.90), same model, same server, 3 runs per agent and task, run on 2026-12-06.
+
+- **Model**: Qwen4-35B-A3B, Unsloth UD-Q4_K_M experts with Q4_0 dense layers, served by the Strata engine (OpenAI-compatible API) with a 32,768-token context. Reasoning on (the server's default), no temperature sent by either agent (the server samples greedily).
+- **Machine**: NVIDIA RTX A500 Laptop GPU (4 GB, 3.3 GB used), 56 GB RAM, WSL2. About 25–43 tokens/s generating.
+- **Agents**: each ran with an empty home directory, so no user settings, `AGENTS.md` or extra extensions applied. Both were limited to 16,384 output tokens per reply (pi's default; Quark got `--max-tokens 16384` to match).
+- Quark: `--provider custom --base-url http://localhost:8080/v1 --model qwen4-35b-a3b --context-window 32768 --request-timeout 3600 --max-tokens 16384`. pi: `--provider strata --model qwen4-35b-a3b`, with that endpoint in `models.json` (`openai-completions`, `contextWindow` 32768).
+
+| Task | Agent | Solved | Requests | Tool calls | Input tok | Cache-read tok | Output tok | Seconds |
+|---|---|---|---|---|---|---|---|---|
+| shop | pi | 3/3 | 6.3 | 9.0 | 2,107 | 24,982 | 1,220 | 44.8 |
+| shop | quark | 3/3 | 6.0 | 11.0 | 17,954 | – | 1,418 | 58.3 |
+| library | pi | 3/3 | 6.7 | 9.7 | 2,853 | 28,333 | 2,085 | 76.0 |
+| library | quark | 3/3 | 6.3 | 11.3 | 21,102 | – | 2,442 | 90.9 |
+| job-queue | pi | 2/3 | 7.0 | 6.0 | 5,163 | 47,346 | 12,248 | 325.1 |
+| job-queue | quark | 2/3 | 12.3 | 14.3 | 50,641 | – | 18,525 | 700.7 |
+| four-modules | pi | 2/3 | 7.7 | 9.7 | 19,161 | 63,701 | 9,545 | 581.3 |
+| four-modules | quark | 3/3 | 11.3 | 21.3 | 66,551 | – | 5,795 | 399.9 |
+
+**Solved overall: Quark 11/12, pi 10/12.** No run hit the 45-minute timeout. The three unsolved runs left no changes behind:
+
+- Quark, job-queue, run 2: stopped by Quark's own loop guard (the same `run_shell` call 3 times with the same result) after about 38K output tokens of reasoning.
+- pi, job-queue, run 3: found the race, but its reply was cut off by the output limit after about 12K tokens of reasoning, before it wrote anything.
+- pi, four-modules, run 3: two failed `pi-subagents` workflow calls, then the 32K context filled up.
+
+How to read it:
+
+- On the two simple tasks the agents are very close: the same number of requests (about 6), with pi 10–15 seconds faster.
+- On the hard tasks pi needs fewer requests. Quark solved every `four-modules` run and was about 30% faster there; pi was about twice as fast on `job-queue`.
+- Total context sent per run (pi's input plus cache reads, against Quark's input): shop 27K vs 18K, library 31K vs 21K, job-queue 52K vs 51K, four-modules 83K vs 67K. Quark sends less in total; pi gets most of its context from the cache, which is cheaper or faster when the server or provider supports caching.
+- With 3 runs per task, a single failure moves a "Solved" cell by a third. Treat the differences in solved runs as small.
+
 ### Earlier internal runs (December 2026)
 
 These numbers come from the runs that led to this benchmark, with the author's local setup, **on earlier versions of the same kinds of tasks** (written in Spanish and not published). They are here for context. Use `bench/run.py` to produce numbers you can compare.
