@@ -5,6 +5,7 @@
     setTheme, closeWorkspace, refreshHistory, focusComposer,
   } from "../lib/store.svelte.js";
   import { checkForUpdates } from "../lib/updater.svelte.js";
+  import { isTauri } from "../lib/core.js";
   import Icon from "./Icon.svelte";
 
   const isMac = navigator.userAgent.includes("Mac");
@@ -31,7 +32,7 @@
     { label: "Theme: light", icon: "sun", run: () => setTheme("light") },
     { label: "Theme: follow the system", icon: "eye", run: () => setTheme("system") },
     { label: "Reload this chat", icon: "refresh", run: refreshHistory },
-    { label: "Check for updates", icon: "download", run: () => checkForUpdates(true) },
+    ...(isTauri ? [{ label: "Check for updates", icon: "download", run: () => checkForUpdates(true) }] : []),
     { label: "Close folder", icon: "x", run: closeWorkspace },
   ];
 

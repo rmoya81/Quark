@@ -255,6 +255,10 @@ Snapshots live in a private git repository under `~/.quark/checkpoints/`, one pe
 
 It's the same agent and the same sessions as `quark tui`: replies and reasoning stream into the editor, tool calls show with diffs, approvals become the editor's permission prompts, edits go through the editor's buffers, and Build/Plan modes and the model are picked from its UI. See [the editors guide](https://rmoya81.github.io/Quark/editors/) for JetBrains and Neovim, and for the details.
 
+### In the browser
+
+`quark web` serves the desktop app's interface on `http://localhost:8765`, for machines where the app can't be installed (or Quark runs in WSL or over SSH). Put the usual options before it, e.g. `quark --provider openai --model gpt-5.2 web`, and open the URL it prints: it carries an access token, and it only listens on this computer. See [the desktop app guide](https://rmoya81.github.io/Quark/desktop/#in-a-browser-quark-web).
+
 ### Telegram
 
 `quark telegram` lets you talk to Quark from your phone while it runs on your computer: send it a task, watch the reply being written, see each tool call, and approve or deny commands with buttons. It's the same agent as `quark tui` in that workspace, on the same session, so a conversation started in one continues in the other.
@@ -691,6 +695,7 @@ quark/
   evaluation.py        Live model evaluation tasks (quark eval --live)
   tui.py               Textual UI (default bare `quark` invocation, also `quark tui`)
   server.py            `quark serve`: the agent over line-delimited JSON (the desktop app's core)
+  webui.py             `quark web`: the desktop app's UI (web_ui/) in a browser, one core per tab
   telegram.py          `quark telegram`: the same core driven from a private Telegram chat
 ```
 
