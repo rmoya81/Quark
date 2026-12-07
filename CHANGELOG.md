@@ -15,6 +15,20 @@ All notable changes to this project are documented here. Format loosely follows
   command palette ("Check for updates"). Releases now carry a signed `latest.json` and updater
   signatures (`.sig`) for each installer, plus `.app.tar.gz` for macOS.
 
+### Changed
+- Side agents asked for in the same reply run at the same time (up to four) with
+  `--subagents-mode auto`, instead of one after another; merges back stay one at a time. Each
+  side agent's result now includes its diff, and side agents are told to check expected
+  values in the tests they write and to run them before answering.
+- `list_dir` takes `depth` (up to 3) to show a project's layout in one call, with dependency,
+  cache and VCS folders summarized instead of listed.
+- The repeated-call guard no longer cuts off legitimate reruns: `run_shell` gets six identical
+  results instead of three (e.g. "run the tests five times"), the count starts over after any
+  edit, and the model is warned before the call that would end the turn.
+- When a reply spends the whole output budget on reasoning and does nothing, Quark asks the
+  model to act instead of ending the turn (up to two times).
+- `bench/run.py` keeps each Quark run's session (every tool call and result) in `logs/`.
+
 ## [0.9.0] - 2026-12-05
 
 ### Added

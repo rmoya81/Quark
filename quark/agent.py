@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextvars
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
@@ -57,10 +59,23 @@ MAX_TOOL_ITERATIONS = 32
 MAX_TOOL_CALLS_PER_RESPONSE = 16
 MAX_INVALID_ROUNDS = 2
 MAX_IDENTICAL_RESULTS = 3
+# Rerunning the same command is often legitimate (running the tests again to show they aren't
+# flaky, polling a build), so run_shell gets more room before an identical result stops the turn.
+MAX_IDENTICAL_SHELL_RESULTS = 6
+# Tools whose success changes the workspace: after one, repeating an earlier call is a fresh
+# check, not a loop, so the count of identical results starts over.
+STATE_CHANGING_TOOLS = frozenset({"write_file", "edit_file", "delete_file", "delete_directory", "spawn_agent"})
+# Side agents asked for in the same response run at the same time, up to this many.
+MAX_PARALLEL_SIDE_AGENTS = 4
 
 CANCELLED_TEXT = "[stopped by the user]"
 TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
 TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "length"})
+OVERTHINKING_NUDGE = (
+    "Your last reply used the whole output budget on reasoning and did nothing. Don't start "
+    "over: act now with the next tool call (make the edit, or run the check), and keep any "
+    "further reasoning short."
+)
 
 # Called before (output=None) and after each tool call runs.
 OnTool = Callable[[str, dict, "str | None"], None]
@@ -197,6 +212,59 @@ class Agent:
 
     def invalidate_usage(self) -> None:
         self._reported_tokens = None
+
+    @staticmethod
+    def _note_repeat(tool_call, output: str, seen_results: dict[str, int]) -> "tuple[str, str | None] | None":
+        """Counts identical (call, result) pairs since the workspace last changed. Returns the
+        output to record and a stop reason once the limit is reached, or None for a first call."""
+        key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
+        seen_results[key] = seen_results.get(key, 0) + 1
+        count = seen_results[key]
+        if count == 1:
+            return None
+        limit = MAX_IDENTICAL_SHELL_RESULTS if tool_call.name == "run_shell" else MAX_IDENTICAL_RESULTS
+        if count >= limit:
+            return output, (
+                f"Stopped: {tool_call.name} was called {count} times "
+                "with the same arguments and got the same result."
+            )
+        if tool_call.name == "run_shell":
+            note = f"[same output as the previous {count - 1} identical run(s) of this command]"
+        else:
+            note = "[repeated: this exact call already returned this result; use it instead of calling again]"
+        if count == limit - 1:
+            note += " [one more identical call with the same result ends the turn]"
+        return f"{output}\n{note}", None
+
+    def _run_side_agents_in_parallel(self, calls: list, on_tool: "OnTool | None") -> dict[str, str]:
+        """When a response asks for two or more side agents (and nothing else that could
+        change files in between), runs them at the same time instead of one after another:
+        each works in its own isolated copy, and their merges back are serialized by the tool.
+        Returns their outputs by tool call id; empty when there's nothing to run in parallel."""
+        spawns = [tc for tc in calls if tc.name == "spawn_agent" and tc.invalid_arguments is None]
+        if any(tc.name != "spawn_agent" and tc.name not in NO_CHECKPOINT_TOOLS for tc in calls):
+            return {}  # Another call could change files; keep the order the model gave.
+        tool = self.tools.get("spawn_agent")
+        if len(spawns) < 2 or tool is None or not getattr(tool, "parallel_safe", False):
+            return {}
+        jobs = []
+        for tool_call in spawns:
+            if on_tool:
+                on_tool(tool_call.name, tool_call.arguments, None)
+            intercepted = run_before_tool_call_hooks(self.tools.plugins, tool_call.name, tool_call.arguments)
+            fire_hook(self.tools.plugins, "on_tool_call", tool_call.name, tool_call.arguments)
+            jobs.append((tool_call, intercepted))
+
+        def run(job) -> str:
+            tool_call, intercepted = job
+            if intercepted.get("block"):
+                return f"Error: {intercepted['reason']}"
+            return head_and_tail(self.tools.execute(tool_call.name, intercepted["arguments"]), MAX_TOOL_OUTPUT_CHARS)
+
+        with ThreadPoolExecutor(max_workers=min(len(jobs), MAX_PARALLEL_SIDE_AGENTS)) as pool:
+            # Each thread gets a copy of this one's context, so the turn's cancel flag reaches it.
+            futures = [pool.submit(contextvars.copy_context().run, run, job) for job in jobs]
+            return {job[0].id: future.result() for job, future in zip(jobs, futures)}
 
     def _finish(self, text: str) -> str:
         # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
@@ -344,6 +412,14 @@ class Agent:
 
             truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS
             if not result.tool_calls:
+                if truncated and not result.content.strip() and invalid_rounds < MAX_INVALID_ROUNDS:
+                    # All of it went on reasoning (common with local thinking models): rather
+                    # than end the turn with nothing done, ask once more for an action.
+                    invalid_rounds += 1
+                    self.session.messages[-1].content = TRUNCATED_TEXT
+                    self.session.append(Message(role="user", content=OVERTHINKING_NUDGE))
+                    self.session.save()
+                    continue
                 if truncated:
                     self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
                     self.session.save()
@@ -378,6 +454,11 @@ class Agent:
             if too_many or any(tc.invalid_arguments is not None for tc in calls):
                 invalid_rounds += 1
             stop_reason = None
+            parallel = (
+                {}
+                if too_many or plan
+                else self._run_side_agents_in_parallel(calls, on_tool)
+            )
 
             for tool_call in calls:
                 if too_many:
@@ -392,6 +473,14 @@ class Agent:
                     )
                 elif plan and tool_call.name not in READ_ONLY_TOOLS:
                     output = f"Error: {tool_call.name} is not available in Plan mode"
+                elif tool_call.id in parallel:
+                    # Already run, alongside the other side agents of this response.
+                    output = parallel[tool_call.id]
+                    redacted = redact_secrets(output)
+                    if on_tool:
+                        on_tool(tool_call.name, tool_call.arguments, redacted)
+                    fire_hook(self.tools.plugins, "on_tool_result", tool_call.name, tool_call.arguments, redacted)
+                    seen_results.clear()
                 else:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, None)
@@ -407,18 +496,14 @@ class Agent:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, redacted)
                     fire_hook(self.tools.plugins, "on_tool_result", tool_call.name, tool_call.arguments, redacted)
-                    key = json.dumps([tool_call.name, tool_call.arguments, output], sort_keys=True)
-                    seen_results[key] = seen_results.get(key, 0) + 1
-                    if seen_results[key] == MAX_IDENTICAL_RESULTS:
-                        stop_reason = (
-                            f"Stopped: {tool_call.name} was called {MAX_IDENTICAL_RESULTS} times "
-                            "with the same arguments and got the same result."
-                        )
-                    elif seen_results[key] > 1:
-                        output += (
-                            "\n[repeated: this exact call already returned this result; "
-                            "use it instead of calling again]"
-                        )
+                    if tool_call.name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
+                        # The workspace changed: repeating an earlier call now checks something new.
+                        seen_results.clear()
+                    else:
+                        repeat = self._note_repeat(tool_call, output, seen_results)
+                        if repeat is not None:
+                            output, reason = repeat
+                            stop_reason = stop_reason or reason
                 self.session.append(
                     Message(role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name)
                 )

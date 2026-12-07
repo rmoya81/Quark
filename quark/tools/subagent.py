@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 
 from ..config import subprocess_env
@@ -19,12 +20,16 @@ SPAWN_QUESTION = "Spawn a side agent?"
 # Side agents are meant for one bounded sub-task, not an open-ended session, so they
 # get a much smaller budget than the default (quark.agent.MAX_TOOL_ITERATIONS).
 MAX_SIDE_AGENT_ITERATIONS = 12
+# How much of the merged diff goes back to the main agent with the side agent's answer, so it
+# can check the work without reading every changed file again.
+MAX_DIFF_IN_RESULT = 4000
 
 SIDE_AGENT_SYSTEM_PROMPT = (
     "You are a short-lived side agent working alone in an isolated copy of a project, spawned "
     "to finish one bounded sub-task. There is no one to chat with: do the task, then give your "
     "final answer. Don't ask clarifying questions; make a reasonable choice and say what you "
-    "assumed."
+    "assumed. If you write tests, work out each expected value before you assert it, and run "
+    "the tests you touched before answering; say in your answer whether they pass."
 )
 
 
@@ -186,6 +191,9 @@ class SpawnAgentTool(Tool):
         self.workspace = workspace
         self.provider = provider
         self.confirm = confirm if confirm is not None else stdin_approver(SPAWN_QUESTION, "--subagents-mode auto")
+        # Serializes what touches the real workspace or its repository (creating a worktree,
+        # copying, merging back), so several side agents can run at the same time.
+        self._workspace_lock = threading.Lock()
         if self.confirm is approve_all:
             self.description = self.description.replace(" Each call needs approval.", "")
         # Named subagents from .agents/agents/*.md, .claude/agents/*.md, ... (see
@@ -204,6 +212,11 @@ class SpawnAgentTool(Tool):
                 "enum": [agent.name for agent in self.agents.values()],
                 "description": "Optional: the named subagent to run the task with.",
             }
+
+    @property
+    def parallel_safe(self) -> bool:
+        """Several calls may run at once only when none of them stops to ask for approval."""
+        return self.confirm is approve_all
 
     def run(self, task: str, agent: str | None = None) -> str:
         if not task.strip():
@@ -231,7 +244,8 @@ class SpawnAgentTool(Tool):
         # The workspace may be a subdirectory of the repository: the side agent works in
         # the same subdirectory of its copy, never above it.
         prefix = _run_git(["rev-parse", "--show-prefix"], self.workspace).stdout.strip()
-        error = self._prepare_worktree(top, isolated)
+        with self._workspace_lock:
+            error = self._prepare_worktree(top, isolated)
         if error:
             shutil.rmtree(isolated, ignore_errors=True)
             return f"Error: could not create an isolated worktree: {error}"
@@ -239,21 +253,24 @@ class SpawnAgentTool(Tool):
 
         answer = self._run_side_agent(isolated / prefix, task, definition)
 
-        merged, conflicted, unmerged = self._merge_back(top, isolated, base_commit, prefix)
-        kept = (
-            f"its isolated worktree at {isolated} (remove it afterwards with "
-            f"`git -C {top} worktree remove --force {isolated}`)"
-        )
-        if not unmerged:
-            self._discard_worktree(top, isolated)
-        return _summary(answer, merged, conflicted, unmerged, kept)
+        with self._workspace_lock:
+            merged, conflicted, unmerged = self._merge_back(top, isolated, base_commit, prefix)
+            diff = self._diff(isolated, base_commit, prefix)
+            kept = (
+                f"its isolated worktree at {isolated} (remove it afterwards with "
+                f"`git -C {top} worktree remove --force {isolated}`)"
+            )
+            if not unmerged:
+                self._discard_worktree(top, isolated)
+        return _summary(answer, merged, conflicted, unmerged, kept) + diff
 
     def _run_without_git(self, isolated: Path, task: str, definition: AgentDefinition | None = None) -> str:
         """Outside a git repository: the same merge back, with a second copy of the
         workspace taken at spawn time as the common ancestor instead of a commit."""
         base = Path(tempfile.mkdtemp(prefix="quark-agent-base-"))
         try:
-            _copy_workspace(self.workspace, base)
+            with self._workspace_lock:
+                _copy_workspace(self.workspace, base)
             _copy_workspace(base, isolated)
         except OSError as exc:
             shutil.rmtree(isolated, ignore_errors=True)
@@ -274,7 +291,8 @@ class SpawnAgentTool(Tool):
                 theirs_bytes = after[name].read_bytes() if name in after else None
                 if base_bytes != theirs_bytes:
                     items.append((name, self.workspace / name, isolated / name, base_bytes))
-            merged, conflicted, unmerged = _merge_files(items, self.workspace)
+            with self._workspace_lock:
+                merged, conflicted, unmerged = _merge_files(items, self.workspace)
         finally:
             shutil.rmtree(base, ignore_errors=True)
         kept = f"its isolated copy at {isolated} (delete it yourself afterwards)"
@@ -325,7 +343,9 @@ class SpawnAgentTool(Tool):
         from . import default_registry
 
         side_tools = default_registry(workspace=isolated)
-        provider = self.provider
+        # Its own copy (sharing the HTTP client and credentials), so side agents running at
+        # the same time don't overwrite each other's per-turn settings on one object.
+        provider = copy.copy(self.provider)
         system_prompt = SIDE_AGENT_SYSTEM_PROMPT
         max_iterations = MAX_SIDE_AGENT_ITERATIONS
         notes: list[str] = []
@@ -371,6 +391,18 @@ class SpawnAgentTool(Tool):
         if notes:
             answer += f"\n\n[Subagent '{definition.name}': {'; '.join(notes)}.]"
         return answer
+
+    @staticmethod
+    def _diff(isolated: Path, base_commit: str, prefix: str) -> str:
+        """The side agent's changes as a unified diff, cut to MAX_DIFF_IN_RESULT characters."""
+        shown = _run_git(
+            ["diff", "--cached", "--no-renames", "--no-color", base_commit, "--", prefix or "."], isolated
+        ).stdout.strip()
+        if not shown:
+            return ""
+        if len(shown) > MAX_DIFF_IN_RESULT:
+            shown = shown[:MAX_DIFF_IN_RESULT].rstrip() + "\n... (diff cut; read the files for the rest)"
+        return f"\n\nIts changes:\n```diff\n{shown}\n```"
 
     @staticmethod
     def _changed_files(isolated: Path, base_commit: str, prefix: str) -> list[str]:
