@@ -16,6 +16,7 @@ MAX_READ_BYTES = 64 * 1024
 MAX_READ_LINES = 500
 MAX_LIST_ENTRIES = 500
 MAX_LIST_LIMIT = 10_000
+MAX_LIST_DEPTH = 3
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
@@ -369,11 +370,18 @@ class DeleteDirectoryTool(_FileTool):
 
 class ListDirTool(Tool):
     name = "list_dir"
-    description = "List a directory's contents (non-recursive)."
+    description = (
+        "List a directory's contents. Pass depth 2 or 3 to see subdirectories too in one call "
+        "(the project's layout at a glance); dependency, cache and VCS folders are summarized, not listed."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "Directory path."},
+            "depth": {
+                "type": "integer",
+                "description": f"Levels to show: 1 (default) is just this directory, at most {MAX_LIST_DEPTH}.",
+            },
             "limit": {"type": "integer", "description": f"Maximum entries (default {MAX_LIST_ENTRIES})."},
         },
         "required": [],
@@ -383,17 +391,13 @@ class ListDirTool(Tool):
         self.workspace = workspace
         self.read_roots = read_roots
 
-    def run(self, path: str = ".", limit: int | None = None) -> str:
+    def run(self, path: str = ".", limit: int | None = None, depth: int | None = None) -> str:
         target = resolve_readable(self.workspace, self.read_roots, path)
         if not target.is_dir():
             return f"Error: {path} is not a directory"
 
-        entries = sorted(target.iterdir())
-        if not entries:
-            return "(empty)"
-
         limit = min(max(limit or MAX_LIST_ENTRIES, 1), MAX_LIST_LIMIT)
-        shown = entries[:limit]
+        depth = min(max(depth or 1, 1), MAX_LIST_DEPTH)
 
         def kind(entry: Path) -> str:
             # Symlinks are shown but never followed.
@@ -401,7 +405,42 @@ class ListDirTool(Tool):
                 return "l"
             return "d" if entry.is_dir() else "f"
 
-        lines = [f"{kind(e)} {e.name}" for e in shown]
-        if len(entries) > limit:
-            lines.append(f"... ({len(entries) - limit} more; pass a larger limit to see them)")
+        if depth == 1:
+            entries = sorted(target.iterdir())
+            if not entries:
+                return "(empty)"
+            lines = [f"{kind(e)} {e.name}" for e in entries[:limit]]
+            if len(entries) > limit:
+                lines.append(f"... ({len(entries) - limit} more; pass a larger limit to see them)")
+            return "\n".join(lines)
+
+        from .search import _is_skipped_dir
+
+        lines: list[str] = []
+        hidden = 0
+
+        def walk(directory: Path, level: int) -> None:
+            nonlocal hidden
+            try:
+                entries = sorted(directory.iterdir())
+            except OSError:
+                return
+            for entry in entries:
+                if len(lines) >= limit:
+                    hidden += 1
+                    continue
+                indent = "  " * (level - 1)
+                entry_kind = kind(entry)
+                if entry_kind == "d" and _is_skipped_dir(entry.name):
+                    lines.append(f"{indent}d {entry.name}/ (not listed)")
+                    continue
+                lines.append(f"{indent}{entry_kind} {entry.name}{'/' if entry_kind == 'd' else ''}")
+                if entry_kind == "d" and level < depth:
+                    walk(entry, level + 1)
+
+        walk(target, 1)
+        if not lines:
+            return "(empty)"
+        if hidden:
+            lines.append(f"... ({hidden} more; pass a larger limit or a smaller depth)")
         return "\n".join(lines)
