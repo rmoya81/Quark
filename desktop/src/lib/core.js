@@ -1,13 +1,31 @@
 // Talks to `quark serve`, the Python agent core, one JSON object per line.
 //
 // In the desktop app the Rust side spawns the core for this window and relays its lines as
-// Tauri events. In a plain browser (`npm run dev` plus scripts/dev_bridge.py) the same lines
-// travel over HTTP + Server-Sent Events, so the UI can be developed and screenshot without
-// building the native shell.
+// Tauri events. In a browser the same lines travel over HTTP + Server-Sent Events: either
+// served by `quark web` (quark/webui.py, same origin) or, while developing the UI with
+// `npm run dev`, by scripts/dev_bridge.py on another port.
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const BRIDGE = (typeof window !== "undefined" && new URLSearchParams(location.search).get("bridge")) || "http://127.0.0.1:8765";
+// Set by `quark web` in the index.html it serves: {workspace, version}.
+export const webBoot = (typeof window !== "undefined" && window.__QUARK_WEB__) || null;
+
+const BRIDGE = webBoot
+  ? ""
+  : (typeof window !== "undefined" && new URLSearchParams(location.search).get("bridge")) || "http://127.0.0.1:8765";
+
+// Every page (browser tab) gets its own core, like every desktop window does.
+const CLIENT =
+  typeof crypto !== "undefined" && crypto.randomUUID
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+const api = (path) => `${BRIDGE}/api/${path}?client=${encodeURIComponent(CLIENT)}`;
+
+async function post(path, body) {
+  const res = await fetch(api(path), { method: "POST", body, credentials: "same-origin" });
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+}
 
 async function tauriTransport(onLine, onExit) {
   const { invoke } = await import("@tauri-apps/api/core");
@@ -27,20 +45,32 @@ async function tauriTransport(onLine, onExit) {
 
 async function bridgeTransport(onLine, onExit) {
   let source = null;
+  const close = () => {
+    source?.close();
+    source = null;
+  };
+  if (typeof window !== "undefined") {
+    // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
+    window.addEventListener("pagehide", () => navigator.sendBeacon?.(api("stop"), ""));
+  }
   return {
     async start(workspace) {
-      source?.close();
-      await fetch(`${BRIDGE}/start`, { method: "POST", body: JSON.stringify({ workspace }) });
-      source = new EventSource(`${BRIDGE}/events`);
-      source.addEventListener("line", (e) => onLine(e.data));
-      source.addEventListener("exit", (e) => onExit(JSON.parse(e.data)));
+      close();
+      await post("start", JSON.stringify({ workspace }));
+      const current = (source = new EventSource(api("events")));
+      current.addEventListener("line", (e) => onLine(e.data));
+      current.addEventListener("exit", (e) => {
+        current.close();
+        if (source === current) source = null;
+        onExit(JSON.parse(e.data));
+      });
     },
-    send: (line) => fetch(`${BRIDGE}/send`, { method: "POST", body: line }),
+    send: (line) => post("send", line),
     async stop() {
-      source?.close();
-      await fetch(`${BRIDGE}/stop`, { method: "POST" });
+      close();
+      await post("stop", "");
     },
-    dispose: () => source?.close(),
+    dispose: close,
   };
 }
 

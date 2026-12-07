@@ -1,7 +1,7 @@
 // App state and the actions that change it. Components read `app` and call the exported
 // functions; everything the core reports arrives through the event handlers below.
 
-import { core, isTauri } from "./core.js";
+import { core, isTauri, webBoot } from "./core.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
@@ -331,7 +331,7 @@ export async function pickWorkspace() {
     const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
     if (path) await openWorkspace(path);
   } else {
-    const path = prompt("Folder to open");
+    const path = prompt("Folder to open (a path on the computer running Quark)", app.workspace || webBoot?.workspace || "");
     if (path) await openWorkspace(path);
   }
 }
@@ -591,7 +591,7 @@ export async function startCore() {
     const initial = await invoke("initial_workspace").catch(() => null);
     if (initial) return openWorkspace(initial);
   } else {
-    const ws = new URLSearchParams(location.search).get("workspace");
+    const ws = new URLSearchParams(location.search).get("workspace") || webBoot?.workspace;
     if (ws) return openWorkspace(ws);
   }
 }

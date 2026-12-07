@@ -37,6 +37,7 @@ def main() -> None:
             f"--workpath={build / 'work'}",
             f"--specpath={build}",
             "--collect-submodules=quark",
+            "--collect-data=quark",  # quark/web_ui/ for `quark web`
             "--collect-all=textual",
             "--collect-submodules=rich",
             "--exclude-module=tkinter",

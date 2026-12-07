@@ -81,6 +81,32 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 | Ctrl/⌘+B | toggle the sidebar |
 | Ctrl/⌘+, | settings |
 
+## In a browser: `quark web`
+
+The same interface also runs in your browser, served by Quark itself, with nothing to install
+beyond Quark. Useful where the desktop app can't run (a locked-down work PC, a server over SSH,
+Windows with Quark inside WSL):
+
+```bash
+quark --provider openai --model gpt-5.2 web      # global options go before `web`
+# Quark 0.10.0 web UI for /home/you/project
+# Open in your browser:  http://localhost:8765/?token=...
+```
+
+Open the printed URL. Each browser tab gets its own agent, started with the options you gave
+`quark web` (provider, model, tool mode...), in the folder you ran it from; **Open folder**
+in the command palette switches to another one. `--port` picks another port, `--open` opens
+the browser for you, and `quark serve --web` is the same command.
+
+It listens on `127.0.0.1` only, so nothing else on the network can reach it; from WSL 2 the
+Windows browser reaches it at `localhost` as usual. The URL carries a random access token,
+which the page swaps for a cookie on the first visit; requests without it, or from other web
+sites, are refused. `--host 0.0.0.0` makes it reachable from other machines: only do that on
+a network you trust, since anyone with the URL can run the agent on your computer.
+
+Updates, native notifications and drag-and-drop of files are desktop-only; pasting images works
+in both.
+
 ## Uninstall
 
 Uninstall it from the system's app settings (Windows **Settings → Apps**, dragging `Quark.app`

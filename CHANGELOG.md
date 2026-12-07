@@ -18,6 +18,10 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark telegram`: replies are formatted (bold, inline code, code blocks, lists, links) with
   Telegram's HTML, falling back to plain text if Telegram refuses the markup; "typing…" shows
   while Quark works, and the commands are listed in the "/" menu.
+- `quark web` (also `quark serve --web`): the desktop app's interface in the browser, for PCs
+  where the app can't be installed or Quark runs in WSL or over SSH. Serves on
+  `http://localhost:8765` only, behind a random access token in the printed URL; each tab gets
+  its own agent with the options given to `quark web`.
 - `quark telegram`: files arrive as attachments. The agent gets a `send_file` tool there (and
   is told the user is on a phone), so "make me a snake game in HTML" ends with `snake.html` in
   the chat as a document instead of pasted code, a local path or a localhost link. Workspace

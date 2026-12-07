@@ -275,11 +275,29 @@ def build_parser() -> argparse.ArgumentParser:
         "Uses the 'textual' package, installed with Quark.",
     )
 
-    subparsers.add_parser(
+    serve_parser = subparsers.add_parser(
         "serve",
         help="Serve the agent over line-delimited JSON on stdin/stdout, for the desktop app "
-        "and other front ends (see quark/server.py for the protocol).",
+        "and other front ends (see quark/server.py for the protocol). With --web, the same "
+        "as `quark web`.",
     )
+    web_parser = subparsers.add_parser(
+        "web",
+        help="Use Quark from your browser: serves the desktop app's interface on "
+        "http://localhost:8765 (local only, with an access token in the printed URL).",
+    )
+    serve_parser.add_argument(
+        "--web", action="store_true", help="Serve the browser interface instead (see `quark web`)."
+    )
+    for sub in (serve_parser, web_parser):
+        sub.add_argument("--port", type=int, default=8765, help="Port for the web interface (default 8765).")
+        sub.add_argument(
+            "--host",
+            default="127.0.0.1",
+            help="Address to listen on (default 127.0.0.1, this computer only). "
+            "0.0.0.0 exposes the agent to your network: anyone with the URL can use it.",
+        )
+        sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
 
     subparsers.add_parser(
         "acp",
@@ -1088,6 +1106,14 @@ def _maybe_run_onboarding(command: str | None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .webui import child_args
+
+    core_args = child_args() if argv is None else None
+    if core_args is not None:  # a core that `quark web` started for one browser tab
+        from .server import serve
+
+        return serve(core_args)
+
     parser = build_parser()
     args = parser.parse_args(argv)
 
@@ -1106,6 +1132,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_init()
         if args.command == "eval":
             return run_eval(args)
+        if args.command == "web" or (args.command == "serve" and getattr(args, "web", False)):
+            from .webui import serve_web
+
+            return serve_web(args)
         if args.command == "serve":
             from .server import serve
 

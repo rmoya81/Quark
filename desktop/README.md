@@ -13,7 +13,7 @@ desktop/
   src/                 Svelte UI (chat, sidebar, setup, palette…)
   src-tauri/           Rust shell: windows, native dialogs, one core process per window
   scripts/build_core.py  bundles the Python core with PyInstaller (core-dist/quark-core/)
-  scripts/dev_bridge.py  runs the core behind HTTP so the UI can be developed in a browser
+  scripts/dev_bridge.py  `quark web`'s bridge without token/static files, for `npm run dev`
   scripts/mock_provider.py  scripted OpenAI-compatible endpoint for trying the UI offline
 ```
 
@@ -33,6 +33,13 @@ Or just the UI in a browser, against the real core:
 ```sh
 python desktop/scripts/dev_bridge.py &   # from the repo root
 cd desktop && npm run dev                # open http://localhost:1420/?workspace=/path/to/project
+```
+
+`quark web` serves a build of this UI from `quark/web_ui/`, which is committed so a plain
+`pip install` has it. After changing the UI, rebuild it and commit the result:
+
+```sh
+cd desktop && npm run build:web
 ```
 
 ## Build
