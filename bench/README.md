@@ -23,7 +23,7 @@ For every run it records:
 | **Input / cache-read / output tokens** | As each agent reports them. pi reports cache reads separately; Quark doesn't, so its input count already includes everything it sent. Add pi's input and cache-read columns to compare the total context sent. |
 | **Seconds** | Wall-clock time of the agent process. |
 
-`bench/results/<timestamp>/` keeps everything needed to check a number: `SUMMARY.md`, `results.jsonl` (one line per run), `logs/` (each agent's full output, JSONL for pi) and `diffs/` (each run's final changes).
+`bench/results/<timestamp>/` keeps everything needed to check a number: `SUMMARY.md`, `results.jsonl` (one line per run), `logs/` (each agent's full output: JSONL events for pi, the saved session with every tool call and result for Quark) and `diffs/` (each run's final changes).
 
 ## Fairness rules
 
