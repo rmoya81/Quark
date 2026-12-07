@@ -142,10 +142,12 @@ def quark_command(args: argparse.Namespace, workspace: Path, prompt: str) -> lis
     ]
 
 
-def quark_metrics(workspace: Path, result: RunResult) -> None:
+def quark_metrics(workspace: Path, result: RunResult, transcript: Path) -> None:
     path = quark_session_file(workspace)
     if not path.is_file():
         return
+    # Keep the full conversation (every tool call and result) next to pi's JSONL log.
+    shutil.copyfile(path, transcript)
     data = json.loads(path.read_text(encoding="utf-8"))
     assistant = [m for m in data.get("messages", []) if m.get("role") == "assistant"]
     result.requests = len(assistant)
@@ -228,7 +230,7 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
 
     result = RunResult(agent, task, rep, exit_code, timed_out, seconds, log=str(log.relative_to(out_dir)))
     if agent == "quark":
-        quark_metrics(workspace, result)
+        quark_metrics(workspace, result, log.with_suffix(".session.json"))
     else:
         pi_metrics(stdout, result)
     grade(task, workspace, result)
@@ -287,7 +289,7 @@ def summarize(results: list[RunResult], meta: dict) -> str:
                 f"{_mean([r.cache_read_tokens for r in rs])} | {_mean([r.output_tokens for r in rs])} | "
                 f"{_mean([r.seconds for r in rs])} |"
             )
-    lines += ["", "Per-run data: `results.jsonl`; agent output: `logs/`; final changes: `diffs/`."]
+    lines += ["", "Per-run data: `results.jsonl`; agent output: `logs/` (Quark's full conversation in `logs/*.session.json`); final changes: `diffs/`."]
     return "\n".join(lines) + "\n"
 
 
