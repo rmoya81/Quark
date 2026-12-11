@@ -49,6 +49,7 @@ from . import config
 from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
 from .session import validate_name
+from .telegram_profiles import ProfilesFlow, merge_strings
 from .tools.base import Tool
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
@@ -81,6 +82,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/rename <name> — rename the current session\n"
             "/context [tokens] — see or change the context window\n"
             "/provider [profile] — list the model profiles or switch to one\n"
+            "/profiles — add, use and pair model profiles, with buttons\n"
             "/duo — local worker + cloud expert: status, on/off\n"
             "/expert <message> — send this message to the expert model\n"
             "/undo — undo the last turn, file changes included\n"
@@ -164,6 +166,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/rename <nombre> — renombrar la sesión actual\n"
             "/context [tokens] — ver o cambiar la ventana de contexto\n"
             "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
+            "/profiles — añadir, usar y emparejar perfiles de modelo, con botones\n"
             "/duo — currante local + experto en la nube: estado, on/off\n"
             "/expert <mensaje> — mandar este mensaje al modelo experto\n"
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
@@ -236,6 +239,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_help": "Ayuda",
     },
 }
+
+
+merge_strings(STRINGS)
 
 
 # -- configuration ------------------------------------------------------------------------
@@ -482,7 +488,7 @@ class Turn:
         self.user_text = ""
 
 
-class TelegramBridge(Server):
+class TelegramBridge(ProfilesFlow, Server):
     """A Server whose client is a Telegram chat instead of a stdin/stdout pipe."""
 
     def __init__(
@@ -659,7 +665,7 @@ class TelegramBridge(Server):
             return
         if text.startswith("/"):
             self._handle_command(chat["id"], text)
-        else:
+        elif not self._wizard_text(chat["id"], text):
             self._send_to_agent(chat["id"], text)
 
     # -- files from the user --------------------------------------------------------------
@@ -759,6 +765,14 @@ class TelegramBridge(Server):
                 self._mirror_seen = None
                 self._save_state(session=self.agent.session.name)
             self.send(chat, result["text"])
+        elif name == "profiles":
+            self._profiles_menu(chat)
+        elif name == "cancel":
+            if self._wizard is not None:
+                self._wizard = None
+                self.send(chat, self.t("pf_cancelled"))
+            else:
+                self.send(chat, self.t("nothing_running"))
         elif name in ("expert", "worker"):
             if not argument:
                 self.send(chat, self.t("error", error=f"/{name} <message>"))
@@ -873,6 +887,10 @@ class TelegramBridge(Server):
                 self._run_shell_async(chat, command)
             else:
                 self.edit(chat, message["message_id"], self.t("cancelled"))
+        elif kind == "pf":
+            self._answer(query)
+            chat = (message.get("chat") or {}).get("id", sender)
+            self._profile_button(chat, message.get("message_id"), rest)
         elif kind == "sn":
             self._answer(query)
             chat = (message.get("chat") or {}).get("id", sender)
@@ -1301,7 +1319,7 @@ class TelegramBridge(Server):
                 raise
         commands = [
             "stop", "status", "sessions", "new", "rename", "undo", "plan", "build",
-            "expert", "duo", "provider", "context", "sh", "help",
+            "expert", "duo", "profiles", "provider", "context", "sh", "help",
         ]
         try:
             self.api.call(

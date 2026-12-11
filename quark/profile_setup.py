@@ -1,0 +1,278 @@
+"""Adding, testing and removing provider profiles, for the setup screens of the TUI, the web
+UI / desktop app and Telegram and for `/provider add`. Profiles are kept in
+~/.quark/config.json ("profiles", see routing.py); an API key typed into a setup screen goes to
+~/.quark/.env as QUARK_PROFILE_<NAME>_API_KEY and the profile names it with "api_key_env", so
+the config file never holds a real key."""
+
+from __future__ import annotations
+
+import os
+import re
+
+from . import config
+from .routing import MAIN_PROFILE, PROFILE_KEYS, ProfileError, build_profile_provider, load_duo_settings, load_profiles
+
+NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,39}$")
+
+# What the setup screens offer, in order: the provider id, a label, its usual endpoint, and
+# whether it needs a key. "custom" is any local OpenAI-compatible server (Strata, llama.cpp,
+# vLLM, LM Studio...).
+PRESETS: list[dict] = [
+    {"provider": "custom", "label": "Local server (OpenAI-compatible: Strata, llama.cpp, vLLM, LM Studio)",
+     "base_url": "http://127.0.0.1:8080/v1", "key": False},
+    {"provider": "ollama", "label": "Ollama (local models and :cloud models)", "base_url": "http://localhost:11434/v1", "key": False},
+    {"provider": "anthropic", "label": "Anthropic (Claude)", "base_url": None, "key": True},
+    {"provider": "openai", "label": "OpenAI", "base_url": None, "key": True},
+    {"provider": "gemini", "label": "Google Gemini", "base_url": None, "key": True},
+    {"provider": "openrouter", "label": "OpenRouter", "base_url": None, "key": True},
+    {"provider": "deepseek", "label": "DeepSeek", "base_url": None, "key": True},
+    {"provider": "mistral", "label": "Mistral", "base_url": None, "key": True},
+    {"provider": "groq", "label": "Groq", "base_url": None, "key": True},
+    {"provider": "xai", "label": "xAI (Grok)", "base_url": None, "key": True},
+    {"provider": "moonshot", "label": "Moonshot (Kimi)", "base_url": None, "key": True},
+]
+PRESET_BY_PROVIDER = {p["provider"]: p for p in PRESETS}
+CONTEXT_CHOICES = (8192, 32768, 65536, 128000, 200000)
+
+
+def key_env_name(name: str) -> str:
+    return "QUARK_PROFILE_" + re.sub(r"[^A-Za-z0-9]", "_", name).upper() + "_API_KEY"
+
+
+def set_global_env(var: str, value: str) -> None:
+    """Writes VAR=value to ~/.quark/.env (replacing an older value, mode 600) and to os.environ."""
+    config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    lines = []
+    if config.GLOBAL_ENV_PATH.is_file():
+        lines = [
+            line
+            for line in config.GLOBAL_ENV_PATH.read_text(encoding="utf-8").splitlines()
+            if line.split("=", 1)[0].strip() != var
+        ]
+    lines.append(f"{var}={value}")
+    config.GLOBAL_ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    try:
+        config.GLOBAL_ENV_PATH.chmod(0o600)
+    except OSError:
+        pass
+    os.environ[var] = value
+
+
+def check_name(name: str) -> str:
+    name = (name or "").strip()
+    if name == MAIN_PROFILE:
+        raise ProfileError("'main' is reserved for the provider Quark was started with")
+    if not NAME_RE.match(name):
+        raise ProfileError("A profile name is up to 40 letters, numbers, '-', '_' or '.', e.g. strata")
+    return name
+
+
+def clean_spec(spec: dict) -> dict:
+    """The settings a profile keeps, with empty values dropped and numbers checked."""
+    if not spec.get("provider"):
+        raise ProfileError("Choose a provider")
+    clean: dict = {}
+    for key in PROFILE_KEYS:
+        value = spec.get(key)
+        if value is None or value == "":
+            continue
+        if key in ("context_window", "max_tokens"):
+            value = int(value)
+            if value <= 0:
+                raise ProfileError(f"{key} must be a positive number")
+        elif key == "request_timeout":
+            value = float(value)
+        elif key == "images":
+            value = bool(value)
+        else:
+            value = str(value).strip()
+        clean[key] = value
+    if clean["provider"] in ("custom", "cloudflare", "azure") and not clean.get("base_url"):
+        raise ProfileError(f"A {clean['provider']} profile needs the server's URL (base_url)")
+    if clean.get("base_url") and not re.match(r"^https?://", clean["base_url"]):
+        raise ProfileError("The URL must start with http:// or https://")
+    return clean
+
+
+LOCAL_HOST_RE = re.compile(r"^(https?://)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?=[:/]|$)")
+
+
+def in_wsl() -> bool:
+    try:
+        return "microsoft" in open("/proc/sys/kernel/osrelease", encoding="utf-8").read().lower()
+    except OSError:
+        return False
+
+
+def windows_host_ip() -> str | None:
+    """From inside WSL 2 (NAT networking), the Windows host's address: the default gateway, or
+    else the nameserver WSL writes into /etc/resolv.conf."""
+    try:
+        for line in open("/proc/net/route", encoding="utf-8").read().splitlines()[1:]:
+            fields = line.split()
+            if len(fields) > 2 and fields[1] == "00000000" and fields[2] != "00000000":
+                raw = bytes.fromhex(fields[2])
+                return ".".join(str(b) for b in reversed(raw))
+    except (OSError, ValueError):
+        pass
+    try:
+        for line in open("/etc/resolv.conf", encoding="utf-8"):
+            if line.startswith("nameserver"):
+                return line.split()[1]
+    except (OSError, IndexError):
+        pass
+    return None
+
+
+WSL_HINT = (
+    "Quark runs in WSL and the server is probably on Windows: make it listen on 0.0.0.0 (not only "
+    "127.0.0.1) and allow its port in the Windows firewall, then use http://{host}:{port}/v1. Or turn on "
+    "mirrored networking (networkingMode=mirrored in %UserProfile%\\.wslconfig, then wsl --shutdown) so "
+    "127.0.0.1 works from WSL too."
+)
+
+
+def probe(spec: dict, api_key: str | None = None) -> dict:
+    """Tries a profile before it's saved: {"ok": bool, "models": [{"id", ...}], "error": str}.
+    "ok" with no models means the server answered but doesn't list them. In WSL, a local URL that
+    doesn't answer is tried on the Windows host too; when that works the result carries the
+    "base_url" to use instead and a "note" saying why."""
+    result = _probe(spec, api_key)
+    url = spec.get("base_url") or ""
+    match = LOCAL_HOST_RE.match(url)
+    if result["ok"] or not match or not in_wsl() or "can't connect" not in result["error"]:
+        return result
+    host = windows_host_ip()
+    port = (re.match(r"^https?://[^/]+:(\d+)", url) or [None, "80"])[1]
+    if host:
+        alternative = LOCAL_HOST_RE.sub(lambda m: f"{m.group(1)}{host}", url, count=1)
+        second = _probe({**spec, "base_url": alternative}, api_key)
+        if second["ok"]:
+            second["base_url"] = alternative
+            second["note"] = (
+                f"Nothing answered at {url} from WSL, but the Windows host ({host}) did: using {alternative}. "
+                "That address can change when Windows restarts; mirrored networking in .wslconfig avoids it."
+            )
+            return second
+    result["error"] += ". " + WSL_HINT.format(host=host or "WINDOWS-IP", port=port)
+    return result
+
+
+def _probe(spec: dict, api_key: str | None = None) -> dict:
+    spec = dict(spec)
+    if api_key:
+        spec["api_key"] = api_key
+    try:
+        provider = build_profile_provider("test", clean_spec(spec))
+    except (ProfileError, ValueError, RuntimeError) as exc:
+        return {"ok": False, "models": [], "error": str(exc)}
+    try:
+        models = provider.list_models()
+    except NotImplementedError:
+        return {"ok": True, "models": [], "error": ""}
+    except Exception as exc:  # noqa: BLE001 - the screen shows why
+        return {"ok": False, "models": [], "error": _describe(exc)}
+    return {"ok": True, "models": models, "error": ""}
+
+
+def _describe(exc: Exception) -> str:
+    import httpx
+
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        hint = " (check the API key)" if code in (401, 403) else ""
+        return f"the server answered {code}{hint}"
+    if isinstance(exc, httpx.ConnectError):
+        return "can't connect: is the server running at that address?"
+    if isinstance(exc, httpx.TimeoutException):
+        return "the server didn't answer in time"
+    return str(exc) or exc.__class__.__name__
+
+
+def save_profile(name: str, spec: dict, api_key: str | None = None) -> dict:
+    """Adds or replaces a profile in ~/.quark/config.json. A typed API key goes to ~/.quark/.env.
+    Returns the saved settings."""
+    name = check_name(name)
+    spec = dict(spec)
+    if api_key:
+        spec.pop("api_key", None)
+        var = key_env_name(name)
+        set_global_env(var, api_key.strip())
+        spec["api_key_env"] = var
+    clean = clean_spec(spec)
+    saved = config.load_saved_config()
+    profiles = dict(saved.get("profiles") or {})
+    profiles[name] = clean
+    saved["profiles"] = profiles
+    config.save_config(saved)
+    return clean
+
+
+def remove_profile(name: str) -> None:
+    saved = config.load_saved_config()
+    profiles = dict(saved.get("profiles") or {})
+    if name not in profiles:
+        raise ProfileError(f"No profile named '{name}'")
+    duo = saved.get("duo") or {}
+    if name in (duo.get("worker"), duo.get("expert")):
+        raise ProfileError(f"'{name}' is the duo's {'worker' if duo.get('worker') == name else 'expert'}; choose another one first")
+    del profiles[name]
+    saved["profiles"] = profiles
+    config.save_config(saved)
+
+
+def save_duo(worker: str | None, expert: str | None = None, enabled: bool = True) -> dict:
+    """Saves who plays each role ("duo" in the config). worker None removes the duo."""
+    saved = config.load_saved_config()
+    if not worker:
+        saved.pop("duo", None)
+        config.save_config(saved)
+        return {}
+    known = set(load_profiles(saved)) | {MAIN_PROFILE}
+    expert = expert or MAIN_PROFILE
+    for role, value in (("worker", worker), ("expert", expert)):
+        if value not in known:
+            raise ProfileError(f"No profile named '{value}' for the {role}")
+    if worker == expert:
+        raise ProfileError("The worker and the expert must be different profiles")
+    duo = load_duo_settings(saved)
+    duo.update({"worker": worker, "expert": expert, "enabled": bool(enabled)})
+    saved["duo"] = duo
+    config.save_config(saved)
+    return duo
+
+
+def suggest_name(spec: dict) -> str:
+    """A short name for a new profile: 'local' for a local server, else from the model."""
+    existing = set(load_profiles())
+    url = spec.get("base_url") or ""
+    model = (spec.get("model") or "").split("/")[-1].split(":")[0]
+    if spec.get("provider") == "custom" and re.search(r"//(localhost|127\.|0\.0\.0\.0|\[::1\])", url):
+        base = "local"
+    else:
+        base = re.sub(r"[^A-Za-z0-9_.-]", "-", model or spec.get("provider") or "profile")[:30] or "profile"
+    name, n = base, 2
+    while name in existing or name == MAIN_PROFILE:
+        name, n = f"{base}-{n}", n + 1
+    return name
+
+
+def describe_profiles(current: str | None = None, duo: dict | None = None) -> list[dict]:
+    """The saved profiles for a setup screen: name, settings (no keys), and role."""
+    duo = duo if duo is not None else load_duo_settings()
+    rows = []
+    for name, spec in load_profiles().items():
+        role = "worker" if duo.get("worker") == name else "expert" if duo.get("expert") == name else None
+        rows.append(
+            {
+                "name": name,
+                "provider": spec.get("provider"),
+                "model": spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider", ""), ""),
+                "base_url": spec.get("base_url"),
+                "context_window": spec.get("context_window"),
+                "has_key": bool(spec.get("api_key_env") or spec.get("api_key")),
+                "role": role,
+                "current": name == current,
+            }
+        )
+    return rows

@@ -294,6 +294,9 @@ def provider_command(agent, argument: str) -> str:
         profiles = _profiles(agent)
     except ProfileError as exc:
         return f"Error: {exc}"
+    action, _, rest = name.partition(" ")
+    if action in ("add", "remove", "rm", "delete", "test"):
+        return _provider_setup_command(agent, profiles, action, rest.strip())
     current = getattr(agent.provider, "profile", None)
     if not name or name == "list":
         lines = ["Profiles (from ~/.quark/config.json, plus main = how Quark was started):\n"]
@@ -304,7 +307,10 @@ def provider_command(agent, argument: str) -> str:
             lines.append(f"- {profile}: {profiles.describe(profile)}{extra}{mark}")
         if agent.duo_active():
             lines.append(f"\nThe duo is on (worker {agent.duo.worker_name}, expert {agent.duo.expert_name}); /provider NAME turns it off.")
-        lines.append("\nSwitch with /provider NAME.")
+        lines.append(
+            "\nSwitch with /provider NAME. Add one with /provider add NAME PROVIDER [URL] [MODEL] "
+            "(or /profiles for a guided setup), test it with /provider test NAME, delete it with /provider remove NAME."
+        )
         return "\n".join(lines)
     try:
         provider = profiles.get(name)
@@ -324,7 +330,103 @@ def provider_command(agent, argument: str) -> str:
     return f"Now using profile {name}: {profiles.describe(name)}.{note}"
 
 
-DUO_USAGE = "Usage: /duo, /duo on|off, /duo worker PROFILE, /duo expert PROFILE, /duo review on|off"
+PROVIDER_ADD_USAGE = (
+    "Usage: /provider add NAME PROVIDER [URL] [MODEL] [--context TOKENS] [--key-env VAR], e.g.\n"
+    "/provider add strata custom http://127.0.0.1:8080/v1\n"
+    "/provider add glm ollama glm-5.3-flash:cloud --context 128k"
+)
+
+
+def _provider_setup_command(agent, profiles, action: str, argument: str) -> str:
+    from .profile_setup import probe, remove_profile, save_profile
+    from .routing import ProfileError
+
+    words = argument.split()
+    try:
+        if action == "test":
+            if len(words) != 1:
+                return "Usage: /provider test NAME"
+            if words[0] not in profiles.specs:
+                raise ProfileError(f"No saved profile named '{words[0]}'")
+            result = probe(profiles.specs[words[0]])
+            text = _describe_probe(words[0], result)
+            if result.get("base_url"):
+                # Found on the Windows host from WSL: keep the address that works.
+                save_profile(words[0], {**profiles.specs[words[0]], "base_url": result["base_url"]})
+                profiles.reload()
+                text += f"\n{result['note']} The profile now uses that address."
+            return text
+        if action in ("remove", "rm", "delete"):
+            if len(words) != 1:
+                return "Usage: /provider remove NAME"
+            if agent.duo_active() and words[0] in (agent.duo.worker_name, agent.duo.expert_name):
+                raise ProfileError(f"'{words[0]}' is in use by the duo; change it with /duo worker|expert first")
+            if getattr(agent.provider, "profile", None) == words[0]:
+                raise ProfileError(f"'{words[0]}' is the profile in use; switch with /provider main first")
+            remove_profile(words[0])
+            profiles.reload()
+            return f"Profile {words[0]} removed."
+        # add
+        context = key_env = None
+        positional = []
+        i = 0
+        while i < len(words):
+            if words[i] in ("--context", "--key-env") and i + 1 < len(words):
+                if words[i] == "--context":
+                    context = parse_tokens(words[i + 1])
+                else:
+                    key_env = words[i + 1]
+                i += 2
+                continue
+            positional.append(words[i])
+            i += 1
+        if len(positional) < 2:
+            return PROVIDER_ADD_USAGE
+        name, provider = positional[0], positional[1].lower()
+        url = next((w for w in positional[2:] if "://" in w), None)
+        model = next((w for w in positional[2:] if "://" not in w), None)
+        spec = {"provider": provider, "base_url": url, "model": model, "context_window": context, "api_key_env": key_env}
+        if provider == "ollama" and not url:
+            spec["base_url"] = None
+        note = ""
+        if not model:
+            result = probe(spec)
+            models = result["models"]
+            if not result["ok"]:
+                raise ProfileError(f"Couldn't reach it to find its model: {result['error']}")
+            if result.get("base_url"):
+                spec["base_url"] = result["base_url"]
+                note = f" ({result['note']})"
+            if len(models) == 1:
+                spec["model"] = models[0]["id"]
+                if not context and models[0].get("context_window"):
+                    spec["context_window"] = models[0]["context_window"]
+                note += " (the server's only model)"
+            elif models:
+                listing = "\n".join(f"- {m['id']}" for m in models[:20])
+                return f"That server has {len(models)} models; add the one you want at the end:\n{listing}"
+        saved = save_profile(name, spec)
+        profiles.reload()
+        window = f", {saved['context_window']:,} tokens" if saved.get("context_window") else ""
+        return (
+            f"Profile {name} saved: {saved['provider']} · {saved.get('model') or 'default model'}{note}{window}. "
+            f"Use it with /provider {name}, or as the duo's worker with /duo worker {name}."
+        )
+    except (ProfileError, ValueError, RuntimeError) as exc:
+        return f"Error: {exc}"
+
+
+def _describe_probe(name: str, result: dict) -> str:
+    if not result["ok"]:
+        return f"Profile {name}: not working: {result['error']}"
+    models = result["models"]
+    if not models:
+        return f"Profile {name}: the server answers (it doesn't list its models)."
+    shown = ", ".join(m["id"] for m in models[:8]) + (f" and {len(models) - 8} more" if len(models) > 8 else "")
+    return f"Profile {name}: working. Models: {shown}."
+
+
+DUO_USAGE = "Usage: /duo, /duo on|off, /duo worker PROFILE, /duo expert PROFILE, /duo review on|off, /duo save"
 
 
 def duo_command(agent, argument: str) -> str:
@@ -374,6 +476,11 @@ def duo_command(agent, argument: str) -> str:
                 raise
             if duo.enabled:
                 agent.attach_duo(duo)
+        elif words == ["save"]:
+            from .profile_setup import save_duo
+
+            save_duo(duo.worker_name, duo.expert_name, duo.enabled)
+            return f"Saved to ~/.quark/config.json: worker {duo.worker_name}, expert {duo.expert_name}, {'on' if duo.enabled else 'off'}."
         elif words[0] == "review" and len(words) == 2 and words[1] in ("on", "off"):
             duo.review = "edits" if words[1] == "on" else "off"
             return f"Expert review of the worker's edits: {words[1]}."
@@ -391,6 +498,7 @@ BUILTIN_COMMANDS = {
     "context": context_command,
     "rename": rename_command,
     "provider": provider_command,
+    "profiles": lambda agent, argument: provider_command(agent, ""),
     "duo": duo_command,
 }
 
@@ -411,3 +519,24 @@ def is_routed_message(text: str) -> bool:
     """`/expert ...` and `/worker ...` are messages for the agent (the duo routes them)."""
     head = text.strip().split(" ", 1)[0].lower()
     return head in ("/expert", "/worker")
+
+
+def apply_saved_duo(agent) -> str:
+    """Puts the duo saved in ~/.quark/config.json into effect now (or turns it off when none
+    is saved or it's disabled). Returns the summary or a short note."""
+    from .routing import Duo, load_duo_settings
+
+    profiles = _profiles(agent)
+    profiles.reload()
+    settings = load_duo_settings()
+    if not settings.get("worker") or settings.get("enabled", True) is False:
+        if agent.duo is not None:
+            agent.duo.enabled = False
+        return "Duo off."
+    duo = Duo.from_settings(profiles, settings)
+    if agent.duo is not None:
+        duo.stats = agent.duo.stats
+    agent.attach_duo(duo)
+    apply_context_window(agent, duo.smallest_window())
+    _point_side_agents_at(agent, duo.worker)
+    return duo.summary()

@@ -2,6 +2,7 @@
   import { app, saveSetup, closeWorkspace, baseName } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
+  import Profiles from "./Profiles.svelte";
 
   const setup = app.setup ?? { providers: [] };
   const firstRun = !setup.configured;
@@ -161,6 +162,9 @@
       </button>
     </footer>
   </form>
+  {#if app.info?.ready}
+    <Profiles />
+  {/if}
 </div>
 
 <style>
@@ -170,6 +174,8 @@
     display: grid;
     place-items: center;
     padding: 32px 16px;
+    row-gap: 18px;
+    align-content: start;
     background:
       radial-gradient(1000px 500px at 50% -20%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
       var(--bg);

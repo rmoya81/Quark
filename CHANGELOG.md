@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Setting up provider profiles without editing `config.json`: `/profiles` opens a setup screen
+  in the TUI, a "Model profiles" section in the web UI / desktop settings and a guided flow with
+  buttons in Telegram (kind of server, URL, model picked from the server's list, context window,
+  name, worker/expert). `/provider add|test|remove` and `/duo save` do it from any front end.
+  Typed API keys go to `~/.quark/.env`. In WSL, a server on Windows that doesn't answer at
+  127.0.0.1 is found on the Windows host, or the test says how to expose it.
 - Two models on one conversation (`"duo"` in `~/.quark/config.json`, `--duo`, `/duo`): a worker
   profile (e.g. a local model) does routine turns; an expert profile (e.g. a frontier cloud
   model) takes Plan mode, `/expert` messages and messages with expert keywords, takes over when

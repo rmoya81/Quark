@@ -7,6 +7,7 @@ const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
 
 export const app = $state({
+  focusProfiles: false,
   screen: "welcome", // welcome | starting | setup | chat | crashed
   workspace: null,
   info: null,
@@ -527,7 +528,8 @@ export const BUILTIN_COMMANDS = [
   { name: "read-dir", description: "List, add or remove read-only folders", hint: "[add|remove PATH]" },
   { name: "rename", description: "Rename this session", hint: "NEW-NAME" },
   { name: "context", description: "See or change the context window", hint: "[TOKENS | compact TOKENS]" },
-  { name: "provider", description: "List model profiles or switch to one", hint: "[PROFILE]" },
+  { name: "provider", description: "List model profiles or switch to one", hint: "[PROFILE | add | test | remove]" },
+  { name: "profiles", description: "Add, test and remove model profiles; choose the worker and the expert" },
   { name: "duo", description: "Local worker + cloud expert: status, on/off, roles", hint: "[on|off|worker P|expert P|review on|off]" },
   { name: "expert", description: "Send this message to the expert model", hint: "MESSAGE" },
   { name: "worker", description: "Send this message to the worker model", hint: "MESSAGE" },
@@ -557,6 +559,10 @@ export async function runSlash(text) {
         return !!result;
       }
       await newSession();
+      return true;
+    case "profiles":
+      app.focusProfiles = true;
+      await loadSetup();
       return true;
     case "rename":
     case "context":

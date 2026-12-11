@@ -168,6 +168,15 @@ class Profiles:
         self._built: dict[str, Provider] = {MAIN_PROFILE: main}
         self._windows: dict[str, int | None] = {MAIN_PROFILE: main_window}
 
+    def reload(self) -> None:
+        """Rereads the profiles from the config (after a setup screen saved one); profiles whose
+        settings changed are rebuilt on next use."""
+        specs = load_profiles()
+        for name in list(self._built):
+            if name != MAIN_PROFILE and specs.get(name) != self.specs.get(name):
+                del self._built[name]
+        self.specs = specs
+
     def names(self) -> list[str]:
         return [MAIN_PROFILE, *[n for n in self.specs if n != MAIN_PROFILE]]
 
