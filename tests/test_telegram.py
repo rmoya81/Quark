@@ -38,7 +38,24 @@ class FakeBotAPI:
             return {"id": 1, "username": "quark_test_bot"}
         if method == "sendMessage":
             return {"message_id": next(self._ids)}
+        if method == "getFile":
+            return {"file_path": f"files/{params['file_id']}"}
         return True
+
+    files: dict = {}
+
+    def download(self, file_path, destination):
+        destination.write_bytes(self.files[file_path.split("/", 1)[1]])
+
+    def push_message(self, **fields):
+        message = {
+            "message_id": next(self._ids),
+            "date": int(time.time()),
+            "chat": {"id": OWNER, "type": "private"},
+            "from": {"id": OWNER, "language_code": "en"},
+            **fields,
+        }
+        self.updates.append({"update_id": next(self._update_ids), "message": message})
 
     def push_text(self, text, user=OWNER, chat_type="private", date=None):
         self.updates.append(
@@ -437,3 +454,162 @@ def test_bot_api_uploads_files_as_multipart(tmp_path):
     assert content_type.startswith("multipart/form-data")
     assert b'filename="snake.html"' in body and b"<canvas id=game>" in body
     assert b'name="chat_id"\r\n\r\n5' in body and b'name="caption"\r\n\r\nhi' in body
+
+
+PNG = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4"
+    b"\x89\x00\x00\x00\rIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+def test_markdown_becomes_telegram_html():
+    from quark.telegram import markdown_to_html
+
+    text = "## Plan\n**Bold** and `a<b>` then [docs](https://x.io/a?b=1&c=2)\n- one\n```python\nif a < b:\n    pass\n```\n2 < 3 & ok"
+    html = markdown_to_html(text)
+    assert "<b>Plan</b>" in html and "<b>Bold</b>" in html
+    assert "<code>a&lt;b&gt;</code>" in html
+    assert '<a href="https://x.io/a?b=1&amp;c=2">docs</a>' in html
+    assert "• one" in html
+    assert "<pre>if a &lt; b:\n    pass</pre>" in html
+    assert html.endswith("2 &lt; 3 &amp; ok")
+    assert markdown_to_html("snake_case_name and 2*3*4") == "snake_case_name and 2*3*4"
+
+
+def test_final_reply_is_formatted_and_falls_back_to_plain_text(tmp_path, monkeypatch):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="**done**")])
+    api.push_text("hi")
+    run_until(bridge, api, lambda: any(p.get("parse_mode") == "HTML" for m, p in api.calls if m == "editMessageText"))
+    final = [p for m, p in api.calls if m == "editMessageText"][-1]
+    assert final["text"] == "<b>done</b>"
+
+
+def test_markup_telegram_refuses_is_sent_as_plain_text(tmp_path, monkeypatch):
+    bridge2, api2, _ = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="**broken")])
+    original = api2.call
+
+    def picky(method, **params):
+        if params.get("parse_mode"):
+            original(method, **params)
+            raise TelegramError("editMessageText: Bad Request: can't parse entities", 400)
+        return original(method, **params)
+
+    api2.call = picky
+    api2.push_text("hi")
+    run_until(bridge2, api2, lambda: "**broken" in api2.edits())
+
+
+def test_photos_from_the_phone_reach_the_model_as_images(tmp_path, monkeypatch):
+    from quark.tools.fs import ReadFileTool
+
+    bridge, api, agent = make_bridge(
+        tmp_path, monkeypatch, [CompletionResult(content="a tiny image")], tools=ToolRegistry([ReadFileTool(tmp_path)])
+    )
+    api.files = {"big": PNG}
+    api.push_message(photo=[{"file_id": "small", "file_size": 10}, {"file_id": "big", "file_size": len(PNG)}], caption="what is this?")
+    run_until(bridge, api, lambda: any("a tiny image" in e for e in api.edits()))
+    saved = list((tmp_path / "telegram-uploads").iterdir())
+    assert len(saved) == 1 and saved[0].read_bytes() == PNG
+    first = agent.session.messages[0]
+    assert first.content.startswith("what is this?") and len(first.images) == 1
+    assert any(s.startswith("📎") for s in api.sent())
+
+
+def test_documents_are_saved_in_the_workspace_and_named_to_the_model(tmp_path, monkeypatch):
+    from quark.tools.fs import ReadFileTool
+
+    bridge, api, agent = make_bridge(
+        tmp_path, monkeypatch, [CompletionResult(content="got it")], tools=ToolRegistry([ReadFileTool(tmp_path)])
+    )
+    api.files = {"d1": b"hello", "d2": b"again"}
+    api.push_message(document={"file_id": "d1", "file_name": "../notes.txt", "file_size": 5})
+    run_until(bridge, api, lambda: any("got it" in e for e in api.edits()))
+    assert (tmp_path / "telegram-uploads" / "notes.txt").read_bytes() == b"hello"
+    assert agent.session.messages[0].content == "[File from Telegram: telegram-uploads/notes.txt]"
+    bridge._save_incoming(OWNER, "d2", "notes.txt", 5, False)
+    assert (tmp_path / "telegram-uploads" / "notes-1.txt").read_bytes() == b"again"
+
+
+def test_big_files_and_stickers_get_an_explanation(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    api.push_message(document={"file_id": "x", "file_name": "movie.mp4", "file_size": 30 * 1024 * 1024})
+    api.push_message(sticker={"file_id": "s"})
+    bridge.poll_once(timeout=0)
+    first, second = api.sent()
+    assert "20 MB" in first and "photos and files" in second
+    assert agent.session.messages == []
+
+
+def test_poll_loop_backs_off_reports_conflicts_once_and_stops_on_a_revoked_token(tmp_path, monkeypatch, capsys):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    outcomes = iter(
+        [TelegramError("getUpdates: Conflict", 409)] * 3
+        + [None]
+        + [TelegramError("getUpdates: ConnectError")] * 2
+        + [TelegramError("getUpdates: Unauthorized", 401)]
+    )
+
+    def fake_poll(**kwargs):
+        outcome = next(outcomes)
+        if outcome is not None:
+            raise outcome
+
+    monkeypatch.setattr(bridge, "poll_once", fake_poll)
+    pauses = []
+    assert bridge._poll_loop(time.time(), sleep=pauses.append) == 1
+    assert pauses == [5.0, 10.0, 20.0, 5.0, 10.0]
+    log = capsys.readouterr().err
+    assert log.count("another program is reading") == 1
+    assert "connected again" in log and "401" in log
+
+
+def test_startup_removes_a_webhook_and_sets_the_command_menu(tmp_path, monkeypatch):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    original = api.call
+
+    def with_webhook(method, **params):
+        if method == "getWebhookInfo":
+            original(method, **params)
+            return {"url": "https://example.com/hook"}
+        return original(method, **params)
+
+    api.call = with_webhook
+    bridge._prepare_bot()
+    methods = [m for m, _ in api.calls]
+    assert "deleteWebhook" in methods
+    menu = next(p for m, p in api.calls if m == "setMyCommands")["commands"]
+    assert {"command": "stop", "description": "Stop the current reply"} in menu
+
+
+def test_typing_is_shown_while_busy(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="x")])
+    agent.provider.gate = threading.Event()
+    api.push_text("slow")
+    run_until(bridge, api, lambda: bridge.busy)
+    bridge._typing()
+    bridge._typing()  # throttled
+    agent.provider.gate.set()
+    assert [p["action"] for m, p in api.calls if m == "sendChatAction"] == ["typing"]
+
+
+def test_bot_api_downloads_files_and_errors_hide_the_token(tmp_path):
+    import httpx
+
+    from quark.telegram import BotAPI
+
+    def handler(request):
+        if request.url.path == "/file/bot123:SECRET/photos/a.jpg":
+            return httpx.Response(200, content=b"jpegdata")
+        return httpx.Response(404)
+
+    api = BotAPI("123:SECRET")
+    api._client = httpx.Client(transport=httpx.MockTransport(handler))
+    api.download("photos/a.jpg", tmp_path / "a.jpg")
+    assert (tmp_path / "a.jpg").read_bytes() == b"jpegdata"
+    try:
+        api.download("missing", tmp_path / "b.jpg")
+    except TelegramError as exc:
+        assert "SECRET" not in str(exc)
+    else:
+        raise AssertionError("expected TelegramError")
+    assert not (tmp_path / "b.jpg").exists()

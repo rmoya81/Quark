@@ -272,6 +272,12 @@ In the chat, plain text goes to the agent. `/stop` stops the reply in progress, 
 
 Files come as attachments. In Telegram mode the agent gets a `send_file` tool and is told you're on your phone: ask for "a snake game in HTML" and it writes `snake.html` in the workspace and sends it to the chat as a document you can open or share, instead of pasting the code or giving you a path you can't reach. It can send any file in the workspace (or the read-only directories) up to 50 MB, Telegram's limit for bots.
 
+It works the other way too: send the bot a photo or a file (with a caption as your message, or without one) and it's saved in `telegram-uploads/` in the workspace (`uploads_dir` changes the folder) and named in your message, so the agent can open it; photos are also attached for models that see images. Telegram lets bots download files up to 20 MB.
+
+Replies show basic formatting (bold, `code`, code blocks, lists and links); if Telegram refuses a reply's formatting, it's sent as plain text instead. While Quark is working, the chat shows "typing…", and the "/" button lists the commands.
+
+If the connection drops (the computer slept, the Wi-Fi went away) the bot keeps retrying, waiting a little longer each time up to a minute, and logs it once instead of every few seconds. If another program is reading the same bot (an older bridge service or a second `quark telegram`), Telegram only lets one of them in: the log says so plainly. A token revoked in @BotFather stops the bot with an error, and a webhook left on the bot is removed at startup so polling works.
+
 How it stays private:
 
 - It uses long polling, so there's no web server, no open port and nothing to expose; it works behind NAT.
@@ -289,6 +295,7 @@ Optional settings in `~/.quark/telegram.json`:
   "shell_command": true,
   "shell_timeout": 90,
   "notify_start": true,
+  "uploads_dir": "telegram-uploads",
   "fallbacks": [
     {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
   ]
