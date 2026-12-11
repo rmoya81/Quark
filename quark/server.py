@@ -14,6 +14,9 @@ Wire format, one JSON object per line, UTF-8:
 Everything the agent does while answering arrives as events (`turn_start`, `delta`,
 `reasoning`, `tool_start`, `tool_end`, `turn_end`, `approval_request`, `status`, `notice`),
 so a client only needs to render them. See `Server.METHODS` for the requests it accepts.
+When another front end (`quark telegram`, the TUI, a second `quark web` tab) changes the open
+session's file while this server is idle, it reloads it and emits `session_updated`; the client
+then asks for `history` again.
 
 Only protocol messages ever reach the real stdout: `serve()` moves it aside and points file
 descriptor 1 (and `sys.stdout`) at stderr, so a stray print() from a plugin, an MCP server or a
@@ -43,6 +46,7 @@ from .session import Session, validate_name
 PROTOCOL_VERSION = 1
 MAX_MENTIONS = 12
 MAX_HISTORY_TOOL_OUTPUT = 4000
+SESSION_WATCH_INTERVAL = 2.0  # seconds between looks at the session file for changes made elsewhere
 
 
 class RequestError(Exception):
@@ -206,6 +210,7 @@ class Server:
         self._build = build
         self._write_lock = threading.Lock()
         self._state_lock = threading.RLock()
+        self._session_seen: tuple | None = None  # (path, (mtime_ns, size)) last seen while idle
         self.agent: Agent | None = None
         self.workspace: Path | None = None
         self.build_error: str | None = None
@@ -265,11 +270,56 @@ class Server:
 
     def run(self, lines: io.TextIOBase) -> None:
         self.start()
+        self.watch_session()
         for line in lines:
             self.handle_line(line)
             if self._closed.is_set():
                 break
         self.shutdown()
+
+    # -- the session file, shared with other front ends ---------------------------------
+
+    def watch_session(self, interval: float = SESSION_WATCH_INTERVAL) -> None:
+        """Keeps the open session in step with its file in the background: several front ends
+        (`quark web`, the TUI, `quark telegram`) can work on the same session, and a client
+        should see what the others add without reopening it. Stops with the server."""
+
+        def loop() -> None:
+            while not self._closed.wait(interval):
+                try:
+                    self.check_session_file()
+                except Exception as exc:  # noqa: BLE001 - never kill the server over this
+                    print(f"quark: watching the session file: {exc}", file=sys.stderr)
+
+        threading.Thread(target=loop, name="quark-session-watch", daemon=True).start()
+
+    def check_session_file(self) -> bool:
+        """If another program changed the open session's file while this server was idle,
+        reloads it and emits `session_updated` so the client shows the new messages.
+        Changes made by this server's own turns don't count: while busy the file is ours,
+        and the reference is taken again once idle. Returns whether it reloaded."""
+        with self._state_lock:
+            agent = self.agent
+            if agent is None or self.busy:
+                self._session_seen = None
+                return False
+            path = agent.session.path
+            try:
+                stat = path.stat()
+                stamp: tuple | None = (stat.st_mtime_ns, stat.st_size)
+            except OSError:
+                stamp = None
+            seen, self._session_seen = self._session_seen, (path, stamp)
+            if seen is None or seen[0] != path or seen[1] == stamp:
+                return False
+            if stamp is None:
+                agent.session.messages, agent.session.usage = [], {}
+            else:
+                agent.session.load()
+            agent.invalidate_usage()
+        self.emit("session_updated", session=agent.session.name)
+        self._emit_status()
+        return True
 
     # -- agent lifecycle ------------------------------------------------------------------
 
@@ -520,6 +570,7 @@ class Server:
     def _switch_session(self, session: Session) -> dict:
         agent = self._require_agent()
         agent.session = session
+        self._session_seen = None
         agent.invalidate_usage()
         agent.tools.evidence.clear()
         self.emit("session_changed", session=session.name)
@@ -857,6 +908,7 @@ class Server:
         """Marks the server idle (or claims the next queued turn) *before* announcing the end,
         so a client reacting to the end event never finds the server still busy."""
         with self._state_lock:
+            self._session_seen = None  # what this turn wrote is ours: take the reference again
             next_turn = self.queue.pop(0) if self.queue else None
             if next_turn is None:
                 self.busy = False

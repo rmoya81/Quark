@@ -279,6 +279,12 @@ core.on("session_changed", ({ session }) => {
   refreshSessions();
 });
 
+// Another front end (Telegram, the TUI) wrote to this session: show its messages.
+core.on("session_updated", () => {
+  if (!app.busy) refreshHistory();
+  refreshSessions();
+});
+
 core.on("abandoned_summary", () => refreshSessions());
 
 core.on("exit", (info) => {

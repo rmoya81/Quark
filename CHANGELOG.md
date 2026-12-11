@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark web` and the desktop app follow the session on disk: when `quark telegram` or the TUI
+  adds messages to the open session, they appear within two seconds without reopening it
+  (`quark serve` reloads the file while idle and emits `session_updated`).
 - `quark telegram`: `/sessions` lists the workspace's sessions, newest first, with a button
   each; picking one (or `/session <name>`) moves the bot to it, shows its last reply, and is
   remembered across restarts. The mirror follows the session chosen.
