@@ -107,6 +107,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "files_restored": "📁 {count} file(s) restored: {names}",
         "files_failed": "⚠️ Files not restored: {error}",
         "rewind_usage": "Usage: /rewind <n> [--keep-files]",
+        "unsupported": "I can read text, photos and files; not this kind of message.",
+        "file_too_big": "⚠️ {name} is {size} MB; bots can only download files up to 20 MB.",
+        "file_failed": "⚠️ Couldn't get {name} from Telegram: {error}",
+        "file_saved": "📎 Saved to {path}",
+        "cmd_stop": "Stop the current reply",
+        "cmd_status": "Model, session, context and cost",
+        "cmd_new": "Clear the current session",
+        "cmd_undo": "Undo the last turn",
+        "cmd_plan": "Plan mode (read-only)",
+        "cmd_build": "Build mode",
+        "cmd_sh": "Run a shell command",
+        "cmd_help": "Help",
     },
     "es": {
         "online": "🟢 Quark en línea — {model} · sesión {session} · {workspace}\n/help para ver los comandos.",
@@ -153,6 +165,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "files_restored": "📁 {count} fichero(s) restaurado(s): {names}",
         "files_failed": "⚠️ No se han restaurado los ficheros: {error}",
         "rewind_usage": "Uso: /rewind <n> [--keep-files]",
+        "unsupported": "Leo texto, fotos y archivos; este tipo de mensaje no.",
+        "file_too_big": "⚠️ {name} ocupa {size} MB; los bots solo pueden descargar archivos de hasta 20 MB.",
+        "file_failed": "⚠️ No he podido bajar {name} de Telegram: {error}",
+        "file_saved": "📎 Guardado en {path}",
+        "cmd_stop": "Parar la respuesta en curso",
+        "cmd_status": "Modelo, sesión, contexto y coste",
+        "cmd_new": "Vaciar la sesión actual",
+        "cmd_undo": "Deshacer el último turno",
+        "cmd_plan": "Modo plan (solo lectura)",
+        "cmd_build": "Modo build",
+        "cmd_sh": "Ejecutar un comando de shell",
+        "cmd_help": "Ayuda",
     },
 }
 
@@ -203,11 +227,55 @@ def split_text(text: str, limit: int = MAX_MESSAGE) -> list[str]:
     return pieces
 
 
+_FENCE = re.compile(r"```[^\n`]*\n?(.*?)(?:```|\Z)", re.S)
+_INLINE_CODE = re.compile(r"`([^`\n]+)`")
+_BOLD = re.compile(r"\*\*(?=\S)(.+?)(?<=\S)\*\*")
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
+_HEADING = re.compile(r"^#{1,6}\s+(.+?)\s*#*$", re.M)
+_BULLET = re.compile(r"^(\s*)[-*]\s+", re.M)
+
+
+def _escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def markdown_to_html(text: str) -> str:
+    """The Markdown models usually write, as the small HTML subset Telegram renders: code
+    blocks, inline code, bold, links, headings (as bold) and bullets. Anything else stays as
+    plain text, escaped."""
+    out: list[str] = []
+    position = 0
+    for fence in _FENCE.finditer(text):
+        out.append(_inline_to_html(text[position:fence.start()]))
+        out.append(f"<pre>{_escape(fence.group(1).rstrip())}</pre>")
+        position = fence.end()
+    out.append(_inline_to_html(text[position:]))
+    return "".join(out)
+
+
+def _inline_to_html(text: str) -> str:
+    codes: list[str] = []
+
+    def keep_code(match: re.Match) -> str:
+        codes.append(f"<code>{_escape(match.group(1))}</code>")
+        return f"\x00{len(codes) - 1}\x00"
+
+    text = _INLINE_CODE.sub(keep_code, text)
+    text = _escape(text)
+    text = _HEADING.sub(lambda m: f"<b>{m.group(1)}</b>", text)
+    text = _BOLD.sub(lambda m: f"<b>{m.group(1)}</b>", text)
+    text = _LINK.sub(lambda m: f'<a href="{m.group(2).replace(chr(34), "%22")}">{m.group(1)}</a>', text)
+    text = _BULLET.sub(lambda m: f"{m.group(1)}• ", text)
+    return re.sub("\x00(\\d+)\x00", lambda m: codes[int(m.group(1))], text)
+
+
 # -- Bot API ------------------------------------------------------------------------------
 
 
 class TelegramError(RuntimeError):
-    pass
+    def __init__(self, message: str, code: int | None = None):
+        super().__init__(message)
+        self.code = code
 
 
 class BotAPI:
@@ -219,6 +287,7 @@ class BotAPI:
         import httpx
 
         self._url = f"{base.rstrip('/')}/bot{token}"
+        self._file_url = f"{base.rstrip('/')}/file/bot{token}"
         self._client = httpx.Client(timeout=httpx.Timeout(15.0, read=60.0))
 
     def call(self, method: str, **params: Any) -> Any:
@@ -262,20 +331,37 @@ class BotAPI:
             if retry and attempt < 2:
                 time.sleep(min(float(retry), 30.0))
                 continue
-            raise TelegramError(f"{method}: {data.get('description', 'error')}")
+            raise TelegramError(f"{method}: {data.get('description', 'error')}", data.get("error_code"))
         raise TelegramError(method)
+
+    def download(self, file_path: str, destination: Path) -> None:
+        """Saves a file that getFile pointed to."""
+        import httpx
+
+        try:
+            with self._client.stream("GET", f"{self._file_url}/{file_path}") as response:
+                response.raise_for_status()
+                with destination.open("wb") as out:
+                    for chunk in response.iter_bytes():
+                        out.write(chunk)
+        except httpx.HTTPError as exc:
+            destination.unlink(missing_ok=True)
+            raise TelegramError(f"download: {exc.__class__.__name__}") from None
 
 
 # -- send_file ----------------------------------------------------------------------------
 
 MAX_UPLOAD_BYTES = 50 * 1024 * 1024  # the Bot API's limit for files a bot sends
+MAX_DOWNLOAD_BYTES = 20 * 1024 * 1024  # ... and for files it downloads (getFile)
 
 TELEGRAM_PROMPT = (
     "You are talking to the user through Telegram, on their phone. They can't open paths or "
     "localhost links on this computer. When they ask for a file (a page, a game, a script, a "
     "document, an image...), write it in the workspace and then call send_file with its path "
     "so it arrives in the chat as an attachment; don't paste a whole file into the reply. Keep "
-    "replies short: Markdown isn't rendered there."
+    "replies short. Only simple Markdown is shown: **bold**, `code`, code blocks, lists and links "
+    "(no tables). Files and photos the user sends are saved in the workspace and named in "
+    "their message."
 )
 
 
@@ -368,6 +454,7 @@ class TelegramBridge(Server):
         self._fallback_index = 0  # 0 = the main model
         self._fallback_since = 0.0
         self._offset = self._load_offset()
+        self._last_typing = 0.0
 
     # -- Server hooks ---------------------------------------------------------------------
 
@@ -392,22 +479,37 @@ class TelegramBridge(Server):
         table = STRINGS.get((self.language or "en")[:2], STRINGS["en"])
         return table.get(key, STRINGS["en"][key]).format(**values)
 
-    def send(self, chat: int, text: str, keyboard: list | None = None) -> int | None:
+    def _call_formatted(self, method: str, text: str, html: bool, **params: Any) -> Any:
+        """Sends `text` as Telegram HTML when `html`, falling back to plain text if Telegram
+        refuses the markup (a model's Markdown can be unbalanced)."""
+        if html:
+            try:
+                return self.api.call(method, text=markdown_to_html(text), parse_mode="HTML", **params)
+            except TelegramError as exc:
+                if exc.code != 400 or "not modified" in str(exc):
+                    raise
+        return self.api.call(method, text=text, **params)
+
+    def send(self, chat: int, text: str, keyboard: list | None = None, html: bool = False) -> int | None:
         message_id = None
         pieces = split_text(text) or [text or "…"]
         for i, piece in enumerate(pieces):
             markup = {"inline_keyboard": keyboard} if keyboard and i == len(pieces) - 1 else None
             try:
-                result = self.api.call("sendMessage", chat_id=chat, text=piece, reply_markup=markup)
+                result = self._call_formatted("sendMessage", piece, html, chat_id=chat, reply_markup=markup)
                 message_id = result.get("message_id") if isinstance(result, dict) else None
             except TelegramError as exc:
                 print(f"telegram: {exc}", file=sys.stderr)
         return message_id
 
-    def edit(self, chat: int, message_id: int, text: str, keyboard: list | None = None) -> bool:
+    def edit(
+        self, chat: int, message_id: int, text: str, keyboard: list | None = None, html: bool = False
+    ) -> bool:
         markup = {"inline_keyboard": keyboard} if keyboard else {"inline_keyboard": []}
         try:
-            self.api.call("editMessageText", chat_id=chat, message_id=message_id, text=text, reply_markup=markup)
+            self._call_formatted(
+                "editMessageText", text, html, chat_id=chat, message_id=message_id, reply_markup=markup
+            )
             return True
         except TelegramError as exc:
             if "not modified" in str(exc):
@@ -466,12 +568,68 @@ class TelegramBridge(Server):
             self.language = sender["language_code"]
         self.chat = chat["id"]
         text = (message.get("text") or message.get("caption") or "").strip()
+        attachment = self._incoming_file(message)
+        if attachment is not None:
+            saved = self._save_incoming(chat["id"], *attachment)
+            if saved is None:
+                return
+            text = f"{text}\n\n{saved}".strip()
+            self._send_to_agent(chat["id"], text)
+            return
         if not text:
+            if any(key in message for key in ("sticker", "location", "contact", "poll", "venue", "dice")):
+                self.send(chat["id"], self.t("unsupported"))
             return
         if text.startswith("/"):
             self._handle_command(chat["id"], text)
         else:
             self._send_to_agent(chat["id"], text)
+
+    # -- files from the user --------------------------------------------------------------
+
+    @staticmethod
+    def _incoming_file(message: dict) -> tuple[str, str, int, bool] | None:
+        """(file_id, file name, size, is_image) of a photo or file in the message, if any."""
+        if message.get("photo"):
+            photo = max(message["photo"], key=lambda p: p.get("file_size", 0) or p.get("width", 0))
+            return photo["file_id"], f"photo-{message.get('message_id', 0)}.jpg", photo.get("file_size", 0), True
+        for kind in ("document", "audio", "voice", "video", "video_note", "animation"):
+            item = message.get(kind)
+            if item:
+                default = {"voice": "voice.ogg", "video_note": "video.mp4"}.get(kind, kind)
+                name = Path(item.get("file_name") or default).name
+                image = (item.get("mime_type") or "").startswith("image/")
+                return item["file_id"], name, item.get("file_size", 0), image
+        return None
+
+    def _save_incoming(self, chat: int, file_id: str, name: str, size: int, image: bool) -> str | None:
+        """Downloads it into the workspace and returns how to mention it to the agent."""
+        if size and size > MAX_DOWNLOAD_BYTES:
+            self.send(chat, self.t("file_too_big", name=name, size=size // (1024 * 1024)))
+            return None
+        folder_name = self.settings.get("uploads_dir") or "telegram-uploads"
+        workspace = self.workspace or Path.cwd()
+        folder = (workspace / folder_name).resolve()
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", name).lstrip(".") or "file"
+        target = folder / safe
+        counter = 1
+        while target.exists():
+            target = folder / f"{Path(safe).stem}-{counter}{Path(safe).suffix}"
+            counter += 1
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            info = self.api.call("getFile", file_id=file_id)
+            self.api.download(info["file_path"], target)
+        except (TelegramError, OSError, KeyError, TypeError) as exc:
+            self.send(chat, self.t("file_failed", name=name, error=exc))
+            return None
+        try:
+            shown = target.relative_to(workspace.resolve()).as_posix()
+        except ValueError:
+            shown = str(target)
+        self.send(chat, self.t("file_saved", path=shown))
+        # @path attaches an image for the model to see; other files it can open itself.
+        return f"@{shown}" if image else f"[File from Telegram: {shown}]"
 
     def _handle_command(self, chat: int, text: str) -> None:
         name, _, argument = text[1:].partition(" ")
@@ -821,13 +979,12 @@ class TelegramBridge(Server):
             text = (data.get("text") or "").strip() or self.t("no_text")
         if turn.tools:
             text = self.t("tools", count=len(turn.tools)) + "\n\n" + text
+        html = not error
         pieces = split_text(text) or [text]
-        if turn.message_id is not None:
-            self.edit(turn.chat, turn.message_id, pieces[0])
-        else:
-            self.send(turn.chat, pieces[0])
+        if turn.message_id is None or not self.edit(turn.chat, turn.message_id, pieces[0], html=html):
+            self.send(turn.chat, pieces[0], html=html)
         for piece in pieces[1:]:
-            self.send(turn.chat, piece)
+            self.send(turn.chat, piece, html=html)
 
     def _show_approval(self, data: dict) -> None:
         chat = self.chat
@@ -865,8 +1022,47 @@ class TelegramBridge(Server):
 
     # -- main loop ------------------------------------------------------------------------
 
-    def run_forever(self) -> None:
+    def _prepare_bot(self) -> None:
+        """Best effort: a webhook would make every getUpdates fail with 409, and the command
+        menu makes the commands discoverable from the "/" button."""
+        try:
+            info = self.api.call("getWebhookInfo")
+            if isinstance(info, dict) and info.get("url"):
+                print("telegram: removing the bot's webhook so long polling can work", file=sys.stderr)
+                self.api.call("deleteWebhook")
+        except TelegramError as exc:
+            if exc.code == 401:
+                raise
+        commands = ["stop", "status", "new", "undo", "plan", "build", "sh", "help"]
+        try:
+            self.api.call(
+                "setMyCommands",
+                commands=[{"command": c, "description": self.t(f"cmd_{c}")} for c in commands],
+            )
+        except TelegramError:
+            pass
+
+    def _typing(self) -> None:
+        """Keeps "typing…" under the bot's name while a reply is being worked on."""
+        now = time.monotonic()
+        if self.busy and self.chat and now - self._last_typing > 4.5:
+            self._last_typing = now
+            try:
+                self.api.call("sendChatAction", chat_id=self.chat, action="typing")
+            except TelegramError:
+                pass
+
+    def run_forever(self) -> int:
         started = time.time()
+        try:
+            self._prepare_bot()
+        except TelegramError:
+            print(
+                "Error: Telegram rejected the bot token (401). Check it with @BotFather and run "
+                "`quark telegram pair` again.",
+                file=sys.stderr,
+            )
+            return 1
         self.start()
         if self.agent is None:
             print(f"Quark couldn't start: {self.build_error}", file=sys.stderr)
@@ -876,6 +1072,7 @@ class TelegramBridge(Server):
             while not stop.is_set():
                 try:
                     self.pump_events()
+                    self._typing()
                 except Exception as exc:  # noqa: BLE001
                     print(f"telegram: {exc}", file=sys.stderr)
 
@@ -892,18 +1089,43 @@ class TelegramBridge(Server):
                 )
         print(f"Quark is listening on Telegram (workspace {self.workspace}). Ctrl+C to stop.", file=sys.stderr)
         try:
-            while True:
-                try:
-                    self.poll_once(timeout=30, started=started)
-                except TelegramError as exc:
-                    print(f"telegram: {exc}", file=sys.stderr)
-                    time.sleep(5)
+            return self._poll_loop(started)
         except KeyboardInterrupt:
-            pass
+            return 0
         finally:
             stop.set()
             self.shutdown()
 
+    def _poll_loop(self, started: float, sleep: Callable[[float], None] = time.sleep) -> int:
+        """Polls until interrupted. Network trouble (the computer slept, Wi-Fi dropped) is
+        retried with a growing pause and logged once, not every few seconds; a revoked token
+        stops the bot; another program polling the same bot is reported clearly."""
+        delay = 0.0
+        failing: str | None = None
+        while True:
+            try:
+                self.poll_once(timeout=30, started=started)
+            except TelegramError as exc:
+                if exc.code == 401:
+                    print("Error: Telegram no longer accepts the bot token (401); stopping.", file=sys.stderr)
+                    return 1
+                if exc.code == 409:
+                    reason = (
+                        "another program is reading this bot's messages (an old quark-bridge "
+                        "service, or a second `quark telegram`?); waiting for it to stop"
+                    )
+                else:
+                    reason = str(exc)
+                if reason != failing:
+                    print(f"telegram: {reason}", file=sys.stderr)
+                    failing = reason
+                delay = min(max(delay * 2, 5.0), 60.0)
+                sleep(delay)
+                continue
+            if failing is not None:
+                print("telegram: connected again", file=sys.stderr)
+                failing = None
+            delay = 0.0
 
 # -- commands -----------------------------------------------------------------------------
 
@@ -985,5 +1207,4 @@ def run(args: argparse.Namespace) -> int:
         print("Error: no Telegram user is allowed yet. Run `quark telegram pair` first.", file=sys.stderr)
         return 1
     bridge = TelegramBridge(args, BotAPI(token, settings.get("api_base") or BotAPI.BASE), settings)
-    bridge.run_forever()
-    return 0
+    return bridge.run_forever()

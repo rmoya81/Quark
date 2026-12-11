@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark telegram`: photos and files sent to the bot are saved in `telegram-uploads/` in the
+  workspace (`uploads_dir`) and named in the message to the agent; photos are attached as images.
+  Stickers and the like get a short explanation instead of silence.
+- `quark telegram`: replies are formatted (bold, inline code, code blocks, lists, links) with
+  Telegram's HTML, falling back to plain text if Telegram refuses the markup; "typing…" shows
+  while Quark works, and the commands are listed in the "/" menu.
 - `quark telegram`: files arrive as attachments. The agent gets a `send_file` tool there (and
   is told the user is on a phone), so "make me a snake game in HTML" ends with `snake.html` in
   the chat as a document instead of pasted code, a local path or a localhost link. Workspace
@@ -28,6 +34,12 @@ All notable changes to this project are documented here. Format loosely follows
 - When a reply spends the whole output budget on reasoning and does nothing, Quark asks the
   model to act instead of ending the turn (up to two times).
 - `bench/run.py` keeps each Quark run's session (every tool call and result) in `logs/`.
+
+### Fixed
+- `quark telegram`: a dropped connection was retried every 5 seconds forever with a log line
+  each time; it now backs off up to a minute and logs once until it's back. A second program
+  polling the same bot (409) is named as such, a revoked token (401) stops the bot instead of
+  looping, and a webhook left on the bot is removed at startup.
 
 ## [0.9.0] - 2026-12-05
 
