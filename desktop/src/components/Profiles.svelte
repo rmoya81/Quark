@@ -1,0 +1,512 @@
+<script>
+  import { onMount } from "svelte";
+  import { app, toast, confirmAction } from "../lib/store.svelte.js";
+  import { core } from "../lib/core.js";
+  import Icon from "./Icon.svelte";
+
+  let data = $state(null); // the server's `profiles` answer
+  let form = $state(null); // the profile being added or edited
+  let probe = $state(null); // last connection test: { ok, models, error }
+  let busy = $state(false);
+  let duoWorker = $state("");
+  let duoExpert = $state("main");
+  let section;
+
+  async function load() {
+    try {
+      data = await core.request("profiles");
+      duoWorker = data.duo.worker || "";
+      duoExpert = data.duo.expert || "main";
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  onMount(async () => {
+    await load();
+    if (app.focusProfiles) {
+      app.focusProfiles = false;
+      section?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
+
+  function preset(provider) {
+    return data?.presets.find((p) => p.provider === provider);
+  }
+
+  function startAdd() {
+    const first = data.presets[0];
+    form = { previous: null, name: "", provider: first.provider, base_url: first.base_url || "", model: "", context_window: "", api_key: "", has_key: false };
+    probe = null;
+  }
+
+  function startEdit(p) {
+    form = {
+      previous: p.name, name: p.name, provider: p.provider, base_url: p.base_url || "", model: p.model || "",
+      context_window: p.context_window || "", api_key: "", has_key: p.has_key,
+    };
+    probe = null;
+  }
+
+  function choosePreset(provider) {
+    form.provider = provider;
+    form.base_url = preset(provider)?.base_url || "";
+    form.model = "";
+    probe = null;
+  }
+
+  function spec() {
+    return {
+      provider: form.provider,
+      base_url: form.base_url.trim() || null,
+      model: form.model.trim() || null,
+      context_window: form.context_window ? Number(form.context_window) : null,
+    };
+  }
+
+  async function test() {
+    busy = true;
+    try {
+      probe = await core.request("profile.test", { spec: spec(), api_key: form.api_key.trim() || null });
+      if (probe.base_url) form.base_url = probe.base_url;
+      if (probe.ok && probe.models.length && !form.model) {
+        const local = probe.models.length === 1 ? probe.models[0] : null;
+        if (local) pickModel(local.id);
+      }
+      if (probe.ok && !form.name) form.name = suggestName();
+    } catch (err) {
+      probe = { ok: false, models: [], error: err.message };
+    } finally {
+      busy = false;
+    }
+  }
+
+  function pickModel(id) {
+    form.model = id;
+    const info = probe?.models.find((m) => m.id === id);
+    if (info?.context_window && !form.context_window) form.context_window = info.context_window;
+  }
+
+  function suggestName() {
+    const taken = new Set(data.profiles.map((p) => p.name));
+    const local = form.provider === "custom" && /\/\/(localhost|127\.|0\.0\.0\.0)/.test(form.base_url);
+    let base = local ? "local" : (form.model || form.provider).split("/").pop().split(":")[0].replace(/[^A-Za-z0-9_.-]/g, "-").slice(0, 30);
+    let name = base, n = 2;
+    while (taken.has(name) || name === "main") name = `${base}-${n++}`;
+    return name;
+  }
+
+  async function save(event) {
+    event.preventDefault();
+    busy = true;
+    try {
+      data = await core.request("profile.save", {
+        name: form.name.trim() || suggestName(),
+        spec: spec(),
+        api_key: form.api_key.trim() || null,
+        previous: form.previous,
+      });
+      toast(`Profile ${form.name || "saved"} saved`);
+      form = null;
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove(p) {
+    if (!(await confirmAction(`Delete the profile ${p.name}? Its settings go; an API key stays in ~/.quark/.env.`))) return;
+    try {
+      data = await core.request("profile.remove", { name: p.name });
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function use(name) {
+    try {
+      const result = await core.request("profile.use", { name });
+      data = result;
+      toast(result.message);
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+
+  async function applyDuo(enabled = true) {
+    busy = true;
+    try {
+      const result = await core.request("duo.set", { worker: enabled ? duoWorker || null : null, expert: duoExpert, enabled });
+      data = result;
+      duoWorker = data.duo.worker || "";
+      toast(enabled && duoWorker ? `Duo on: ${duoWorker} works, ${duoExpert} is the expert` : "Duo off");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="panel" bind:this={section}>
+  <header>
+    <div>
+      <h1>Model profiles</h1>
+      <p>Name the providers you use, switch between them with <code>/provider</code>, and pair a local worker with a cloud expert.</p>
+    </div>
+    {#if !form}
+      <button type="button" class="btn primary" onclick={startAdd} disabled={!data}><Icon name="plus" size={15} /> Add profile</button>
+    {/if}
+  </header>
+
+  {#if !data}
+    <p class="hint">Loading…</p>
+  {:else}
+    {#if form}
+      <form class="editor" onsubmit={save}>
+        <h2>{form.previous ? `Edit ${form.previous}` : "New profile"}</h2>
+        <div class="presets">
+          {#each data.presets as p (p.provider)}
+            <button type="button" class="chip" class:active={form.provider === p.provider} onclick={() => choosePreset(p.provider)} title={p.label}>
+              {p.label.split(" (")[0]}
+            </button>
+          {/each}
+        </div>
+        <p class="hint">{preset(form.provider)?.label ?? form.provider}</p>
+        <div class="grid">
+          {#if form.provider === "custom" || form.provider === "ollama" || preset(form.provider)?.base_url}
+            <label class="wide">
+              <span class="label">Server URL</span>
+              <input bind:value={form.base_url} placeholder="http://127.0.0.1:8080/v1" spellcheck="false" />
+            </label>
+          {/if}
+          {#if preset(form.provider)?.key}
+            <label class="wide">
+              <span class="label"><Icon name="key" size={14} /> API key</span>
+              <input type="password" bind:value={form.api_key} autocomplete="off" spellcheck="false"
+                placeholder={form.has_key ? "Already saved; leave empty to keep it" : "Saved in ~/.quark/.env, never in config.json"} />
+            </label>
+          {/if}
+          <label class="wide">
+            <span class="label">Model</span>
+            <input bind:value={form.model} placeholder="Test the connection to list the server's models" spellcheck="false" list="profile-models" />
+            <datalist id="profile-models">
+              {#each probe?.models ?? [] as m (m.id)}<option value={m.id}></option>{/each}
+            </datalist>
+          </label>
+          <label>
+            <span class="label">Context window (tokens)</span>
+            <input type="number" min="2000" step="1" bind:value={form.context_window} placeholder="e.g. 32768" />
+          </label>
+          <label>
+            <span class="label">Name</span>
+            <input bind:value={form.name} placeholder={suggestName()} spellcheck="false" />
+          </label>
+        </div>
+        <div class="choices">
+          {#each data.context_choices as c (c)}
+            <button type="button" class="chip small" class:active={Number(form.context_window) === c} onclick={() => (form.context_window = c)}>
+              {c % 1000 === 0 ? `${c / 1000}k` : `${Math.round(c / 1024)}k`}
+            </button>
+          {/each}
+        </div>
+        {#if probe}
+          <div class="probe" class:bad={!probe.ok}>
+            <Icon name={probe.ok ? "check" : "alert"} size={15} />
+            {#if probe.ok}
+              Working{probe.models.length ? ` · ${probe.models.length} model(s)` : " (it doesn't list its models)"}
+            {:else}
+              {probe.error}
+            {/if}
+          </div>
+          {#if probe.note}<p class="hint">{probe.note}</p>{/if}
+          {#if probe.ok && probe.models.length > 1}
+            <div class="models">
+              {#each probe.models.slice(0, 30) as m (m.id)}
+                <button type="button" class="chip small" class:active={form.model === m.id} onclick={() => pickModel(m.id)}>{m.id}</button>
+              {/each}
+            </div>
+          {/if}
+        {/if}
+        <footer>
+          <button type="button" class="btn ghost" onclick={() => (form = null)}>Cancel</button>
+          <span class="spacer"></span>
+          <button type="button" class="btn" onclick={test} disabled={busy}><Icon name="refresh" size={14} /> Test connection</button>
+          <button type="submit" class="btn primary" disabled={busy}>Save profile</button>
+        </footer>
+      </form>
+    {/if}
+
+    <div class="list">
+      <div class="row main">
+        <div class="who">
+          <b>main</b>
+          <small>{data.main.provider} · {data.main.model} — how Quark was started</small>
+        </div>
+        <div class="tags">
+          {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">expert</span>{/if}
+          {#if data.current === "main" && !data.duo.active}<span class="tag on">in use</span>{/if}
+        </div>
+        <div class="acts">
+          {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>Use</button>{/if}
+        </div>
+      </div>
+      {#each data.profiles as p (p.name)}
+        <div class="row">
+          <div class="who">
+            <b>{p.name}</b>
+            <small>{p.provider} · {p.model || "default model"}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${p.context_window.toLocaleString()} tokens` : ""}</small>
+          </div>
+          <div class="tags">
+            {#if p.role}<span class="tag {p.role}">{p.role}</span>{/if}
+            {#if p.current && !data.duo.active}<span class="tag on">in use</span>{/if}
+          </div>
+          <div class="acts">
+            {#if !p.current || data.duo.active}<button type="button" class="btn small" onclick={() => use(p.name)}>Use</button>{/if}
+            <button type="button" class="icon-btn" title="Edit" onclick={() => startEdit(p)}><Icon name="edit" size={15} /></button>
+            <button type="button" class="icon-btn" title="Delete" onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
+          </div>
+        </div>
+      {:else}
+        <p class="hint">No profiles yet. Add the local server (e.g. Strata) and the cloud model you use.</p>
+      {/each}
+    </div>
+
+    <section class="duo">
+      <h2>Worker + expert</h2>
+      <p class="hint">
+        The worker (usually local) does routine turns; the expert takes Plan mode, <code>/expert</code> messages and hard
+        words like "architecture" or "review", takes over when the worker fails or asks, and reviews its edits.
+      </p>
+      <div class="grid">
+        <label>
+          <span class="label">Worker</span>
+          <select bind:value={duoWorker}>
+            <option value="">— none (duo off) —</option>
+            {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+          </select>
+        </label>
+        <label>
+          <span class="label">Expert</span>
+          <select bind:value={duoExpert}>
+            <option value="main">main ({data.main.model})</option>
+            {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <footer>
+        <span class="state">{data.duo.active ? "Duo on" : "Duo off"}</span>
+        <span class="spacer"></span>
+        {#if data.duo.active}<button type="button" class="btn ghost" onclick={() => applyDuo(false)} disabled={busy}>Turn off</button>{/if}
+        <button type="button" class="btn primary" onclick={() => applyDuo(true)} disabled={busy || !duoWorker}>Save and apply</button>
+      </footer>
+    </section>
+  {/if}
+</div>
+
+<style>
+  .panel {
+    width: min(680px, 100%);
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    box-shadow: var(--shadow);
+    padding: 24px 28px;
+    scroll-margin-top: 20px;
+  }
+  header {
+    display: flex;
+    gap: 14px;
+    align-items: flex-start;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+  header .btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  h1 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 680;
+  }
+  header p,
+  .hint {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    font-weight: 600;
+    margin: 0 0 8px;
+  }
+  .editor {
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    background: var(--surface);
+  }
+  .presets,
+  .choices,
+  .models {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .choices,
+  .models {
+    margin-top: 8px;
+  }
+  .chip {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    font-size: 13px;
+  }
+  .chip.small {
+    height: 26px;
+    font-size: 12px;
+    font-family: var(--mono);
+  }
+  .chip.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 12px;
+  }
+  .grid label {
+    display: grid;
+    gap: 5px;
+  }
+  .wide {
+    grid-column: 1 / -1;
+  }
+  .label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    font-weight: 550;
+    font-size: 13px;
+  }
+  input,
+  select {
+    height: 36px;
+    width: 100%;
+    padding: 0 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    font-family: var(--mono);
+    font-size: 13px;
+    color: var(--text);
+    outline: none;
+  }
+  input:focus,
+  select:focus {
+    border-color: var(--accent);
+  }
+  .probe {
+    display: flex;
+    overflow-wrap: anywhere;
+    gap: 8px;
+    align-items: center;
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-radius: 9px;
+    font-size: 13px;
+    color: var(--ok);
+    background: color-mix(in srgb, var(--ok) 10%, transparent);
+  }
+  .probe.bad {
+    color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+  }
+  footer {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    margin-top: 14px;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .list {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 20px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+  }
+  .who {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+  }
+  .who small {
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tags,
+  .acts {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .tag {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .tag.worker {
+    color: var(--ok);
+    border-color: var(--ok);
+  }
+  .tag.expert,
+  .tag.on {
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .btn.small {
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .state {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  @media (max-width: 620px) {
+    .grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
