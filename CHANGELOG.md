@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark telegram`: `/sessions` lists the workspace's sessions, newest first, with a button
+  each; picking one (or `/session <name>`) moves the bot to it, shows its last reply, and is
+  remembered across restarts. The mirror follows the session chosen.
 - `quark telegram`: `"mirror": true` sends the chat the replies given in `quark tui`, `quark web`
   or the desktop app on the same session, each headed by the question it answers, so the phone
   follows the whole conversation. Final answers only; the bot's own replies aren't repeated.

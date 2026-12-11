@@ -47,6 +47,7 @@ from typing import Any, Callable
 from . import config
 from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
+from .session import validate_name
 from .tools.base import Tool
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
@@ -57,6 +58,8 @@ TOKEN_ENV = "QUARK_TELEGRAM_TOKEN"
 MAX_MESSAGE = 4000  # Telegram's limit is 4096 characters; leave room for a prefix
 EDIT_INTERVAL = 1.2  # seconds between edits of a streaming message (Telegram rate limits)
 STALE_UPDATE_SECONDS = 600  # messages older than this when the bot starts are skipped
+SESSION_BUTTONS = 12  # sessions offered by /sessions
+SESSION_PREVIEW = 600  # characters of the last reply shown after switching sessions
 MIRROR_INTERVAL = 2.0  # seconds between looks at the session file for replies given elsewhere
 RETRY_PRIMARY_AFTER = 1800  # seconds on a fallback model before trying the main one again
 DANGEROUS_SHELL = re.compile(
@@ -73,6 +76,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/stop — stop the current reply\n"
             "/status — model, session, context and cost\n"
             "/new — clear the current session\n"
+            "/sessions — list your sessions and switch to one (the web's too)\n"
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
             "/plan · /build — switch mode\n"
@@ -84,6 +88,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "tools": "🔧 {count} tool calls",
         "no_text": "(no text in the reply)",
         "mirrored": "💻 From the terminal · {question}",
+        "sessions": "💬 Sessions in {workspace} (newest first). Now on: {current}",
+        "no_sessions": "No saved sessions yet in this workspace.",
+        "session_opened": "💬 Now on session {session} ({count} messages).{last}",
+        "session_last": "\n\nLast reply:\n{text}",
+        "session_missing": "There's no session called {session}. /sessions lists them.",
+        "ago_now": "now",
+        "ago_min": "{n} min ago",
+        "ago_hour": "{n} h ago",
+        "ago_day": "{n} d ago",
+        "cmd_sessions": "List sessions and switch",
         "error": "⚠️ {error}",
         "stopped": "⏹ Stopped.",
         "nothing_running": "Nothing is running.",
@@ -132,6 +146,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/stop — parar la respuesta en curso\n"
             "/status — modelo, sesión, contexto y coste\n"
             "/new — vaciar la sesión actual\n"
+            "/sessions — ver tus sesiones y pasar a otra (la de la web también)\n"
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
             "/plan · /build — cambiar de modo\n"
@@ -143,6 +158,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "tools": "🔧 {count} herramientas",
         "no_text": "(la respuesta no trae texto)",
         "mirrored": "💻 Desde la terminal · {question}",
+        "sessions": "💬 Sesiones en {workspace} (las más recientes primero). Ahora en: {current}",
+        "no_sessions": "Todavía no hay sesiones guardadas en este workspace.",
+        "session_opened": "💬 Ahora en la sesión {session} ({count} mensajes).{last}",
+        "session_last": "\n\nÚltima respuesta:\n{text}",
+        "session_missing": "No hay ninguna sesión llamada {session}. /sessions las lista.",
+        "ago_now": "ahora",
+        "ago_min": "hace {n} min",
+        "ago_hour": "hace {n} h",
+        "ago_day": "hace {n} d",
+        "cmd_sessions": "Ver sesiones y cambiar",
         "error": "⚠️ {error}",
         "stopped": "⏹ Parado.",
         "nothing_running": "No hay nada en marcha.",
@@ -467,6 +492,7 @@ class TelegramBridge(Server):
         self._mirror_seen: int | None = None
         self._mirror_stamp: tuple[int, int] | None = None
         self._mirror_checked = 0.0
+        self._session_choices: list[str] = []  # names behind the /sessions buttons, by index
 
     # -- Server hooks ---------------------------------------------------------------------
 
@@ -531,18 +557,30 @@ class TelegramBridge(Server):
 
     # -- offsets --------------------------------------------------------------------------
 
+    def _load_state(self) -> dict:
+        try:
+            state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            return state if isinstance(state, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
     def _load_offset(self) -> int:
         try:
-            return int(json.loads(self.state_path.read_text(encoding="utf-8")).get("offset", 0))
-        except (OSError, ValueError, AttributeError):
+            return int(self._load_state().get("offset", 0))
+        except (TypeError, ValueError):
             return 0
 
-    def _save_offset(self) -> None:
+    def _save_state(self, **changes: Any) -> None:
+        state = self._load_state()
+        state.update(changes)
         try:
             self.state_path.parent.mkdir(parents=True, exist_ok=True)
-            self.state_path.write_text(json.dumps({"offset": self._offset}), encoding="utf-8")
+            self.state_path.write_text(json.dumps(state), encoding="utf-8")
         except OSError:
             pass
+
+    def _save_offset(self) -> None:
+        self._save_state(offset=self._offset)
 
     # -- incoming updates -----------------------------------------------------------------
 
@@ -675,6 +713,11 @@ class TelegramBridge(Server):
                 self.send(chat, self.t("busy"))
                 return
             self.send(chat, self.t("new", session=self.agent.session.name))
+        elif name in ("sessions", "session"):
+            if argument:
+                self._open_session(chat, argument)
+            else:
+                self._list_sessions(chat)
         elif name in ("plan", "build"):
             try:
                 self.m_set_mode(name)
@@ -779,8 +822,90 @@ class TelegramBridge(Server):
                 self._run_shell_async(chat, command)
             else:
                 self.edit(chat, message["message_id"], self.t("cancelled"))
+        elif kind == "ss":
+            names = self._session_choices
+            index = int(rest) if rest.isdigit() else -1
+            if not 0 <= index < len(names):
+                self._answer(query, self.t("expired"))
+                return
+            self._answer(query)
+            chat = (message.get("chat") or {}).get("id", sender)
+            self._open_session(chat, names[index])
         else:
             self._answer(query)
+
+    # -- sessions -------------------------------------------------------------------------
+
+    def _ago(self, mtime: float) -> str:
+        seconds = max(0, time.time() - mtime)
+        if seconds < 60:
+            return self.t("ago_now")
+        if seconds < 3600:
+            return self.t("ago_min", n=int(seconds // 60))
+        if seconds < 86400:
+            return self.t("ago_hour", n=int(seconds // 3600))
+        return self.t("ago_day", n=int(seconds // 86400))
+
+    def _list_sessions(self, chat: int) -> None:
+        """/sessions: every saved session of this workspace, newest first, one button each.
+        The one `quark web` or the TUI is using is the one that changed last."""
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return
+        current = self.agent.session.name
+        nodes = sorted(self.m_sessions()["nodes"], key=lambda n: n["mtime"], reverse=True)[:SESSION_BUTTONS]
+        if not nodes:
+            self.send(chat, self.t("no_sessions"))
+            return
+        self._session_choices = [n["name"] for n in nodes]
+        keyboard = [
+            [
+                {
+                    "text": f"{'✅ ' if n['name'] == current else ''}{n['name']} · {n['messages']} · {self._ago(n['mtime'])}",
+                    "callback_data": f"ss:{i}",
+                }
+            ]
+            for i, n in enumerate(nodes)
+        ]
+        self.send(chat, self.t("sessions", workspace=self.workspace, current=current), keyboard=keyboard)
+
+    def _open_session(self, chat: int, name: str, quiet: bool = False) -> bool:
+        """Switches the bot to another saved session of the workspace and remembers it, so the
+        bot comes back to it after a restart. The mirror follows the new session."""
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return False
+        try:
+            validate_name(name)
+            exists = (self.agent.session.directory / f"{name}.json").is_file()
+        except ValueError:
+            exists = False
+        if not exists:
+            if not quiet:
+                self.send(chat, self.t("session_missing", session=name))
+            return False
+        try:
+            self.m_open_session(name)
+        except RequestError:
+            if not quiet:
+                self.send(chat, self.t("busy"))
+            return False
+        self._mirror_seen = None
+        self._save_state(session=name)
+        if not quiet:
+            messages = self.agent.session.messages
+            last = next(
+                (m.content.strip() for m in reversed(messages) if m.role == "assistant" and m.content.strip() and not m.tool_calls),
+                "",
+            )
+            if len(last) > SESSION_PREVIEW:
+                last = "…" + last[-(SESSION_PREVIEW - 1):]
+            self.send(
+                chat,
+                self.t("session_opened", session=name, count=len(messages), last=self.t("session_last", text=last) if last else ""),
+                html=True,
+            )
+        return True
 
     def _answer(self, query: dict, text: str | None = None) -> None:
         try:
@@ -1096,7 +1221,7 @@ class TelegramBridge(Server):
         except TelegramError as exc:
             if exc.code == 401:
                 raise
-        commands = ["stop", "status", "new", "undo", "plan", "build", "sh", "help"]
+        commands = ["stop", "status", "sessions", "new", "undo", "plan", "build", "sh", "help"]
         try:
             self.api.call(
                 "setMyCommands",
@@ -1104,6 +1229,13 @@ class TelegramBridge(Server):
             )
         except TelegramError:
             pass
+
+    def restore_session(self) -> None:
+        """Goes back to the session last chosen with /sessions, if it still exists."""
+        name = self._load_state().get("session")
+        if isinstance(name, str) and self.agent is not None and name != self.agent.session.name:
+            if self._open_session(self.chat or 0, name, quiet=True):
+                print(f"telegram: back on session {name} (chosen with /sessions)", file=sys.stderr)
 
     def _typing(self) -> None:
         """Keeps "typing…" under the bot's name while a reply is being worked on."""
@@ -1129,6 +1261,8 @@ class TelegramBridge(Server):
         self.start()
         if self.agent is None:
             print(f"Quark couldn't start: {self.build_error}", file=sys.stderr)
+        else:
+            self.restore_session()
         stop = threading.Event()
 
         def events_loop() -> None:

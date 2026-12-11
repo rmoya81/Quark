@@ -661,3 +661,50 @@ def test_mirror_is_off_by_default_and_follows_new_and_rewind(tmp_path, monkeypat
     _terminal_agent(tmp_path, [CompletionResult(content="two")]).step("q2")
     assert bridge.mirror_once(force=True) == 1
     assert [t for t in api.sent() if "terminal" in t] == ["💻 From the terminal · q2\n\ntwo"]
+
+
+def test_sessions_lists_them_with_buttons_and_switches(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="answer in web")], settings={"mirror": True})
+    agent.session.save()
+    web = Session("chat-web", workspace=tmp_path)
+    from quark.message import Message
+
+    web.append(Message(role="user", content="hello from the browser"))
+    web.append(Message(role="assistant", content="**hi** from the web"))
+    web.save()
+    os.utime(agent.session.path, (1, 1))  # the web's session is the newest
+
+    api.push_text("/sessions")
+    run_until(bridge, api, lambda: api.keyboards())
+    buttons = [row[0] for row in api.keyboards()[-1]["inline_keyboard"]]
+    assert buttons[0]["text"].startswith("chat-web · 2 · ")
+    assert buttons[1]["text"].startswith("✅ default")
+
+    api.push_button(buttons[0]["callback_data"])
+    run_until(bridge, api, lambda: agent.session.name == "chat-web")
+    assert any("chat-web" in t and "hi" in t for t in api.sent())
+    assert bridge._load_state()["session"] == "chat-web"
+
+    # Talking now goes to the web's conversation, and the reply isn't mirrored back.
+    api.push_text("and from the phone")
+    run_until(bridge, api, lambda: "answer in web" in api.edits())
+    assert [m.content for m in Session("chat-web", workspace=tmp_path).messages][-2:] == ["and from the phone", "answer in web"]
+    bridge.mirror_once(force=True)
+    assert not any("terminal" in t for t in api.sent())
+
+
+def test_session_by_name_and_the_choice_survives_a_restart(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text("/session nope")
+    run_until(bridge, api, lambda: any("nope" in t for t in api.sent()))
+    assert agent.session.name == "default"
+
+    Session("other", workspace=tmp_path).save()
+    api.push_text("/session other")
+    run_until(bridge, api, lambda: agent.session.name == "other")
+
+    again, _, agent2 = make_bridge(tmp_path, monkeypatch, [])
+    assert agent2.session.name == "default"
+    again.restore_session()
+    assert agent2.session.name == "other"
+    assert again._offset == bridge._offset  # the offset is still kept next to it
