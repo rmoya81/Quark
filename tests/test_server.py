@@ -345,3 +345,38 @@ def test_undo_drops_the_last_turn_and_its_file_changes(tmp_path, monkeypatch):
     assert "Restored 1 file(s)" in result["files"]
     assert not (ws / "a.txt").exists()
     assert "Nothing to undo" in call(server, out, "undo", request_id=3)["error"]["message"]
+
+
+def test_messages_written_by_another_front_end_are_picked_up(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="mine")])
+    agent.session.save()
+    assert server.check_session_file() is False  # first look: just the reference
+    assert server.check_session_file() is False  # nothing changed
+
+    other = Agent(provider=FakeProvider([CompletionResult(content="from telegram")]), tools=ToolRegistry(), session=Session("default", workspace=tmp_path))
+    other.step("hi from the phone")
+    assert server.check_session_file() is True
+    assert out.events("session_updated") == [{"session": "default"}]
+    history = call(server, out, "history")["result"]
+    assert "from telegram" in json.dumps(history)
+
+    # This server's own turn doesn't count as a change made elsewhere.
+    call(server, out, "send", request_id=2, text="and from the web")
+    out.wait_for("turn_end")
+    while server.busy:
+        time.sleep(0.01)
+    server.check_session_file()
+    assert server.check_session_file() is False
+    assert len(out.events("session_updated")) == 1
+
+
+def test_a_session_deleted_elsewhere_is_emptied(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="x")])
+    call(server, out, "send", text="hi")
+    out.wait_for("turn_end")
+    while server.busy:
+        time.sleep(0.01)
+    server.check_session_file()
+    Session("default", workspace=tmp_path).clear()  # /new in another front end
+    assert server.check_session_file() is True
+    assert agent.session.messages == []
