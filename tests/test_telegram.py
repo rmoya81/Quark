@@ -613,3 +613,51 @@ def test_bot_api_downloads_files_and_errors_hide_the_token(tmp_path):
     else:
         raise AssertionError("expected TelegramError")
     assert not (tmp_path / "b.jpg").exists()
+
+
+def _terminal_agent(tmp_path, responses):
+    """Another front end (the TUI, say) working on the same session file as the bot."""
+    return Agent(provider=FakeProvider(responses), tools=ToolRegistry(), session=Session("default", workspace=tmp_path))
+
+
+def test_mirror_sends_replies_given_in_the_terminal(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="from the bot")], settings={"mirror": True})
+    agent.session.save()
+    assert bridge.mirror_once(force=True) == 0  # anchors: earlier history isn't news
+    terminal = _terminal_agent(
+        tmp_path,
+        [
+            CompletionResult(content="let me look", tool_calls=[ToolCall(id="c1", name="nope", arguments={})]),
+            CompletionResult(content="**All** done"),
+        ],
+    )
+    terminal.step("fix   the\nbuild please")
+    assert bridge.mirror_once(force=True) == 1
+    mirrored = [t for t in api.sent() if "terminal" in t]
+    assert len(mirrored) == 1
+    assert "fix the build please" in mirrored[0] and "<b>All</b> done" in mirrored[0]
+    assert "let me look" not in mirrored[0]  # thinking aloud before a tool call isn't a reply
+    assert bridge.mirror_once(force=True) == 0  # nothing new, nothing sent twice
+
+    # The bot's own turn reaches the chat once, as its normal reply, never as a mirror.
+    api.push_text("hi")
+    run_until(bridge, api, lambda: "from the bot" in api.edits())
+    assert bridge.mirror_once(force=True) == 0
+    assert bridge.mirror_once(force=True) == 0
+    assert not any("from the bot" in t for t in api.sent())
+
+
+def test_mirror_is_off_by_default_and_follows_new_and_rewind(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    _terminal_agent(tmp_path, [CompletionResult(content="one")]).step("q1")
+    assert bridge.mirror_once(force=True) == 0
+
+    bridge.mirror = True
+    assert bridge.mirror_once(force=True) == 0  # anchors
+    shorter = Session("default", workspace=tmp_path)
+    shorter.clear()
+    shorter.save()  # /new in the TUI: the file shrinks
+    assert bridge.mirror_once(force=True) == 0
+    _terminal_agent(tmp_path, [CompletionResult(content="two")]).step("q2")
+    assert bridge.mirror_once(force=True) == 1
+    assert [t for t in api.sent() if "terminal" in t] == ["💻 From the terminal · q2\n\ntwo"]

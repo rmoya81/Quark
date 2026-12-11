@@ -276,6 +276,8 @@ It works the other way too: send the bot a photo or a file (with a caption as yo
 
 Replies show basic formatting (bold, `code`, code blocks, lists and links); if Telegram refuses a reply's formatting, it's sent as plain text instead. While Quark is working, the chat shows "typing…", and the "/" button lists the commands.
 
+With `"mirror": true`, the phone also sees what you do at the computer: every reply given in `quark tui`, `quark web` or the desktop app on the same session is sent to the chat too, headed "💻 From the terminal" and the question it answers. Only final answers are sent, not the tool calls before them, and the bot's own replies are never sent twice. The bot looks at the session file every two seconds, so start it with the same `--workspace` and `--session` as the other front end.
+
 If the connection drops (the computer slept, the Wi-Fi went away) the bot keeps retrying, waiting a little longer each time up to a minute, and logs it once instead of every few seconds. If another program is reading the same bot (an older bridge service or a second `quark telegram`), Telegram only lets one of them in: the log says so plainly. A token revoked in @BotFather stops the bot with an error, and a webhook left on the bot is removed at startup so polling works.
 
 How it stays private:
@@ -295,6 +297,7 @@ Optional settings in `~/.quark/telegram.json`:
   "shell_command": true,
   "shell_timeout": 90,
   "notify_start": true,
+  "mirror": false,
   "uploads_dir": "telegram-uploads",
   "fallbacks": [
     {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}

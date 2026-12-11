@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark telegram`: `"mirror": true` sends the chat the replies given in `quark tui`, `quark web`
+  or the desktop app on the same session, each headed by the question it answers, so the phone
+  follows the whole conversation. Final answers only; the bot's own replies aren't repeated.
 - `quark telegram`: photos and files sent to the bot are saved in `telegram-uploads/` in the
   workspace (`uploads_dir`) and named in the message to the agent; photos are attached as images.
   Stickers and the like get a short explanation instead of silence.

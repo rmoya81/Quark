@@ -19,6 +19,7 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "shell_command": true,              # allow /sh <command>
       "shell_timeout": 90,
       "notify_start": true,               # say hello when the bot comes online
+      "mirror": false,                    # also send here the replies given in `quark tui`/`web`
       "api_base": "https://api.telegram.org",  # or a self-hosted Bot API server
       "fallbacks": [                      # optional: tried in order when the model fails
         {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
@@ -44,6 +45,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import config
+from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
 from .tools.base import Tool
 
@@ -55,6 +57,7 @@ TOKEN_ENV = "QUARK_TELEGRAM_TOKEN"
 MAX_MESSAGE = 4000  # Telegram's limit is 4096 characters; leave room for a prefix
 EDIT_INTERVAL = 1.2  # seconds between edits of a streaming message (Telegram rate limits)
 STALE_UPDATE_SECONDS = 600  # messages older than this when the bot starts are skipped
+MIRROR_INTERVAL = 2.0  # seconds between looks at the session file for replies given elsewhere
 RETRY_PRIMARY_AFTER = 1800  # seconds on a fallback model before trying the main one again
 DANGEROUS_SHELL = re.compile(
     r"\bmkfs|\bdd\s+if=|:\(\)\s*\{|\bshutdown\b|\breboot\b|>\s*/dev/sd|\brm\s+-[a-z]*r[a-z]*f?\s+/(\s|$)|"
@@ -80,6 +83,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "thinking": "…",
         "tools": "🔧 {count} tool calls",
         "no_text": "(no text in the reply)",
+        "mirrored": "💻 From the terminal · {question}",
         "error": "⚠️ {error}",
         "stopped": "⏹ Stopped.",
         "nothing_running": "Nothing is running.",
@@ -138,6 +142,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "thinking": "…",
         "tools": "🔧 {count} herramientas",
         "no_text": "(la respuesta no trae texto)",
+        "mirrored": "💻 Desde la terminal · {question}",
         "error": "⚠️ {error}",
         "stopped": "⏹ Parado.",
         "nothing_running": "No hay nada en marcha.",
@@ -455,6 +460,13 @@ class TelegramBridge(Server):
         self._fallback_since = 0.0
         self._offset = self._load_offset()
         self._last_typing = 0.0
+        self.mirror = bool(settings.get("mirror", False))
+        # Mirror state: which session file, how many of its messages are already accounted
+        # for (None = re-anchor at the next look), and when it was last read.
+        self._mirror_path: Path | None = None
+        self._mirror_seen: int | None = None
+        self._mirror_stamp: tuple[int, int] | None = None
+        self._mirror_checked = 0.0
 
     # -- Server hooks ---------------------------------------------------------------------
 
@@ -965,6 +977,7 @@ class TelegramBridge(Server):
 
     def _finish_turn(self, data: dict) -> None:
         turn = self.turns.pop(data["turn"], None)
+        self._mirror_seen = None  # what this turn wrote to the session is ours, not news
         if turn is None:
             return
         error = data.get("error")
@@ -985,6 +998,56 @@ class TelegramBridge(Server):
             self.send(turn.chat, pieces[0], html=html)
         for piece in pieces[1:]:
             self.send(turn.chat, piece, html=html)
+
+    # -- mirror: replies given in the TUI / web UI ----------------------------------------
+
+    def mirror_once(self, force: bool = False) -> int:
+        """With "mirror" on, sends the chat the replies that other Quark front ends (`quark tui`,
+        `quark web`, `quark serve`) add to the shared session on disk, so the phone sees the
+        whole conversation. Only final answers are sent (an assistant message without tool
+        calls), each headed by the question it answers. The bot's own turns are never mirrored:
+        while one runs, the file belongs to it, and the count is re-anchored once it ends.
+        Returns how many replies were sent."""
+        if not self.mirror or self.agent is None or not self.chat:
+            return 0
+        now = time.monotonic()
+        if not force and now - self._mirror_checked < MIRROR_INTERVAL:
+            return 0
+        self._mirror_checked = now
+        if self.busy or self.turns:
+            self._mirror_seen = None
+            return 0
+        path = self.agent.session.path
+        try:
+            stat = path.stat()
+        except OSError:
+            return 0
+        stamp = (stat.st_mtime_ns, stat.st_size)
+        if path == self._mirror_path and stamp == self._mirror_stamp and self._mirror_seen is not None:
+            return 0
+        try:
+            messages = json.loads(path.read_text(encoding="utf-8")).get("messages") or []
+        except (OSError, ValueError, AttributeError):
+            return 0  # half-written or damaged: look again later
+        if path != self._mirror_path or self._mirror_seen is None or len(messages) < self._mirror_seen:
+            # Started, finished one of our turns, switched session, /new or /rewind:
+            # only what is written from now on is news.
+            self._mirror_path, self._mirror_stamp, self._mirror_seen = path, stamp, len(messages)
+            return 0
+        start, self._mirror_seen, self._mirror_stamp = self._mirror_seen, len(messages), stamp
+        sent = 0
+        for index in range(start, len(messages)):
+            message = messages[index]
+            if not isinstance(message, dict) or message.get("role") != "assistant" or message.get("tool_calls"):
+                continue
+            answer = str(message.get("content") or "").strip()
+            if not answer:
+                continue
+            question = _question_before(messages, index)
+            with self._send_lock:
+                self.send(self.chat, self.t("mirrored", question=question) + "\n\n" + answer, html=True)
+            sent += 1
+        return sent
 
     def _show_approval(self, data: dict) -> None:
         chat = self.chat
@@ -1073,6 +1136,7 @@ class TelegramBridge(Server):
                 try:
                     self.pump_events()
                     self._typing()
+                    self.mirror_once()
                 except Exception as exc:  # noqa: BLE001
                     print(f"telegram: {exc}", file=sys.stderr)
 
@@ -1126,6 +1190,18 @@ class TelegramBridge(Server):
                 print("telegram: connected again", file=sys.stderr)
                 failing = None
             delay = 0.0
+
+def _question_before(messages: list, index: int, limit: int = 80) -> str:
+    """The user message that led to messages[index], shortened to one line."""
+    for message in reversed(messages[:index]):
+        if isinstance(message, dict) and message.get("role") == "user":
+            text = str(message.get("content") or "").strip()
+            if not text or text == OVERTHINKING_NUDGE:
+                continue
+            line = " ".join(text.split())
+            return line if len(line) <= limit else line[: limit - 1] + "…"
+    return "…"
+
 
 # -- commands -----------------------------------------------------------------------------
 

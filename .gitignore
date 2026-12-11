@@ -219,3 +219,6 @@ __marimo__/
 
 # Benchmark output (bench/run.py)
 bench/results/
+
+# Files sent to `quark telegram` while working on Quark itself
+telegram-uploads/
