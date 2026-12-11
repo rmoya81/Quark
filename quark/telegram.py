@@ -22,7 +22,8 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "mirror": false,                    # also send here the replies given in `quark tui`/`web`
       "api_base": "https://api.telegram.org",  # or a self-hosted Bot API server
       "fallbacks": [                      # optional: tried in order when the model fails
-        {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
+        {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"},
+        "local"                           # or a profile name from ~/.quark/config.json
       ]
     }
 
@@ -75,8 +76,13 @@ STRINGS: dict[str, dict[str, str]] = {
             "Write normally to talk to Quark (same session as `quark tui`).\n"
             "/stop — stop the current reply\n"
             "/status — model, session, context and cost\n"
-            "/new — clear the current session\n"
+            "/new — clear the current session · /new <name> — start a new one\n"
             "/sessions — list your sessions and switch to one (the web's too)\n"
+            "/rename <name> — rename the current session\n"
+            "/context [tokens] — see or change the context window\n"
+            "/provider [profile] — list the model profiles or switch to one\n"
+            "/duo — local worker + cloud expert: status, on/off\n"
+            "/expert <message> — send this message to the expert model\n"
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
             "/plan · /build — switch mode\n"
@@ -98,6 +104,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "ago_hour": "{n} h ago",
         "ago_day": "{n} d ago",
         "cmd_sessions": "List sessions and switch",
+        "new_session": "➕ New session",
+        "new_named": "💬 New session {session}.",
+        "renamed": "✏️ {text}",
+        "cmd_rename": "Rename the current session",
+        "cmd_context": "See or change the context window",
+        "cmd_provider": "Model profiles / switch",
+        "cmd_duo": "Local worker + cloud expert",
+        "cmd_expert": "Send a message to the expert model",
         "error": "⚠️ {error}",
         "stopped": "⏹ Stopped.",
         "nothing_running": "Nothing is running.",
@@ -131,7 +145,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "file_saved": "📎 Saved to {path}",
         "cmd_stop": "Stop the current reply",
         "cmd_status": "Model, session, context and cost",
-        "cmd_new": "Clear the current session",
+        "cmd_new": "Clear the session, or /new <name>",
         "cmd_undo": "Undo the last turn",
         "cmd_plan": "Plan mode (read-only)",
         "cmd_build": "Build mode",
@@ -145,8 +159,13 @@ STRINGS: dict[str, dict[str, str]] = {
             "Escribe normal para hablar con Quark (misma sesión que `quark tui`).\n"
             "/stop — parar la respuesta en curso\n"
             "/status — modelo, sesión, contexto y coste\n"
-            "/new — vaciar la sesión actual\n"
+            "/new — vaciar la sesión actual · /new <nombre> — empezar una nueva\n"
             "/sessions — ver tus sesiones y pasar a otra (la de la web también)\n"
+            "/rename <nombre> — renombrar la sesión actual\n"
+            "/context [tokens] — ver o cambiar la ventana de contexto\n"
+            "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
+            "/duo — currante local + experto en la nube: estado, on/off\n"
+            "/expert <mensaje> — mandar este mensaje al modelo experto\n"
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
             "/plan · /build — cambiar de modo\n"
@@ -168,6 +187,14 @@ STRINGS: dict[str, dict[str, str]] = {
         "ago_hour": "hace {n} h",
         "ago_day": "hace {n} d",
         "cmd_sessions": "Ver sesiones y cambiar",
+        "new_session": "➕ Nueva sesión",
+        "new_named": "💬 Sesión nueva {session}.",
+        "renamed": "✏️ {text}",
+        "cmd_rename": "Renombrar la sesión actual",
+        "cmd_context": "Ver o cambiar la ventana de contexto",
+        "cmd_provider": "Perfiles de modelo / cambiar",
+        "cmd_duo": "Currante local + experto en la nube",
+        "cmd_expert": "Mandar un mensaje al modelo experto",
         "error": "⚠️ {error}",
         "stopped": "⏹ Parado.",
         "nothing_running": "No hay nada en marcha.",
@@ -201,7 +228,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "file_saved": "📎 Guardado en {path}",
         "cmd_stop": "Parar la respuesta en curso",
         "cmd_status": "Modelo, sesión, contexto y coste",
-        "cmd_new": "Vaciar la sesión actual",
+        "cmd_new": "Vaciar la sesión, o /new <nombre>",
         "cmd_undo": "Deshacer el último turno",
         "cmd_plan": "Modo plan (solo lectura)",
         "cmd_build": "Modo build",
@@ -703,16 +730,40 @@ class TelegramBridge(Server):
                 f"📁 {self.workspace}",
                 f"📊 {status['text']}",
             ]
+            if status.get("duo"):
+                duo = status["duo"]
+                lines.insert(1, f"🤝 duo · worker {duo['worker_model']} · expert {duo['expert_model']}")
             if self.busy:
                 lines.append(f"⏳ busy · {status['queued']} queued")
             self.send(chat, "\n".join(lines))
         elif name == "new":
+            if argument:
+                self._new_named_session(chat, argument.split()[0])
+                return
             try:
                 self.m_new_session()
             except RequestError:
                 self.send(chat, self.t("busy"))
                 return
             self.send(chat, self.t("new", session=self.agent.session.name))
+        elif name in ("context", "rename", "provider", "duo"):
+            if self.agent is None:
+                self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+                return
+            try:
+                result = self.m_builtin(name, argument)
+            except RequestError as exc:
+                self.send(chat, self.t("error", error=exc))
+                return
+            if name == "rename" and not result["text"].startswith(("Error", "Usage")):
+                self._mirror_seen = None
+                self._save_state(session=self.agent.session.name)
+            self.send(chat, result["text"])
+        elif name in ("expert", "worker"):
+            if not argument:
+                self.send(chat, self.t("error", error=f"/{name} <message>"))
+                return
+            self._send_to_agent(chat, f"/{name} {argument}")
         elif name in ("sessions", "session"):
             if argument:
                 self._open_session(chat, argument)
@@ -822,6 +873,10 @@ class TelegramBridge(Server):
                 self._run_shell_async(chat, command)
             else:
                 self.edit(chat, message["message_id"], self.t("cancelled"))
+        elif kind == "sn":
+            self._answer(query)
+            chat = (message.get("chat") or {}).get("id", sender)
+            self._new_named_session(chat, self._free_name(time.strftime("chat-%Y%m%d%H%M")))
         elif kind == "ss":
             names = self._session_choices
             index = int(rest) if rest.isdigit() else -1
@@ -855,7 +910,7 @@ class TelegramBridge(Server):
         current = self.agent.session.name
         nodes = sorted(self.m_sessions()["nodes"], key=lambda n: n["mtime"], reverse=True)[:SESSION_BUTTONS]
         if not nodes:
-            self.send(chat, self.t("no_sessions"))
+            self.send(chat, self.t("no_sessions"), keyboard=[[{"text": self.t("new_session"), "callback_data": "sn"}]])
             return
         self._session_choices = [n["name"] for n in nodes]
         keyboard = [
@@ -867,7 +922,23 @@ class TelegramBridge(Server):
             ]
             for i, n in enumerate(nodes)
         ]
+        keyboard.append([{"text": self.t("new_session"), "callback_data": "sn"}])
         self.send(chat, self.t("sessions", workspace=self.workspace, current=current), keyboard=keyboard)
+
+    def _new_named_session(self, chat: int, name: str) -> None:
+        """/new <name> and the ➕ button: an empty session under that name, which the bot stays
+        on (also after a restart)."""
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return
+        try:
+            self.m_new_session(name)
+        except RequestError as exc:
+            self.send(chat, self.t("busy") if self.busy else self.t("error", error=exc))
+            return
+        self._mirror_seen = None
+        self._save_state(session=self.agent.session.name)
+        self.send(chat, self.t("new_named", session=self.agent.session.name))
 
     def _open_session(self, chat: int, name: str, quiet: bool = False) -> bool:
         """Switches the bot to another saved session of the workspace and remembers it, so the
@@ -968,11 +1039,16 @@ class TelegramBridge(Server):
         args = argparse.Namespace(**vars(self._primary_args))
         if index:
             spec = self._fallbacks[index - 1]
-            for key in ("provider", "model", "base_url", "api_key"):
-                if spec.get(key):
-                    setattr(args, key, spec[key])
-            if spec.get("provider") and not spec.get("base_url"):
-                args.base_url = None
+            if isinstance(spec, str):
+                # A profile from ~/.quark/config.json, by name.
+                args.profile = spec
+                args.duo = "off"
+            else:
+                for key in ("provider", "model", "base_url", "api_key"):
+                    if spec.get(key):
+                        setattr(args, key, spec[key])
+                if spec.get("provider") and not spec.get("base_url"):
+                    args.base_url = None
         session_name = self.agent.session.name if self.agent else None
         mode = self.agent.mode if self.agent else None
         if session_name:
@@ -991,6 +1067,8 @@ class TelegramBridge(Server):
         if index == 0:
             return getattr(self._primary_args, "model", None) or "main model"
         spec = self._fallbacks[index - 1]
+        if isinstance(spec, str):
+            return spec
         return spec.get("model") or spec.get("provider") or f"fallback {index}"
 
     def _maybe_back_to_primary(self, chat: int) -> None:
@@ -1221,7 +1299,10 @@ class TelegramBridge(Server):
         except TelegramError as exc:
             if exc.code == 401:
                 raise
-        commands = ["stop", "status", "sessions", "new", "undo", "plan", "build", "sh", "help"]
+        commands = [
+            "stop", "status", "sessions", "new", "rename", "undo", "plan", "build",
+            "expert", "duo", "provider", "context", "sh", "help",
+        ]
         try:
             self.api.call(
                 "setMyCommands",
