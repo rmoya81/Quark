@@ -1,0 +1,2445 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents.">
+      
+      
+      
+        <link rel="canonical" href="https://rmoya81.github.io/Quark/changelog/">
+      
+      
+        <link rel="prev" href="../demo/">
+      
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.png">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.2">
+    
+    
+      
+        <title>Changelog - Quark</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.57a0d79d.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.fb2fffe2.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,700,700i%7CJetBrains+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#changelog" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Quark" class="md-header__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Quark
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Changelog
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Quark" class="md-nav__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="logo">
+
+    </a>
+    Quark
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Use Quark
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Use Quark
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../desktop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Desktop app
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../editors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Editors (Zed, JetBrains, Neovim)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Reference
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Reference
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configuration & tools
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../PLUGINS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Community plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Project
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Project
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture & development
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../demo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Recording the demo GIF
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#unreleased" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [Unreleased]
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[Unreleased]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#090-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.9.0] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.9.0] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#081-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.8.1] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.8.1] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#080-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.8.0] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.8.0] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#071-2026-12-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.7.1] - 2026-12-04
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.7.1] - 2026-12-04">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#070-2026-12-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.7.0] - 2026-12-04
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.7.0] - 2026-12-04">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#060-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.6.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.6.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.5.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.5.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#040-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.4.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.4.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Security
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#030-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.3.0 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.3.0 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#020-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.2.0 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.2.0 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Documentation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#011-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.1 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.1.1 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#changed_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#010-2026-09-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.0 - 2026-09-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#unreleased" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [Unreleased]
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[Unreleased]">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#090-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.9.0] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.9.0] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#081-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.8.1] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.8.1] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#080-2026-12-05" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.8.0] - 2026-12-05
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.8.0] - 2026-12-05">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_1" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#071-2026-12-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.7.1] - 2026-12-04
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.7.1] - 2026-12-04">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_2" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#070-2026-12-04" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.7.0] - 2026-12-04
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.7.0] - 2026-12-04">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#060-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.6.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.6.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#050-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.5.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.5.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_6" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#040-2026-12-03" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        [0.4.0] - 2026-12-03
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="[0.4.0] - 2026-12-03">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_7" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#security" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Security
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#030-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.3.0 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.3.0 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_8" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#fixed_4" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#020-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.2.0 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.2.0 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added_9" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#documentation" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Documentation
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#011-2026-10-01" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.1 - 2026-10-01
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="0.1.1 - 2026-10-01">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#changed_5" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changed
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#010-2026-09-30" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        0.1.0 - 2026-09-30
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+  
+
+
+<h1 id="changelog">Changelog<a class="headerlink" href="#changelog" title="Permanent link">&para;</a></h1>
+<p>All notable changes to this project are documented here. Format loosely follows
+<a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>.</p>
+<h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
+<h3 id="added">Added<a class="headerlink" href="#added" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>quark telegram</code>: <code>/sessions</code> lists the workspace's sessions, newest first, with a button
+  each; picking one (or <code>/session &lt;name&gt;</code>) moves the bot to it, shows its last reply, and is
+  remembered across restarts. The mirror follows the session chosen.</li>
+<li><code>quark telegram</code>: <code>"mirror": true</code> sends the chat the replies given in <code>quark tui</code>, <code>quark web</code>
+  or the desktop app on the same session, each headed by the question it answers, so the phone
+  follows the whole conversation. Final answers only; the bot's own replies aren't repeated.</li>
+<li><code>quark telegram</code>: photos and files sent to the bot are saved in <code>telegram-uploads/</code> in the
+  workspace (<code>uploads_dir</code>) and named in the message to the agent; photos are attached as images.
+  Stickers and the like get a short explanation instead of silence.</li>
+<li><code>quark telegram</code>: replies are formatted (bold, inline code, code blocks, lists, links) with
+  Telegram's HTML, falling back to plain text if Telegram refuses the markup; "typing…" shows
+  while Quark works, and the commands are listed in the "/" menu.</li>
+<li><code>quark telegram</code>: files arrive as attachments. The agent gets a <code>send_file</code> tool there (and
+  is told the user is on a phone), so "make me a snake game in HTML" ends with <code>snake.html</code> in
+  the chat as a document instead of pasted code, a local path or a localhost link. Workspace
+  and read-only directories only, up to 50 MB.</li>
+<li>The desktop app updates itself: it checks GitHub Releases at start and every few hours, shows
+  what's new, and downloads, verifies and installs the update, then restarts. Also from the
+  command palette ("Check for updates"). Releases now carry a signed <code>latest.json</code> and updater
+  signatures (<code>.sig</code>) for each installer, plus <code>.app.tar.gz</code> for macOS.</li>
+</ul>
+<h3 id="changed">Changed<a class="headerlink" href="#changed" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Side agents asked for in the same reply run at the same time (up to four) with
+  <code>--subagents-mode auto</code>, instead of one after another; merges back stay one at a time. Each
+  side agent's result now includes its diff, and side agents are told to check expected
+  values in the tests they write and to run them before answering.</li>
+<li><code>list_dir</code> takes <code>depth</code> (up to 3) to show a project's layout in one call, with dependency,
+  cache and VCS folders summarized instead of listed.</li>
+<li>The repeated-call guard no longer cuts off legitimate reruns: <code>run_shell</code> gets six identical
+  results instead of three (e.g. "run the tests five times"), the count starts over after any
+  edit, and the model is warned before the call that would end the turn.</li>
+<li>When a reply spends the whole output budget on reasoning and does nothing, Quark asks the
+  model to act instead of ending the turn (up to two times).</li>
+<li><code>bench/run.py</code> keeps each Quark run's session (every tool call and result) in <code>logs/</code>.</li>
+</ul>
+<h3 id="fixed">Fixed<a class="headerlink" href="#fixed" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>quark telegram</code>: a dropped connection was retried every 5 seconds forever with a log line
+  each time; it now backs off up to a minute and logs once until it's back. A second program
+  polling the same bot (409) is named as such, a revoked token (401) stops the bot instead of
+  looping, and a webhook left on the bot is removed at startup.</li>
+</ul>
+<h2 id="090-2026-12-05">[0.9.0] - 2026-12-05<a class="headerlink" href="#090-2026-12-05" title="Permanent link">&para;</a></h2>
+<h3 id="added_1">Added<a class="headerlink" href="#added_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Named subagents defined in markdown, in the same format as Claude Code and Antigravity CLI
+  (<code>agy</code>): a file under <code>.agents/agents/</code>, <code>.claude/agents/</code>, <code>~/.quark/agents/</code>,
+  <code>~/.claude/agents/</code> or <code>~/.gemini/config/agents/</code> (<code>&lt;name&gt;.md</code> or <code>&lt;name&gt;/agent.md</code>) with
+  <code>name</code>, <code>description</code> and optional <code>tools</code>, <code>disallowedTools</code>, <code>model</code> and <code>maxTurns</code> in its
+  frontmatter, and its instructions as the body. With <code>--subagents-mode ask</code>/<code>auto</code>,
+  <code>spawn_agent</code> lists them and takes an <code>agent</code> argument to run one: its own instructions, its
+  tools (Claude Code's, agy's or Quark's tool names) and its model (<code>inherit</code>, <code>sonnet</code>/<code>opus</code>/
+  <code>haiku</code>/<code>fable</code> on Anthropic, <code>flash</code>/<code>pro</code> on Gemini, or a full model id).</li>
+<li><code>--shell-sandbox</code> now works on macOS too, using the built-in Seatbelt sandbox (<code>sandbox-exec</code>):
+  <code>run_shell</code> commands can read everything but write only inside the workspace, the temp
+  directories and <code>/dev</code>. Linux keeps using bubblewrap.</li>
+<li><code>--shell-network off</code> (also <code>QUARK_SHELL_NETWORK=off</code>, or <code>shell_network</code> in
+  <code>~/.quark/config.json</code>) cuts the network for <code>run_shell</code>: <code>bwrap --unshare-net</code> on Linux,
+  <code>(deny network*)</code> on macOS. It implies <code>--shell-sandbox</code>, and where no sandbox can enforce it
+  commands are refused instead of run with the network. Default <code>on</code>.</li>
+<li><strong>File checkpoints.</strong> Quark snapshots the workspace before the agent runs any tool that can
+  change files, and <code>/rewind</code> now puts back the files the dropped messages changed (created
+  files are removed, deleted ones come back; files you edited by hand since are left alone).
+  New <code>/undo</code> undoes the last turn, messages and file changes. <code>--keep-files</code> on either rewinds
+  only the conversation. Works in <code>quark tui</code>, <code>quark chat</code>, <code>quark sessions rewind</code>, the
+  desktop app (including editing an earlier message) and Telegram. Snapshots are kept in a
+  private git repository under <code>~/.quark/checkpoints/</code>, inside or outside a git project,
+  without touching the project's own repository. New <code>quark checkpoints list|restore &lt;id&gt;</code>;
+  every restore can itself be undone. Off with <code>--no-checkpoints</code>, <code>QUARK_CHECKPOINTS=0</code> or
+  <code>"checkpoints": false</code>.</li>
+<li><code>quark acp</code>: Quark as an <a href="https://agentclientprotocol.com">Agent Client Protocol</a> agent, so
+  it runs inside Zed, JetBrains IDEs, Neovim (CodeCompanion, avante.nvim) and any other ACP
+  editor. Each editor thread is a Quark session for the opened folder (listable, reloadable
+  with its history, and shared with <code>quark tui</code>); replies, reasoning and tool calls stream in,
+  file edits come with diffs, approvals (<code>run_shell</code>, MCP, subagents, plugins) become the
+  editor's permission prompts with "always allow in this session", writes go through the
+  editor's buffers when it offers that, and Build/Plan modes, the model, <code>/compact</code>, <code>/init</code>
+  and custom commands are available from the editor. MCP servers the editor passes are started
+  for the session. Setup for each editor is in <code>docs/editors.md</code>.</li>
+<li><code>web_fetch</code> tool: downloads a web page and returns its readable content as Markdown (HTML
+  converted with the standard library, JSON pretty-printed, text as-is), up to 2 MB downloaded
+  and 40,000 characters per call with an <code>offset</code> to continue. Hosts on loopback, private or
+  link-local addresses are refused unless <code>QUARK_WEB_FETCH_ALLOW_PRIVATE=1</code>. On by default next
+  to <code>web_search</code>, and part of the <code>web</code> topic with <code>--progressive-tools</code>.</li>
+<li>OAuth for remote MCP servers, following the MCP authorization spec (2026-07-28):
+  <code>quark mcp login &lt;name&gt;</code> discovers the authorization server (RFC 9728 Protected Resource
+  Metadata, RFC 8414 / OpenID discovery), registers Quark (pre-registered client, Client ID
+  Metadata Document, or Dynamic Client Registration), and signs in through the browser with
+  PKCE (S256), the RFC 8707 <code>resource</code> parameter and RFC 9207 <code>iss</code> checks. Tokens are kept in
+  <code>~/.quark/mcp-auth.json</code> (mode 600), sent on every request and refreshed automatically; a
+  <code>403 insufficient_scope</code> is remembered so the next login asks for the extra scopes.
+  <code>--port</code>, <code>--no-browser</code> and <code>--paste</code> cover remote machines. <code>quark mcp logout &lt;name&gt;</code>
+  forgets the tokens.</li>
+<li><code>quark mcp add &lt;name&gt; --url &lt;url&gt;</code> adds a remote (HTTP) MCP server that isn't in the catalog.</li>
+<li>
+<p>Quark's OAuth Client ID Metadata Document, served at
+  <code>https://rmoya81.github.io/Quark/oauth/client-metadata.json</code> (<code>docs/oauth/</code>).</p>
+</li>
+<li>
+<p><code>bench/</code>: a reproducible Quark vs <a href="https://github.com/earendil-works/pi">pi</a> benchmark with four
+  coding tasks, hidden tests and a runner (<code>bench/run.py</code>) that records pass/fail, requests,
+  tool calls and tokens for each agent.</p>
+</li>
+<li><code>packaging/</code>: a Homebrew formula and cask (for the <code>rmoya81/quark</code> tap) and winget manifests
+  for <code>rmoya81.Quark</code> (<code>quark.exe</code>) and <code>rmoya81.Quark.Desktop</code> (the desktop app installer).</li>
+<li>README: code signing policy.</li>
+</ul>
+<h2 id="081-2026-12-05">[0.8.1] - 2026-12-05<a class="headerlink" href="#081-2026-12-05" title="Permanent link">&para;</a></h2>
+<h3 id="fixed_1">Fixed<a class="headerlink" href="#fixed_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li>OpenAI-compatible providers: an empty assistant message without tool calls (left in a saved
+  session by a failed turn) was sent as <code>"content": null</code>, which Ollama rejects with a 400
+  ("invalid message content type: <nil>") on every later request in that session. It's now
+  sent as an empty string.</li>
+<li><code>quark telegram</code>: when Quark can't start (no API key, bad configuration) the bot now says so
+  in the chat instead of staying silent, and failed replies are also written to the service log.</li>
+</ul>
+<h2 id="080-2026-12-05">[0.8.0] - 2026-12-05<a class="headerlink" href="#080-2026-12-05" title="Permanent link">&para;</a></h2>
+<h3 id="added_2">Added<a class="headerlink" href="#added_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Quark desktop app</strong> for Windows, macOS and Linux (Tauri + Svelte, in <code>desktop/</code>). It runs
+  Quark's own core through <code>quark serve</code>, one process per window: streaming chat, tool cards,
+  inline approvals, the session tree, a model picker, a command palette, <code>@files</code>, <code>/commands</code>,
+  pasted images and a first-run setup screen. The Python core is bundled inside, so nothing
+  else needs installing. Every GitHub Release now carries the installers, built and
+  launch-checked on each OS: <code>Quark-&lt;version&gt;-windows-x64-setup.exe</code> and <code>.msi</code>,
+  <code>Quark-&lt;version&gt;-macos-arm64.dmg</code> and <code>macos-x64.dmg</code>, and <code>Quark-&lt;version&gt;-linux-x86_64</code>
+  <code>.AppImage</code>, <code>.deb</code> and <code>.rpm</code>, each with a <code>.sha256</code>. The installers aren't code-signed
+  yet, so Windows SmartScreen and macOS Gatekeeper will warn on first launch.</li>
+<li><code>quark serve</code>: the agent over line-delimited JSON on stdin/stdout, for front ends. It builds
+  the same agent as <code>quark tui</code> (providers, tools, session tree, side agents, plugins, MCP) and
+  exposes it as requests and events: streaming turns with tool calls, approvals answered by
+  the client, queued messages, cancel, modes, models, fork/clone/rewind/edit-from, compact
+  and init.</li>
+<li><code>quark telegram</code>: talk to Quark from Telegram through your own bot. Replies stream into the
+  chat, tool calls show as they run, and approvals (<code>run_shell</code> in <code>ask</code> mode, MCP tools) come
+  with ✅/❌ buttons. It's the same core as <code>quark serve</code> and the same session as <code>quark tui</code>.
+  <code>quark telegram pair</code> saves the bot token and allows your account with a one-time code; only
+  private chats with paired users are served. Commands: <code>/stop</code>, <code>/status</code>, <code>/new</code>, <code>/plan</code>,
+  <code>/build</code>, <code>/sh &lt;command&gt;</code> (asks before destructive ones) and your custom slash commands.
+  Optional fallback models take over when the main one fails before replying. Long polling
+  only: no open port, no new dependency. English and Spanish.</li>
+</ul>
+<h3 id="changed_1">Changed<a class="headerlink" href="#changed_1" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The system prompt now names the model and provider Quark is running on, read on every
+  request, so asking "which model are you?" gets a straight answer (and a <code>/model</code> switch
+  shows up on the next turn) instead of the agent searching config files.</li>
+<li>New demo GIFs for Linux, Windows and macOS (README and docs site), each recorded on that OS
+  by the new <strong>Demo GIFs</strong> workflow: a real <code>run_shell</code> call in that OS's shell, a side agent
+  writing tests and merging them back, <code>/fork</code> and <code>/tree</code>. <code>scripts/record_demo.py</code> now draws
+  each OS's own terminal window around the screen and animates the typing.</li>
+<li><code>spawn_agent</code> now merges its changes back automatically outside a git repository too
+  (before, only git workspaces did; elsewhere you got a temp copy to merge by hand, which
+  is why earlier benchmark rounds lost parallel side agents' work). A second copy of the
+  workspace taken at spawn time is the common ancestor, and the merge is the same 3-way
+  <code>git merge-file</code> per file, with the same conflict markers and the same handling of files
+  that can't be merged. Only if <code>git</code> isn't installed at all is the copy handed back as before.</li>
+</ul>
+<h3 id="fixed_2">Fixed<a class="headerlink" href="#fixed_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>spawn_agent</code>: files the side agent created inside a new directory (e.g. a new <code>tests/</code>
+  folder) were silently dropped instead of merged back — <code>git status</code> only listed the
+  directory. Every created, changed or deleted file is now listed individually.</li>
+<li><code>spawn_agent</code>: the side agent started from the last commit, so it couldn't see the main
+  agent's (or your) uncommitted work, and could redo or undo it. It now starts from the
+  workspace as it is right now — uncommitted, new and deleted files included — and that
+  snapshot is the common ancestor for the merge back. The worktree is detached, so no
+  <code>quark-agent-*</code> branch is created, and the snapshot commit disappears with it.</li>
+<li><code>spawn_agent</code> with a workspace that's a subdirectory of the repository: the side agent
+  worked at the repository root (outside <code>--workspace</code>) and its changes were merged back
+  to the wrong paths. It now works in the same subdirectory and merges back there.</li>
+<li><code>spawn_agent</code>: a file that can't be text-merged (a binary file changed on both sides) was
+  overwritten with an empty file. It's now left untouched and reported, and the side agent's
+  worktree is kept so its version isn't lost. Conflict markers now say <code>workspace</code> / <code>side
+  agent</code> instead of temporary file paths.</li>
+<li><code>edit_file</code>: <code>edits</code> sent as a JSON string (common with local models) is now accepted, and a
+  malformed <code>edits</code> list gets a clear error instead of a Python exception message.</li>
+</ul>
+<h2 id="071-2026-12-04">[0.7.1] - 2026-12-04<a class="headerlink" href="#071-2026-12-04" title="Permanent link">&para;</a></h2>
+<h3 id="added_3">Added<a class="headerlink" href="#added_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>THIRD-PARTY-LICENSES.txt</code> is now attached to every GitHub Release next to
+  <code>quark-windows-x64.exe</code>: the name, version, declared license and full license text of every
+  package the standalone executable bundles, plus the Python runtime's own license. The MIT/BSD
+  licenses of Quark's dependencies require those notices to accompany binary copies too.
+  <code>scripts/third_party_licenses.py</code> generates it from the build environment, and
+  <code>scripts/build_exe.py</code> runs it after every build.</li>
+</ul>
+<h3 id="changed_2">Changed<a class="headerlink" href="#changed_2" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The copyright holder in <code>LICENSE</code> is now <code>rmoya81</code>, matching the package's author on PyPI.</li>
+<li><code>pyproject.toml</code> no longer repeats the license as a <code>License ::</code> classifier next to
+  <code>license = "MIT"</code>, as PEP 639 asks.</li>
+</ul>
+<h2 id="070-2026-12-04">[0.7.0] - 2026-12-04<a class="headerlink" href="#070-2026-12-04" title="Permanent link">&para;</a></h2>
+<h3 id="added_4">Added<a class="headerlink" href="#added_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Native Windows support, tested in CI on Windows and macOS as well as Linux. On Windows,
+  <code>run_shell</code> runs commands in Git Bash when Git for Windows is installed (never WSL's
+  <code>bash.exe</code>), and otherwise in PowerShell; the tool description tells the model which
+  one, so it writes the right syntax. Before, commands went to <code>cmd.exe</code>, which
+  understands neither. Command output is now decoded as UTF-8 on every platform.</li>
+<li>A standalone <code>quark-windows-x64.exe</code> (built with PyInstaller, no Python needed) is
+  attached to every GitHub Release, with its SHA-256, and <code>install.ps1</code> installs it:
+  <code>irm https://raw.githubusercontent.com/rmoya81/Quark/main/install.ps1 | iex</code>.</li>
+<li><code>quark --version</code>.</li>
+<li><code>spawn_agent</code>'s file changes are now merged back into the real workspace automatically
+  when it finishes, in a git workspace, instead of being left behind in an isolated
+  worktree for the user to merge by hand. A head-to-head benchmark against pi with a
+  local model found this the hard way: the side agent did its job correctly, but its
+  result stayed isolated, so the main agent kept re-reading unchanged files in a loop
+  until the loop detector stopped it — 0 bugs actually fixed. The merge is per file with
+  <code>git merge-file</code> (a real 3-way merge against the workspace's HEAD at spawn time as the
+  common ancestor), not <code>git apply</code>/<code>git merge</code>, since those refuse when the real
+  workspace's working tree doesn't already match its own index — exactly the case here,
+  since the main agent keeps working while the side agent runs. A file that doesn't
+  apply cleanly (including a genuine conflict between two sequential side agents) is
+  left with normal conflict markers instead of silently failing or being dropped.</li>
+<li><code>edit_file</code> now accepts <code>edits</code> (a list of <code>old_text</code>/<code>new_text</code> pairs) alongside the
+  existing single-pair form, applying them to the same file in one call instead of one
+  round trip per change — applied in order and atomically (nothing is written if any one
+  of them fails to match). Measured against pi head-to-head on the same task: pi's own
+  <code>edit</code> already batches several changes per call, which is most of why it finished in
+  about half the turns Quark needed for an equivalent multi-location edit.</li>
+<li>Full session tree: <code>/clone &lt;name&gt;</code> (also <code>quark sessions clone</code>) copies a session's whole
+  active branch into a new, independent one, alongside the existing <code>/fork</code>. Every forked or
+  cloned session now records where it came from (parent name, fork vs. clone, and the message
+  it branched at), and <code>/tree</code> (also <code>quark sessions tree</code>) prints that lineage across the
+  workspace's saved sessions as a tree, with the current one marked.</li>
+<li><code>/rewind &lt;messages-back&gt;</code> (also <code>quark sessions rewind</code>): drops a session's last N messages
+  in place instead of switching to a new one, saving them first as <code>&lt;name&gt;-abandoned</code> (so
+  nothing's lost — <code>/tree</code> shows it) and, in <code>quark tui</code>/<code>quark chat</code>, asking the model for a
+  one-line summary of what that abandoned attempt was doing.</li>
+<li>A plugin can now register a provider or an MCP server, not just tools: <code>Plugin.providers()</code>
+  returns a <code>{name: factory}</code> map, making <code>name</code> selectable with <code>--provider</code>, where <code>factory</code>
+  takes <code>(api_key, model, base_url)</code> the same way <code>get_provider()</code>'s built-ins do — a plugin
+  provider manages its own credentials (same pattern as <code>BedrockProvider</code>), so it's never
+  asked for a Quark-managed key. <code>Plugin.mcp_servers()</code> returns extra <code>mcpServers</code>-shaped
+  entries, started by <code>load_mcp()</code>'s new <code>extra_servers</code> param; the user's own <code>mcp.json</code>
+  always wins a name collision. Both run while plugins load, in <code>cli.build_agent()</code>, before
+  the provider is built — plugins are now loaded once, early, and passed into
+  <code>default_registry(plugins=...)</code> instead of being imported a second time. <code>--provider</code> no
+  longer restricts its <code>choices</code> to the built-in names, since a plugin's name isn't known
+  until after plugins load.</li>
+<li><code>quark plugin install &lt;source&gt;</code>: fetches a plugin instead of writing one from scratch — a
+  local <code>*.py</code> file, an http(s) URL to one, or a git repo (<code>#path/to/plugin.py</code> to disambiguate
+  one that doesn't have exactly one <code>*.py</code> at its root). Validated with <code>load_plugin()</code> before
+  being kept; a source that doesn't define a working <code>PLUGIN</code> is removed again, not left
+  half-installed.</li>
+<li>Two intercepting plugin hooks, for when the observation-only ones below aren't enough:
+  <code>Plugin.before_tool_call(name, arguments)</code> can return <code>{"arguments": {...}}</code> to rewrite a
+  tool call before it runs, or <code>{"block": True, "reason": "..."}</code> to stop it from running at
+  all; <code>Plugin.before_request(messages, tools, system)</code> can override any of those three before
+  they're sent to the provider. Both no-ops by default; <code>run_before_tool_call_hooks()</code>/
+  <code>run_before_request_hooks()</code> chain multiple plugins (each sees the previous one's override)
+  and isolate a broken plugin's exception the same way <code>fire_hook()</code> does.</li>
+<li>Plugins can now observe a turn as it happens, not just contribute tools or system-prompt
+  text: four optional lifecycle hooks on <code>Plugin</code> — <code>on_turn_start(session)</code>/
+  <code>on_turn_end(session, result)</code> around each <code>Agent.step()</code> call, and
+  <code>on_tool_call(name, arguments)</code>/<code>on_tool_result(name, arguments, output)</code> around each tool
+  run inside it. All no-ops by default (existing plugins unaffected); observation only, a hook
+  can't change, cancel or replace what's happening. <code>fire_hook(plugins, hook_name, *args,
+  **kwargs)</code> calls a named hook on every plugin, each in its own try/except, matching the
+  existing <code>tools_from_plugins()</code>/<code>system_prompt_from_plugins()</code> error-isolation style.</li>
+<li>Plugins can now add to the agent's system prompt, not just contribute tools:
+  <code>Plugin.system_prompt(self, workspace) -&gt; str | None</code> (optional, additive — existing
+  plugins with only <code>tools()</code> are unaffected). <code>load_plugins()</code>/<code>tools_from_plugins()</code>
+  split out of <code>build_plugin_tools()</code> (still there, as a shorthand) so a caller can get
+  at the loaded <code>Plugin</code> instances; <code>default_registry()</code>'s result now exposes them as
+  <code>registry.plugins</code>.</li>
+<li>3 more providers: <code>--provider huggingface</code> (Hugging Face's Inference Providers router,
+  <code>HUGGINGFACE_API_KEY</code>) and <code>--provider moonshot</code> (Moonshot AI's Kimi models,
+  <code>MOONSHOT_API_KEY</code>) are both the same <code>OpenAIProvider</code>-with-base_url pattern as the other
+  OpenAI-compatible providers; <code>--provider cloudflare</code> (Cloudflare Workers AI, <code>CLOUDFLARE_API_KEY</code>)
+  is the same pattern too but, like <code>custom</code>, needs <code>--base-url</code> (its URL encodes your Cloudflare
+  account id, so there's no single default endpoint). 19 providers now.</li>
+<li><code>--progressive-tools</code> now groups its unlockable tools by topic (<code>files</code>, <code>web</code>, and —
+  when enabled — <code>shell</code>, <code>agents</code>, <code>skills</code>, <code>plugins</code>) instead of one flat
+  <code>request_more_tools</code> escape hatch for mutating file tools alone. The new <code>request_tools(topic)</code>
+  tool's description <em>is</em> the index: one line per topic, naming its tools and when to use them,
+  so the model sees what exists without paying for every tool's full schema upfront. A topic's
+  tools are also built lazily — a plugin isn't imported, a skill isn't read from disk — until its
+  topic is actually unlocked. Real (<code>tiktoken</code>) baseline cost: 529 tokens (system prompt + 4
+  tools) vs. 832 for loading everything upfront; unlocking one topic (e.g. <code>files</code>) converges
+  back to the same cost as having loaded it directly, never more.</li>
+<li>AWS Bedrock (<code>--provider bedrock</code>) and Vertex AI (<code>--provider vertex</code>) providers. Both reach
+  what those platforms need without actually needing their heavy SDKs (<code>boto3</code>, <code>google-auth</code>):
+  Bedrock is called over HTTPS with a from-scratch AWS SigV4 signer (<code>hmac</code>/<code>hashlib</code> only)
+  against its Converse API, including the <code>vnd.amazon.eventstream</code> streaming format decoded by
+  hand; Vertex reuses <code>AnthropicProvider</code> almost unchanged, since its Anthropic passthrough
+  endpoint accepts the same request shape as Anthropic's native API, authenticating with a
+  bearer token the user refreshes themselves (<code>gcloud auth application-default
+  print-access-token</code>) instead of pulling in a token-refreshing SDK. 16 providers now.</li>
+<li>Azure OpenAI (<code>--provider azure</code>, its own <code>AzureOpenAIProvider</code> — different auth header and
+  URL shape than plain OpenAI, so not just a <code>base_url</code> swap) and <code>--provider custom</code> (an
+  <code>OpenAIProvider</code> alias with no default endpoint, for any other OpenAI-compatible server —
+  already possible via <code>--provider openai --base-url</code>, now with a clearer name and no default to
+  accidentally fall back to). 14 providers built in now.</li>
+<li>7 more providers, all the same <code>OpenAIProvider</code> pointed at that service's own OpenAI-compatible
+  endpoint — no new provider code: <code>--provider mistral</code>, <code>groq</code>, <code>xai</code>, <code>deepseek</code>, <code>fireworks</code>,
+  <code>together</code>, <code>cerebras</code> (<code>MISTRAL_API_KEY</code>, <code>GROQ_API_KEY</code>, <code>XAI_API_KEY</code>, <code>DEEPSEEK_API_KEY</code>,
+  <code>FIREWORKS_API_KEY</code>, <code>TOGETHER_API_KEY</code>, <code>CEREBRAS_API_KEY</code>). 12 providers built in now. Offered
+  in <code>quark init</code>'s provider picker too.</li>
+<li>Documentation site redesign: a real landing page (hero, feature cards, a GIF of the actual
+  terminal UI) instead of the README dumped as one long page, split into separate
+  Getting started / Configuration &amp; tools / Architecture &amp; development pages (still sourced from
+  the README via snippets, so there's still one copy to maintain), plus an original logo/favicon,
+  a deep-purple palette, and light/dark mode (already built into Material, now themed).</li>
+<li><code>scripts/record_demo.py</code>: renders real screenshots and a GIF of <code>quark tui</code> without a live LLM
+  provider — drives the actual app with Textual's headless pilot and a scripted fake provider, so
+  the UI, agent loop and <code>run_shell</code> call are all genuine, only the model's replies are canned.
+  Needs Playwright's Chromium (already used for nothing else in this project) to convert the
+  SVG screenshots it captures into PNGs/GIF.</li>
+</ul>
+<h3 id="changed_3">Changed<a class="headerlink" href="#changed_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li>The default system prompt now asks the model to work in as few turns as possible: issue
+  every independent tool call at once (unrelated reads, edits to different files), trust file
+  paths the user already gave instead of re-listing directories, and verify once near the end
+  rather than after every small change. With <code>--progressive-tools</code>, it also asks for every tool
+  topic the task obviously needs in the first response instead of unlocking them one round trip
+  at a time. Together with multi-edit <code>edit_file</code> and the <code>spawn_agent</code> merge-back above, this
+  took Quark from roughly even with pi to 17-39% fewer turns on simple bug-fixing tasks, with a
+  local and a cloud model alike (same tests passing on both sides).</li>
+<li><code>search</code> now always reports paths inside the workspace with <code>/</code>, also on Windows, so they can
+  be passed straight back to the other tools. Paths outside it (<code>read_dirs</code>) stay native.</li>
+<li>The test suite runs in CI on macOS and Windows as well as Linux (Python 3.10-3.12 on each),
+  and the release workflow also builds <code>quark-windows-x64.exe</code> from the new tag, checks that it
+  runs and that <code>install.ps1</code> installs it, and attaches it to the Release.</li>
+</ul>
+<h2 id="060-2026-12-03">[0.6.0] - 2026-12-03<a class="headerlink" href="#060-2026-12-03" title="Permanent link">&para;</a></h2>
+<h3 id="added_5">Added<a class="headerlink" href="#added_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>TUI header: a live status readout (context tokens, % of the compaction threshold, and this
+  session's estimated cost when the model's price is known), refreshed after every tool call and
+  at the end of each reply.</li>
+<li><code>quark sessions fork &lt;name&gt; &lt;new-name&gt;</code> (<code>--at N</code>, <code>--force</code>): branches a saved session into a
+  new, independent one — optionally from an earlier point in it (<code>--at N</code> keeps only its first N
+  messages). Also available mid-conversation as <code>/fork &lt;name&gt; [messages-back]</code> in <code>quark
+  tui</code>/<code>quark chat</code>, which switches to the new branch right away.</li>
+<li><code>--provider gemini</code> and <code>--provider openrouter</code>: Google's and OpenRouter's own OpenAI-compatible
+  endpoints, the same way <code>--provider ollama</code> already worked — no new provider code, just their
+  default base URLs and API key env vars (<code>GEMINI_API_KEY</code>, <code>OPENROUTER_API_KEY</code>). Offered in
+  <code>quark init</code>'s provider picker too.</li>
+<li><code>--shell-sandbox</code> (also <code>QUARK_SHELL_SANDBOX</code>, or <code>shell_sandbox</code> in <code>~/.quark/config.json</code>):
+  confines <code>run_shell</code> to writing only inside the workspace, using bubblewrap (<code>bwrap</code>) on Linux
+  — the rest of the filesystem is bound read-only, network is unaffected. Falls back to
+  unsandboxed (with a one-time warning) if <code>bwrap</code> isn't installed or the platform isn't Linux.</li>
+<li>Documentation site (MkDocs Material, <code>pip install -e ".[docs]"</code> + <code>mkdocs serve</code>), rendering
+  this README and the changelog as pages with no separate copy to maintain.
+  <code>.github/workflows/docs.yml</code> deploys it to the <code>gh-pages</code> branch on every relevant push to
+  <code>main</code>; see the README's "Documentation site" section for the one-time GitHub Pages setup.</li>
+<li>README: a "Coming from pi or Claude Code" section mapping concepts for people arriving from
+  either tool.</li>
+<li><code>docs/demo.tape</code> + <code>docs/demo.md</code>: a <a href="https://github.com/charmbracelet/vhs">VHS</a> script and
+  instructions for recording a short <code>quark tui</code> demo GIF.</li>
+</ul>
+<h2 id="050-2026-12-03">[0.5.0] - 2026-12-03<a class="headerlink" href="#050-2026-12-03" title="Permanent link">&para;</a></h2>
+<h3 id="added_6">Added<a class="headerlink" href="#added_6" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>.github/workflows/release.yml</code>: a version bump merged to <code>main</code> now tags the release, cuts the
+  GitHub Release (with that version's changelog section as its notes) and triggers the existing
+  PyPI publish workflow automatically; publishing a release no longer needs a manual step beyond
+  the version bump itself.</li>
+<li><code>quark plugin init &lt;name&gt;</code> (<code>--user</code> for <code>~/.quark/plugins/</code>, <code>--force</code> to overwrite): scaffolds
+  a starter plugin file instead of starting from a blank one. <code>PLUGINS.md</code> is a plain index for
+  community-written plugins to find and copy from.</li>
+<li><code>quark mcp list</code> / <code>quark mcp add &lt;name&gt; [path]</code>: a short catalog of the official reference MCP
+  servers (filesystem, fetch, git, memory, time, sequential-thinking), so adding one of them to
+  <code>~/.quark/mcp.json</code> is a one-liner instead of hand-written JSON.</li>
+<li><code>quark mcp import &lt;path&gt;</code>: merges MCP server entries from another tool's config (Claude
+  Desktop/Code's <code>mcpServers</code>, Cursor's <code>.cursor/mcp.json</code>, VS Code's <code>.vscode/mcp.json</code>) into
+  <code>~/.quark/mcp.json</code>, since the per-server shape is already the same one Quark understands.</li>
+<li>README: documented that Quark's <code>SKILL.md</code> skills already use the same shape as Agent Skills
+  (Claude Code, claude.ai, Claude Cowork plugins) — no conversion needed either direction.</li>
+<li>Custom slash commands: a <code>&lt;name&gt;.md</code> file under <code>.agents/commands/</code>, <code>.claude/commands/</code>,
+  <code>.cursor/commands/</code> or <code>~/.quark/commands/</code> becomes a <code>/&lt;name&gt;</code> command in <code>quark chat</code>/<code>quark
+  tui</code>, with <code>$ARGUMENTS</code>/<code>$1</code>.../<code>$9</code> substituted into its body before it's sent as the next
+  message — the same file Claude Code or Cursor already run. No mode flag; always on.</li>
+</ul>
+<h2 id="040-2026-12-03">[0.4.0] - 2026-12-03<a class="headerlink" href="#040-2026-12-03" title="Permanent link">&para;</a></h2>
+<h3 id="added_7">Added<a class="headerlink" href="#added_7" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>--mcp-code-mode</code>: offers MCP tools as a single <code>run_mcp_code</code> tool instead of one JSON-schema
+  tool per remote MCP tool, cutting context overhead when several MCP servers are configured. The
+  model writes a short Python script calling <code>mcp.&lt;server&gt;.&lt;tool&gt;(...)</code> as plain functions; each
+  call still goes through <code>--mcp-mode</code>'s own per-call approval. Off by default.</li>
+<li>Typed Python plugins (<code>--plugins-mode ask|auto</code>, off by default): a <code>*.py</code> file under <code>~/.quark/plugins/</code> or <code>./.agents/plugins/</code> defining a module-level <code>PLUGIN = MyPlugin()</code> can register its own <code>Tool</code> subclasses. <code>ask</code> lists candidate files by name and asks once before importing any of them, since a plugin's code runs in Quark's own process the moment it's imported, with no per-call approval possible.</li>
+<li><code>scripts/bench_startup.py</code> and a new README "Startup time" section: real, reproducible numbers for <code>quark chat</code>/<code>quark tui</code> cold-start cost and the default system prompt's token count (no network, no API key).</li>
+<li>Compaction: an older <code>read_file</code>/<code>list_dir</code> result is now collapsed outright once the same path is read or listed again later, before falling back to token-threshold trimming or an LLM summary — it's not just redundant, it could be stale.</li>
+<li><code>spawn_agent</code> tool (<code>--subagents-mode ask|auto</code>, off by default): delegates a bounded sub-task to a short-lived side agent working alone in its own isolated git worktree (or a plain copy outside a git repo), with no shell, skills, MCP or <code>spawn_agent</code> of its own; nothing it does reaches the real workspace until reviewed and merged by hand.</li>
+<li><code>quark usage [name]</code> (also <code>--all</code>): cumulative input/output tokens per provider/model for a saved session, with an estimated dollar cost from a small built-in price table (<code>quark/pricing.py</code>); unlisted or local (Ollama) models show the token counts with no guessed cost.</li>
+<li>TUI: <code>@file</code> now opens a dropdown of fuzzy, ranked matches (↑/↓ to pick, Enter/→ to accept, Esc to dismiss) instead of completing to a single guess.</li>
+<li><code>web_search</code> tool (DuckDuckGo by default; <code>QUARK_SEARCH_BACKEND=brave</code> or <code>searxng</code>, with <code>QUARK_BRAVE_API_KEY</code> for Brave or <code>QUARK_SEARXNG_URL</code> for SearXNG): included from a clean start in <code>progressive</code> mode and in the default registry, and returns parsed titles, URLs and snippets.</li>
+<li>Retries with backoff for overloaded, rate-limited and dropped requests (honours <code>retry-after</code>, never after output has started).</li>
+<li><code>--max-tokens</code> (also <code>QUARK_MAX_TOKENS</code>, <code>max_tokens</code> in config); Anthropic now allows 32,000 output tokens instead of 4,096.</li>
+<li>Anthropic prompt caching on every request; failed tool results are flagged with <code>is_error</code>.</li>
+<li>Ollama: the context size the server really loaded is detected and compaction adapts, with a hint about <code>OLLAMA_CONTEXT_LENGTH</code>.</li>
+<li><code>read_file</code> takes a <code>limit</code> on lines.</li>
+<li>Tool limits closer to MinAgent: <code>read_file</code> continues very long lines with <code>column</code>, refuses files over 10 MiB and detects files changing mid-read; <code>list_dir</code> takes a <code>limit</code> and marks symlinks; <code>search_files</code> takes a <code>limit</code>, reports columns, and stops after 15 s, 64 MiB or Esc with partial results.</li>
+<li>Image paths written without <code>@</code> (including absolute paths outside the workspace) are attached as images; <code>--no-images</code> / <code>QUARK_IMAGES=0</code> for text-only models.</li>
+<li>TUI: model selector for <code>/model</code>, <code>/exit</code>, <code>/</code> command suggestions, and queued messages keep the mode they were sent in (<code>Running: Plan</code> in the header).</li>
+<li><code>quark eval --live</code> reports provider token usage next to the estimates.</li>
+<li>TUI input: multiline (Ctrl+J, pasted text), history with ↑/↓, and messages queued while a reply runs.</li>
+<li>Image input with <code>@file.png</code> for models that accept images.</li>
+<li>Model reasoning shown in gray in the TUI; provider-reported token usage in the header.</li>
+<li><code>/model</code> lists the provider's models (TUI and <code>quark chat</code>) and adopts the catalog's context window and image support.</li>
+<li>Safer file changes: writes are atomic (temp file + rename, keeping permissions);
+  symlinks, special files and hard-linked files are refused; new
+  <code>delete_directory</code> tool (non-empty folders only after reading every file
+  inside). API keys and tokens are masked in search results and tool-output
+  previews.</li>
+<li>Read before edit: <code>edit_file</code>, <code>delete_file</code>, and <code>write_file</code> over an
+  existing file now require the model to have read that file with
+  <code>read_file</code> in its current state; overwriting needs a complete read, and
+  <code>edit_file</code>'s <code>old_text</code> must lie in the part that was read. Files
+  changed on disk after being read must be read again, and an approved
+  <code>run_shell</code> command forgets everything read so far. Creating new files
+  is unaffected.</li>
+<li><code>--shell-mode off|ask|auto</code> (also <code>QUARK_SHELL_MODE</code> and <code>shell_mode</code> in
+  the saved config) for <code>run_shell</code>. <code>--allow-shell</code> is <code>ask</code>; <code>auto</code> runs
+  commands without approval.</li>
+<li><code>quark tui</code> asks for approval of each shell command in a dialog instead of
+  the terminal prompt, which couldn't work while the TUI owns the terminal.</li>
+<li>Build and Plan modes. Plan offers only <code>read_file</code>, <code>list_dir</code> and
+  <code>search_files</code>, refuses any other tool call before it runs, and tells the
+  model to propose changes instead of making them. Switch with Tab or
+  <code>/plan</code>/<code>/build</code> in the TUI, <code>/plan</code>/<code>/build</code> in the REPL, or start with
+  <code>--plan</code>.</li>
+<li>Loop guards: at most 16 tool calls per response (more are all rejected,
+  none run); tool calls with invalid JSON arguments get an error instead of
+  crashing the turn, which stops after two corrections; an identical call
+  with an identical result is flagged the second time and stops the turn
+  the third.</li>
+<li><code>--context-window</code> (also <code>QUARK_CONTEXT_WINDOW</code>, <code>context_window</code> in the
+  saved config): compaction budget derived from the model's real context
+  limit, leaving room for the reply.</li>
+<li>Compaction within a turn: older tool results are shortened to their
+  beginning and end once the budget is exceeded. Single tool results over
+  64,000 characters keep their beginning and end.</li>
+<li><code>/compact [focus]</code> in the TUI steers the summary and reports history and
+  total context tokens before and after; the TUI header shows the estimate.</li>
+<li>The TUI shows each tool call inside the reply as it runs, with its
+  outcome; Esc stops a streaming reply and keeps the partial answer.</li>
+<li><code>@path</code> attaches workspace files to a message (up to 8, through
+  <code>read_file</code>), in the TUI and the REPL; the TUI suggests paths as you type.</li>
+<li><code>/init [focus]</code> in the TUI and the REPL: the model investigates the
+  workspace read-only and Quark saves the result as <code>QUARK.md</code> (or the
+  existing <code>AGENTS.md</code>), refusing to save if nothing was read or the file
+  changed meanwhile.</li>
+<li>Skills: <code>--skills-mode off|ask|auto</code> (default off) discovers
+  <code>SKILL.md</code> folders in <code>~/.quark/skills</code>, <code>skills/</code> and <code>.agents/skills/</code>
+  and offers a <code>load_skill</code> tool for their instructions and bundled files.</li>
+<li>MCP: <code>--mcp-mode off|ask|auto</code> (default off) starts the servers in
+  <code>~/.quark/mcp.json</code> (stdio or Streamable HTTP) and offers their tools,
+  within size limits; executed calls forget read evidence.</li>
+<li><code>quark eval --live</code>: five reproducible tasks (targeted edit, read
+  continuation, Plan boundaries, recovery after an external edit, <code>/init</code>)
+  run against the configured model in temporary workspaces, reported as
+  JSON.</li>
+<li>Read-only directories: <code>--read-dir DIR</code> (repeatable, also
+  <code>QUARK_READ_DIRS</code> and <code>read_dirs</code> in the saved config) and <code>/read-dir
+  [add|remove PATH]</code> in the TUI and REPL let the model read, list and search
+  files outside the workspace without being able to change them.</li>
+<li><code>read_file</code> accepts an <code>offset</code> (1-based line) so long files can be read
+  in parts; truncated reads say which offset continues them.</li>
+</ul>
+<h3 id="security">Security<a class="headerlink" href="#security" title="Permanent link">&para;</a></h3>
+<ul>
+<li>A project's <code>./.env</code> can now only set API keys and a few harmless
+  preferences. Settings that grant capabilities (<code>QUARK_SHELL_MODE</code>,
+  <code>QUARK_MCP_MODE</code>, <code>QUARK_SKILLS_MODE</code>, <code>QUARK_READ_DIRS</code>) or redirect API
+  keys (<code>QUARK_BASE_URL</code>) are ignored with a warning; <code>~/.quark/.env</code> and the
+  real environment are unaffected.</li>
+</ul>
+<h3 id="fixed_3">Fixed<a class="headerlink" href="#fixed_3" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Sessions load even when saved by a different Quark version: unknown fields are ignored, and unset ones are no longer written.</li>
+<li>The TUI no longer erases text the model wrote before a tool call; it stays above the tool line, in order.</li>
+<li>An error in the middle of a streamed reply is raised instead of being saved as the assistant's answer.</li>
+<li>Truncated replies no longer run half-formed tool calls.</li>
+<li>Compaction keeps images attached to the first kept message, and trimming old tool output no longer rewrites history on every request, which kept invalidating the prompt cache.</li>
+<li>The <code>quark chat</code> REPL survives Ctrl+C and provider errors in a turn.</li>
+<li>A <code>run_shell</code> timeout killed only the shell, leaving the processes it had
+  started running. The whole process group is now killed, and Esc stops a
+  running command the same way.</li>
+<li>Model requests gave up after 120 seconds without bytes, too short for slow
+  local models. The default is now one hour (<code>--request-timeout</code>).</li>
+<li><code>--compact-threshold 0</code> (disable compaction) no longer gets silently
+  re-enabled the first time Quark detects the server's real context window.</li>
+<li><code>read_file</code>'s partial-line continuation note could report a character
+  range one past the line's own stated length.</li>
+<li><code>quark eval --live</code>'s <code>init</code> task always reported zero invalid/repeated
+  calls and evidence failures, regardless of what the investigation
+  sub-agent actually did.</li>
+<li>The <code>web_search</code> CHANGELOG entry documented env vars (<code>QUARK_WEB_BACKEND</code>,
+  <code>QUARK_WEB_BRAVE_KEY</code>) that don't match what the code reads
+  (<code>QUARK_SEARCH_BACKEND</code>, <code>QUARK_BRAVE_API_KEY</code>); corrected below.</li>
+<li><code>web_search</code>'s tool description and error messages were in Spanish,
+  inconsistent with the rest of the English-only product.</li>
+</ul>
+<h3 id="changed_4">Changed<a class="headerlink" href="#changed_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Sessions are per workspace (<code>~/.quark/sessions/&lt;folder&gt;-&lt;hash&gt;/</code>), saved atomically with <code>600</code> permissions after every round; a corrupt file is set aside instead of crashing, and session names are validated. Old global sessions are left in place but not listed.</li>
+<li><code>run_shell</code> and MCP servers no longer inherit provider API keys or <code>.env</code> values; MCP servers start in parallel; the <code>run_shell</code> default timeout is 120 s.</li>
+<li>Default Anthropic model is <code>claude-sonnet-5-5</code>.</li>
+<li>The TUI repaints streamed text at most every 80 ms instead of on every token.</li>
+<li><code>edit_file</code> and <code>write_file</code> read the file back after writing and only
+  report success if it holds exactly the requested content. Files are
+  written as UTF-8 regardless of the system locale.</li>
+<li>Compaction counts the system prompt and tool schemas, keeps recent turns
+  only while they fit ~20,000 tokens (always the last one), and asks for a
+  more structured summary (paths, decisions, preferences, open work,
+  verification).</li>
+<li>Turns that stop early (limits, repeated calls, cancellation) now end with
+  an assistant message, so the next message keeps a valid history.</li>
+<li><code>QUARK.md</code>/<code>AGENTS.md</code> is reread before every request (capped at 64KB)
+  instead of once at startup.</li>
+<li>A turn may now take up to 32 rounds of tool calls (was 10), since reading
+  before editing needs more of them.</li>
+<li>In <code>ask</code> mode with no terminal to ask (piped input, CI), shell commands
+  are now rejected instead of silently approved. Use <code>--shell-mode auto</code>
+  for scripted runs that need the shell.</li>
+</ul>
+<h2 id="030-2026-10-01"><a href="https://github.com/rmoya81/Quark/compare/v0.2.0...v0.3.0">0.3.0</a> - 2026-10-01<a class="headerlink" href="#030-2026-10-01" title="Permanent link">&para;</a></h2>
+<h3 id="added_8">Added<a class="headerlink" href="#added_8" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>quark</code> with no subcommand now launches the interactive TUI by default
+  (matching how <code>claude</code> behaves), falling back to the plain <code>quark chat</code>
+  REPL if <code>textual</code> is somehow missing. <code>textual</code> is now a core
+  dependency instead of the optional <code>[tui]</code> extra, so <code>pip install
+  quark-ai</code> pulls it in automatically. <code>quark chat</code> and <code>quark tui</code> keep
+  their existing behavior.</li>
+<li>In-session TUI commands: <code>/model</code>, <code>/compact</code>, and <code>/new</code>.</li>
+<li>Per-command approval for <code>run_shell</code>, instead of an all-or-nothing switch.</li>
+<li><code>search_files</code> tool: recursive filename/content search confined to the
+  workspace, filling the clearest gap against comparable minimal agents
+  (no more relying on <code>read_file</code>/<code>list_dir</code> alone to find things in an
+  unfamiliar codebase). Supports <code>mode</code> (filename/content/both, default
+  both) and case-insensitive matching by default, skips common
+  generated/vendor directories (<code>.git</code>, <code>node_modules</code>, <code>__pycache__</code>,
+  <code>venv</code>, <code>dist</code>, <code>build</code>, caches, <code>.idea</code>, <code>.vscode</code>, ...) and symlinks,
+  silently skips binary/unreadable files and files over 2MB for content
+  search, and caps results at 200 with a truncation marker.</li>
+<li><code>quark init</code>: interactive first-run setup wizard. Asks for provider,
+  model (including a picker for locally pulled Ollama models), workspace,
+  tool mode, and whether to allow <code>run_shell</code>, then saves non-secret
+  answers to <code>~/.quark/config.json</code>. An entered API key is written to
+  <code>~/.quark/.env</code> (mode 600) instead, never into the JSON config. Purely
+  local file I/O and terminal prompts — no model call, no added token
+  overhead.</li>
+</ul>
+<h3 id="fixed_4">Fixed<a class="headerlink" href="#fixed_4" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>quark/__init__.py</code>'s <code>__version__</code> was stuck at <code>0.1.0</code> while
+  <code>pyproject.toml</code> had already moved to <code>0.2.0</code>; both now report <code>0.3.0</code>.</li>
+</ul>
+<h2 id="020-2026-10-01"><a href="https://github.com/rmoya81/Quark/compare/v0.1.1...v0.2.0">0.2.0</a> - 2026-10-01<a class="headerlink" href="#020-2026-10-01" title="Permanent link">&para;</a></h2>
+<h3 id="added_9">Added<a class="headerlink" href="#added_9" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>quark tui</code>: an optional Textual-based terminal UI, plus polish (header
+  icon fix, role labels, a welcome line).</li>
+<li><code>--provider ollama</code> (and <code>--base-url</code>) for Ollama or any
+  OpenAI-compatible endpoint.</li>
+<li>Response streaming and automatic context compaction.</li>
+</ul>
+<h3 id="documentation">Documentation<a class="headerlink" href="#documentation" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Documented PyPI publication and pipx usage on Debian/Ubuntu's
+  externally-managed environments in the README.</li>
+</ul>
+<h2 id="011-2026-10-01"><a href="https://github.com/rmoya81/Quark/compare/v0.1.0...v0.1.1">0.1.1</a> - 2026-10-01<a class="headerlink" href="#011-2026-10-01" title="Permanent link">&para;</a></h2>
+<h3 id="changed_5">Changed<a class="headerlink" href="#changed_5" title="Permanent link">&para;</a></h3>
+<ul>
+<li>Renamed the PyPI package to <code>quark-ai</code> and added a Trusted Publishing
+  workflow; publish now also triggers on tag push.</li>
+</ul>
+<h2 id="010-2026-09-30"><a href="https://github.com/rmoya81/Quark/releases/tag/v0.1.0">0.1.0</a> - 2026-09-30<a class="headerlink" href="#010-2026-09-30" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Initial release.</li>
+</ul>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../demo/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Recording the demo GIF">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Recording the demo GIF
+              </div>
+            </div>
+          </a>
+        
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Quark is MIT-licensed.
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/rmoya81/Quark" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://pypi.org/project/quark-ai/" target="_blank" rel="noopener" title="pypi.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.sections", "navigation.top", "navigation.indexes", "navigation.footer", "search.suggest", "search.highlight", "content.code.copy", "content.tabs.link"], "search": "../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
