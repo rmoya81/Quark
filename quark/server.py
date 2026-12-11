@@ -98,21 +98,9 @@ def save_setup(params: dict) -> dict:
     api_key = (params.get("api_key") or "").strip()
     env_var = config.API_KEY_ENV_VARS.get(provider)
     if api_key and env_var:
-        config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-        lines = []
-        if config.GLOBAL_ENV_PATH.is_file():
-            lines = [
-                line
-                for line in config.GLOBAL_ENV_PATH.read_text(encoding="utf-8").splitlines()
-                if line.split("=", 1)[0].strip() != env_var
-            ]
-        lines.append(f"{env_var}={api_key}")
-        config.GLOBAL_ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        try:
-            config.GLOBAL_ENV_PATH.chmod(0o600)
-        except OSError:
-            pass
-        os.environ[env_var] = api_key
+        from .profile_setup import set_global_env
+
+        set_global_env(env_var, api_key)
     return saved
 
 
@@ -593,6 +581,114 @@ class Server:
         self._emit_status()
         return {"text": text, "status": self.status()}
 
+    # -- provider profiles (the setup screen's "Profiles" section) ---------------------------
+
+    def m_profiles(self) -> dict:
+        from .profile_setup import CONTEXT_CHOICES, PRESETS, describe_profiles
+        from .routing import MAIN_PROFILE, load_duo_settings
+
+        agent = self._require_agent()
+        settings = load_duo_settings()
+        main = agent.profiles.get(MAIN_PROFILE) if getattr(agent, "profiles", None) else agent.provider
+        return {
+            "profiles": describe_profiles(getattr(agent.provider, "profile", None), settings),
+            "main": {"provider": getattr(main, "name", ""), "model": main.model},
+            "presets": PRESETS,
+            "context_choices": list(CONTEXT_CHOICES),
+            "duo": {
+                "worker": settings.get("worker"),
+                "expert": settings.get("expert") or (MAIN_PROFILE if settings.get("worker") else None),
+                "enabled": settings.get("enabled", True) is not False and bool(settings.get("worker")),
+                "active": agent.duo_active(),
+            },
+            "current": getattr(agent.provider, "profile", None),
+        }
+
+    def m_profile_test(self, spec: dict, api_key: str | None = None) -> dict:
+        from .profile_setup import probe
+
+        return probe(spec, api_key or None)
+
+    def m_profile_save(self, name: str, spec: dict, api_key: str | None = None, previous: str | None = None) -> dict:
+        from .commands import _profiles
+        from .profile_setup import remove_profile, save_profile, save_duo
+        from .routing import ProfileError, load_duo_settings
+
+        agent = self._require_agent()
+        try:
+            if previous and previous != name:
+                # Renamed in the form: carry the key and the role over to the new name.
+                old = agent.profiles.specs.get(previous, {}) if getattr(agent, "profiles", None) else {}
+                if not api_key and old.get("api_key_env") and not spec.get("api_key_env"):
+                    spec = {**spec, "api_key_env": old["api_key_env"]}
+                save_profile(name, spec, api_key or None)
+                duo = load_duo_settings()
+                if previous in (duo.get("worker"), duo.get("expert")):
+                    save_duo(
+                        name if duo.get("worker") == previous else duo.get("worker"),
+                        name if duo.get("expert") == previous else duo.get("expert"),
+                        duo.get("enabled", True) is not False,
+                    )
+                remove_profile(previous)
+            else:
+                old = agent.profiles.specs.get(name, {}) if getattr(agent, "profiles", None) else {}
+                if not api_key and old.get("api_key_env") and not spec.get("api_key_env"):
+                    spec = {**spec, "api_key_env": old["api_key_env"]}
+                save_profile(name, spec, api_key or None)
+        except (ProfileError, ValueError) as exc:
+            raise RequestError(str(exc)) from exc
+        _profiles(agent).reload()
+        if agent.duo is not None:
+            self._apply_duo()
+        return self.m_profiles()
+
+    def m_profile_remove(self, name: str) -> dict:
+        from .profile_setup import remove_profile
+        from .routing import ProfileError
+
+        agent = self._require_agent()
+        if getattr(agent.provider, "profile", None) == name and not agent.duo_active():
+            raise RequestError(f"'{name}' is the profile in use; switch to another first.")
+        try:
+            remove_profile(name)
+        except ProfileError as exc:
+            raise RequestError(str(exc)) from exc
+        from .commands import _profiles
+
+        _profiles(agent).reload()
+        return self.m_profiles()
+
+    def m_profile_use(self, name: str) -> dict:
+        from .commands import provider_command
+
+        self._require_idle()
+        agent = self._require_agent()
+        text = provider_command(agent, name)
+        if text.startswith("Error"):
+            raise RequestError(text.removeprefix("Error: "))
+        self._emit_status()
+        return {**self.m_profiles(), "message": text}
+
+    def m_duo_set(self, worker: str | None = None, expert: str | None = None, enabled: bool = True) -> dict:
+        from .profile_setup import save_duo
+        from .routing import ProfileError
+
+        self._require_idle()
+        self._require_agent()
+        try:
+            save_duo(worker or None, expert or None, enabled)
+            message = self._apply_duo()
+        except (ProfileError, ValueError, RuntimeError) as exc:
+            raise RequestError(str(exc)) from exc
+        return {**self.m_profiles(), "message": message}
+
+    def _apply_duo(self) -> str:
+        from .commands import apply_saved_duo
+
+        message = apply_saved_duo(self._require_agent())
+        self._emit_status()
+        return message
+
     def m_sessions(self) -> dict:
         agent = self._require_agent()
         return {"current": agent.session.name, "nodes": Session.tree(agent.session.directory)}
@@ -871,6 +967,12 @@ class Server:
         "models": m_models,
         "set_model": m_set_model,
         "builtin": m_builtin,
+        "profiles": m_profiles,
+        "profile.test": m_profile_test,
+        "profile.save": m_profile_save,
+        "profile.remove": m_profile_remove,
+        "profile.use": m_profile_use,
+        "duo.set": m_duo_set,
         "sessions": m_sessions,
         "open_session": m_open_session,
         "new_session": m_new_session,
