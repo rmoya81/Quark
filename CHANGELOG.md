@@ -6,6 +6,18 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Two models on one conversation (`"duo"` in `~/.quark/config.json`, `--duo`, `/duo`): a worker
+  profile (e.g. a local model) does routine turns; an expert profile (e.g. a frontier cloud
+  model) takes Plan mode, `/expert` messages and messages with expert keywords, takes over when
+  the worker asks (`ask_expert` tool), fails or gets stuck, and reviews the worker's edits,
+  which the worker then fixes.
+- Provider profiles (`"profiles"` in `~/.quark/config.json`, `--profile`): `/provider` lists
+  them and `/provider NAME` switches without restarting, in the TUI, the REPL, `quark web`, the
+  desktop app and Telegram. Telegram `fallbacks` can name a profile.
+- `/context` shows or changes the context window and compaction point while Quark runs;
+  `/rename` renames the open session (forks keep their link; other front ends follow it).
+- `quark telegram`: `/new <name>` and a "➕ New session" button under `/sessions` start a new
+  session; `/rename`, `/context`, `/provider`, `/duo` and `/expert` work there too.
 - `quark web` and the desktop app follow the session on disk: when `quark telegram` or the TUI
   adds messages to the open session, they appear within two seconds without reopening it
   (`quark serve` reloads the file while idle and emits `session_updated`).

@@ -22,12 +22,14 @@ from .commands import (
     apply_model,
     format_status,
     format_tree,
+    is_routed_message,
     parse_clone_argument,
     parse_fork_argument,
     read_dir_command,
     resolve_model,
+    run_builtin_command,
 )
-from .session import Session
+from .session import Session, validate_name
 from .checkpoints import describe_rewind, rewind_command
 from .compact import compact_now, estimate_tokens, summarize_abandoned_branch
 from .init_project import InitError, generate_guide
@@ -40,7 +42,7 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /compact, /new, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /duo, /expert, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -57,13 +59,19 @@ SLASH_COMMANDS = (
     "/build",
     "/init",
     "/read-dir",
+    "/context",
+    "/rename",
+    "/provider",
+    "/duo",
+    "/expert",
+    "/worker",
     "/exit",
 )
 MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/exit")
+BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/context", "/exit")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -508,7 +516,7 @@ class QuarkTUI(App):
         prompt.remember(text)
         prompt.value = ""
 
-        if text.startswith("/"):
+        if text.startswith("/") and not is_routed_message(text):
             if self._busy and text.split()[0].lower() not in BUSY_COMMANDS:
                 self._add_message("system", "Wait for the current reply to finish (or press Esc) to use that command.")
                 return
@@ -565,7 +573,10 @@ class QuarkTUI(App):
         elif command == "/compact":
             self._cmd_compact(argument)
         elif command == "/new":
-            self._cmd_new()
+            self._cmd_new(argument)
+        elif command in ("/context", "/rename", "/provider", "/duo"):
+            self._add_message("system", run_builtin_command(self.agent, text))
+            self._refresh_mode()
         elif command == "/fork":
             self._cmd_fork(argument)
         elif command == "/clone":
@@ -640,7 +651,21 @@ class QuarkTUI(App):
 
         self.call_from_thread(self.push_screen, ModelPicker(models, current), on_pick)
 
-    def _cmd_new(self) -> None:
+    def _cmd_new(self, name: str = "") -> None:
+        if name:
+            try:
+                session = Session.__new__(Session)
+                session.name = validate_name(name.split()[0])
+                session.directory = self.agent.session.directory
+                session.path = session.directory / f"{session.name}.json"
+                session.messages, session.usage, session.parent = [], {}, None
+                if session.path.is_file():
+                    raise FileExistsError(f"session '{session.name}' already exists")
+            except (ValueError, FileExistsError) as exc:
+                self._add_message("system", f"Error: {exc}")
+                return
+            self._switch_to_branch(session, f"New session '{session.name}'")
+            return
         self.agent.session.clear()
         self.agent.invalidate_usage()
         self.agent.tools.evidence.clear()

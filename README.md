@@ -272,7 +272,7 @@ quark telegram         # start the bot (Ctrl+C to stop)
 2. Run `quark telegram pair`. It checks the token, shows a one-time code, and waits for you to send `/pair <code>` to your bot from your own Telegram account. Your numeric user id and the token are saved to `~/.quark/telegram.json` (readable only by you). Run it again from another account to allow a second one. The token can also come from `QUARK_TELEGRAM_TOKEN`.
 3. Run `quark telegram` with the same flags as `quark tui` (`--workspace`, `--provider`, `--model`, `--shell-mode`, `--session`, …).
 
-In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session, `/sessions` lists the workspace's sessions (newest first, so the one `quark web` or the TUI is using is at the top) with a button each to switch to it, `/session <name>` does the same by name, `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
+In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session (`/new <name>` starts a new one, as does the "➕ New session" button under `/sessions`), `/rename <name>` renames it, `/context`, `/provider`, `/duo` and `/expert` work as in the TUI (see [Two models on one conversation](#two-models-on-one-conversation-worker--expert)), `/sessions` lists the workspace's sessions (newest first, so the one `quark web` or the TUI is using is at the top) with a button each to switch to it, `/session <name>` does the same by name, `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
 
 Files come as attachments. In Telegram mode the agent gets a `send_file` tool and is told you're on your phone: ask for "a snake game in HTML" and it writes `snake.html` in the workspace and sends it to the chat as a document you can open or share, instead of pasting the code or giving you a path you can't reach. It can send any file in the workspace (or the read-only directories) up to 50 MB, Telegram's limit for bots.
 
@@ -304,12 +304,13 @@ Optional settings in `~/.quark/telegram.json`:
   "mirror": false,
   "uploads_dir": "telegram-uploads",
   "fallbacks": [
-    {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"}
+    {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"},
+    "local"
   ]
 }
 ```
 
-`fallbacks` are tried in order when a reply fails before anything was written (the server is off, a quota ran out, …); the bot says which model it switched to, and goes back to the main one after 30 minutes. `"shell_command": false` turns `/sh` off.
+`fallbacks` (a provider, or the name of a [profile](#provider-profiles)) are tried in order when a reply fails before anything was written (the server is off, a quota ran out, …); the bot says which model it switched to, and goes back to the main one after 30 minutes. `"shell_command": false` turns `/sh` off.
 
 To keep it running on Linux, a systemd user service works (`systemctl --user enable --now quark-telegram`):
 
@@ -347,6 +348,51 @@ For anything else that speaks the same OpenAI Chat Completions API — vLLM, LM 
 **AWS Bedrock** (`--provider bedrock --model anthropic.claude-sonnet-4-5-20250929-v1:0`) talks to Bedrock's Converse API directly over HTTPS, signed with AWS SigV4 implemented by hand (`hmac`/`hashlib`, nothing more) — no `boto3`, so this doesn't add a heavy dependency to every install just for the handful of people who need it. Reads the same env vars the AWS CLI does: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN` (for temporary credentials), and the region from `--region`/`AWS_REGION`/`AWS_DEFAULT_REGION` (default `us-east-1`). `--model` is whatever Bedrock model id you're granted access to (Anthropic, Amazon Nova, etc.) — model listing isn't available here either, since that's a separate (IAM-gated) Bedrock API.
 
 **Vertex AI** (`--provider vertex --model claude-sonnet-4-5@20250929 --vertex-project your-gcp-project`) uses Vertex's Anthropic passthrough endpoint, which accepts the same request/response shape as Anthropic's own native API — so `VertexProvider` is a thin subclass of `AnthropicProvider`, swapping the URL, the auth header, and two payload fields. `api_key` here is a short-lived OAuth bearer token, not a real API key: get one with `gcloud auth application-default print-access-token` and set it as `VERTEX_ACCESS_TOKEN` (or `--api-key`), refreshing it yourself when it expires — pulling in `google-auth` just to automate that refresh would be a heavy dependency for what one `gcloud` command already does. `--region`/`VERTEX_REGION` picks the region (default `us-east5`); `--vertex-project`/`VERTEX_PROJECT` is required.
+
+### Provider profiles
+
+Name the providers you use in `~/.quark/config.json` and switch between them without restarting:
+
+```json
+{
+  "profiles": {
+    "local": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen3", "context_window": 32768},
+    "cloud": {"provider": "ollama", "model": "glm-5.3-flash:cloud", "context_window": 128000},
+    "claude": {"provider": "anthropic", "model": "claude-sonnet-5-5", "api_key_env": "ANTHROPIC_API_KEY"}
+  }
+}
+```
+
+A profile takes `provider`, `model`, `base_url`, `api_key` (only for placeholders like `"ollama"`; keep real keys in `~/.quark/.env` and name them with `api_key_env`), `context_window`, `max_tokens`, `images` and `request_timeout`. `main` is always there too: the provider Quark was started with. `/provider` lists them and `/provider NAME` switches (in the TUI, the REPL, `quark web`, the desktop app and Telegram); `--profile NAME` starts on one. Every profile works on the same session.
+
+`/context` shows the context window and when compaction starts; `/context 64k` changes it for this run and `/context compact 30000` sets the compaction point directly. `/rename NEW-NAME` renames the open session (its forks keep their link, and other front ends on it follow the new name).
+
+### Two models on one conversation (worker + expert)
+
+The duo puts two profiles to work on the same conversation: a cheap **worker** (usually a local model) does the routine turns, and an **expert** (usually a frontier cloud model) takes the hard ones and reviews the worker's edits. Most tokens go to the free local model; the expensive one is only paid where it matters.
+
+```json
+{
+  "profiles": {
+    "local": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen3", "context_window": 32768}
+  },
+  "duo": {"worker": "local"}
+}
+```
+
+With that, `quark --provider ollama --model glm-5.3-flash:cloud tui` (or `web`, `telegram`, …) runs with `local` as the worker and the model on the command line (`main`) as the expert. `"expert": "cloud"` picks another profile instead.
+
+How each message is routed, in order:
+
+1. `/expert <message>` always goes to the expert; `/worker <message>` always to the worker.
+2. Plan mode turns go to the expert (`"plan": "worker"` keeps them local).
+3. A message with an expert keyword (*architecture, design, review, refactor, debug, security, optimize*, and their Spanish forms; whole words, any case; replace the list with `"expert_keywords"`) goes to the expert.
+4. Everything else starts on the worker. During the turn, the worker can hand over itself with the `ask_expert` tool when it judges the task beyond it, and if its request fails (server off, error) or it gets stuck (invalid tool calls, the same call over and over, out of steps), the expert takes over the same turn with the whole conversation (`"escalate_on_failure": false` turns that off). After a failure the worker rests for 5 minutes (`"worker_retry_after"`), so you don't wait on a dead server every turn.
+5. When a turn the worker finished changed files, the expert reviews the diff. If it asks for changes, the worker gets one round to make them (`"review_fixes"`), and the expert looks once more. `"review": "off"` skips reviews.
+
+Quark doesn't really *know* how hard a task is: rules 1–3 are cheap and predictable, rule 4 trusts the worker's own judgment plus hard failure signals, and rule 5 catches what slipped through. Every switch and review is shown as a note (and in the web UI's model button: "Duo worker + expert").
+
+`/duo` shows the pair, the settings and this run's counts; `/duo off` and `/duo on` pause and resume it, `/duo worker NAME` / `/duo expert NAME` change who plays each role, `/duo review on|off` toggles reviews, and `--duo on|off` decides at startup. Side agents (`spawn_agent`) run on the worker. Both models share one history, so it's compacted to fit the smaller context window.
 
 Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with a frontier hosted model.
 

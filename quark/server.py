@@ -421,6 +421,17 @@ class Server:
             "text": format_status(agent),
             "busy": self.busy,
             "queued": len(self.queue),
+            "profile": getattr(agent.provider, "profile", None),
+            "duo": (
+                {
+                    "worker": agent.duo.worker_name,
+                    "expert": agent.duo.expert_name,
+                    "worker_model": agent.duo.worker.model,
+                    "expert_model": agent.duo.expert.model,
+                }
+                if agent.duo_active()
+                else None
+            ),
         }
 
     def _emit_status(self) -> None:
@@ -439,7 +450,7 @@ class Server:
         data.update(
             {
                 "workspace": str(self.workspace) if self.workspace else None,
-                "provider": config.resolve_provider(getattr(self.args, "provider", None)),
+                "provider": getattr(agent.provider, "name", "") or config.resolve_provider(getattr(self.args, "provider", None)),
                 "model": agent.provider.model,
                 "mode": agent.mode,
                 "session": agent.session.name,
@@ -562,6 +573,25 @@ class Server:
             raise RequestError(str(exc)) from exc
         self._emit_status()
         return {"message": message, "status": self.status()}
+
+    def m_builtin(self, name: str, argument: str = "") -> dict:
+        """/context, /rename, /provider and /duo, the same as in the terminal: returns the
+        text to show and the new status."""
+        from .commands import BUILTIN_COMMANDS, run_builtin_command
+
+        agent = self._require_agent()
+        name = name.lower().lstrip("/")
+        if name not in BUILTIN_COMMANDS:
+            raise RequestError(f"Unknown command: /{name}")
+        if name != "context" and argument.strip():
+            self._require_idle()
+        before = agent.session.name
+        text = run_builtin_command(agent, f"/{name} {argument}".strip())
+        if agent.session.name != before:
+            self._session_seen = None
+            self.emit("session_changed", session=agent.session.name)
+        self._emit_status()
+        return {"text": text, "status": self.status()}
 
     def m_sessions(self) -> dict:
         agent = self._require_agent()
@@ -840,6 +870,7 @@ class Server:
         "set_mode": m_set_mode,
         "models": m_models,
         "set_model": m_set_model,
+        "builtin": m_builtin,
         "sessions": m_sessions,
         "open_session": m_open_session,
         "new_session": m_new_session,

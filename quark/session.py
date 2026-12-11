@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from .message import Message
@@ -50,7 +51,15 @@ class Session:
 
     def load(self) -> None:
         if not self.path.is_file():
-            return
+            # Renamed by another front end (see rename())? Follow it, so this one doesn't
+            # bring the old name back on its next save.
+            new_name = self._renamed_to()
+            if new_name is None:
+                return
+            self.name = new_name
+            self.path = self.directory / f"{new_name}.json"
+            if not self.path.is_file():
+                return
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
             self.messages = [Message.from_dict(m) for m in data.get("messages", [])]
@@ -186,12 +195,72 @@ class Session:
         if self.path.is_file():
             self.path.unlink()
 
+    RENAMES_FILE = ".renames.json"
+
+    RENAME_FOLLOW_SECONDS = 86400  # after a day, an old name is free again
+
+    def _renames(self) -> dict[str, dict]:
+        """Recent renames in this directory: old name -> {"to": new name, "at": epoch seconds}."""
+        try:
+            data = json.loads((self.directory / self.RENAMES_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        if not isinstance(data, dict):
+            return {}
+        now = time.time()
+        return {
+            str(k): v
+            for k, v in data.items()
+            if isinstance(v, dict) and isinstance(v.get("to"), str) and now - float(v.get("at", 0)) < self.RENAME_FOLLOW_SECONDS
+        }
+
+    def _renamed_to(self) -> str | None:
+        """The session's current name if it was renamed (following chains), or None."""
+        renames = self._renames()
+        name, seen = self.name, set()
+        while name in renames and name not in seen:
+            seen.add(name)
+            name = renames[name]["to"]
+        return name if name != self.name else None
+
+    def rename(self, new_name: str) -> None:
+        """Gives this session a new name: its file moves, sessions forked from it keep pointing
+        at it, and other Quark instances that have it open follow the new name on their next
+        turn. Raises ValueError for a bad name and FileExistsError if it's taken."""
+        new_name = validate_name(new_name)
+        if new_name == self.name:
+            return
+        target = self.directory / f"{new_name}.json"
+        if target.is_file():
+            raise FileExistsError(f"session '{new_name}' already exists")
+        old_name = self.name
+        if self.path.is_file():
+            os.replace(self.path, target)
+        self.name, self.path = new_name, target
+        self.save()
+        for path in self.directory.glob("*.json"):
+            if path.name.startswith("."):
+                continue
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            parent = data.get("parent") if isinstance(data, dict) else None
+            if isinstance(parent, dict) and parent.get("name") == old_name:
+                parent["name"] = new_name
+                path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        renames = {k: v for k, v in self._renames().items() if k != new_name}
+        renames[old_name] = {"to": new_name, "at": time.time()}
+        (self.directory / self.RENAMES_FILE).write_text(json.dumps(renames, indent=2), encoding="utf-8")
+
     @staticmethod
     def list_sessions(workspace: Path | None = None) -> list[str]:
         directory = workspace_dir(workspace)
         if not directory.is_dir():
             return []
-        return sorted(p.stem for p in directory.glob("*.json") if not p.name.endswith(".corrupt.json"))
+        return sorted(
+            p.stem for p in directory.glob("*.json") if not p.name.endswith(".corrupt.json") and not p.name.startswith(".")
+        )
 
     @staticmethod
     def tree(directory: Path) -> list[dict]:
@@ -207,7 +276,7 @@ class Session:
             return []
         nodes = []
         for path in sorted(directory.glob("*.json")):
-            if path.name.endswith(".corrupt.json"):
+            if path.name.endswith(".corrupt.json") or path.name.startswith("."):
                 continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))

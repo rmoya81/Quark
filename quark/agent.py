@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
     from .checkpoints import CheckpointStore
+    from .routing import Duo
     from .user_commands import UserCommand
 
 from .compact import (
@@ -122,6 +123,17 @@ class Agent:
         # Tokens the provider reported for the last request, and how many messages it covered.
         self._reported_tokens: int | None = None
         self._reported_len = 0
+        # The window the compaction threshold was derived from, when known (see /context).
+        self.context_window: int | None = None
+        # The worker/expert pair when two models share the work (see routing.py and attach_duo()).
+        self.duo: "Duo | None" = None
+        # Named providers (routing.Profiles) for /provider and the duo; built on first use.
+        self.profiles = None
+        self._role: str | None = None
+        self._on_reasoning: OnDelta | None = None
+        self._turn_edits: list[tuple[str, dict]] = []
+        self._turn_first_checkpoint: str | None = None
+        self._handover: str | None = None
 
     def toggle_mode(self) -> str:
         self.mode = "plan" if self.mode == "build" else "build"
@@ -151,10 +163,28 @@ class Agent:
             return ""
         name = getattr(self.provider, "name", "") or ""
         where = f" via the {name} provider" if name else ""
-        return (
+        line = (
             f"\n\nYou are running on the model {model}{where}. If the user asks which model "
             "you are, say so directly without using tools."
         )
+        if self.duo_active() and self._role:
+            from .routing import ESCALATE_TOOL, EXPERT
+
+            if self._role == EXPERT:
+                line += (
+                    " You are the expert in a pair of models: a smaller worker model does the "
+                    "routine work in this conversation and hands you the hard parts. Earlier "
+                    "steps may be the worker's; check them rather than trusting them."
+                )
+                if self._handover:
+                    line += f" {self._handover}"
+            else:
+                line += (
+                    " You are the worker in a pair of models: do the routine work yourself, and "
+                    f"call {ESCALATE_TOOL} to hand the turn to a stronger expert model when the "
+                    "task is beyond you."
+                )
+        return line
 
     def overhead_tokens(self) -> int:
         """System prompt plus tool schemas, sent with every request."""
@@ -266,6 +296,136 @@ class Agent:
             futures = [pool.submit(contextvars.copy_context().run, run, job) for job in jobs]
             return {job[0].id: future.result() for job, future in zip(jobs, futures)}
 
+    # -- worker / expert ------------------------------------------------------------------
+
+    def attach_duo(self, duo: "Duo | None") -> None:
+        """Puts a worker/expert pair in charge of this agent's turns (None to stop)."""
+        from .routing import ESCALATE_TOOL, AskExpertTool
+
+        self.duo = duo
+        if duo is None:
+            self.tools.unregister(ESCALATE_TOOL)
+            return
+        if self.tools.get(ESCALATE_TOOL) is None:
+            self.tools.register(AskExpertTool())
+        if duo.enabled:
+            self.provider = duo.worker
+            self.invalidate_usage()
+
+    def duo_active(self) -> bool:
+        return self.duo is not None and self.duo.enabled
+
+    def _use_role(self, role: str) -> None:
+        self._role = role
+        self.provider.on_reasoning = None
+        self.provider = self.duo.provider(role)
+        self.provider.on_reasoning = self._on_reasoning
+
+    def _worker_active(self) -> bool:
+        return self.duo_active() and self._role == "worker"
+
+    def _can_escalate(self) -> bool:
+        """Whether a failure or a stuck worker hands the turn to the expert."""
+        return self._worker_active() and self.duo.escalate_on_failure
+
+    def _expert_requested(self, peek: bool = False) -> str | None:
+        from .routing import ESCALATE_TOOL
+
+        tool = self.tools.get(ESCALATE_TOOL)
+        reason = getattr(tool, "requested", None)
+        if reason and not peek:
+            tool.requested = None
+        return reason
+
+    def _escalate(self, reason: str) -> None:
+        """The expert takes over the rest of this turn, with the whole conversation so far."""
+        worker_model = self.provider.model
+        self._use_role("expert")
+        self.duo.stats["escalations"] += 1
+        self.invalidate_usage()
+        # Told to the expert in its system prompt (rebuilt on the switch), not written into the
+        # conversation, so the user's messages stay as they wrote them.
+        self._handover = f"This turn started on the worker model {worker_model}; you took over because {reason}."
+        self.notices.append(f"Expert {self.provider.model} took over from {worker_model}: {reason}.")
+
+    def _turn_diff(self) -> str:
+        """What this turn changed in the workspace, as a unified diff when checkpoints are on,
+        otherwise rebuilt from the edit tools' arguments."""
+        store = self.checkpoints
+        if store is not None and store.enabled and self._turn_first_checkpoint:
+            try:
+                after = store.snapshot("after turn")
+                diff = store.diff(self._turn_first_checkpoint, after)
+                if diff.strip():
+                    return diff
+            except Exception:  # noqa: BLE001 - fall back to the tool calls
+                pass
+        parts = []
+        for name, arguments in self._turn_edits:
+            path = arguments.get("path", "")
+            if name == "write_file":
+                parts.append(f"=== write_file {path}\n{arguments.get('content', '')}")
+            elif name == "edit_file":
+                edits = arguments.get("edits") or [arguments]
+                for edit in edits:
+                    parts.append(
+                        f"=== edit_file {path}\n--- old\n{edit.get('old_text', '')}\n+++ new\n{edit.get('new_text', '')}"
+                    )
+            else:
+                parts.append(f"=== {name} {json.dumps(arguments, ensure_ascii=False)[:2000]}")
+        return "\n".join(parts)
+
+    def _review(self, request: str, result: str, on_delta, on_tool, cancel) -> str:
+        """When the worker finished a turn that changed files, the expert reviews the change;
+        if it asks for fixes, the worker gets `review_fixes` rounds to make them."""
+        from .routing import MAX_REVIEW_DIFF, REVIEW_SYSTEM, parse_review
+
+        duo = self.duo
+        fixes_left = duo.review_fixes
+        while (
+            duo.review == "edits"
+            and self._role == "worker"
+            and self._turn_edits
+            and not (cancel is not None and cancel.is_set())
+        ):
+            diff = self._turn_diff()
+            if len(diff) > MAX_REVIEW_DIFF:
+                diff = diff[:MAX_REVIEW_DIFF] + "\n[diff truncated]"
+            expert = duo.expert
+            prompt = (
+                f"The user asked:\n{request}\n\nThe worker model ({self.provider.model}) made these "
+                f"changes:\n```diff\n{diff}\n```\n\nIts final answer to the user:\n{result}"
+            )
+            try:
+                reply = expert.complete(messages=[Message(role="user", content=prompt)], tools=[], system=REVIEW_SYSTEM)
+            except Exception as exc:  # noqa: BLE001 - a failed review shouldn't lose the turn
+                self.notices.append(f"The expert {expert.model} couldn't review the changes: {str(exc)[:200]}")
+                return result
+            duo.stats["reviews"] += 1
+            usage = getattr(reply, "usage", None)
+            if usage:
+                self.session.record_usage(f"{expert.name}/{expert.model}", usage["input"], usage["output"])
+                self.session.save()
+            approved, body = parse_review(reply.content)
+            if approved:
+                self.notices.append(f"Expert {expert.model} reviewed the changes: OK.")
+                return result
+            if fixes_left <= 0:
+                self.notices.append(f"Expert {expert.model} reviewed the changes and found problems:\n{body}")
+                return result
+            fixes_left -= 1
+            duo.stats["fix_rounds"] += 1
+            self.notices.append(f"Expert {expert.model} asked for changes; {self.provider.model} is making them.")
+            self._turn_edits = []
+            feedback = (
+                f"[Review of your changes by the expert model {expert.model}]\n{body}\n\n"
+                "Fix these problems now, then say briefly what you changed."
+            )
+            if on_delta:
+                on_delta("\n\n")
+            result = self._step(feedback, on_delta, on_tool, cancel)
+        return result
+
     def _finish(self, text: str) -> str:
         # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
         self.session.append(Message(role="assistant", content=text))
@@ -282,6 +442,8 @@ class Agent:
         try:
             self.session.messages[-1].checkpoint = self.checkpoints.snapshot()
             self._turn_checkpointed = True
+            if self._turn_first_checkpoint is None:
+                self._turn_first_checkpoint = self.session.messages[-1].checkpoint
         except Exception as exc:  # noqa: BLE001 - never stop a turn for this
             if not self._checkpoint_warned:
                 self._checkpoint_warned = True
@@ -313,19 +475,44 @@ class Agent:
         # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
         self.session.load()
         token = current_cancel.set(cancel)
-        self.provider.on_reasoning = on_reasoning
+        self._on_reasoning = on_reasoning
         self.running_mode = mode or self.mode
+        self._turn_edits = []
+        self._turn_first_checkpoint = None
+        self._handover = None
+        route = None
+        if self.duo_active():
+            route = self.duo.choose(user_input, self.running_mode)
+            user_input = route.text
+            self._use_role(route.role)
+        else:
+            self._role = None
+            head, _, rest = user_input.lstrip().partition(" ")
+            if head.lower() in ("/expert", "/worker") and rest.strip():
+                # Without a duo there's one model: send the message itself.
+                user_input = rest.strip()
+                self.notices.append(f"The duo is off, so {self.provider.model} answered ({head} needs /duo on).")
+        self.provider.on_reasoning = on_reasoning
         fire_hook(self.tools.plugins, "on_turn_start", self.session)
         self._turn_checkpointed = False
         try:
             result = self._step(user_input, on_delta, on_tool, cancel)
+            if route is not None:
+                self.duo.stats["expert_turns" if self._role == "expert" else "worker_turns"] += 1
+                result = self._review(user_input, result, on_delta, on_tool, cancel)
             self._checkpoint_after()
             fire_hook(self.tools.plugins, "on_turn_end", self.session, result)
             return result
         finally:
             current_cancel.reset(token)
             self.provider.on_reasoning = None
+            self._on_reasoning = None
             self.running_mode = None
+            if self.duo_active():
+                # Between turns the worker is the agent's model: /model, compaction and
+                # summaries use it.
+                self.provider = self.duo.worker
+            self._role = None
 
     def _step(
         self,
@@ -361,6 +548,7 @@ class Agent:
         invalid_rounds = 0
         seen_results: dict[str, int] = {}
         partial: list[str] = []
+        role_seen = self._role
 
         def on_chunk(text: str) -> None:
             if cancel is not None and cancel.is_set():
@@ -369,9 +557,21 @@ class Agent:
             if on_delta:
                 on_delta(text)
 
-        for _ in range(self.max_tool_iterations):
+        iterations = 0
+        limit = self.max_tool_iterations
+        while True:
+            if iterations >= limit:
+                if not self._can_escalate():
+                    return self._finish("Reached the maximum number of tool iterations without a final answer.")
+                self._escalate("the worker ran out of steps without finishing")
+                limit += max(4, self.max_tool_iterations // 2)
+            iterations += 1
             if cancel is not None and cancel.is_set():
                 return self._finish(CANCELLED_TEXT)
+            if self._role != role_seen:
+                # The expert took over: tell it which model it is now.
+                role_seen = self._role
+                system = self.full_system_prompt() + (f"\n\n{PLAN_PROMPT}" if plan else "")
             if self.compact_threshold > 0:
                 last_assistant = max(
                     i for i, m in enumerate(self.session.messages) if m.role != "tool"
@@ -387,6 +587,10 @@ class Agent:
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
+            if not self._worker_active():
+                from .routing import ESCALATE_TOOL
+
+                specs = [spec for spec in specs if spec.name != ESCALATE_TOOL]
             partial.clear()
             request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, system)
             try:
@@ -398,6 +602,12 @@ class Agent:
                 )
             except Cancelled:
                 return self._finish(f"{''.join(partial).rstrip()}\n{CANCELLED_TEXT}".lstrip())
+            except Exception as exc:  # noqa: BLE001 - the expert can take over a failed worker
+                if not self._can_escalate():
+                    raise
+                self.duo.worker_failed()
+                self._escalate(f"the worker's request failed ({str(exc)[:200] or exc.__class__.__name__})")
+                continue
             self.session.append(
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
@@ -499,6 +709,7 @@ class Agent:
                     if tool_call.name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
                         # The workspace changed: repeating an earlier call now checks something new.
                         seen_results.clear()
+                        self._turn_edits.append((tool_call.name, dict(intercepted["arguments"])))
                     else:
                         repeat = self._note_repeat(tool_call, output, seen_results)
                         if repeat is not None:
@@ -512,7 +723,14 @@ class Agent:
             self.session.save()
             if invalid_rounds > MAX_INVALID_ROUNDS:
                 stop_reason = "Stopped: the model kept sending invalid tool calls."
+            asked = self._expert_requested()
+            if asked and self._worker_active():
+                self._escalate(f"the worker asked for it: {asked}")
+                continue
+            if stop_reason and self._can_escalate():
+                self._escalate(f"the worker got stuck ({stop_reason.removeprefix('Stopped: ')})")
+                invalid_rounds = 0
+                seen_results.clear()
+                continue
             if stop_reason:
                 return self._finish(stop_reason)
-
-        return self._finish("Reached the maximum number of tool iterations without a final answer.")

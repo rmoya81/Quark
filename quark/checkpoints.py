@@ -191,6 +191,11 @@ class CheckpointStore:
         parts = out.decode(errors="surrogateescape").split("\0")
         return [(parts[i][:1], parts[i + 1]) for i in range(0, len(parts) - 1, 2) if parts[i]]
 
+    def diff(self, commit: str, other: str) -> str:
+        """A unified diff of the workspace's files from snapshot `commit` to `other`."""
+        out = self._git(["diff", "--no-renames", "--no-color", commit, other]).stdout
+        return out.decode(errors="replace")
+
     def restore(self, commit: str, until: str | None = None) -> "Restored":
         """Puts the workspace's files back the way they were in snapshot `commit`: files
         changed since are rewritten, files created since are deleted, deleted ones come
