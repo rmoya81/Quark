@@ -72,9 +72,15 @@
       <button role="radio" aria-checked={app.status.mode === "plan"} class:on={app.status.mode === "plan"}
         onclick={() => setMode("plan")} title="Plan: read-only, Quark proposes changes">Plan</button>
     </div>
-    <button class="model" onclick={() => (app.modelPicker = true)} title="Switch model">
-      <span class="prov">{app.info?.provider}</span>
-      <span class="mname">{app.status.model}</span>
+    <button class="model" onclick={() => (app.modelPicker = true)}
+      title={app.status.duo ? `Duo: ${app.status.duo.worker_model} does the work, ${app.status.duo.expert_model} takes hard turns and reviews (/duo)` : "Switch model"}>
+      {#if app.status.duo}
+        <span class="prov">duo</span>
+        <span class="mname">{app.status.duo.worker_model} + {app.status.duo.expert_model}</span>
+      {:else}
+        <span class="prov">{app.status.provider || app.info?.provider}</span>
+        <span class="mname">{app.status.model}</span>
+      {/if}
       <Icon name="down" size={13} />
     </button>
     <ContextMeter />

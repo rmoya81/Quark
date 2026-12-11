@@ -12,6 +12,8 @@ from . import __version__, config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
 from .commands import (
     format_tree,
+    is_routed_message,
+    run_builtin_command,
     model_command,
     parse_clone_argument,
     parse_fork_argument,
@@ -264,6 +266,25 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
+    parser.add_argument(
+        "--profile",
+        default=None,
+        help=(
+            "Start on a named provider profile from \"profiles\" in ~/.quark/config.json instead of "
+            "--provider/--model/--base-url. Switch later with /provider NAME."
+        ),
+    )
+    parser.add_argument(
+        "--duo",
+        choices=("on", "off"),
+        default=None,
+        help=(
+            "Two models on one conversation: a worker profile does routine turns, an expert "
+            "takes hard ones and reviews the worker's edits (\"duo\" in ~/.quark/config.json; "
+            "default: on when it names a worker). See /duo."
+        ),
+    )
+
     subparsers = parser.add_subparsers(dest="command")
 
     chat_parser = subparsers.add_parser("chat", help="Send a message or start an interactive chat.")
@@ -486,29 +507,44 @@ def build_agent(args: argparse.Namespace) -> Agent:
     plugins = load_plugins(workspace, config.CONFIG_DIR, plugins_mode)
     provider_specs = providers_from_plugins(plugins)
 
+    from .routing import Duo, Profiles, build_profile_provider, load_duo_settings, load_profiles
+
+    profile_specs = load_profiles()
+    profile_name = getattr(args, "profile", None)
+    if profile_name == "main":
+        profile_name = None
+    if profile_name and profile_name not in profile_specs:
+        raise ValueError(
+            f"No profile named '{profile_name}' in ~/.quark/config.json"
+            + (f" (profiles: {', '.join(profile_specs)})" if profile_specs else "")
+        )
+
     provider_name = config.resolve_provider(args.provider)
     model = config.resolve_model(provider_name, args.model)
     # A plugin provider manages its own credentials (see Plugin.providers()), the
     # same way BedrockProvider reads straight from the environment — it's never
     # asked for a Quark-managed key.
-    if provider_name in provider_specs:
+    if provider_name in provider_specs or profile_name:
         api_key = args.api_key or ""
     else:
         api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
-    provider = get_provider(
-        provider_name,
-        api_key=api_key,
-        model=model,
-        base_url=base_url,
-        api_version=config.resolve_azure_api_version(),
-        region=config.resolve_region(getattr(args, "region", None)),
-        vertex_project=config.resolve_vertex_project(getattr(args, "vertex_project", None)),
-        extra=provider_specs,
-    )
-    provider.timeout = config.resolve_request_timeout(args.request_timeout)
-    provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
-    provider.supports_images = config.resolve_images(getattr(args, "images", None))
+    if profile_name:
+        provider = build_profile_provider(profile_name, profile_specs[profile_name], provider_specs)
+    else:
+        provider = get_provider(
+            provider_name,
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            api_version=config.resolve_azure_api_version(),
+            region=config.resolve_region(getattr(args, "region", None)),
+            vertex_project=config.resolve_vertex_project(getattr(args, "vertex_project", None)),
+            extra=provider_specs,
+        )
+        provider.timeout = config.resolve_request_timeout(args.request_timeout)
+        provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
+        provider.supports_images = config.resolve_images(getattr(args, "images", None))
     session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
@@ -569,6 +605,23 @@ def build_agent(args: argparse.Namespace) -> Agent:
             system_prompt += f"\n\nMCP server guidance:\n{mcp.instructions()}"
 
     context_window = config.resolve_context_window(args.context_window)
+    if profile_name and args.context_window is None and profile_specs[profile_name].get("context_window"):
+        context_window = int(profile_specs[profile_name]["context_window"])
+    profiles = Profiles(provider, context_window, specs=profile_specs, extra=provider_specs)
+    if profile_name:
+        provider.profile = profile_name
+        profiles._built[profile_name] = provider
+    duo = None
+    duo_settings = load_duo_settings()
+    duo_mode = getattr(args, "duo", None) or ("on" if duo_settings.get("worker") and duo_settings.get("enabled", True) is not False else "off")
+    if duo_mode == "on":
+        if not duo_settings.get("worker"):
+            raise ValueError('--duo on needs "duo": {"worker": "PROFILE"} in ~/.quark/config.json (see /duo)')
+        duo_settings["enabled"] = True
+        duo = Duo.from_settings(profiles, duo_settings)
+        if duo.smallest_window():
+            # One history for both models: it has to fit the smaller window.
+            context_window = duo.smallest_window()
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
     commands = discover_commands(command_roots(workspace, config.CONFIG_DIR))
@@ -578,7 +631,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
 
         checkpoints = CheckpointStore(workspace)
 
-    return Agent(
+    agent = Agent(
         provider=provider,
         tools=tools,
         session=session,
@@ -589,6 +642,15 @@ def build_agent(args: argparse.Namespace) -> Agent:
         user_commands={command.name.lower(): command for command in commands},
         checkpoints=checkpoints,
     )
+    agent.context_window = context_window
+    agent.profiles = profiles
+    if duo is not None:
+        agent.attach_duo(duo)
+        # Side agents do routine, well-scoped work: the worker runs them.
+        spawn = tools.get("spawn_agent")
+        if spawn is not None and hasattr(spawn, "provider"):
+            spawn.provider = duo.worker
+    return agent
 
 
 def _print_delta(text: str) -> None:
@@ -603,6 +665,8 @@ def run_chat(args: argparse.Namespace) -> int:
     if args.message:
         reply = agent.step(" ".join(args.message), on_delta=on_delta)
         print(reply if args.no_stream else "")
+        for notice in agent.pop_notices():
+            print(f"Note: {notice}", file=sys.stderr)
         return 0
 
     custom_hint = f", {len(agent.user_commands)} custom command(s) (e.g. /{next(iter(agent.user_commands))})" if agent.user_commands else ""
@@ -611,7 +675,7 @@ def run_chat(args: argparse.Namespace) -> int:
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
         f"(files included; /undo for just the last turn), "
-        f"/tree to see how sessions branch, "
+        f"/tree to see how sessions branch, /rename, /context, /provider and /duo, "
         f"@file to attach a file{custom_hint}, "
         "Ctrl+D or 'exit' to quit."
     )
@@ -657,7 +721,11 @@ def run_chat(args: argparse.Namespace) -> int:
             nodes = Session.tree(agent.session.directory)
             print(format_tree(nodes, current=agent.session.name))
             continue
-        if command.startswith("/"):
+        builtin = run_builtin_command(agent, user_input.strip())
+        if builtin is not None:
+            print(builtin)
+            continue
+        if command.startswith("/") and not is_routed_message(user_input):
             custom_name, _, argument = user_input.strip()[1:].partition(" ")
             custom = agent.user_commands.get(custom_name.lower())
             if custom is not None:

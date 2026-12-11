@@ -190,3 +190,224 @@ def model_command(agent, models: list[dict], argument: str) -> tuple[list[dict],
         return models, apply_model(agent, models, resolve_model(models, argument))
     except ValueError as exc:  # unknown number, or images the new model can't take
         return models, f"Error: {exc}"
+
+
+# -- /context, /rename, /provider, /duo ------------------------------------------------------
+
+CONTEXT_USAGE = "Usage: /context, /context TOKENS (e.g. 64000 or 64k), /context compact TOKENS"
+
+
+def parse_tokens(text: str) -> int:
+    """'64000', '64k', '1m' -> a number of tokens."""
+    raw = text.strip().lower().replace("_", "").replace(",", "").replace(".", "")
+    factor = 1
+    if raw.endswith("k"):
+        raw, factor = raw[:-1], 1000
+    elif raw.endswith("m"):
+        raw, factor = raw[:-1], 1_000_000
+    if not raw.isdigit():
+        raise ValueError(f"'{text}' isn't a number of tokens.")
+    return int(raw) * factor
+
+
+def apply_context_window(agent, window: int | None) -> None:
+    from .compact import threshold_for_window
+
+    if not window:
+        return
+    agent.context_window = window
+    agent.compact_threshold = threshold_for_window(window)
+    agent.invalidate_usage()
+
+
+def context_command(agent, argument: str) -> str:
+    """/context: show or change, for this run, the context window Quark plans for."""
+    from .compact import threshold_for_window
+
+    words = argument.split()
+    try:
+        if not words:
+            window = getattr(agent, "context_window", None)
+            used = agent.context_tokens()
+            threshold = agent.compact_threshold
+            lines = [
+                f"- Context window: {window:,} tokens." if window else "- Context window: not set (Quark uses its default budget).",
+                f"- Compaction at: ~{threshold:,} tokens." if threshold > 0 else "- Compaction: off.",
+                f"- In use now: {'~' if agent.context_is_estimated() else ''}{used:,} tokens"
+                + (f" ({min(999, round(used * 100 / threshold))}% of the budget)." if threshold > 0 else "."),
+                "\nChange it with /context TOKENS (this run only; context_window in ~/.quark/config.json keeps it).",
+            ]
+            return "\n".join(lines)
+        if words[0] in ("compact", "threshold") and len(words) == 2:
+            value = parse_tokens(words[1])
+            agent.compact_threshold = value
+            agent.invalidate_usage()
+            return f"Compaction now at ~{value:,} tokens." if value else "Compaction turned off for this run."
+        if len(words) == 1:
+            window = parse_tokens(words[0])
+            if window < 2000:
+                raise ValueError("That's too small for a context window (at least 2000 tokens).")
+            apply_context_window(agent, window)
+            return (
+                f"Context window set to {window:,} tokens for this run: Quark compacts history at "
+                f"~{threshold_for_window(window):,}."
+            )
+    except ValueError as exc:
+        return f"Error: {exc}"
+    return CONTEXT_USAGE
+
+
+def rename_command(agent, argument: str) -> str:
+    """/rename NEW-NAME: renames the open session (its file, its forks' links)."""
+    name = argument.strip()
+    if not name or len(name.split()) != 1:
+        return "Usage: /rename NEW-NAME (letters, numbers, '-', '_' and '.')"
+    old = agent.session.name
+    try:
+        agent.session.rename(name)
+    except (ValueError, FileExistsError) as exc:
+        return f"Error: {exc}"
+    return f"Session renamed: {old} -> {agent.session.name}"
+
+
+def _profiles(agent):
+    from .routing import Profiles
+
+    if getattr(agent, "profiles", None) is None:
+        agent.profiles = Profiles(agent.provider, getattr(agent, "context_window", None))
+    return agent.profiles
+
+
+def _point_side_agents_at(agent, provider) -> None:
+    tool = agent.tools.get("spawn_agent")
+    if tool is not None and hasattr(tool, "provider"):
+        tool.provider = provider
+
+
+def provider_command(agent, argument: str) -> str:
+    """/provider lists the profiles; /provider NAME switches every turn to that profile
+    (and pauses the duo)."""
+    from .routing import ProfileError
+
+    name = argument.strip()
+    try:
+        profiles = _profiles(agent)
+    except ProfileError as exc:
+        return f"Error: {exc}"
+    current = getattr(agent.provider, "profile", None)
+    if not name or name == "list":
+        lines = ["Profiles (from ~/.quark/config.json, plus main = how Quark was started):\n"]
+        for profile in profiles.names():
+            mark = "  <- current" if profile == current and not agent.duo_active() else ""
+            window = profiles.window(profile)
+            extra = f", {window:,} tokens" if window else ""
+            lines.append(f"- {profile}: {profiles.describe(profile)}{extra}{mark}")
+        if agent.duo_active():
+            lines.append(f"\nThe duo is on (worker {agent.duo.worker_name}, expert {agent.duo.expert_name}); /provider NAME turns it off.")
+        lines.append("\nSwitch with /provider NAME.")
+        return "\n".join(lines)
+    try:
+        provider = profiles.get(name)
+    except (ProfileError, ValueError, RuntimeError) as exc:
+        return f"Error: {exc}"
+    if agent.has_images() and getattr(provider, "supports_images", True) is False:
+        return f"Error: {provider.model} doesn't accept images and this conversation has some."
+    was_duo = agent.duo_active()
+    if was_duo:
+        agent.duo.enabled = False
+    agent.provider = provider
+    agent._checked_server_context = False
+    apply_context_window(agent, profiles.window(name))
+    agent.invalidate_usage()
+    _point_side_agents_at(agent, provider)
+    note = " The duo is off; /duo on brings it back." if was_duo else ""
+    return f"Now using profile {name}: {profiles.describe(name)}.{note}"
+
+
+DUO_USAGE = "Usage: /duo, /duo on|off, /duo worker PROFILE, /duo expert PROFILE, /duo review on|off"
+
+
+def duo_command(agent, argument: str) -> str:
+    """/duo: show or change the worker/expert pair."""
+    from .routing import Duo, ProfileError, load_duo_settings
+
+    words = argument.split()
+    try:
+        profiles = _profiles(agent)
+        duo = agent.duo
+        if duo is None:
+            settings = load_duo_settings()
+            if not words or words[0] == "on":
+                if not settings.get("worker"):
+                    return (
+                        "The duo isn't set up. Add a profile for the local model under \"profiles\" in "
+                        "~/.quark/config.json and \"duo\": {\"worker\": \"PROFILE\"}, or run /duo worker PROFILE."
+                    )
+            if words and words[0] == "worker" and len(words) == 2:
+                settings["worker"] = words[1]
+            elif words and words[0] == "expert" and len(words) == 2:
+                if not settings.get("worker"):
+                    return "Choose the worker first: /duo worker PROFILE."
+                settings["expert"] = words[1]
+            elif words and words[0] not in ("on",):
+                return "The duo isn't on. Start it with /duo worker PROFILE (or /duo on once it's in the config)."
+            settings["enabled"] = True
+            duo = Duo.from_settings(profiles, settings)
+            agent.attach_duo(duo)
+        elif not words:
+            return duo.summary()
+        elif words == ["on"]:
+            duo.enabled = True
+            duo.worker_down_until = 0.0
+            agent.attach_duo(duo)
+        elif words == ["off"]:
+            duo.enabled = False
+            return f"Duo off: every turn now goes to {agent.provider.model}. /duo on brings it back."
+        elif words[0] in ("worker", "expert") and len(words) == 2:
+            old = duo.worker_name if words[0] == "worker" else duo.expert_name
+            setattr(duo, f"{words[0]}_name", words[1])
+            try:
+                duo.check()
+                profiles.get(words[1])
+            except (ProfileError, ValueError, RuntimeError):
+                setattr(duo, f"{words[0]}_name", old)
+                raise
+            if duo.enabled:
+                agent.attach_duo(duo)
+        elif words[0] == "review" and len(words) == 2 and words[1] in ("on", "off"):
+            duo.review = "edits" if words[1] == "on" else "off"
+            return f"Expert review of the worker's edits: {words[1]}."
+        else:
+            return DUO_USAGE
+    except (ProfileError, ValueError, RuntimeError) as exc:
+        return f"Error: {exc}"
+    window = duo.smallest_window()
+    apply_context_window(agent, window)
+    _point_side_agents_at(agent, duo.worker)
+    return duo.summary()
+
+
+BUILTIN_COMMANDS = {
+    "context": context_command,
+    "rename": rename_command,
+    "provider": provider_command,
+    "duo": duo_command,
+}
+
+
+def run_builtin_command(agent, text: str) -> str | None:
+    """Runs /context, /rename, /provider or /duo (shared by every front end); None when `text`
+    is something else."""
+    if not text.startswith("/"):
+        return None
+    name, _, argument = text[1:].partition(" ")
+    handler = BUILTIN_COMMANDS.get(name.lower())
+    if handler is None:
+        return None
+    return handler(agent, argument.strip())
+
+
+def is_routed_message(text: str) -> bool:
+    """`/expert ...` and `/worker ...` are messages for the agent (the duo routes them)."""
+    head = text.strip().split(" ", 1)[0].lower()
+    return head in ("/expert", "/worker")

@@ -514,7 +514,7 @@ export async function mentions(fragment, refresh = false) {
 }
 
 export const BUILTIN_COMMANDS = [
-  { name: "new", description: "Start a new chat" },
+  { name: "new", description: "Start a new chat", hint: "[name]" },
   { name: "fork", description: "Branch this chat into a new session", hint: "[name] [messages-back]" },
   { name: "clone", description: "Copy this chat into a new session", hint: "[name]" },
   { name: "rewind", description: "Drop the last N messages and undo their file changes (kept as an abandoned branch)", hint: "N [--keep-files]" },
@@ -525,7 +525,22 @@ export const BUILTIN_COMMANDS = [
   { name: "build", description: "Build mode: Quark can change files" },
   { name: "init", description: "Write QUARK.md, the project guide", hint: "[focus]" },
   { name: "read-dir", description: "List, add or remove read-only folders", hint: "[add|remove PATH]" },
+  { name: "rename", description: "Rename this session", hint: "NEW-NAME" },
+  { name: "context", description: "See or change the context window", hint: "[TOKENS | compact TOKENS]" },
+  { name: "provider", description: "List model profiles or switch to one", hint: "[PROFILE]" },
+  { name: "duo", description: "Local worker + cloud expert: status, on/off, roles", hint: "[on|off|worker P|expert P|review on|off]" },
+  { name: "expert", description: "Send this message to the expert model", hint: "MESSAGE" },
+  { name: "worker", description: "Send this message to the worker model", hint: "MESSAGE" },
 ];
+
+async function builtin(name, argument) {
+  const result = await attempt(core.request("builtin", { name, argument }));
+  if (!result) return false;
+  app.status = result.status;
+  system(result.text, result.text.startsWith("Error") ? "error" : "info");
+  if (name === "rename") refreshSessions();
+  return true;
+}
 
 export async function runSlash(text) {
   const [head, ...rest] = text.slice(1).split(" ");
@@ -533,8 +548,28 @@ export async function runSlash(text) {
   const argument = rest.join(" ").trim();
   switch (command) {
     case "new":
+      if (argument) {
+        const result = await attempt(core.request("new_session", { name: argument.split(/\s+/)[0] }));
+        if (result) {
+          applyHistory(result);
+          focusComposer();
+        }
+        return !!result;
+      }
       await newSession();
       return true;
+    case "rename":
+    case "context":
+    case "provider":
+    case "duo":
+      return builtin(command, argument);
+    case "expert":
+    case "worker":
+      if (!argument) {
+        toast(`Usage: /${command} MESSAGE`, "error");
+        return false;
+      }
+      return !!(await attempt(core.request("send", { text: `/${command} ${argument}`, mode: app.status.mode })));
     case "fork":
       await fork(argument);
       return true;
