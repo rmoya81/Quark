@@ -54,7 +54,8 @@ def test_pdf_text_is_extracted_with_page_markers():
     assert "[Page 1]\nHola mundo" in block and "[Page 2]\nSegunda pagina" in block
 
 
-def test_a_pdf_without_text_says_it_needs_ocr():
+def test_a_pdf_without_text_says_it_needs_ocr(monkeypatch, tmp_path):
+    monkeypatch.setattr("quark.documents.attachments_dir", lambda: tmp_path)
     block = file_block("scan.pdf", make_pdf(["", ""]))
     assert "probably scanned" in block and "OCR" in block
 

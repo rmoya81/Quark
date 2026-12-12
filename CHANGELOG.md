@@ -10,6 +10,9 @@ All notable changes to this project are documented here. Format loosely follows
   and `quark web` (or drop them on the message box). A PDF's text is extracted with pypdf (new
   dependency) and goes into the message with page markers; scanned PDFs without a text layer
   are flagged as such (no OCR). `@file.pdf` mentions are read the same way in every front end.
+- Optional OCR: `quark mcp add ocr` adds Quark's own MCP server (`quark ocr-server`, Tesseract +
+  Poppler) with an `ocr_file` tool for scanned PDFs and images. Scanned PDFs attached in the app
+  are kept in `~/.quark/attachments/` and the agent is told to use the tool, or how to turn it on.
 - Reasoning effort: `--effort low|medium|high`, or the Auto/Low/Medium/High chip next to
   Build/Plan in the desktop app and `quark web`. Sent as `reasoning_effort` to OpenAI-compatible
   servers and as `output_config.effort` to Anthropic; a server that rejects it gets the request

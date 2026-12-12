@@ -57,6 +57,12 @@ CATALOG: list[CatalogServer] = [
         ["mcp-server-time"],
     ),
     CatalogServer(
+        "ocr",
+        "Quark's own OCR for scanned PDFs and images (needs Tesseract and Poppler installed).",
+        "quark",
+        ["ocr-server"],
+    ),
+    CatalogServer(
         "sequential-thinking",
         "A structured, step-by-step reasoning scratchpad.",
         "npx",
