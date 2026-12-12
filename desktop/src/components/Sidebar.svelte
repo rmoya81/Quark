@@ -1,6 +1,6 @@
 <script>
   import {
-    app, newSession, openSession, deleteSession, pickWorkspace, closeWorkspace, openWorkspace,
+    app, newSession, openSession, deleteSession, renameSession, pickWorkspace, closeWorkspace, openWorkspace,
     loadSetup, setTheme, baseName, newWindow, confirmAction,
   } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
@@ -42,6 +42,38 @@
 
   function cycleTheme() {
     setTheme(app.theme === "system" ? "dark" : app.theme === "dark" ? "light" : "system");
+  }
+
+  // Inline rename: the row's name turns into a text field (Enter saves, Esc cancels).
+  let editing = $state(null);
+  let draft = $state("");
+
+  function startRename(name) {
+    editing = name;
+    draft = name;
+  }
+
+  async function finishRename(save) {
+    const name = editing;
+    if (name === null) return;
+    editing = null;
+    if (save) await renameSession(name, draft);
+  }
+
+  function renameKeys(event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finishRename(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      finishRename(false);
+    }
+  }
+
+  function focusSelect(node) {
+    node.focus();
+    node.select();
   }
 
   async function confirmDelete(name) {
@@ -87,17 +119,37 @@
     <div class="list-title">Sessions</div>
     {#each rows as row (row.name)}
       <div class="row" class:active={row.name === app.sessionsCurrent} style="--depth: {row.depth}">
-        <button class="open" onclick={() => openSession(row.name)} disabled={app.busy && row.name !== app.sessionsCurrent}
-          title={row.summary || row.name}>
-          {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
-          <span class="sname">{row.name}</span>
-          {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
-          <span class="meta">{when(row.mtime)}</span>
-        </button>
-        {#if row.name !== app.sessionsCurrent}
-          <button class="icon-btn del" title="Delete session" onclick={() => confirmDelete(row.name)}>
-            <Icon name="trash" size={13} />
+        {#if editing === row.name}
+          <input
+            class="rename"
+            aria-label="New name for {row.name}"
+            maxlength="100"
+            bind:value={draft}
+            onkeydown={renameKeys}
+            onblur={() => finishRename(true)}
+            use:focusSelect
+          />
+        {:else}
+          <button class="open" onclick={() => openSession(row.name)} disabled={app.busy && row.name !== app.sessionsCurrent}
+            ondblclick={() => !(app.busy && row.name === app.sessionsCurrent) && startRename(row.name)}
+            title={row.summary || row.name}>
+            {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
+            <span class="sname">{row.name}</span>
+            {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
+            <span class="meta">{when(row.mtime)}</span>
           </button>
+          <div class="actions">
+            {#if !(app.busy && row.name === app.sessionsCurrent)}
+              <button class="icon-btn" title="Rename" aria-label="Rename {row.name}" onclick={() => startRename(row.name)}>
+                <Icon name="edit" size={13} />
+              </button>
+            {/if}
+            {#if row.name !== app.sessionsCurrent}
+              <button class="icon-btn" title="Delete session" aria-label="Delete {row.name}" onclick={() => confirmDelete(row.name)}>
+                <Icon name="trash" size={13} />
+              </button>
+            {/if}
+          </div>
         {/if}
       </div>
     {:else}
@@ -286,18 +338,35 @@
     color: var(--faint);
     font-variant-numeric: tabular-nums;
   }
-  .del {
+  .actions {
     position: absolute;
     right: 4px;
     top: 50%;
     transform: translateY(-50%);
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+  }
+  .actions .icon-btn {
     width: 24px;
     height: 24px;
-    opacity: 0;
-    background: var(--panel);
   }
-  .row:hover .del {
+  .row:hover .actions,
+  .actions:focus-within {
     opacity: 1;
+  }
+  .row:hover .open {
+    padding-right: 62px;
+  }
+  .rename {
+    width: 100%;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--accent);
+    background: var(--bg-elev);
+    color: var(--text);
+    font: inherit;
+    outline: none;
   }
   .row:hover .meta {
     visibility: hidden;

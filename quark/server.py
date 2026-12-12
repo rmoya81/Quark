@@ -750,6 +750,34 @@ class Server:
         path.unlink()
         return self.m_sessions()
 
+    def m_rename_session(self, name: str, new_name: str) -> dict:
+        """Renames any session of this workspace, the open one included (like /rename)."""
+        agent = self._require_agent()
+        new_name = (new_name or "").strip()
+        try:
+            validate_name(name)
+            if name == agent.session.name:
+                self._require_idle()
+                agent.session.rename(new_name)
+                self._session_seen = None
+                self.emit("session_changed", session=agent.session.name)
+                self._emit_status()
+            else:
+                if not (agent.session.directory / f"{name}.json").is_file():
+                    raise RequestError(f"No session named '{name}'.")
+                session = Session.__new__(Session)
+                session.name = name
+                session.directory = agent.session.directory
+                session.path = session.directory / f"{name}.json"
+                session.messages, session.usage, session.parent = [], {}, None
+                session.load()
+                session.rename(new_name)
+        except FileExistsError:
+            raise RequestError(f"There's already a session named '{new_name}'.") from None
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        return self.m_sessions()
+
     def m_fork(self, argument: str = "") -> dict:
         self._require_idle()
         agent = self._require_agent()
@@ -977,6 +1005,7 @@ class Server:
         "open_session": m_open_session,
         "new_session": m_new_session,
         "delete_session": m_delete_session,
+        "rename_session": m_rename_session,
         "fork": m_fork,
         "clone": m_clone,
         "rewind": m_rewind,

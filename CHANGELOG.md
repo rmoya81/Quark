@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Desktop app and `quark web`: rename any conversation from the sidebar (pencil icon, or
+  double-click its name), not only the open one with `/rename`.
 - Setting up provider profiles without editing `config.json`: `/profiles` opens a setup screen
   in the TUI, a "Model profiles" section in the web UI / desktop settings and a guided flow with
   buttons in Telegram (kind of server, URL, model picked from the server's list, context window,
