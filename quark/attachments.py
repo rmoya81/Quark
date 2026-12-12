@@ -74,7 +74,7 @@ def expand_with_images(text: str, tools: ToolRegistry, images_ok: bool = True) -
             from .documents import DocumentError, file_block
 
             try:
-                blocks.append(file_block(path, resolved.read_bytes(), "application/pdf"))
+                blocks.append(file_block(path, resolved.read_bytes(), "application/pdf", source_path=resolved))
             except (DocumentError, OSError) as exc:
                 blocks.append(f"[PDF @{path} not attached: {exc}]")
             continue

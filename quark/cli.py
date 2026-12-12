@@ -328,6 +328,12 @@ def build_parser() -> argparse.ArgumentParser:
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
 
     subparsers.add_parser(
+        "ocr-server",
+        help="Run Quark's OCR MCP server on stdin/stdout (scanned PDFs and images, with Tesseract). "
+        "Add it with `quark mcp add ocr`; see quark/mcp_ocr.py.",
+    )
+
+    subparsers.add_parser(
         "acp",
         help="Run as an Agent Client Protocol agent on stdin/stdout, so editors such as Zed, "
         "JetBrains IDEs and Neovim can use Quark (see docs/editors.md).",
@@ -1216,6 +1222,10 @@ def main(argv: list[str] | None = None) -> int:
             from .server import serve
 
             return serve(args)
+        if args.command == "ocr-server":
+            from .mcp_ocr import serve as serve_ocr
+
+            return serve_ocr()
         if args.command == "acp":
             from .acp import serve_acp
 

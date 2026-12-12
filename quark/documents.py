@@ -12,7 +12,8 @@ import base64
 import html
 import io
 import re
-from pathlib import PurePath
+import hashlib
+from pathlib import Path, PurePath
 
 MAX_FILES = 8
 MAX_FILE_BYTES = 20 * 1024 * 1024
@@ -70,8 +71,39 @@ def pdf_text(data: bytes) -> tuple[str, int]:
         raise DocumentError(f"it isn't a readable PDF ({exc})") from exc
 
 
-def file_block(name: str, data: bytes, media_type: str = "") -> str:
-    """The `<attached_file>` block for one file. Raises DocumentError if it can't be read."""
+def attachments_dir() -> Path:
+    from .config import CONFIG_DIR
+
+    return CONFIG_DIR / "attachments"
+
+
+def _keep_copy(name: str, data: bytes) -> Path | None:
+    """Saves an uploaded file so a tool (OCR) can open it later; same content, same place."""
+    folder = attachments_dir() / hashlib.sha256(data).hexdigest()[:16]
+    path = folder / name
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if not path.is_file():
+            path.write_bytes(data)
+        return path
+    except OSError:
+        return None
+
+
+def scanned_note(path: Path | None) -> str:
+    where = f" The file is at {path}." if path else ""
+    return (
+        "This PDF has (almost) no text layer: it's probably scanned, so its pages can't be read "
+        f"as text.{where} If the ocr_file tool is available (Quark's optional `ocr` MCP server), "
+        "use it on that path to read the pages. If not, tell the user they can turn on OCR with "
+        "`quark mcp add ocr` and running Quark with `--mcp-mode ask` (it needs Tesseract "
+        "installed), or attach the pages as images if this model accepts images."
+    )
+
+
+def file_block(name: str, data: bytes, media_type: str = "", source_path: Path | None = None) -> str:
+    """The `<attached_file>` block for one file. Raises DocumentError if it can't be read.
+    `source_path` is where the file already is on disk (an @mention), if anywhere."""
     name = PurePath(name or "file").name.replace('"', "'")
     if len(data) > MAX_FILE_BYTES:
         raise DocumentError(f"{name} is over {MAX_FILE_BYTES // (1024 * 1024)} MB.")
@@ -84,11 +116,7 @@ def file_block(name: str, data: bytes, media_type: str = "") -> str:
         attributes = f' pages="{pages}"'
         letters = len(re.sub(r"\[Page \d+\]|\s", "", text))
         if pages and letters < MIN_CHARS_PER_PAGE * pages:
-            note = (
-                "This PDF has (almost) no text layer: it's probably scanned. Quark doesn't do OCR, "
-                "so tell the user its pages can't be read as text, and suggest attaching them as "
-                "images (screenshots) instead if the model accepts images."
-            )
+            note = scanned_note(source_path or _keep_copy(name, data))
             text = f"{note}\n\n{text}" if letters else note
     elif is_supported(name, media_type):
         if b"\x00" in data[:8192]:

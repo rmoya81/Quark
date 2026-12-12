@@ -586,6 +586,18 @@ PLUGIN = AcmeProvider()
 
 Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.
 
+#### OCR for scanned PDFs (optional)
+
+PDFs attached in the desktop app or `quark web`, or mentioned as `@file.pdf`, are read as text. A scanned PDF has no text, so Quark says so instead of sending it empty. To read those too, add Quark's own OCR server, which uses [Tesseract](https://github.com/tesseract-ocr/tesseract) on your computer:
+
+```bash
+sudo apt install tesseract-ocr tesseract-ocr-spa poppler-utils   # macOS: brew install tesseract tesseract-lang poppler
+quark mcp add ocr
+quark --mcp-mode ask web          # or tui/chat; `auto` skips the approval of each call
+```
+
+The agent then gets an `ocr_file` tool and uses it on scanned PDFs (and images) when it needs to. Without `--mcp-mode`, or without the entry, nothing OCR-related is loaded.
+
 ### Importing MCP servers from another tool
 
 `~/.quark/mcp.json`'s `{"mcpServers": {...}}` shape is the same one Claude Desktop, Claude Code (`.mcp.json`) and Cursor (`.cursor/mcp.json`) use, and close enough to VS Code's `.vscode/mcp.json` (which calls the table `servers` instead) that `quark mcp import <path>` reads either: `quark mcp import ~/.cursor/mcp.json` merges every entry that has a `command` or `url` into `~/.quark/mcp.json`, leaving entries already configured under the same name alone unless you pass `--force`. Nothing is started by importing it — that's still `--mcp-mode ask`/`auto`.
