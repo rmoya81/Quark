@@ -40,6 +40,7 @@ from typing import Any, Callable, TextIO
 
 from . import __version__, config
 from .agent import Agent
+from .documents import DocumentError, attach_files, split_attached_files
 from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
 from .session import Session, validate_name
 
@@ -65,6 +66,10 @@ def message_to_wire(message) -> dict:
             data["content"] = message.content[:MAX_HISTORY_TOOL_OUTPUT] + "\n…"
     if message.images:
         data["images"] = len(message.images)
+    if message.role == "user":
+        content, files = split_attached_files(message.content)
+        if files:
+            data["content"], data["files"] = content, files
     return data
 
 
@@ -410,6 +415,9 @@ class Server:
             "busy": self.busy,
             "queued": len(self.queue),
             "profile": getattr(agent.provider, "profile", None),
+            "effort": getattr(agent.provider, "effort", None),
+            "effort_supported": bool(getattr(agent.provider, "supports_effort", False))
+            and not getattr(agent.provider, "effort_rejected", False),
             "duo": (
                 {
                     "worker": agent.duo.worker_name,
@@ -480,14 +488,26 @@ class Server:
         }
 
     def m_send(
-        self, text: str, mode: str | None = None, display: str | None = None, images: list[dict] | None = None
+        self,
+        text: str,
+        mode: str | None = None,
+        display: str | None = None,
+        images: list[dict] | None = None,
+        files: list[dict] | None = None,
     ) -> dict:
         """Starts a turn, or queues it behind the running one. `display` is what the client
         shows as the user's message when `text` differs (e.g. an expanded custom command).
         `images` are pasted images, [{"name", "data": base64}]: saved to a temporary folder
-        and attached by path, the same way an image path typed in the terminal is."""
+        and attached by path, the same way an image path typed in the terminal is. `files`
+        are other attachments (PDFs, text, code), same shape: their text goes into the
+        message (see documents.py)."""
         agent = self._require_agent()
         text = text.strip()
+        if files:
+            try:
+                text = attach_files(text, files)
+            except DocumentError as exc:
+                raise RequestError(str(exc)) from exc
         if images:
             display = display or text
             paths = save_pasted_images(images)
@@ -501,7 +521,8 @@ class Server:
         with self._state_lock:
             if self.busy:
                 self.queue.append((turn_id, text, mode))
-                self.emit("queued", turn=turn_id, text=display or text, mode=mode, position=len(self.queue))
+                shown, names = split_attached_files(display or text)
+                self.emit("queued", turn=turn_id, text=shown, files=names, mode=mode, position=len(self.queue))
                 self._emit_status()
                 return {"turn": turn_id, "queued": True}
             self.busy = True
@@ -561,6 +582,26 @@ class Server:
             raise RequestError(str(exc)) from exc
         self._emit_status()
         return {"message": message, "status": self.status()}
+
+    def _effort_providers(self, agent: Agent) -> list:
+        providers = [agent.provider]
+        duo = getattr(agent, "duo", None)
+        if duo is not None:
+            providers += [getattr(duo, "worker", None), getattr(duo, "expert", None)]
+        return [p for p in providers if p is not None and hasattr(p, "set_effort")]
+
+    def m_set_effort(self, effort: str | None = None) -> dict:
+        """Reasoning effort for the next replies: "low", "medium", "high", or None (the
+        model's default). Applies to every model the turn may use (the duo's too)."""
+        agent = self._require_agent()
+        try:
+            for provider in self._effort_providers(agent):
+                provider.set_effort(effort)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
+        self._effort = (agent.provider.effort,)
+        self._emit_status()
+        return {"status": self.status()}
 
     def m_builtin(self, name: str, argument: str = "") -> dict:
         """/context, /rename, /provider and /duo, the same as in the terminal: returns the
@@ -994,6 +1035,7 @@ class Server:
         "set_mode": m_set_mode,
         "models": m_models,
         "set_model": m_set_model,
+        "set_effort": m_set_effort,
         "builtin": m_builtin,
         "profiles": m_profiles,
         "profile.test": m_profile_test,
@@ -1042,12 +1084,17 @@ class Server:
 
     def _start_turn(self, turn_id: str, text: str, mode: str, display: str | None = None) -> None:
         self._cancel = threading.Event()
-        self.emit("turn_start", turn=turn_id, text=display or text, mode=mode)
+        shown, names = split_attached_files(display or text)
+        self.emit("turn_start", turn=turn_id, text=shown, files=names, mode=mode)
         self._emit_status()
         threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel), daemon=True).start()
 
     def _run_turn(self, turn_id: str, text: str, mode: str, cancel: threading.Event) -> None:
         agent = self.agent
+        chosen = getattr(self, "_effort", None)  # (effort,) once the client picked one
+        if chosen is not None:  # providers swapped in since (/provider, the duo) get it too
+            for provider in self._effort_providers(agent):
+                provider.set_effort(chosen[0])
         end: dict[str, Any] = {"turn": turn_id}
         notices: list[str] = []
         try:

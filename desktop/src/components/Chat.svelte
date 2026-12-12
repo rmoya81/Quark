@@ -111,6 +111,9 @@
               {#if item.mode === "plan"}<span class="mode-tag">Plan</span>{/if}
               <div class="utext">{item.text}</div>
               {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {item.images} image{item.images > 1 ? "s" : ""}</div>{/if}
+              {#if item.files?.length}
+                <div class="imgs">{#each item.files as f (f)}<span class="fchip"><Icon name="file" size={13} /> {f}</span>{/each}</div>
+              {/if}
             </div>
             {#if !app.busy}
               <div class="user-actions">
@@ -133,7 +136,7 @@
 
       {#each app.queued as q (q.turn)}
         <div class="user-row queued">
-          <div class="user"><span class="mode-tag">Queued{q.mode === "plan" ? " · Plan" : ""}</span>{q.text}</div>
+          <div class="user"><span class="mode-tag">Queued{q.mode === "plan" ? " · Plan" : ""}</span>{q.text}{#if q.files?.length} · {q.files.join(", ")}{/if}</div>
         </div>
       {/each}
     </div>
@@ -333,6 +336,15 @@
     font-size: 12px;
     color: var(--muted);
     margin-top: 4px;
+  }
+  .imgs {
+    flex-wrap: wrap;
+  }
+  .fchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 8px;
   }
   .user-actions {
     display: flex;

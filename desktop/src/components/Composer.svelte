@@ -1,12 +1,28 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, toggleMode, mentions, BUILTIN_COMMANDS, toast } from "../lib/store.svelte.js";
+  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast } from "../lib/store.svelte.js";
   import { isTauri } from "../lib/core.js";
   import Icon from "./Icon.svelte";
 
   const MAX_IMAGES = 4;
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
   const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+  // Other attachments: the core extracts their text (PDF) or reads them as text (quark/documents.py).
+  const MAX_FILES = 8;
+  const MAX_FILE_BYTES = 20 * 1024 * 1024;
+  const TEXT_EXTENSIONS = [
+    "txt", "md", "markdown", "rst", "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "ini", "cfg", "conf",
+    "xml", "html", "htm", "css", "log", "sql", "sh", "bash", "ps1", "bat", "py", "js", "mjs", "cjs", "ts", "tsx",
+    "jsx", "svelte", "vue", "java", "kt", "c", "h", "cpp", "hpp", "cs", "go", "rs", "rb", "php", "swift", "scala",
+    "r", "lua", "pl", "tex", "diff", "patch",
+  ];
+  const ACCEPT = [...IMAGE_TYPES, ".pdf", "application/pdf", "text/*", ...TEXT_EXTENSIONS.map((e) => `.${e}`)].join(",");
+  const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High" };
+
+  function isDocument(file) {
+    const ext = (file.name || "").toLowerCase().split(".").pop();
+    return file.type === "application/pdf" || ext === "pdf" || file.type.startsWith("text/") || TEXT_EXTENSIONS.includes(ext);
+  }
 
   let textarea;
   let menu = $state(null); // { kind: "mention"|"command", items, index, start }
@@ -42,15 +58,17 @@
     if (sending) return;
     const text = app.composer.text;
     const images = app.composer.images;
-    if (!text.trim() && !images.length) return;
+    const files = app.composer.files;
+    if (!text.trim() && !images.length && !files.length) return;
     sending = true;
-    const ok = await send(text, images);
+    const ok = await send(text, images, files);
     sending = false;
     if (ok) {
       if (text.trim()) history = [text, ...history.filter((h) => h !== text)].slice(0, 100);
       historyPos = -1;
       app.composer.text = "";
       app.composer.images = [];
+      app.composer.files = [];
       menu = null;
     }
   }
@@ -154,7 +172,8 @@
   async function addFiles(files) {
     for (const file of files) {
       if (!IMAGE_TYPES.includes(file.type)) {
-        toast(`${file.name || "That file"} isn't an image Quark can read (PNG, JPEG, GIF or WebP).`, "error");
+        if (isDocument(file)) await addDocument(file);
+        else toast(`${file.name || "That file"}: Quark can attach images, PDFs and text or code files.`, "error");
         continue;
       }
       if (file.size > MAX_IMAGE_BYTES) {
@@ -177,6 +196,17 @@
         preview: data,
       });
     }
+  }
+
+  async function addDocument(file) {
+    if (file.size > MAX_FILE_BYTES) return toast(`${file.name} is over 20 MB.`, "error");
+    if (app.composer.files.length >= MAX_FILES) return toast(`At most ${MAX_FILES} files per message.`, "error");
+    const data = await new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(file);
+    });
+    app.composer.files.push({ name: file.name, media_type: file.type, data: data.split(",")[1], size: file.size });
   }
 
   function onPaste(e) {
@@ -276,6 +306,18 @@
       </div>
     {/if}
 
+    {#if app.composer.files.length}
+      <div class="files">
+        {#each app.composer.files as f, i (i)}
+          <div class="file-chip" title={f.name}>
+            <Icon name="file" size={14} />
+            <span class="fname">{f.name}</span>
+            <button class="rm-file" title="Remove" onclick={() => app.composer.files.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     <textarea
       bind:this={textarea}
       bind:value={app.composer.text}
@@ -290,12 +332,20 @@
     ></textarea>
 
     <div class="row">
-      <button class="icon-btn" title="Attach an image" onclick={() => attach.click()}><Icon name="paperclip" /></button>
-      <input bind:this={attach} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden
+      <button class="icon-btn" title="Attach images, PDFs or text files" onclick={() => attach.click()}><Icon name="paperclip" /></button>
+      <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
       <button class="mode" onclick={toggleMode} title="Switch mode (Shift+Tab)">
         <span class="mode-dot"></span>{app.status.mode === "plan" ? "Plan" : "Build"}
       </button>
+      {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+        <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
+          title={app.status.effort_supported
+            ? "Reasoning effort: how hard the model thinks before answering. Click to change (Auto = the model's default)."
+            : "This model's server doesn't accept a reasoning effort, so it's not being sent."}>
+          <Icon name="gauge" size={13} />{app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+        </button>
+      {/if}
       <span class="hint">
         {#if app.busy}
           {app.queued.length ? `${app.queued.length} queued · ` : ""}Enter queues · Esc stops
@@ -306,7 +356,7 @@
       {#if app.busy}
         <button class="send stop" onclick={cancel} title="Stop (Esc)"><Icon name="stop" size={14} stroke={2.4} /></button>
       {/if}
-      <button class="send" onclick={submit} disabled={!app.composer.text.trim() && !app.composer.images.length}
+      <button class="send" onclick={submit} disabled={!app.composer.text.trim() && !app.composer.images.length && !app.composer.files.length}
         title={app.busy ? "Queue this message" : "Send (Enter)"}>
         <Icon name="send" size={16} stroke={2.2} />
       </button>
@@ -376,6 +426,54 @@
     font-size: 12.5px;
     font-weight: 560;
     color: var(--text-2);
+  }
+  .effort {
+    color: var(--muted);
+  }
+  .effort.set {
+    color: var(--text-2);
+    border-color: var(--accent);
+  }
+  .effort .off {
+    color: var(--warn);
+    font-size: 11px;
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 10px 12px 0;
+  }
+  .file-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 260px;
+    padding: 5px 6px 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .fname {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rm-file {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .rm-file:hover {
+    background: var(--surface-3, var(--border));
+    color: var(--text);
   }
   .mode-dot {
     width: 7px;

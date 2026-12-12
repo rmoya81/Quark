@@ -20,6 +20,9 @@ MAX_ATTEMPTS = 4
 MAX_RETRY_DELAY = 30.0
 
 
+EFFORT_LEVELS = (None, "low", "medium", "high")
+
+
 class ProviderError(RuntimeError):
     """A request that failed in a way the user should see, e.g. an error event mid-stream."""
 
@@ -56,6 +59,7 @@ class CompletionResult:
 
 class Provider(ABC):
     name: str = ""
+    supports_effort: bool = False  # see set_effort()
 
     def __init__(self, api_key: str, model: str):
         self.api_key = api_key
@@ -67,6 +71,11 @@ class Provider(ABC):
         self._client_timeout: float | None = None
         self._emitted = False
         self.supports_images = True
+        # Reasoning effort ("low", "medium", "high"), sent only when set and only by providers
+        # that know a field for it (supports_effort). A server that rejects the field gets the
+        # request again without it, and effort_rejected stays True until effort changes.
+        self.effort: str | None = None
+        self.effort_rejected = False
         # Set by the agent for the duration of a request to show the model's reasoning.
         self.on_reasoning: OnDelta | None = None
 
@@ -102,6 +111,27 @@ class Provider(ABC):
                     waiter.wait(0.1)
                     waited += 0.1
         raise AssertionError("unreachable")
+
+    def set_effort(self, effort: str | None) -> None:
+        effort = (effort or "").strip().lower() or None
+        if effort not in EFFORT_LEVELS:
+            raise ValueError(f"Unknown effort {effort!r}: use {', '.join(e for e in EFFORT_LEVELS if e)} or auto.")
+        if effort != self.effort:
+            self.effort, self.effort_rejected = effort, False
+
+    def with_effort(self, attempt: Callable[[bool], T]) -> T:
+        """Runs `attempt(send_effort)`; if the server refuses the request with effort set
+        (400/422, e.g. an OpenAI-compatible server that doesn't know `reasoning_effort`),
+        runs it again without and remembers that."""
+        if not (self.supports_effort and self.effort) or self.effort_rejected:
+            return attempt(False)
+        try:
+            return attempt(True)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in (400, 422) or self._emitted:
+                raise
+            self.effort_rejected = True
+            return attempt(False)
 
     def server_context_window(self) -> int | None:
         """The context the server actually runs the model with, when it can say (Ollama)."""

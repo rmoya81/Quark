@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Attach PDFs and text or code files, not only images, from the paperclip in the desktop app
+  and `quark web` (or drop them on the message box). A PDF's text is extracted with pypdf (new
+  dependency) and goes into the message with page markers; scanned PDFs without a text layer
+  are flagged as such (no OCR). `@file.pdf` mentions are read the same way in every front end.
+- Reasoning effort: `--effort low|medium|high`, or the Auto/Low/Medium/High chip next to
+  Build/Plan in the desktop app and `quark web`. Sent as `reasoning_effort` to OpenAI-compatible
+  servers and as `output_config.effort` to Anthropic; a server that rejects it gets the request
+  again without it, and the chip shows it isn't applied.
 - Desktop app and `quark web`: rename any conversation from the sidebar (pencil icon, or
   double-click its name), not only the open one with `/rename`.
 - Setting up provider profiles without editing `config.json`: `/profiles` opens a setup screen

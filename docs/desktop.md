@@ -63,7 +63,10 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 - **Undo**: `/undo`, `/rewind`, or editing an earlier message puts back the files the agent
   changed since then (see [file checkpoints](getting-started.md#terminal-ui)).
 - **`@files`**, **`/commands`** (including your custom ones), pasted and dropped **images**,
-  and a **command palette**.
+  attached **PDFs and text files** (the text of a PDF goes to the model; scanned PDFs without a
+  text layer aren't OCR'd), and a **command palette**.
+- **Reasoning effort**: the chip next to Build/Plan cycles Auto, Low, Medium and High, for
+  models that support it (OpenAI-compatible `reasoning_effort`, Anthropic effort).
 - Light and dark themes: follows the system by default, or pick one from the sidebar.
 
 ![Approving a shell command in the desktop app, dark theme](assets/desktop/approval-dark.png)
