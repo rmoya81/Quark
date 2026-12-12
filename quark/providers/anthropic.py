@@ -58,6 +58,7 @@ def _to_anthropic_messages(messages: list[Message]) -> list[dict]:
 
 
 class AnthropicProvider(Provider):
+    supports_effort = True  # sent as output_config.effort
     name = "anthropic"
 
     def _url(self) -> str:
@@ -100,7 +101,12 @@ class AnthropicProvider(Provider):
     ) -> CompletionResult:
         payload = self._build_payload(messages, tools, system)
         headers = self._headers()
-        return self.with_retries(lambda: self._stream(payload, headers, on_delta))
+
+        def attempt(send_effort: bool) -> CompletionResult:
+            body = {**payload, "output_config": {"effort": self.effort}} if send_effort else payload
+            return self.with_retries(lambda: self._stream(body, headers, on_delta))
+
+        return self.with_effort(attempt)
 
     def _stream(self, payload: dict, headers: dict, on_delta: OnDelta | None) -> CompletionResult:
         text_parts: list[str] = []

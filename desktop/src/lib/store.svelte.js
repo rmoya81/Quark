@@ -5,6 +5,8 @@ import { core, isTauri, webBoot } from "./core.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
+const EFFORT_KEY = "quark.effort";
+export const EFFORT_LEVELS = [null, "low", "medium", "high"];
 
 export const app = $state({
   focusProfiles: false,
@@ -21,7 +23,7 @@ export const app = $state({
   error: null,
   crash: null,
   toast: null,
-  composer: { text: "", images: [] },
+  composer: { text: "", images: [], files: [] },
   composerFocus: 0, // bumped to ask the composer to focus itself
   palette: false,
   modelPicker: false,
@@ -93,7 +95,7 @@ export function historyToTimeline(messages) {
   for (const m of messages) {
     if (m.role === "user") {
       turn = null;
-      items.push({ key: nextKey(), kind: "user", text: m.content, images: m.images || 0 });
+      items.push({ key: nextKey(), kind: "user", text: m.content, images: m.images || 0, files: m.files || [] });
     } else if (m.role === "assistant") {
       if (!turn) {
         turn = { key: nextKey(), kind: "assistant", turn: null, blocks: [], done: true };
@@ -180,6 +182,9 @@ core.on("ready", (info) => {
   refreshHistory();
   refreshSessions();
   focusComposer();
+  // The effort picked last time (saved per browser/app), unless set on the command line.
+  const effort = localStorage.getItem(EFFORT_KEY);
+  if (effort && !app.status.effort) setEffort(effort, false);
 });
 
 core.on("status", (status) => {
@@ -187,14 +192,14 @@ core.on("status", (status) => {
   app.busy = !!status.busy;
 });
 
-core.on("queued", ({ turn, text, mode }) => {
-  app.queued.push({ turn, text, mode });
+core.on("queued", ({ turn, text, mode, files }) => {
+  app.queued.push({ turn, text, mode, files: files || [] });
 });
 
-core.on("turn_start", ({ turn, text, mode }) => {
+core.on("turn_start", ({ turn, text, mode, files }) => {
   app.queued = app.queued.filter((q) => q.turn !== turn);
   app.busy = true;
-  app.timeline.push({ key: nextKey(), kind: "user", text, mode, turn });
+  app.timeline.push({ key: nextKey(), kind: "user", text, mode, turn, files: files || [] });
   app.timeline.push({ key: nextKey(), kind: "assistant", turn, mode, blocks: [], done: false });
 });
 
@@ -373,15 +378,16 @@ export async function refreshSessions() {
   }
 }
 
-export async function send(text, images = []) {
+export async function send(text, images = [], files = []) {
   text = text.trim();
-  if (!text && !images.length) return false;
-  if (text.startsWith("/") && !images.length) return runSlash(text);
+  if (!text && !images.length && !files.length) return false;
+  if (text.startsWith("/") && !images.length && !files.length) return runSlash(text);
   const result = await attempt(
     core.request("send", {
       text,
       mode: app.status.mode,
       images: images.map(({ name, media_type, data }) => ({ name, media_type, data })),
+      files: files.map(({ name, media_type, data }) => ({ name, media_type, data })),
     }),
   );
   return !!result;
@@ -399,6 +405,21 @@ export async function approve(id, approved) {
 export async function setMode(mode) {
   const status = await attempt(core.request("set_mode", { mode }));
   if (status) app.status = status;
+}
+
+export async function setEffort(effort, remember = true) {
+  const result = await attempt(core.request("set_effort", { effort }));
+  if (!result) return;
+  app.status = result.status;
+  if (remember) {
+    if (effort) localStorage.setItem(EFFORT_KEY, effort);
+    else localStorage.removeItem(EFFORT_KEY);
+  }
+}
+
+export function cycleEffort() {
+  const index = EFFORT_LEVELS.indexOf(app.status.effort ?? null);
+  return setEffort(EFFORT_LEVELS[(index + 1) % EFFORT_LEVELS.length]);
 }
 
 export function toggleMode() {

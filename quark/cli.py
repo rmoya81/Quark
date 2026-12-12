@@ -79,6 +79,13 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--effort",
+        choices=["low", "medium", "high"],
+        default=None,
+        help="Reasoning effort for models that support it (OpenAI-compatible `reasoning_effort`, "
+        "Anthropic `output_config.effort`). Default: the model's own.",
+    )
+    parser.add_argument(
         "--max-tokens",
         type=int,
         default=None,
@@ -544,6 +551,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         )
         provider.timeout = config.resolve_request_timeout(args.request_timeout)
         provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
+        provider.set_effort(getattr(args, "effort", None))
         provider.supports_images = config.resolve_images(getattr(args, "images", None))
     session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)

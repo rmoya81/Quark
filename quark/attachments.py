@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 
+from .documents import split_attached_files
 from .tools.base import ToolRegistry
 from .tools.search import _is_skipped_dir
 from .tools.workspace import WorkspaceError, resolve_readable
@@ -37,8 +38,11 @@ def expand_with_images(text: str, tools: ToolRegistry, images_ok: bool = True) -
     attached: list[str] = []
     blocks: list[str] = []
     images: list[dict] = []
-    candidates = [m.group(1).rstrip(_TRAILING_PUNCTUATION) for m in _MENTION.finditer(text)]
-    candidates += [m.group(2) for m in _IMAGE_PATH.finditer(text)]
+    # Not inside attached files (PDF/text from the app): their `@decorator`s and `logo.png`s
+    # are the file's content, not the user asking for more attachments.
+    scan = split_attached_files(text)[0]
+    candidates = [m.group(1).rstrip(_TRAILING_PUNCTUATION) for m in _MENTION.finditer(scan)]
+    candidates += [m.group(2) for m in _IMAGE_PATH.finditer(scan)]
     for path in candidates:
         if path in attached or len(attached) >= MAX_ATTACHMENTS:
             continue
@@ -65,6 +69,14 @@ def expand_with_images(text: str, tools: ToolRegistry, images_ok: bool = True) -
             else:
                 images.append({"media_type": media_type, "data": base64.b64encode(resolved.read_bytes()).decode()})
                 blocks.append(f"[Attached image @{path}]")
+            continue
+        if resolved.suffix.lower() == ".pdf":
+            from .documents import DocumentError, file_block
+
+            try:
+                blocks.append(file_block(path, resolved.read_bytes(), "application/pdf"))
+            except (DocumentError, OSError) as exc:
+                blocks.append(f"[PDF @{path} not attached: {exc}]")
             continue
         blocks.append(f"[Attached file @{path}]\n{read_file.run(path=path)}")
 

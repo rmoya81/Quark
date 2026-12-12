@@ -48,6 +48,8 @@ class OpenAIProvider(Provider):
     """Targets OpenAI's Chat Completions API by default, but works against any
     OpenAI-compatible endpoint (Ollama, vLLM, LM Studio, ...) via base_url."""
 
+    supports_effort = True  # sent as `reasoning_effort`
+
     name = "openai"
 
     def __init__(self, api_key: str, model: str, base_url: str = DEFAULT_BASE_URL):
@@ -79,7 +81,12 @@ class OpenAIProvider(Provider):
 
         if self.max_tokens:
             payload["max_tokens"] = self.max_tokens
-        return self.with_retries(lambda: self._stream(payload, self._auth_headers(), on_delta))
+
+        def attempt(send_effort: bool) -> CompletionResult:
+            body = {**payload, "reasoning_effort": self.effort} if send_effort else payload
+            return self.with_retries(lambda: self._stream(body, self._auth_headers(), on_delta))
+
+        return self.with_effort(attempt)
 
     def _auth_headers(self) -> dict:
         """OpenAI and everything that copies its Chat Completions API send the key as
