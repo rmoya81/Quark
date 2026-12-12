@@ -380,3 +380,29 @@ def test_a_session_deleted_elsewhere_is_emptied(tmp_path, monkeypatch):
     Session("default", workspace=tmp_path).clear()  # /new in another front end
     assert server.check_session_file() is True
     assert agent.session.messages == []
+
+
+def test_rename_any_session_from_the_list(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="a")])
+    call(server, out, "send", text="hi")
+    out.wait_for("turn_end")
+    call(server, out, "fork", request_id=2, argument="branch")
+    call(server, out, "open_session", request_id=3, name="default")
+
+    # A session that isn't open: its file moves and its fork follows it.
+    result = call(server, out, "rename_session", request_id=4, name="branch", new_name="idea")["result"]
+    assert {n["name"]: n["parent"] for n in result["nodes"]} == {"default": None, "idea": "default"}
+    assert agent.session.name == "default"
+
+    # The open one: the agent keeps going under the new name.
+    result = call(server, out, "rename_session", request_id=5, name="default", new_name="main")["result"]
+    assert result["current"] == "main" and agent.session.name == "main"
+    assert {n["name"]: n["parent"] for n in result["nodes"]} == {"main": None, "idea": "main"}
+    assert out.events("session_changed")[-1]["session"] == "main"
+
+    taken = call(server, out, "rename_session", request_id=6, name="idea", new_name="main")
+    assert "already" in taken["error"]["message"]
+    bad = call(server, out, "rename_session", request_id=7, name="idea", new_name="../x")
+    assert "error" in bad
+    missing = call(server, out, "rename_session", request_id=8, name="nope", new_name="x")
+    assert "No session" in missing["error"]["message"]

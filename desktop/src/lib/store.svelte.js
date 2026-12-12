@@ -445,6 +445,16 @@ export async function deleteSession(name) {
   if (result) app.sessions = result.nodes;
 }
 
+export async function renameSession(name, newName) {
+  newName = (newName || "").trim();
+  if (!newName || newName === name) return true;
+  const result = await attempt(core.request("rename_session", { name, new_name: newName }));
+  if (!result) return false;
+  app.sessions = result.nodes;
+  app.sessionsCurrent = result.current;
+  return true;
+}
+
 export async function fork(argument = "") {
   const result = await attempt(core.request("fork", { argument }));
   if (result) {
