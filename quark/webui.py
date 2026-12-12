@@ -254,10 +254,17 @@ class Handler(BaseHTTPRequestHandler):
         return urlsplit(origin).netloc.lower() in self.server.allowed_hosts
 
     def _body(self) -> str:
-        length = int(self.headers.get("Content-Length") or 0)
-        if length > MAX_BODY:
+        """Reads the whole request body. Every POST reads it before answering, even a refusal:
+        a body left unread would be taken for the next request on the kept-alive connection
+        (which then fails with 501 "Unsupported method ('{...}POST')")."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = -1
+        if length < 0 or length > MAX_BODY:
+            self.close_connection = True
             raise ValueError("Request too large.")
-        return self.rfile.read(length).decode("utf-8")
+        return self.rfile.read(length).decode("utf-8", errors="replace")
 
     # -- verbs
 
@@ -292,16 +299,23 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
+        try:
+            body = self._body()
+        except ValueError as exc:
+            return self._reply(413, str(exc).encode("utf-8"))
         if not self._host_ok() or not self._same_origin():
             return self._reply(403, b"Forbidden.")
         if not self._authorized():
-            return self._reply(401, b"Missing or wrong token.")
+            return self._reply(
+                401,
+                b"Quark's access token changed (was `quark web` restarted?). "
+                b"Open the URL it printed in the terminal again.",
+            )
         path = urlsplit(self.path).path
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
         try:
-            body = self._body()
             if path == "/api/start":
                 workspace = (json.loads(body or "{}").get("workspace") or "").strip() or self.server.workspace
                 self.server.cores.start(client, workspace)
@@ -377,6 +391,27 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------------------- entry point
 
 
+def _saved_token() -> str:
+    """The access token, kept in ~/.quark/web-token so a restarted `quark web` still accepts the
+    cookie an open tab already has (no new URL to copy each time). Delete the file to rotate it."""
+    path = config.CONFIG_DIR / "web-token"
+    try:
+        token = path.read_text(encoding="utf-8").strip()
+        if len(token) >= 32:
+            return token
+    except OSError:
+        pass
+    token = secrets.token_urlsafe(24)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(token + "\n")
+    except OSError:
+        pass  # still works, just with a new token next time
+    return token
+
+
 def serve_web(args: argparse.Namespace) -> int:
     if not (STATIC_DIR / "index.html").is_file():
         print("Error: the web UI isn't built (quark/web_ui/index.html is missing).", file=sys.stderr)
@@ -384,7 +419,7 @@ def serve_web(args: argparse.Namespace) -> int:
     host = getattr(args, "host", None) or "127.0.0.1"
     port = getattr(args, "port", None) or 8765
     workspace = str(Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve())
-    token = secrets.token_urlsafe(24)
+    token = _saved_token()
     try:
         server = WebServer((host, port), args, token, workspace)
     except OSError as exc:

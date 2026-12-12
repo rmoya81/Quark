@@ -167,3 +167,30 @@ def test_orphaned_cores_are_reaped(server, tmp_path, monkeypatch):
     while server.cores.get("z") is not None and time.monotonic() < deadline:
         time.sleep(0.2)
     assert server.cores.get("z") is None
+
+
+def test_refused_posts_still_consume_their_body(server):
+    """A refused request's body must not be read as the next request on a kept-alive connection."""
+    port = server.server_address[1]
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    body = json.dumps({"workspace": "/somewhere"})
+    for _ in range(2):
+        conn.request(
+            "POST",
+            "/api/start?client=a",
+            body=body,
+            headers={"Host": f"127.0.0.1:{port}", "Cookie": f"{webui.COOKIE}=stale"},
+        )
+        res = conn.getresponse()
+        assert res.status == 401
+        assert b"token changed" in res.read()
+    conn.close()
+
+
+def test_the_token_survives_a_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(webui.config, "CONFIG_DIR", tmp_path)
+    first = webui._saved_token()
+    assert len(first) >= 32
+    assert webui._saved_token() == first
+    if os.name == "posix":
+        assert (tmp_path / "web-token").stat().st_mode & 0o777 == 0o600
