@@ -70,8 +70,9 @@ DEFAULT_EXPERT_KEYWORDS = (
 
 PROFILE_KEYS = (
     "provider", "model", "base_url", "api_key", "api_key_env", "context_window", "max_tokens",
-    "images", "request_timeout",
+    "images", "request_timeout", "description",
 )
+LOCAL_URL_RE = re.compile(r"//(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)")
 
 ESCALATE_TOOL = "ask_expert"
 ESCALATE_DESCRIPTION = (
@@ -296,6 +297,38 @@ class Duo:
 
     def worker_failed(self) -> None:
         self.worker_down_until = time.monotonic() + self.worker_retry_after
+
+    def describe_model(self, name: str) -> str:
+        """One line about a profile for the models themselves: which model, through what, and
+        where it runs. Never includes keys."""
+        provider = self.profiles.get(name)
+        model = provider.model
+        via = getattr(provider, "name", "") or "?"
+        url = getattr(provider, "base_url", "") or ""
+        if model.endswith(":cloud") or model.endswith("-cloud"):
+            where = "Ollama cloud (runs on Ollama's servers)"
+        elif url and LOCAL_URL_RE.search(url):
+            where = f"a server on the user's own machine or network ({url})"
+        elif url:
+            where = url
+        else:
+            where = f"the {via} API"
+        line = f"profile '{name}': model {model} via the {via} provider, on {where}"
+        description = self.profiles.specs.get(name, {}).get("description")
+        if description:
+            line += f" ({description})"
+        return line
+
+    def roster(self) -> str:
+        """What both models are told about the pair, so neither invents others."""
+        return (
+            "\n\nModels in this conversation. These two are the only ones: don't name, count or "
+            "guess at any other model, and if asked which models are in use, answer with exactly these.\n"
+            f"- Worker (routine turns): {self.describe_model(self.worker_name)}.\n"
+            f"- Expert (hard turns, Plan mode, /expert messages, takeovers when the worker fails or "
+            f"asks, and reviews of the worker's edits): {self.describe_model(self.expert_name)}.\n"
+            "Earlier assistant messages in the history may come from either of them."
+        )
 
     def summary(self) -> str:
         state = "on" if self.enabled else "off"

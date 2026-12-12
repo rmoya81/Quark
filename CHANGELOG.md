@@ -6,6 +6,8 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Duo: both models are told the real pair (each one's profile, model and where it runs, plus an
+  optional `description`) and that no other model is in the conversation, so they don't invent others.
 - Setting up provider profiles without editing `config.json`: `/profiles` opens a setup screen
   in the TUI, a "Model profiles" section in the web UI / desktop settings and a guided flow with
   buttons in Telegram (kind of server, URL, model picked from the server's list, context window,
