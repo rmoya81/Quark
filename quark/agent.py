@@ -184,6 +184,10 @@ class Agent:
                     f"call {ESCALATE_TOOL} to hand the turn to a stronger expert model when the "
                     "task is beyond you."
                 )
+            try:
+                line += self.duo.roster()
+            except Exception:  # noqa: BLE001 - a profile that can't be built shouldn't stop the turn
+                pass
         return line
 
     def overhead_tokens(self) -> int:

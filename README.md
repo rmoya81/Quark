@@ -367,7 +367,7 @@ You don't have to edit the file by hand: `/profiles` opens a setup screen in the
 
 When Quark runs in WSL and the server runs on Windows (a local model server, say), `127.0.0.1` only reaches Windows with WSL's mirrored networking. The connection test notices: if nothing answers at `127.0.0.1`, it tries the Windows host's address and, if that works, uses it. If neither answers, it says what to change: the server must listen on `0.0.0.0` and its port must be open in the Windows firewall (or turn on `networkingMode=mirrored` in `.wslconfig`).
 
-A profile takes `provider`, `model`, `base_url`, `api_key` (only for placeholders like `"ollama"`; keep real keys in `~/.quark/.env` and name them with `api_key_env`), `context_window`, `max_tokens`, `images` and `request_timeout`. `main` is always there too: the provider Quark was started with. `/provider` lists them and `/provider NAME` switches (in the TUI, the REPL, `quark web`, the desktop app and Telegram); `--profile NAME` starts on one. Every profile works on the same session.
+A profile takes `provider`, `model`, `base_url`, `api_key` (only for placeholders like `"ollama"`; keep real keys in `~/.quark/.env` and name them with `api_key_env`), `context_window`, `max_tokens`, `images`, `request_timeout` and `description` (a note for the models, e.g. "Strata on Windows"). `main` is always there too: the provider Quark was started with. `/provider` lists them and `/provider NAME` switches (in the TUI, the REPL, `quark web`, the desktop app and Telegram); `--profile NAME` starts on one. Every profile works on the same session.
 
 `/context` shows the context window and when compaction starts; `/context 64k` changes it for this run and `/context compact 30000` sets the compaction point directly. `/rename NEW-NAME` renames the open session (its forks keep their link, and other front ends on it follow the new name).
 
@@ -396,7 +396,7 @@ How each message is routed, in order:
 
 Quark doesn't really *know* how hard a task is: rules 1–3 are cheap and predictable, rule 4 trusts the worker's own judgment plus hard failure signals, and rule 5 catches what slipped through. Every switch and review is shown as a note (and in the web UI's model button: "Duo worker + expert").
 
-`/duo` shows the pair, the settings and this run's counts; `/duo off` and `/duo on` pause and resume it, `/duo worker NAME` / `/duo expert NAME` change who plays each role, `/duo review on|off` toggles reviews, `/duo save` keeps the current pair in `config.json`, and `--duo on|off` decides at startup. Side agents (`spawn_agent`) run on the worker. Both models share one history, so it's compacted to fit the smaller context window.
+`/duo` shows the pair, the settings and this run's counts; `/duo off` and `/duo on` pause and resume it, `/duo worker NAME` / `/duo expert NAME` change who plays each role, `/duo review on|off` toggles reviews, `/duo save` keeps the current pair in `config.json`, and `--duo on|off` decides at startup. Side agents (`spawn_agent`) run on the worker. Both models share one history, so it's compacted to fit the smaller context window. Both are also told who is who (profile, model, where it runs) and that they're the only models in the conversation, so asked "which models are you using?" they answer with the real pair instead of guessing.
 
 Tool-calling quality with a local Ollama model depends entirely on that model: not every one supports it well, so results with `write_file`/`edit_file`/etc. will vary more than with a frontier hosted model.
 

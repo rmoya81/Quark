@@ -378,3 +378,17 @@ def test_telegram_new_named_session_button_rename_and_expert(tmp_path, monkeypat
     run_until(bridge, api, lambda: "expert says hi" in api.edits())
     # Without a duo there's one model: the message goes to it without the prefix.
     assert agent.session.messages[-2].content == "hola"
+
+
+def test_both_models_are_told_the_real_pair(tmp_path):
+    agent, worker, expert = make_duo_agent(tmp_path, [text("hi")], [text("deep")])
+    worker.base_url = "http://172.28.0.1:8080/v1"
+    expert.model = "glm-5.3-flash:cloud"
+    agent.profiles.specs["local"]["description"] = "Strata on Windows"
+    agent.step("hola")
+    agent.step("/expert hola")
+    for system in (worker.requests[0]["system"], expert.requests[0]["system"]):
+        assert "These two are the only ones" in system
+        assert "Worker (routine turns): profile 'local': model strata-local via the custom provider, on a server on the user's own machine or network (http://172.28.0.1:8080/v1) (Strata on Windows)." in system
+        assert "profile 'main': model glm-5.3-flash:cloud via the ollama provider, on Ollama cloud" in system
+    assert "Models in this conversation" not in Agent(provider=worker, tools=ToolRegistry(), session=Session("x", workspace=tmp_path)).full_system_prompt()
