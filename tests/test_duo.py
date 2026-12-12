@@ -110,8 +110,8 @@ def test_duo_settings_are_validated(tmp_path):
 def test_profiles_are_validated():
     with pytest.raises(ProfileError):
         load_profiles({"profiles": {"x": {"model": "no provider"}}})
-    with pytest.raises(ProfileError):
-        load_profiles({"profiles": {"x": {"provider": "custom", "colour": "red"}}})
+    # An unknown setting (a typo, or one from a newer Quark) is skipped, not fatal.
+    assert load_profiles({"profiles": {"x": {"provider": "custom", "colour": "red"}}}) == {"x": {"provider": "custom"}}
     assert load_profiles({"profiles": {"x": {"provider": "custom"}}}) == {"x": {"provider": "custom"}}
 
 

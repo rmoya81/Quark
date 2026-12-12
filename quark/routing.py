@@ -97,6 +97,17 @@ class ProfileError(ValueError):
     pass
 
 
+_WARNED: set[str] = set()
+
+
+def _warn_once(message: str) -> None:
+    if message not in _WARNED:
+        _WARNED.add(message)
+        import sys
+
+        print(f"quark: {message}", file=sys.stderr)
+
+
 def load_profiles(saved: dict | None = None) -> dict[str, dict]:
     saved = config.load_saved_config() if saved is None else saved
     profiles = saved.get("profiles") or {}
@@ -108,8 +119,10 @@ def load_profiles(saved: dict | None = None) -> dict[str, dict]:
             raise ProfileError(f'Profile "{name}" needs at least a "provider"')
         unknown = set(spec) - set(PROFILE_KEYS)
         if unknown:
-            raise ProfileError(f'Profile "{name}": unknown setting(s) {", ".join(sorted(unknown))}')
-        result[str(name)] = dict(spec)
+            # A setting this version doesn't know (a typo, or one from a newer Quark) is skipped
+            # with a warning: it mustn't stop Quark from starting.
+            _warn_once(f'Profile "{name}": ignoring unknown setting(s) {", ".join(sorted(unknown))}')
+        result[str(name)] = {k: v for k, v in spec.items() if k in PROFILE_KEYS}
     return result
 
 
