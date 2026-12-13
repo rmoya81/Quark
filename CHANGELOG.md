@@ -20,6 +20,8 @@ All notable changes to this project are documented here. Format loosely follows
   `SameSite=Strict` cookie the browser held back.
 
 ### Added
+- Search field in the sidebar (desktop app and `quark web`): finds this folder's sessions, pinned
+  and archived included, by name or by the text of their messages, ignoring case and accents.
 - Sessions can be pinned (listed first) or archived (out of the way in a folded group, not deleted),
   from a "⋯" menu that also holds Rename and, set apart, Delete. Telegram's `/sessions` follows it.
 - Telegram `/web`: a button that opens the bot's current session in `quark web`, at the address in

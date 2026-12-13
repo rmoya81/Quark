@@ -191,6 +191,8 @@
   min-height: 42px;
 }
 [data-touch] .sidebar .open,
+[data-touch] .sidebar .hit,
+[data-touch] .sidebar .search input,
 [data-touch] .sidebar .menu button,
 [data-touch] .sidebar .new-chat,
 [data-touch] .overlay .items button,
@@ -198,6 +200,10 @@
 [data-touch] .tool .head,
 [data-touch] .reasoning summary {
   min-height: 44px;
+}
+[data-touch] .sidebar .search .icon-btn {
+  width: 44px;
+  height: 44px;
 }
 [data-touch] .user-row .user-actions,
 [data-touch] .turn .actions,

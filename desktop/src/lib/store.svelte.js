@@ -18,6 +18,7 @@ export const app = $state({
   timeline: [],
   sessions: [],
   sessionsCurrent: null,
+  search: { query: "", results: null }, // the sidebar's search; results: null until the core answers
   queued: [],
   busy: false,
   error: null,
@@ -364,6 +365,7 @@ export async function openWorkspace(path) {
   app.timeline = [];
   app.queued = [];
   app.sessions = [];
+  setSearch("");
   app.crash = null;
   rememberWorkspace(path);
   document.title = `${baseName(path)} — Quark`;
@@ -378,6 +380,7 @@ export async function openWorkspace(path) {
 export async function closeWorkspace() {
   await attempt(core.stop());
   app.workspace = null;
+  setSearch("");
   app.screen = "welcome";
   document.title = "Quark";
 }
@@ -424,7 +427,40 @@ export async function refreshSessions() {
   if (result) {
     app.sessions = result.nodes;
     app.sessionsCurrent = result.current;
+    if (app.search.query.trim()) runSearch(); // what matches may have changed
   }
+}
+
+// Only the answer to the latest search counts: typing again makes the ones on their way stale
+// (and the core drops them when the new one arrives).
+let searchSeq = 0;
+let searchTimer = 0;
+let searchAsked = -1; // the seq whose answer is on its way
+let searchAgain = false;
+
+export function setSearch(query) {
+  app.search.query = query;
+  searchSeq++;
+  clearTimeout(searchTimer);
+  if (query.trim()) searchTimer = setTimeout(runSearch, 200);
+  else app.search.results = null;
+}
+
+async function runSearch() {
+  const seq = searchSeq;
+  if (searchAsked === seq) {
+    searchAgain = true; // asking now would restart it, and it might never finish
+    return;
+  }
+  searchAsked = seq;
+  searchAgain = false;
+  const result = await core.request("search", { query: app.search.query }).catch((err) => {
+    if (seq === searchSeq) toast(err.message || String(err), "error");
+  });
+  if (seq !== searchSeq) return;
+  searchAsked = -1;
+  app.search.results = result?.results ?? [];
+  if (searchAgain) runSearch();
 }
 
 export async function send(text, images = [], files = []) {

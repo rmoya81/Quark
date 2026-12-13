@@ -1,7 +1,7 @@
 <script>
   import {
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
-    loadSetup, setTheme, baseName, newWindow, confirmAction,
+    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch,
   } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
@@ -43,6 +43,22 @@
     if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
     if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)}d`;
     return new Date(mtime * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+
+  let searching = $derived(!!app.search.query.trim());
+  let searchField;
+
+  function clearSearch() {
+    setSearch("");
+    searchField.focus();
+  }
+
+  function searchKeys(event) {
+    if (event.key === "Escape" && app.search.query) {
+      event.preventDefault();
+      event.stopPropagation(); // Escape again, with the field empty, does what it does elsewhere
+      setSearch("");
+    }
   }
 
   const RELATION = { fork: "forked", clone: "copy", abandoned: "rewound" };
@@ -176,7 +192,45 @@
     <Icon name="plus" size={16} /> New chat
   </button>
 
+  <div class="search">
+    <Icon name="search" size={14} />
+    <input
+      type="text"
+      aria-label="Search sessions"
+      placeholder="Search"
+      enterkeyhint="search"
+      autocomplete="off"
+      spellcheck="false"
+      bind:this={searchField}
+      value={app.search.query}
+      oninput={(e) => setSearch(e.currentTarget.value)}
+      onkeydown={searchKeys}
+    />
+    {#if app.search.query}
+      <button class="icon-btn" title="Clear the search" aria-label="Clear the search" onclick={clearSearch}>
+        <Icon name="x" size={14} />
+      </button>
+    {/if}
+  </div>
+
   <div class="list">
+    {#if searching}
+      <div class="list-title" role="status">{app.search.results ? `Results (${app.search.results.length})` : "Searching…"}</div>
+      {#each app.search.results ?? [] as hit (hit.name)}
+        <button class="hit" class:active={hit.name === app.sessionsCurrent} title={hit.name}
+          disabled={app.busy && hit.name !== app.sessionsCurrent}
+          onclick={() => { closeDrawer(); openSession(hit.name); }}>
+          <span class="hit-head">
+            <span class="sname">{hit.name}</span>
+            {#if hit.mark}<span class="tag">{hit.mark}</span>{/if}
+            <span class="meta">{when(hit.mtime)}</span>
+          </span>
+          {#if hit.snippet}<span class="snippet">{hit.snippet}</span>{/if}
+        </button>
+      {:else}
+        {#if app.search.results}<p class="empty">No session matches.</p>{/if}
+      {/each}
+    {:else}
     {#if pinned.length}
       <div class="list-title">Pinned</div>
       {#each pinned as row (row.name)}{@render session(row)}{/each}
@@ -194,6 +248,7 @@
       {#each archived as row (row.name)}
         {#if showArchived || row.name === app.sessionsCurrent}{@render session(row)}{/if}
       {/each}
+    {/if}
     {/if}
   </div>
 
@@ -309,6 +364,76 @@
   }
   .new-chat:disabled {
     opacity: 0.5;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 10px 4px;
+    padding-left: 10px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--faint);
+  }
+  .search:focus-within {
+    border-color: var(--accent);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+    outline: none;
+  }
+  .search .icon-btn {
+    width: 28px;
+    height: 28px;
+  }
+  .hit {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    width: 100%;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+    font-size: 13.5px;
+  }
+  .hit:hover:not(:disabled) {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  .hit:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .hit.active {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .hit-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .snippet {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    color: var(--muted);
   }
   .list {
     flex: 1;

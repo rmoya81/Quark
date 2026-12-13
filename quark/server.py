@@ -216,6 +216,7 @@ class Server:
         self._models: list[dict] = []
         self._mention_index: list[str] | None = None
         self._closed = threading.Event()
+        self._search_stale = threading.Event()  # set to make the running search give up
 
     # -- wire -----------------------------------------------------------------------------
 
@@ -247,8 +248,13 @@ class Server:
         if handler is None:
             self._write({"id": request_id, "error": {"message": f"unknown method: {method}"}})
             return
+        self._answer(request_id, method, functools.partial(handler, self, **params))
+
+    def _answer(self, request_id: Any, method: str, work: Callable[[], Any]) -> None:
+        """Runs `work` and writes its reply. A handler that would hold up the requests behind it
+        (cancel, approve, send) returns a function instead: that one runs on its own thread."""
         try:
-            result = handler(self, **params)
+            result = work()
         except RequestError as exc:
             self._write({"id": request_id, "error": {"message": str(exc)}})
             return
@@ -259,7 +265,10 @@ class Server:
             traceback.print_exc(file=sys.stderr)
             self._write({"id": request_id, "error": {"message": str(exc)}})
             return
-        self._write({"id": request_id, "result": result})
+        if callable(result):
+            threading.Thread(target=self._answer, args=(request_id, method, result), daemon=True).start()
+        elif not self._closed.is_set() or method == "shutdown":
+            self._write({"id": request_id, "result": result})
 
     def run(self, lines: io.TextIOBase) -> None:
         self.start()
@@ -377,6 +386,7 @@ class Server:
 
     def shutdown(self) -> None:
         self._closed.set()
+        self._search_stale.set()
         if self._cancel is not None:
             self._cancel.set()
         for answered, result in list(self._approvals.values()):
@@ -734,6 +744,22 @@ class Server:
         agent = self._require_agent()
         return {"current": agent.session.name, "nodes": Session.tree(agent.session.directory)}
 
+    def m_search(self, query: str) -> Callable[[], dict]:
+        """Sessions of this workspace matching `query` by name or content (see Session.search).
+        Reading hundreds of them takes seconds, so it answers from its own thread, and a newer
+        search makes this one give up (it replies "superseded", with no results)."""
+        if not isinstance(query, str):
+            raise RequestError("The search text must be a string.")
+        directory = self._require_agent().session.directory
+        self._search_stale.set()
+        stale = self._search_stale = threading.Event()
+
+        def search() -> dict:
+            results = Session.search(directory, query, stale.is_set)
+            return {"superseded": True, "results": []} if results is None else {"results": results}
+
+        return search
+
     def _switch_session(self, session: Session) -> dict:
         agent = self._require_agent()
         agent.session = session
@@ -1057,6 +1083,7 @@ class Server:
         "profile.use": m_profile_use,
         "duo.set": m_duo_set,
         "sessions": m_sessions,
+        "search": m_search,
         "open_session": m_open_session,
         "new_session": m_new_session,
         "delete_session": m_delete_session,

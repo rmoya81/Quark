@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from quark.message import Message
@@ -335,3 +337,90 @@ def test_new_conversation_in_an_archived_session_is_not_archived(tmp_path):
         Session.set_mark(session.directory, "idea", mark)
         session.clear()
         assert Session.marks(session.directory).get("idea") == kept
+
+
+def _saved(tmp_path, name, *messages):
+    session = Session(name, workspace=tmp_path)
+    session.messages = [Message(role=role, content=content) for role, content in messages]
+    session.save()
+    return session
+
+
+def test_search_by_name_and_content_ignoring_case_and_accents(tmp_path):
+    directory = _saved(tmp_path, "Deploy-notes", ("user", "nothing here")).directory
+    _saved(tmp_path, "chat-1", ("user", "x " * 100 + "La CONFIGURACIÓN\n del  servidor " + "y " * 100))
+    _saved(tmp_path, "chat-2", ("assistant", "die Straße ist lang"))
+    _saved(tmp_path, "chat-3", ("system", "zebra"), ("tool", "zebra"), ("user", "hi"))
+
+    found = lambda query: [r["name"] for r in Session.search(directory, query)]
+    assert found("deploy") == ["Deploy-notes"]
+    assert Session.search(directory, "deploy")[0]["snippet"] is None  # only the name matched
+    for query in ("configuracion del servidor", "Configuración", "CONFIGURACIO\u0301N"):
+        assert found(query) == ["chat-1"]
+    snippet = Session.search(directory, "configuracion")[0]["snippet"]
+    assert "La CONFIGURACIÓN del servidor" in snippet and snippet.startswith("\u2026") and snippet.endswith("\u2026")
+    assert len(snippet) < 130
+    assert found("strasse") == ["chat-2"]
+    assert Session.search(directory, "strasse")[0]["snippet"] == "die Straße ist lang"
+    assert found("zebra") == []  # neither tool output nor the system prompt
+    assert found("  ") == []
+
+
+def test_search_includes_attached_text_but_not_the_tags(tmp_path):
+    block = '<attached_file name="plan.txt">\nthe secret ingredient\n</attached_file>'
+    directory = _saved(tmp_path, "chat", ("user", f"read this\n\n{block}")).directory
+    assert Session.search(directory, "plan")[0]["snippet"] == "read this plan.txt the secret ingredient"
+    assert Session.search(directory, "attached_file") == []
+
+
+def test_search_marks_pinned_and_archived_and_lists_name_matches_first(tmp_path):
+    directory = _saved(tmp_path, "apple", ("user", "hi")).directory
+    pinned = _saved(tmp_path, "one", ("user", "an apple"))
+    archived = _saved(tmp_path, "two", ("user", "apple pie"))
+    os.utime(directory / "apple.json", (1, 1))
+    os.utime(pinned.path, (2, 2))
+    os.utime(archived.path, (3, 3))
+    Session.set_mark(directory, "one", "pinned")
+    Session.set_mark(directory, "two", "archived")
+    assert [(r["name"], r["mark"]) for r in Session.search(directory, "apple")] == [
+        ("apple", None), ("two", "archived"), ("one", "pinned"),
+    ]
+
+
+def test_search_skips_damaged_files_and_never_writes(tmp_path):
+    directory = _saved(tmp_path, "good", ("user", "needle")).directory
+    bad = {
+        "cut.json": b'{"messages": [{"role": "user", "content": "needle"',
+        "binary.json": b"\xff\xfe needle",
+        "list.json": b'["needle"]',
+        "odd.json": b'{"messages": ["needle"]}',
+        "parts.json": b'{"messages": [{"role": "user", "content": ["needle"]}]}',
+        "old.corrupt.json": b'{"messages": [{"role": "user", "content": "needle"}]}',
+    }
+    for name, data in bad.items():
+        (directory / name).write_bytes(data)
+    (directory / "folder.json").mkdir()
+
+    def state():
+        return {p.name: (p.stat().st_mtime_ns, p.is_file() and p.read_bytes()) for p in directory.iterdir()}
+
+    before = state()
+    assert [r["name"] for r in Session.search(directory, "needle")] == ["good"]
+    assert state() == before
+    assert Session.search(tmp_path / "missing", "needle") == []
+
+
+def test_search_for_a_lone_accent_finds_nothing(tmp_path):
+    directory = _saved(tmp_path, "chat", ("user", "two words")).directory
+    for query in ("\u00b4", "\u00a8", "\u00af", "\u00b4 \u00b4"):
+        assert Session.search(directory, query) == []
+
+
+def test_search_snippet_keeps_the_match_near_its_start(tmp_path):
+    directory = _saved(tmp_path, "chat", ("user", "start " + "W" * 40 + " needle end")).directory
+    assert Session.search(directory, "needle")[0]["snippet"].index("needle") <= 13
+
+
+def test_search_gives_up_when_stale(tmp_path):
+    directory = _saved(tmp_path, "chat", ("user", "needle")).directory
+    assert Session.search(directory, "needle", stale=lambda: True) is None

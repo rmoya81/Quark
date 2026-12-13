@@ -9,8 +9,9 @@ from pathlib import Path
 import pytest
 
 from quark import config
+from quark import session as session_module
 from quark.agent import Agent
-from quark.message import ToolCall
+from quark.message import Message, ToolCall
 from quark.providers.base import CompletionResult, Provider
 from quark.server import RequestError, Server, describe_call, save_setup
 from quark.session import Session
@@ -82,6 +83,15 @@ class Collector:
     def reply(self, request_id):
         return next(line for line in self.lines if line.get("id") == request_id and "event" not in line)
 
+    def wait_reply(self, request_id, timeout=5.0):
+        """For requests answered from another thread ("search")."""
+        def arrived():
+            return any(line.get("id") == request_id and "event" not in line for line in self.lines)
+
+        with self.cond:
+            assert self.cond.wait_for(arrived, timeout), f"no reply to request {request_id}"
+        return self.reply(request_id)
+
 
 def make_server(tmp_path, monkeypatch, responses, tools=None):
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
@@ -96,7 +106,7 @@ def make_server(tmp_path, monkeypatch, responses, tools=None):
 
 def call(server, out, method, request_id=1, **params):
     server.handle_line(json.dumps({"id": request_id, "method": method, "params": params}))
-    return out.reply(request_id)
+    return out.wait_reply(request_id)
 
 
 def test_ready_event_describes_the_agent(tmp_path, monkeypatch):
@@ -428,3 +438,51 @@ def test_sessions_can_be_pinned_and_archived(tmp_path, monkeypatch):
     for name, mark in (("nope", "pinned"), ("plan", "starred"), ("../x", "pinned")):
         with pytest.raises(RequestError):
             server.m_mark_session(name, mark)
+
+
+def test_search_finds_sessions_of_the_workspace_while_a_turn_runs(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="ok")])
+    other = Session("notes", workspace=tmp_path)
+    other.append(Message(role="user", content="La migraci\u00f3n de la base de datos"))
+    other.save()
+    elsewhere = Session("elsewhere", workspace=tmp_path / "other-project")
+    elsewhere.append(Message(role="user", content="migracion"))
+    elsewhere.save()
+    agent.provider.gate = threading.Event()
+    call(server, out, "send", text="hi")
+    out.wait_for("turn_start")
+    result = call(server, out, "search", request_id=2, query="MIGRACION")["result"]
+    assert [r["name"] for r in result["results"]] == ["notes"]
+    assert "migraci\u00f3n" in result["results"][0]["snippet"]
+    agent.provider.gate.set()
+    out.wait_for("turn_end")
+    assert "string" in call(server, out, "search", request_id=3, query=5)["error"]["message"]
+
+
+def test_a_slow_search_holds_nothing_up_and_a_newer_one_replaces_it(tmp_path, monkeypatch):
+    server, out, _ = make_server(tmp_path, monkeypatch, [])
+    for name in ("one", "two"):
+        session = Session(name, workspace=tmp_path)
+        session.append(Message(role="user", content="needle"))
+        session.save()
+    reading, gate = threading.Event(), threading.Event()
+    snippet = session_module._snippet
+
+    def slow(text, query):
+        reading.set()
+        assert gate.wait(5)
+        return snippet(text, query)
+
+    monkeypatch.setattr(session_module, "_snippet", slow)
+
+    def ask(request_id, method, **params):
+        server.handle_line(json.dumps({"id": request_id, "method": method, "params": params}))
+
+    ask(1, "search", query="needl")
+    assert reading.wait(5)
+    ask(2, "cancel")
+    assert "result" in out.reply(2)  # answered while the search is still reading
+    ask(3, "search", query="needle")
+    gate.set()
+    assert out.wait_reply(1)["result"] == {"superseded": True, "results": []}
+    assert sorted(r["name"] for r in out.wait_reply(3)["result"]["results"]) == ["one", "two"]
