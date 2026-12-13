@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from quark import webui
+from quark import config, webui
 from quark.cli import build_parser
 
 FAKE_CORE = textwrap.dedent(
@@ -62,6 +62,16 @@ def test_requests_need_the_token(server):
     assert res.status == 403
 
 
+def test_a_page_without_the_cookie_asks_again_once(server):
+    _, res = request(server, "GET", "/", cookie=False)
+    body = res.read().decode()
+    assert res.status == 401 and res.getheader("Content-Type").startswith("text/html")
+    assert "location.replace(location.href)" in body and "access token" in body
+    assert "secret-token" not in body
+    _, res = request(server, "GET", "/api/events?client=a", cookie=False)
+    assert res.status == 401 and res.getheader("Content-Type").startswith("text/plain")
+
+
 def test_token_url_sets_a_strict_cookie_and_redirects(server):
     _, res = request(server, "GET", "/?token=secret-token&workspace=x", cookie=False)
     assert res.status == 303
@@ -92,6 +102,71 @@ def test_foreign_host_and_origin_are_refused(server):
         server, "POST", "/api/start?client=a", body="{}", headers={"Origin": "http://evil.example"}
     )
     assert res.status == 403
+
+
+PROXY = "pc.tailnet.example"
+
+
+@pytest.fixture
+def proxied(server, monkeypatch):
+    """The same server, told to trust the name of a proxy in front of it."""
+    monkeypatch.setattr(server, "proxy_hosts", config.resolve_web_allow_hosts([PROXY.upper()]))
+    return server
+
+
+@pytest.mark.parametrize("host", [PROXY, f"{PROXY}:8444"])
+def test_a_proxy_name_is_refused_unless_configured(server, host):
+    _, res = request(server, "GET", "/", headers={"Host": host})
+    assert res.status == 403
+    _, res = request(
+        server, "POST", "/api/stop?client=a", headers={"Host": host, "Origin": f"https://{host}"}
+    )
+    assert res.status == 403
+
+
+@pytest.mark.parametrize("host", [PROXY, f"{PROXY}:8444", f"{PROXY.title()}:8444"])
+def test_a_configured_proxy_name_works_with_and_without_port(proxied, host):
+    _, res = request(proxied, "GET", "/", headers={"Host": host})
+    assert res.status == 200
+    _, res = request(
+        proxied, "POST", "/api/stop?client=a", headers={"Host": host, "Origin": f"https://{host}"}
+    )
+    assert res.status == 204
+    _, res = request(proxied, "GET", "/", headers={"Host": host}, cookie=False)
+    assert res.status == 401  # the token is still needed
+
+
+@pytest.mark.parametrize(
+    "host",
+    ["evil.example", "evil.example:8444", f"{PROXY}.evil.example", f"x.{PROXY}", f"{PROXY}:80@evil.example", f"{PROXY}:"],
+)
+def test_other_names_stay_refused_with_a_proxy_configured(proxied, host):
+    _, res = request(proxied, "GET", "/", headers={"Host": host})
+    assert res.status == 403
+
+
+@pytest.mark.parametrize("origin", ["https://evil.example", f"https://{PROXY}:9999", "null"])
+def test_other_origins_cannot_post_through_the_proxy(proxied, origin):
+    _, res = request(
+        proxied, "POST", "/api/stop?client=a", headers={"Host": f"{PROXY}:8444", "Origin": origin}
+    )
+    assert res.status == 403
+
+
+def test_allowed_hosts_come_from_the_flag_and_the_config(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "SAVED_CONFIG_PATH", tmp_path / "config.json")
+    assert config.resolve_web_allow_hosts() == frozenset()
+    (tmp_path / "config.json").write_text(json.dumps({"web_allow_hosts": ["One.example"]}))
+    args = build_parser().parse_args(["web", "--allow-host", "two.example", "--allow-host", "three.example"])
+    srv = webui.WebServer(("127.0.0.1", 0), args, "secret-token", str(tmp_path))
+    srv.server_close()
+    assert srv.proxy_hosts == {"one.example", "two.example", "three.example"}
+
+
+@pytest.mark.parametrize("bad", ["*", "*.example", "", "https://pc.example", "pc.example:8444", "pc.example/x", None])
+def test_invalid_allowed_hosts_are_rejected(bad):
+    with pytest.raises(ValueError, match="Invalid allowed host"):
+        config.resolve_web_allow_hosts([bad])
 
 
 def read_events(res, count):

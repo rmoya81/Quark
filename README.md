@@ -257,7 +257,7 @@ It's the same agent and the same sessions as `quark tui`: replies and reasoning 
 
 ### In the browser
 
-`quark web` serves the desktop app's interface on `http://localhost:8765`, for machines where the app can't be installed (or Quark runs in WSL or over SSH). Put the usual options before it, e.g. `quark --provider openai --model gpt-5.2 web`, and open the URL it prints: it carries an access token, and it only listens on this computer. See [the desktop app guide](https://rmoya81.github.io/Quark/desktop/#in-a-browser-quark-web).
+`quark web` serves the desktop app's interface on `http://localhost:8765`, for machines where the app can't be installed (or Quark runs in WSL or over SSH). Put the usual options before it, e.g. `quark --provider openai --model gpt-5.2 web`, and open the URL it prints: it carries an access token, and it only listens on this computer. To reach it from your phone through a private proxy such as `tailscale serve`, allow the proxy's name with `--allow-host NAME` (after `web`) or `"web_allow_hosts": ["NAME"]` in `~/.quark/config.json`. See [the desktop app guide](https://rmoya81.github.io/Quark/desktop/#in-a-browser-quark-web).
 
 ### Telegram
 
