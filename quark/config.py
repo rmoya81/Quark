@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Callable
@@ -220,6 +221,27 @@ def resolve_workspace(override: str | None = None) -> str:
     if override:
         return override
     return load_saved_config().get("workspace") or "."
+
+
+_HOST_NAME = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+
+
+def resolve_web_allow_hosts(override: list[str] | None = None) -> frozenset[str]:
+    """Extra names `quark web` answers to behind a trusted proxy: --allow-host plus
+    "web_allow_hosts" in the config. Exact host names only; none by default."""
+    saved = load_saved_config().get("web_allow_hosts") or []
+    if not isinstance(saved, list):
+        raise ValueError('"web_allow_hosts" in ~/.quark/config.json must be a list of host names')
+    names = set()
+    for value in [*saved, *(override or [])]:
+        name = value.strip().lower() if isinstance(value, str) else ""
+        if not _HOST_NAME.fullmatch(name):
+            raise ValueError(
+                f"Invalid allowed host {value!r}: give a plain host name such as pc.example.net, "
+                "without https://, port, path or wildcards"
+            )
+        names.add(name)
+    return frozenset(names)
 
 
 def _resolve_bool_flag(env_var: str, config_key: str, override: bool | None = None) -> bool:

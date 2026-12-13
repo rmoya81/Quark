@@ -325,6 +325,14 @@ def build_parser() -> argparse.ArgumentParser:
             help="Address to listen on (default 127.0.0.1, this computer only). "
             "0.0.0.0 exposes the agent to your network: anyone with the URL can use it.",
         )
+        sub.add_argument(
+            "--allow-host",
+            action="append",
+            metavar="NAME",
+            help="Also accept requests addressed to this host name, for a trusted proxy on this "
+            "computer such as `tailscale serve`. Exact name, no port or wildcards; repeatable. "
+            'Added to "web_allow_hosts" in ~/.quark/config.json. The access token is still needed.',
+        )
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
 
     subparsers.add_parser(

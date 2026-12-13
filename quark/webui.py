@@ -11,7 +11,8 @@ the job the Rust shell does in the desktop app (desktop/src-tauri/src/core.rs).
 Security: it listens on 127.0.0.1 only unless told otherwise, and every request needs a random
 token. The URL printed at startup carries it once (`/?token=...`); the server then swaps it for
 an HttpOnly, SameSite=Strict cookie, so other web sites can't drive the agent from the user's
-browser. Requests whose Host header isn't the address we serve on are refused (DNS rebinding).
+browser. Requests whose Host header isn't the address we serve on are refused (DNS rebinding);
+--allow-host / "web_allow_hosts" add exact names for a trusted proxy such as `tailscale serve`.
 
 Standard library only.
 """
@@ -33,13 +34,25 @@ import webbrowser
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import __version__, config
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
 COOKIE = "quark_web_token"
+NO_ACCESS = "Open the URL that `quark web` printed in the terminal (it carries the access token)."
+# A page opened from another app (a QR code, a chat) arrives without the Strict cookie even when the
+# browser has it. Asking again from a page of our own sends it; without one, this says what to do.
+RETRY_PAGE = f"""<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="font: 16px/1.5 system-ui; margin: 2rem"><p id="m" hidden>{NO_ACCESS}</p><noscript>{NO_ACCESS}</noscript>
+<script>
+let last = 0;
+try {{ last = +sessionStorage.quarkRetry || 0; sessionStorage.quarkRetry = Date.now(); }} catch {{ last = Infinity; }}
+if (Date.now() - last > 5000) location.replace(location.href);
+else document.getElementById("m").hidden = false;
+</script></body></html>""".encode("utf-8")
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
 ORPHAN_GRACE = 20.0  # a core whose page went away is stopped after this many seconds
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
@@ -188,6 +201,8 @@ class WebServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, address, args: argparse.Namespace, token: str | None, workspace: str):
+        # Names a proxy in front of us is reached by, on whatever port the proxy listens.
+        self.proxy_hosts = config.resolve_web_allow_hosts(getattr(args, "allow_host", None))
         super().__init__(address, Handler)
         self.token = token
         self.workspace = workspace
@@ -195,7 +210,6 @@ class WebServer(ThreadingHTTPServer):
         host, port = self.server_address[:2]
         names = {"localhost", "127.0.0.1", "[::1]", str(host), getattr(args, "host", None) or ""}
         self.allowed_hosts = {f"{n}:{port}" for n in names if n} | {n for n in names if n}
-
 
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], ConnectionError):
@@ -237,7 +251,14 @@ class Handler(BaseHTTPRequestHandler):
         return {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
 
     def _host_ok(self) -> bool:
-        return (self.headers.get("Host") or "").lower() in self.server.allowed_hosts
+        host = (self.headers.get("Host") or "").lower()
+        return host in self.server.allowed_hosts or self._is_proxy_host(host)
+
+    def _is_proxy_host(self, host: str) -> bool:
+        name, colon, port = host.partition(":")
+        if colon and not (port.isascii() and port.isdigit()):
+            return False
+        return name in self.server.proxy_hosts
 
     def _authorized(self) -> bool:
         token = self.server.token
@@ -251,7 +272,12 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if not origin or self.server.token is None:
             return True
-        return urlsplit(origin).netloc.lower() in self.server.allowed_hosts
+        netloc = urlsplit(origin).netloc.lower()
+        if netloc in self.server.allowed_hosts:
+            return True
+        # Behind a proxy the port counts too: another service on the same machine (same name,
+        # other port) is another site, and cookies alone wouldn't tell them apart.
+        return self._is_proxy_host(netloc) and netloc == (self.headers.get("Host") or "").lower()
 
     def _body(self) -> str:
         """Reads the whole request body. Every POST reads it before answering, even a refusal:
@@ -279,13 +305,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(403, b"Wrong token. Use the URL `quark web` printed.")
             cookie = f"{COOKIE}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
             rest = {k: v for k, v in query.items() if k != "token"}
-            location = url.path + ("?" + "&".join(f"{k}={v}" for k, v in rest.items()) if rest else "")
+            location = url.path + ("?" + urlencode(rest) if rest else "")
             return self._reply(303, b"", headers={"Set-Cookie": cookie, "Location": location or "/"})
         if not self._authorized():
-            return self._reply(
-                401,
-                b"Open the URL that `quark web` printed in the terminal (it carries the access token).",
-            )
+            if url.path == "/":
+                return self._reply(401, RETRY_PAGE, "text/html; charset=utf-8")
+            return self._reply(401, NO_ACCESS.encode("utf-8"))
         if url.path == "/api/events":
             return self._events(query.get("client", ""))
         return self._static(url.path)

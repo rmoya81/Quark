@@ -109,6 +109,30 @@ sites, are refused. The token is kept in `~/.quark/web-token`, so an open tab ke
 after you restart `quark web`; delete that file to get a new one. `--host 0.0.0.0` makes it reachable from other machines: only do that on
 a network you trust, since anyone with the URL can run the agent on your computer.
 
+### From your phone, through a private proxy
+
+To open it from another device without exposing the port, keep `quark web` on `127.0.0.1` and put
+a proxy you trust in front, e.g. [Tailscale](https://tailscale.com/kb/1312/serve), which only your
+own devices reach:
+
+```bash
+tailscale serve --bg --https=8444 http://127.0.0.1:8765
+quark web --allow-host my-pc.example.ts.net
+```
+
+`quark web` answers `Unknown host.` to any name it doesn't know, so it needs the proxy's:
+`--allow-host` (repeatable), or in `~/.quark/config.json` to keep it:
+
+```json
+"web_allow_hosts": ["my-pc.example.ts.net"]
+```
+
+Give the exact name, without `https://` or port; wildcards aren't accepted. The proxy must pass the
+original `Host` header on, as Tailscale does. The first visit from each device still needs the
+token: `https://my-pc.example.ts.net:8444/?token=...`, with the one in `~/.quark/web-token`. Whoever
+has both can run the agent on your computer, so don't publish it to the internet (no Tailscale
+Funnel).
+
 Updates, native notifications and drag-and-drop of files are desktop-only; pasting images works
 in both.
 
