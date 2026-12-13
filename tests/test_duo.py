@@ -183,8 +183,8 @@ def test_only_a_worker_with_an_expert_behind_it_fails_fast(tmp_path):
 def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
     provider = ScriptedProvider("custom", "m")
     provider.fail_fast = True
-    assert provider.http().timeout.connect == 5 and provider.http().timeout.read == provider.timeout
-    for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out")):
+    assert provider.http().timeout.connect == 5 and provider.http().timeout.read == 120 and provider.timeout > 120
+    for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out"), httpx.ReadTimeout("silent")):
         calls = []
 
         def attempt(error=error):
@@ -195,7 +195,7 @@ def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
             provider.with_retries(attempt)
         assert len(calls) == 1
     provider.fail_fast = False
-    assert provider.http().timeout.connect == 30
+    assert provider.http().timeout.connect == 30 and provider.http().timeout.read == provider.timeout
 
 
 def test_without_escalation_a_worker_failure_is_raised(tmp_path):
@@ -434,3 +434,25 @@ def test_both_models_are_told_the_real_pair(tmp_path):
         assert "Worker (routine turns): profile 'local': model strata-local via the custom provider, on a server on the user's own machine or network (http://localhost:8080/v1) (a local model on another PC)." in system
         assert "profile 'main': model glm-5.3-flash:cloud via the ollama provider, on Ollama cloud" in system
     assert "Models in this conversation" not in Agent(provider=worker, tools=ToolRegistry(), session=Session("x", workspace=tmp_path)).full_system_prompt()
+
+
+def test_fail_fast_gives_up_on_a_server_that_accepts_but_never_answers(monkeypatch):
+    import socket
+    import time
+
+    from quark.providers import base
+
+    monkeypatch.setattr(base, "FAIL_FAST_READ_TIMEOUT", 0.5)
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(5)  # accepts connections (the kernel does) and never replies
+    try:
+        provider = ScriptedProvider("custom", "m")
+        provider.fail_fast = True
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/"
+        started = time.time()
+        with pytest.raises(ProviderError):
+            provider.with_retries(lambda: provider.http().post(url, content=b"x"))
+        assert time.time() - started < 5
+    finally:
+        server.close()

@@ -260,12 +260,20 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return name in self.server.proxy_hosts
 
+    def _cookie_name(self) -> str:
+        """The cookie's name carries the port the browser used, so another service on the same
+        name (cookies ignore ports) that sets or reads its own cookie doesn't clash with Quark's.
+        It can't stop the browser from *sending* Quark's cookie to that service."""
+        port = (self.headers.get("Host") or "").rpartition(":")[2]
+        return f"{COOKIE}_{port}" if port.isascii() and port.isdigit() else COOKIE
+
     def _authorized(self) -> bool:
         token = self.server.token
         if token is None:
             return True
         jar = cookies.SimpleCookie(self.headers.get("Cookie") or "")
-        given = jar[COOKIE].value if COOKIE in jar else ""
+        name = self._cookie_name()
+        given = jar[name].value if name in jar else ""
         return hmac.compare_digest(given, token)
 
     def _same_origin(self) -> bool:
@@ -303,7 +311,7 @@ class Handler(BaseHTTPRequestHandler):
         if given is not None and self.server.token is not None:
             if not hmac.compare_digest(given, self.server.token):
                 return self._reply(403, b"Wrong token. Use the URL `quark web` printed.")
-            cookie = f"{COOKIE}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
+            cookie = f"{self._cookie_name()}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
             rest = {k: v for k, v in query.items() if k != "token"}
             location = url.path + ("?" + urlencode(rest) if rest else "")
             return self._reply(303, b"", headers={"Set-Cookie": cookie, "Location": location or "/"})

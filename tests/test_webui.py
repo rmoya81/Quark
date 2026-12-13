@@ -46,9 +46,11 @@ def request(srv, method, path, body=None, headers=None, cookie=True):
     port = srv.server_address[1]
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     hdrs = {"Host": f"127.0.0.1:{port}"}
-    if cookie:
-        hdrs["Cookie"] = f"{webui.COOKIE}=secret-token"
     hdrs.update(headers or {})
+    if cookie and "Cookie" not in hdrs:
+        # The cookie's name carries the port of the Host the browser used.
+        suffix = hdrs["Host"].rpartition(":")[2]
+        hdrs["Cookie"] = f"{webui.COOKIE}{'_' + suffix if suffix.isdigit() else ''}=secret-token"
     conn.request(method, path, body=body, headers=hdrs)
     return conn, conn.getresponse()
 
@@ -78,6 +80,18 @@ def test_token_url_sets_a_strict_cookie_and_redirects(server):
     assert res.getheader("Location") == "/?workspace=x"
     cookie = res.getheader("Set-Cookie")
     assert "secret-token" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
+    assert cookie.startswith(f"{webui.COOKIE}_{server.server_address[1]}=")
+
+
+def test_a_cookie_from_another_port_does_not_log_in(server):
+    # Same name, other port (cookies ignore ports): a cookie another service set isn't Quark's.
+    port = server.server_address[1]
+    _, res = request(server, "GET", "/api/events?client=a", cookie=False,
+                     headers={"Cookie": f"{webui.COOKIE}_{port + 1}=secret-token"})
+    assert res.status == 401
+    _, res = request(server, "GET", "/api/events?client=a", cookie=False,
+                     headers={"Cookie": f"{webui.COOKIE}=secret-token"})
+    assert res.status == 401
 
 
 def test_index_carries_the_boot_data(server):
@@ -254,7 +268,7 @@ def test_refused_posts_still_consume_their_body(server):
             "POST",
             "/api/start?client=a",
             body=body,
-            headers={"Host": f"127.0.0.1:{port}", "Cookie": f"{webui.COOKIE}=stale"},
+            headers={"Host": f"127.0.0.1:{port}", "Cookie": f"{webui.COOKIE}_{port}=stale"},
         )
         res = conn.getresponse()
         assert res.status == 401

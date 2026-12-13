@@ -22,6 +22,9 @@ MAX_RETRY_DELAY = 30.0
 # ready to take over (see Provider.fail_fast).
 CONNECT_TIMEOUT = 30.0
 FAIL_FAST_CONNECT_TIMEOUT = 5.0
+# With another model ready to take over, a server that accepted the connection but says nothing
+# for this long (a hung local server; a model that loads slower than this loses to the expert).
+FAIL_FAST_READ_TIMEOUT = 120.0
 
 
 EFFORT_LEVELS = (None, "low", "medium", "high")
@@ -88,7 +91,10 @@ class Provider(ABC):
 
     def http(self) -> httpx.Client:
         """One connection pool per provider, so each request doesn't pay a new TLS handshake."""
-        wanted = (self.timeout, FAIL_FAST_CONNECT_TIMEOUT if self.fail_fast else CONNECT_TIMEOUT)
+        wanted = (
+            min(self.timeout, FAIL_FAST_READ_TIMEOUT) if self.fail_fast else self.timeout,
+            FAIL_FAST_CONNECT_TIMEOUT if self.fail_fast else CONNECT_TIMEOUT,
+        )
         if self._client is None or self._client_timeout != wanted:
             if self._client is not None:
                 self._client.close()
@@ -106,7 +112,7 @@ class Provider(ABC):
             try:
                 return attempt()
             except (RetryableError, httpx.TransportError) as exc:
-                unreachable = self.fail_fast and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+                unreachable = self.fail_fast and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout))
                 if self._emitted or unreachable or number == MAX_ATTEMPTS - 1 or is_cancelled():
                     if isinstance(exc, ProviderError):
                         raise

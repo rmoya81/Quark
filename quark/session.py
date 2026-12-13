@@ -1,17 +1,28 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
 from pathlib import Path
 from typing import Callable
 
 from .message import Message
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+try:
+    import msvcrt
+except ImportError:
+    msvcrt = None
 
 SESSIONS_DIR = Path.home() / ".quark" / "sessions"
 
@@ -31,6 +42,42 @@ _ATTACHED_TAG = re.compile(r'<attached_file name="([^"]*)"[^>]*>|</attached_file
 # Characters shown around a search match. Little before it: the sidebar shows two narrow lines,
 # and with wide characters a longer lead would push the match out of sight.
 SNIPPET_BEFORE, SNIPPET_AFTER = 12, 80
+
+
+SEARCH_MAX_BYTES = 32 * 1024 * 1024  # larger sessions are searched by name only
+_MARKS_THREAD_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def _marks_lock(directory: Path):
+    """Serialises read-modify-write of the marks file across threads and processes (a lock file
+    next to it; without fcntl, e.g. on Windows, msvcrt does the same)."""
+    with _MARKS_THREAD_LOCK:
+        try:
+            handle = open(directory / ".marks.lock", "a+b")
+        except OSError:  # a read-only directory: the write below will fail on its own
+            yield
+            return
+        with handle:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(handle, fcntl.LOCK_EX)
+                elif msvcrt is not None:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            except OSError:
+                pass
+            try:
+                yield
+            finally:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(handle, fcntl.LOCK_UN)
+                    elif msvcrt is not None:
+                        handle.seek(0)
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError:
+                    pass
 
 
 def _fold(text: str) -> str:
@@ -328,16 +375,18 @@ class Session:
         """Pins or archives a session (one or the other), or neither with None."""
         if mark is not None and mark not in cls.MARKS:
             raise ValueError(f"Unknown mark {mark!r}: use one of {', '.join(cls.MARKS)}")
-        marks = cls.marks(directory)
-        if marks.get(name) == mark:
-            return
-        marks.pop(name, None)
-        if mark:
-            marks[name] = mark
-        fd, temp = tempfile.mkstemp(dir=directory, prefix=cls.MARKS_FILE, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(marks, handle, indent=2)
-        os.replace(temp, directory / cls.MARKS_FILE)
+        with _marks_lock(directory):
+            # Read inside the lock: two front ends marking at once each see the other's change.
+            marks = cls.marks(directory)
+            if marks.get(name) == mark:
+                return
+            marks.pop(name, None)
+            if mark:
+                marks[name] = mark
+            fd, temp = tempfile.mkstemp(dir=directory, prefix=cls.MARKS_FILE, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(marks, handle, indent=2)
+            os.replace(temp, directory / cls.MARKS_FILE)
 
     @staticmethod
     def list_sessions(workspace: Path | None = None) -> list[str]:
@@ -369,7 +418,12 @@ class Session:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 continue
-            parent = data.get("parent") or {}
+            if not isinstance(data, dict):
+                continue
+            parent = data.get("parent")
+            if not isinstance(parent, dict):
+                parent = {}
+            messages = data.get("messages")
             nodes.append(
                 {
                     "name": path.stem,
@@ -377,7 +431,7 @@ class Session:
                     "relation": parent.get("relation"),
                     "at": parent.get("at"),
                     "summary": parent.get("summary"),
-                    "messages": len(data.get("messages", [])),
+                    "messages": len(messages) if isinstance(messages, list) else 0,
                     "mtime": path.stat().st_mtime,
                     "mark": marks.get(path.stem),
                 }
@@ -403,10 +457,15 @@ class Session:
             if path.name.endswith(".corrupt.json") or not _VALID_NAME.match(path.stem) or not path.is_file():
                 continue
             try:
-                messages = json.loads(path.read_text(encoding="utf-8"))["messages"]
-                mtime = path.stat().st_mtime
+                info = path.stat()
+                mtime = info.st_mtime
                 snippet = None
+                # A huge session would take tens of seconds and gigabytes to parse (and a
+                # search nobody waits for would keep running): match only its name.
+                messages = [] if info.st_size > SEARCH_MAX_BYTES else json.loads(path.read_text(encoding="utf-8"))["messages"]
                 for message in messages:
+                    if stale():
+                        return None
                     if message["role"] not in ("user", "assistant"):
                         continue
                     text = _ATTACHED_TAG.sub(r"\1", message.get("content") or "")
