@@ -72,10 +72,44 @@ def test_a_page_without_the_cookie_asks_again_once(server):
     assert res.status == 401 and res.getheader("Content-Type").startswith("text/plain")
 
 
+def test_a_link_from_another_site_that_picks_folder_or_session_needs_a_click(server):
+    # The cookie is Strict, so a link from another site arrives without it. Asking again by
+    # itself would let that site open Quark signed in, on a folder and session of its choice.
+    _, res = request(server, "GET", "/?workspace=/tmp/evil&session=x%3Cb%3E", cookie=False)
+    body = res.read().decode()
+    assert res.status == 401
+    assert "location.replace(location.href)" not in body.split("onclick", 1)[0]
+    assert "/tmp/evil" in body and "x&lt;b&gt;" in body and "x<b>" not in body
+    assert "secret-token" not in body
+    assert res.getheader("X-Frame-Options") == "DENY"
+    assert "frame-ancestors 'none'" in res.getheader("Content-Security-Policy")
+
+
+def test_a_signed_link_goes_on_by_itself(server):
+    params = webui.sign_link("secret-token", {"workspace": "/w", "session": "s"})
+    path = "/?" + webui.urlencode(params)
+    _, res = request(server, "GET", path, cookie=False)
+    assert "location.replace(location.href)" in res.read().decode()
+    for forged in (
+        dict(params, session="other"),  # signed for another session
+        dict(params, sig="A" * len(params["sig"])),
+        dict(params, exp=str(int(params["exp"]) + 1)),
+        webui.sign_link("another-token", {"workspace": "/w", "session": "s"}),
+        webui.sign_link("secret-token", {"workspace": "/w", "session": "s"}, now=0),  # expired
+    ):
+        _, res = request(server, "GET", "/?" + webui.urlencode(forged), cookie=False)
+        assert "/w" in res.read().decode().split("<script>", 1)[0]  # the click page
+
+
 def test_token_url_sets_a_strict_cookie_and_redirects(server):
     _, res = request(server, "GET", "/?token=secret-token&workspace=x", cookie=False)
     assert res.status == 303
-    assert res.getheader("Location") == "/?workspace=x"
+    location = res.getheader("Location")
+    assert location.startswith("/?workspace=x&") and "secret-token" not in location
+    # Signed: the browser drops the Strict cookie on this redirect (the QR opened it from
+    # another app), and the page that asks again goes on by itself only for signed links.
+    _, again = request(server, "GET", location, cookie=False)
+    assert "location.replace(location.href)" in again.read().decode()
     cookie = res.getheader("Set-Cookie")
     assert "secret-token" in cookie and "HttpOnly" in cookie and "SameSite=Strict" in cookie
 

@@ -11,7 +11,10 @@ the job the Rust shell does in the desktop app (desktop/src-tauri/src/core.rs).
 Security: it listens on 127.0.0.1 only unless told otherwise, and every request needs a random
 token. The URL printed at startup carries it once (`/?token=...`); the server then swaps it for
 an HttpOnly, SameSite=Strict cookie, so other web sites can't drive the agent from the user's
-browser. Requests whose Host header isn't the address we serve on are refused (DNS rebinding);
+browser. A link from another app or site arrives without that cookie; the page served then asks
+again by itself only for the bare address or a link Quark signed (`sign_link`: the QR's redirect,
+Telegram's /web), and otherwise shows the folder and session the link picks and waits for a click,
+so no other site can open Quark signed in where it likes. Requests whose Host header isn't the address we serve on are refused (DNS rebinding);
 --allow-host / "web_allow_hosts" add exact names for a trusted proxy such as `tailscale serve`.
 
 Standard library only.
@@ -20,7 +23,10 @@ Standard library only.
 from __future__ import annotations
 
 import argparse
+import base64
+import hashlib
 import hmac
+import html
 import json
 import mimetypes
 import os
@@ -44,15 +50,98 @@ COOKIE = "quark_web_token"
 NO_ACCESS = "Open the URL that `quark web` printed in the terminal (it carries the access token)."
 # A page opened from another app (a QR code, a chat) arrives without the Strict cookie even when the
 # browser has it. Asking again from a page of our own sends it; without one, this says what to do.
+# Only for the bare address or a link Quark signed: see CONFIRM_PAGE for any other.
+# Asks again at most once per address every 5 s, so a browser without the cookie isn't sent round
+# in circles: the second time it says what to do instead.
+_RETRY_GUARD = """
+function retriedJustNow(mark) {
+  let last = {};
+  try {
+    last = JSON.parse(sessionStorage.quarkRetry || "{}");
+    if (mark) sessionStorage.quarkRetry = JSON.stringify({ url: location.href, at: Date.now() });
+  } catch { return true; }
+  return last.url === location.href && Date.now() - last.at < 5000;
+}
+"""
+_RETRY_SCRIPT = _RETRY_GUARD + """
+if (!retriedJustNow(true)) location.replace(location.href);
+else document.getElementById("m").hidden = false;
+"""
+_PAGE_STYLE = "font: 16px/1.5 system-ui; margin: 2rem; max-width: 40rem"
 RETRY_PAGE = f"""<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="font: 16px/1.5 system-ui; margin: 2rem"><p id="m" hidden>{NO_ACCESS}</p><noscript>{NO_ACCESS}</noscript>
-<script>
-let last = 0;
-try {{ last = +sessionStorage.quarkRetry || 0; sessionStorage.quarkRetry = Date.now(); }} catch {{ last = Infinity; }}
-if (Date.now() - last > 5000) location.replace(location.href);
-else document.getElementById("m").hidden = false;
-</script></body></html>""".encode("utf-8")
+<body style="{_PAGE_STYLE}"><p id="m" hidden>{NO_ACCESS}</p><noscript>{NO_ACCESS}</noscript>
+<script>{_RETRY_SCRIPT}</script></body></html>""".encode("utf-8")
+# Any other link from outside (one that picks a folder or a session) could come from any web site:
+# going on by itself would open Quark signed in where that site chose. So it shows where the link
+# leads and goes on only when the user clicks (a click on our own page sends the cookie).
+_CONFIRM_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="{style}"><div id="ask"><p>A link wants to open Quark here:</p><ul>{items}</ul>
+<p><button id="go" style="font: inherit; padding: .5rem 1.25rem">Open</button>
+&nbsp; <a href="/">Open Quark without it</a></p>
+<p style="color: #666">If you didn't just open a Quark link yourself, close this page.</p></div>
+<p id="m" hidden>{no_access}</p><noscript>{no_access}</noscript>
+<script>{guard}
+if (retriedJustNow(false)) {{
+  document.getElementById("ask").hidden = true;
+  document.getElementById("m").hidden = false;
+}}
+document.getElementById("go").onclick = () => {{
+  retriedJustNow(true);
+  location.replace(location.href);
+}};
+</script></body></html>"""
+# Pages without the cookie must not be shown inside another site's frame (to be clicked unseen).
+NO_FRAMES = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
+LINK_LIFETIME = 7 * 86400  # seconds a signed link opens without a click (then it asks)
+_LINK_FIELDS = ("exp", "sig")
+
+
+def _link_mac(token: str, params: dict[str, str]) -> str:
+    message = "\n".join(f"{k}={params[k]}" for k in sorted(params) if k != "sig")
+    digest = hmac.new(token.encode("utf-8"), b"quark-web-link\n" + message.encode("utf-8"), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(digest[:18]).decode("ascii")
+
+
+def sign_link(token: str, params: dict[str, str], now: float | None = None) -> dict[str, str]:
+    """`params` plus "exp" and "sig": a link `quark web` opens without asking for a click, as
+    long as it's used within LINK_LIFETIME and the access token hasn't changed. The signature
+    doesn't sign anyone in: the browser still needs the cookie."""
+    signed = {k: str(v) for k, v in params.items() if k not in _LINK_FIELDS}
+    signed["exp"] = str(int((time.time() if now is None else now) + LINK_LIFETIME))
+    signed["sig"] = _link_mac(token, signed)
+    return signed
+
+
+def link_is_signed(token: str, params: dict[str, str]) -> bool:
+    try:
+        fresh = int(params.get("exp", "")) >= time.time()
+    except ValueError:
+        return False
+    return fresh and hmac.compare_digest(params.get("sig", ""), _link_mac(token, params))
+
+
+def read_token() -> str | None:
+    """The saved access token of `quark web` (see _saved_token), or None; never creates one."""
+    try:
+        token = (config.CONFIG_DIR / "web-token").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return token if len(token) >= 32 else None
+
+
+def confirm_page(params: dict[str, str]) -> bytes:
+    labels = {"workspace": "Folder", "session": "Session"}
+    items = "".join(
+        f"<li>{html.escape(labels.get(k, k))}: <code>{html.escape(v)}</code></li>"
+        for k, v in params.items()
+        if k not in _LINK_FIELDS
+    )
+    page = _CONFIRM_TEMPLATE.format(style=_PAGE_STYLE, items=items, no_access=NO_ACCESS, guard=_RETRY_GUARD)
+    return page.encode("utf-8", "replace")
+
+
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
 ORPHAN_GRACE = 20.0  # a core whose page went away is stopped after this many seconds
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
@@ -305,11 +394,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(403, b"Wrong token. Use the URL `quark web` printed.")
             cookie = f"{COOKIE}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
             rest = {k: v for k, v in query.items() if k != "token"}
+            if rest:  # opened from another app, this redirect may arrive without the new cookie
+                rest = sign_link(self.server.token, rest)
             location = url.path + ("?" + urlencode(rest) if rest else "")
             return self._reply(303, b"", headers={"Set-Cookie": cookie, "Location": location or "/"})
         if not self._authorized():
             if url.path == "/":
-                return self._reply(401, RETRY_PAGE, "text/html; charset=utf-8")
+                if not query or link_is_signed(self.server.token, query):
+                    return self._reply(401, RETRY_PAGE, "text/html; charset=utf-8", NO_FRAMES)
+                return self._reply(401, confirm_page(query), "text/html; charset=utf-8", NO_FRAMES)
             return self._reply(401, NO_ACCESS.encode("utf-8"))
         if url.path == "/api/events":
             return self._events(query.get("client", ""))
