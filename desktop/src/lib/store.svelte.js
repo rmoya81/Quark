@@ -331,9 +331,10 @@ core.on("session_changed", ({ session }) => {
 });
 
 // Another front end (Telegram, the TUI) wrote to this session: show its messages.
-core.on("session_updated", () => {
-  if (!app.busy) refreshHistory();
+core.on("session_updated", async ({ notice } = {}) => {
+  if (!app.busy) await refreshHistory();
   refreshSessions();
+  if (notice) system(notice); // after the history, which would wipe it
 });
 
 core.on("abandoned_summary", () => refreshSessions());

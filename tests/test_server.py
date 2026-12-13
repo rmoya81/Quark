@@ -486,3 +486,55 @@ def test_a_slow_search_holds_nothing_up_and_a_newer_one_replaces_it(tmp_path, mo
     gate.set()
     assert out.wait_reply(1)["result"] == {"superseded": True, "results": []}
     assert sorted(r["name"] for r in out.wait_reply(3)["result"]["results"]) == ["one", "two"]
+
+
+def test_a_session_renamed_elsewhere_while_idle_is_followed(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="x")])
+    call(server, out, "send", text="hi")
+    out.wait_for("turn_end")
+    while server.busy:
+        time.sleep(0.01)
+    server.check_session_file()
+    Session("default", workspace=tmp_path).rename("trip")  # another tab's sidebar
+    assert server.check_session_file() is True
+    assert agent.session.name == "trip" and len(agent.session.messages) == 2
+    assert out.events("session_changed")[-1] == {"session": "trip"}
+    assert Session.list_sessions(tmp_path) == ["trip"]
+
+
+def test_a_rename_elsewhere_during_a_turn_does_not_split_the_conversation(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="first"), CompletionResult(content="second")])
+    call(server, out, "send", text="one")
+    out.wait_for("turn_end")
+    while server.busy:
+        time.sleep(0.01)
+    agent.provider.gate = threading.Event()
+    call(server, out, "send", request_id=2, text="two")
+    out.wait_for("turn_start", count=2)
+    Session("default", workspace=tmp_path).rename("trip")  # renamed from another tab mid-turn
+    agent.provider.gate.set()
+    out.wait_for("turn_end", count=2)
+    while server.busy:
+        time.sleep(0.01)
+    assert Session.list_sessions(tmp_path) == ["trip"]
+    assert [m.content for m in Session("trip", workspace=tmp_path).messages] == ["one", "first", "two", "second"]
+    assert out.events("session_changed")[-1] == {"session": "trip"}
+    assert out.events("status")[-1]["session"] == "trip"
+
+
+def test_a_session_deleted_elsewhere_during_a_turn_does_not_come_back(tmp_path, monkeypatch):
+    server, out, agent = make_server(tmp_path, monkeypatch, [CompletionResult(content="first"), CompletionResult(content="late")])
+    call(server, out, "send", text="one")
+    out.wait_for("turn_end")
+    while server.busy:
+        time.sleep(0.01)
+    agent.provider.gate = threading.Event()
+    call(server, out, "send", request_id=2, text="two")
+    out.wait_for("turn_start", count=2)
+    time.sleep(0.3)  # the turn has read the session and waits on the model
+    Session("default", workspace=tmp_path).path.unlink()  # deleted from another tab's list
+    agent.provider.gate.set()
+    out.wait_for("turn_end", count=2)
+    assert "deleted in another window" in out.wait_for("session_updated")[-1]["notice"]
+    assert Session.list_sessions(tmp_path) == []
+    assert agent.session.messages == []

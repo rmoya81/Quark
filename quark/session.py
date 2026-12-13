@@ -6,8 +6,10 @@ import os
 import re
 import sys
 import tempfile
+import threading
 import time
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -66,6 +68,92 @@ def _snippet(text: str, query: str) -> str | None:
     return cut.encode("utf-8", "replace").decode("utf-8")  # a lone surrogate can't be sent
 
 
+_LOCK_FILE = ".lock"
+_held: dict[str, tuple[threading.RLock, list]] = {}  # directory -> (lock, [depth, open file])
+_held_guard = threading.Lock()
+
+
+@contextmanager
+def _directory_lock(directory: Path):
+    """Holds the sessions directory for this process alone: every Quark (web tabs, TUI, Telegram)
+    reads and writes the same files, and a rename is a check followed by a move. Reentrant within
+    a thread. Where the file system can't lock, it goes on without (as before)."""
+    if not directory.is_dir():
+        yield
+        return
+    key = str(directory)
+    with _held_guard:
+        lock, state = _held.setdefault(key, (threading.RLock(), [0, None]))
+    with lock:
+        if state[0] == 0:
+            state[1] = _lock_file(directory / _LOCK_FILE)
+        state[0] += 1
+        try:
+            yield
+        finally:
+            state[0] -= 1
+            if state[0] == 0 and state[1] is not None:
+                _unlock_file(state[1])
+                state[1] = None
+
+
+def _lock_file(path: Path):
+    try:
+        handle = open(path, "a+b")  # noqa: SIM115 - held open while locked
+    except OSError:
+        return None
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            while True:
+                try:
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.02)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+    except (OSError, ImportError):
+        handle.close()
+        return None
+    return handle
+
+
+def _unlock_file(handle) -> None:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    except (OSError, ImportError):
+        pass
+    finally:
+        handle.close()
+
+
+def _write_atomic(path: Path, text: str) -> None:
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+
+
 def workspace_dir(workspace: Path | None) -> Path:
     """Sessions are kept per workspace, so one project's history never shows up in another."""
     if workspace is None:
@@ -78,6 +166,7 @@ def workspace_dir(workspace: Path | None) -> Path:
 
 class Session:
     _on_disk = False  # whether this object has read or written its file
+    _deleted = False  # its file was deleted elsewhere mid-turn: nothing more is saved until load()
 
     def __init__(self, name: str = "default", workspace: Path | None = None):
         self.name = validate_name(name)
@@ -94,6 +183,13 @@ class Session:
         self.load()
 
     def load(self) -> None:
+        with _directory_lock(self.directory):
+            self._load()
+
+    def _load(self) -> None:
+        if self._deleted:  # what the rest of that turn added goes too: a new conversation starts
+            self.messages, self.usage, self.parent = [], {}, None
+            self._deleted = False
         if not self.path.is_file():
             # Renamed by another front end (see rename())? Follow it, so this one doesn't
             # bring the old name back on its next save.
@@ -137,6 +233,21 @@ class Session:
 
     def save(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with _directory_lock(self.directory):
+            if self._deleted:
+                return
+            if self._on_disk and not self.path.is_file():
+                # Its file went away since this object read or wrote it (say, mid-turn): another
+                # front end renamed it, so write there, or deleted it, so don't bring it back.
+                new_name = self._renamed_to()
+                if new_name is None or not (self.directory / f"{new_name}.json").is_file():
+                    self.messages, self.usage, self.parent = [], {}, None
+                    self._on_disk, self._deleted = False, True
+                    return
+                self.name, self.path = new_name, self.directory / f"{new_name}.json"
+            self._write()
+
+    def _write(self) -> None:
         payload = json.dumps(
             {
                 "messages": [m.to_dict() for m in self.messages],
@@ -245,6 +356,7 @@ class Session:
         self.usage = {}
         if self.path.is_file():
             self.path.unlink()
+        self._on_disk = self._deleted = False
         # What gets written next is a new conversation: it mustn't be born folded away.
         if self.marks(self.directory).get(self.name) == "archived":
             self.set_mark(self.directory, self.name, None)
@@ -279,35 +391,51 @@ class Session:
 
     def rename(self, new_name: str) -> None:
         """Gives this session a new name: its file moves, sessions forked from it keep pointing
-        at it, and other Quark instances that have it open follow the new name on their next
-        turn. Raises ValueError for a bad name and FileExistsError if it's taken."""
+        at it, and other Quark instances that have it open follow the new name (on their next
+        save or turn). Raises ValueError for a bad name, FileExistsError if it's taken, and
+        FileNotFoundError if another front end renamed or deleted it since this one read it."""
         new_name = validate_name(new_name)
         if new_name == self.name:
             return
-        target = self.directory / f"{new_name}.json"
-        if target.is_file():
-            raise FileExistsError(f"session '{new_name}' already exists")
-        old_name = self.name
-        if self.path.is_file():
-            os.replace(self.path, target)
-        self.name, self.path = new_name, target
-        self.save()
-        for path in self.directory.glob("*.json"):
-            if path.name.startswith("."):
-                continue
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        # Under the directory lock, so two Quarks can't both find the name free and move onto it.
+        with _directory_lock(self.directory):
+            if self._deleted or (self._on_disk and not self.path.is_file()):
+                raise FileNotFoundError(f"session '{self.name}' was renamed or deleted elsewhere")
+            target = self.directory / f"{new_name}.json"
+            if target.is_file():
+                raise FileExistsError(f"session '{new_name}' already exists")
+            old_name = self.name
+            # The redirect first, then the move: whoever looks for the old name in between
+            # (a Quark without this lock, say) is sent to the new one instead of starting afresh.
+            before = self._renames()
+            renames = {k: v for k, v in before.items() if k != new_name}
+            renames[old_name] = {"to": new_name, "at": time.time()}
+            _write_atomic(self.directory / self.RENAMES_FILE, json.dumps(renames, indent=2))
             try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            parent = data.get("parent") if isinstance(data, dict) else None
-            if isinstance(parent, dict) and parent.get("name") == old_name:
-                parent["name"] = new_name
-                path.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        self.set_mark(self.directory, new_name, self.marks(self.directory).get(old_name))
-        self.set_mark(self.directory, old_name, None)
-        renames = {k: v for k, v in self._renames().items() if k != new_name}
-        renames[old_name] = {"to": new_name, "at": time.time()}
-        (self.directory / self.RENAMES_FILE).write_text(json.dumps(renames, indent=2), encoding="utf-8")
+                if self.path.is_file():
+                    os.replace(self.path, target)
+                    self.name, self.path, self._on_disk = new_name, target, True
+                else:  # never saved: the new name is created now, so it shows up in the list
+                    self.name, self.path = new_name, target
+                    self._write()
+            except BaseException:
+                self.name, self.path = old_name, self.directory / f"{old_name}.json"
+                _write_atomic(self.directory / self.RENAMES_FILE, json.dumps(before, indent=2))
+                raise
+            for path in self.directory.glob("*.json"):
+                if path.name.startswith("."):
+                    continue
+                try:
+                    data = json.loads(path.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    continue
+                parent = data.get("parent") if isinstance(data, dict) else None
+                if isinstance(parent, dict) and parent.get("name") == old_name:
+                    parent["name"] = new_name
+                    _write_atomic(path, json.dumps(data, indent=2))
+            self.set_mark(self.directory, new_name, self.marks(self.directory).get(old_name))
+            self.set_mark(self.directory, old_name, None)
 
     MARKS_FILE = ".marks.json"
 
@@ -328,16 +456,14 @@ class Session:
         """Pins or archives a session (one or the other), or neither with None."""
         if mark is not None and mark not in cls.MARKS:
             raise ValueError(f"Unknown mark {mark!r}: use one of {', '.join(cls.MARKS)}")
-        marks = cls.marks(directory)
-        if marks.get(name) == mark:
-            return
-        marks.pop(name, None)
-        if mark:
-            marks[name] = mark
-        fd, temp = tempfile.mkstemp(dir=directory, prefix=cls.MARKS_FILE, suffix=".tmp")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(marks, handle, indent=2)
-        os.replace(temp, directory / cls.MARKS_FILE)
+        with _directory_lock(directory):  # read, change, write: one Quark at a time
+            marks = cls.marks(directory)
+            if marks.get(name) == mark:
+                return
+            marks.pop(name, None)
+            if mark:
+                marks[name] = mark
+            _write_atomic(directory / cls.MARKS_FILE, json.dumps(marks, indent=2))
 
     @staticmethod
     def list_sessions(workspace: Path | None = None) -> list[str]:

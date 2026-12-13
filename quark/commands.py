@@ -262,10 +262,11 @@ def rename_command(agent, argument: str) -> str:
     name = argument.strip()
     if not name or len(name.split()) != 1:
         return "Usage: /rename NEW-NAME (letters, numbers, '-', '_' and '.')"
-    old = agent.session.name
     try:
+        agent.session.load()  # follows a rename made elsewhere since the last turn
+        old = agent.session.name
         agent.session.rename(name)
-    except (ValueError, FileExistsError) as exc:
+    except (ValueError, FileExistsError, FileNotFoundError) as exc:
         return f"Error: {exc}"
     return f"Session renamed: {old} -> {agent.session.name}"
 
