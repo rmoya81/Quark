@@ -119,6 +119,8 @@ class Agent:
         self.running_mode: str | None = None
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
         self.notices: list[str] = []
+        # Set by a front end to show a notice the moment it happens instead of after the turn.
+        self.on_notice: Callable[[str], None] | None = None
         self._checked_server_context = False
         # Tokens the provider reported for the last request, and how many messages it covered.
         self._reported_tokens: int | None = None
@@ -184,6 +186,10 @@ class Agent:
                     f"call {ESCALATE_TOOL} to hand the turn to a stronger expert model when the "
                     "task is beyond you."
                 )
+            try:
+                line += self.duo.roster()
+            except Exception:  # noqa: BLE001 - a profile that can't be built shouldn't stop the turn
+                pass
         return line
 
     def overhead_tokens(self) -> int:
@@ -212,6 +218,13 @@ class Agent:
         """Estimated total dollar cost of this session's recorded usage so far, or
         None if no model in it has a known price (see quark.pricing)."""
         return session_usage_cost(self.session.usage)
+
+    def _notify(self, text: str) -> None:
+        """A notice worth seeing while the turn is still running."""
+        if self.on_notice is not None:
+            self.on_notice(text)
+        else:
+            self.notices.append(text)
 
     def pop_notices(self) -> list[str]:
         notices, self.notices = self.notices, []
@@ -346,7 +359,7 @@ class Agent:
         # Told to the expert in its system prompt (rebuilt on the switch), not written into the
         # conversation, so the user's messages stay as they wrote them.
         self._handover = f"This turn started on the worker model {worker_model}; you took over because {reason}."
-        self.notices.append(f"Expert {self.provider.model} took over from {worker_model}: {reason}.")
+        self._notify(f"Expert {self.provider.model} took over from {worker_model}: {reason}.")
 
     def _turn_diff(self) -> str:
         """What this turn changed in the workspace, as a unified diff when checkpoints are on,
@@ -484,9 +497,13 @@ class Agent:
         if self.duo_active():
             route = self.duo.choose(user_input, self.running_mode)
             user_input = route.text
+            # With an expert ready to take over, don't wait long for a worker that's off.
+            self.duo.expert.fail_fast = False
+            self.duo.worker.fail_fast = self.duo.escalate_on_failure and self.duo.worker is not self.duo.expert
             self._use_role(route.role)
         else:
             self._role = None
+            self.provider.fail_fast = False
             head, _, rest = user_input.lstrip().partition(" ")
             if head.lower() in ("/expert", "/worker") and rest.strip():
                 # Without a duo there's one model: send the message itself.
