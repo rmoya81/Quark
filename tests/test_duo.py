@@ -431,6 +431,30 @@ def test_both_models_are_told_the_real_pair(tmp_path):
     agent.step("/expert hola")
     for system in (worker.requests[0]["system"], expert.requests[0]["system"]):
         assert "These two are the only ones" in system
-        assert "Worker (routine turns): profile 'local': model strata-local via the custom provider, on a server on the user's own machine or network (http://localhost:8080/v1) (a local model on another PC)." in system
+        assert "Worker (routine turns): profile 'local': model strata-local via the custom provider, on a server on the user's own machine or network (a local model on another PC)." in system
+        assert "localhost:8080" not in system  # the cloud model is never told where the worker lives
         assert "profile 'main': model glm-5.3-flash:cloud via the ollama provider, on Ollama cloud" in system
     assert "Models in this conversation" not in Agent(provider=worker, tools=ToolRegistry(), session=Session("x", workspace=tmp_path)).full_system_prompt()
+
+
+def test_a_remote_worker_address_is_not_shown_to_the_models(tmp_path):
+    agent, worker, expert = make_duo_agent(tmp_path, [text("hi")], [text("deep")])
+    worker.base_url = "https://gpu.example.net:8443/v1"
+    agent.step("hola")
+    agent.step("/expert hola")
+    for system in (worker.requests[0]["system"], expert.requests[0]["system"]):
+        assert "model strata-local via the custom provider, on a remote server." in system
+        assert "example.net" not in system and "8443" not in system
+
+
+def test_a_worker_error_handed_to_the_expert_hides_the_workers_address(tmp_path):
+    failure = RuntimeError(
+        "Client error '502 Bad Gateway' for url 'http://192.0.2.10:8080/v1/chat/completions'; "
+        "cannot reach 192.0.2.10"
+    )
+    agent, worker, expert = make_duo_agent(tmp_path, [failure], [text("took over")])
+    worker.base_url = "http://192.0.2.10:8080/v1"
+    assert agent.step("hola") == "took over"
+    system = expert.requests[0]["system"]
+    assert "you took over because the worker's request failed" in system and "502 Bad Gateway" in system
+    assert "192.0.2" not in system and "8080" not in system
