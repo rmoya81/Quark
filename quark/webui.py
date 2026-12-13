@@ -287,6 +287,11 @@ class Cores:
 # ---------------------------------------------------------------------------- HTTP
 
 
+def _same_token(given: str, token: str) -> bool:
+    """compare_digest of two texts, which raises on non-ASCII ones: compare their bytes."""
+    return hmac.compare_digest(given.encode("utf-8", "replace"), token.encode("utf-8", "replace"))
+
+
 class WebServer(ThreadingHTTPServer):
     daemon_threads = True
 
@@ -364,7 +369,7 @@ class Handler(BaseHTTPRequestHandler):
         jar = cookies.SimpleCookie(self.headers.get("Cookie") or "")
         name = self._cookie_name()
         given = jar[name].value if name in jar else ""
-        return hmac.compare_digest(given, token)
+        return _same_token(given, token)
 
     def _same_origin(self) -> bool:
         origin = self.headers.get("Origin")
@@ -399,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
         query = self._query()
         given = query.get("token")
         if given is not None and self.server.token is not None:
-            if not hmac.compare_digest(given, self.server.token):
+            if not _same_token(given, self.server.token):
                 return self._reply(403, b"Wrong token. Use the URL `quark web` printed.")
             cookie = f"{self._cookie_name()}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
             rest = {k: v for k, v in query.items() if k != "token"}
@@ -444,7 +449,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(400, b"Missing client id.")
         try:
             if path == "/api/start":
-                workspace = (json.loads(body or "{}").get("workspace") or "").strip() or self.server.workspace
+                options = json.loads(body or "{}")
+                if not isinstance(options, dict) or not isinstance(options.get("workspace", ""), (str, type(None))):
+                    raise ValueError("The request body must be an object with a text workspace.")
+                workspace = (options.get("workspace") or "").strip() or self.server.workspace
                 self.server.cores.start(client, workspace)
             elif path == "/api/send":
                 core = self.server.cores.get(client)

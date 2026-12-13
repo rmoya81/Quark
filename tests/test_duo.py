@@ -480,3 +480,27 @@ def test_fail_fast_gives_up_on_a_server_that_accepts_but_never_answers(monkeypat
         assert time.time() - started < 5
     finally:
         server.close()
+
+
+def test_forcing_a_worker_that_is_down_only_probes_it_for_a_second(tmp_path):
+    agent, worker, expert = make_duo_agent(tmp_path, [RuntimeError("down")], [text("rescued"), text("again")])
+    agent.step("one")  # the worker fails: now marked down
+    assert agent.duo.worker_is_down()
+    worker.responses.append(RuntimeError("still down"))
+    agent.step("/worker two")
+    assert worker.probe and worker.http().timeout.connect == 1
+    agent.duo.worker_down_until = 0
+    worker.responses.append(text("ok"))
+    agent.step("/worker three")
+    assert not worker.probe and worker.http().timeout.connect == 5
+
+
+def test_local_url_regex_covers_the_private_ranges():
+    from quark.routing import LOCAL_URL_RE
+
+    for url in ("http://localhost:11434", "http://127.0.0.1/v1", "http://0.0.0.0:8080", "http://[::1]:1234",
+                "http://10.1.2.3/v1", "http://192.168.1.20:11434", "http://172.16.0.5", "http://172.20.1.1", "http://172.31.255.1"):
+        assert LOCAL_URL_RE.search(url), url
+    for url in ("https://api.openai.com/v1", "http://172.15.0.1", "http://172.32.0.1", "http://11.0.0.1",
+                "http://193.168.1.1", "https://example.com/10.0.0.1"):
+        assert not LOCAL_URL_RE.search(url), url

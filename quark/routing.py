@@ -322,6 +322,9 @@ class Duo:
                 return Route(EXPERT, f"the message mentions '{keyword}'", text)
         return Route(WORKER, "routine work", text)
 
+    def worker_is_down(self) -> bool:
+        return self.worker_down_until > time.monotonic()
+
     def worker_failed(self) -> None:
         self.worker_down_until = time.monotonic() + self.worker_retry_after
 

@@ -101,6 +101,20 @@
     node.select();
   }
 
+  // Escape closes the row's options or the folder menu, whichever is open.
+  function closeMenus(event) {
+    if (event.key !== "Escape" || event.defaultPrevented || (options === null && !menu)) return;
+    options = null;
+    menu = false;
+    event.preventDefault();
+    event.stopImmediatePropagation(); // not also: close the drawer, or cancel the running turn
+  }
+
+  // The last row's options open below the fold of the list: bring them (Delete) into view.
+  function showOptions(node) {
+    node.scrollIntoView({ block: "nearest" });
+  }
+
   function mark(name, value) {
     options = null;
     markSession(name, value);
@@ -111,6 +125,8 @@
     if (await confirmAction(`Delete the session “${name}”? This can't be undone.`)) deleteSession(name);
   }
 </script>
+
+<svelte:window onkeydowncapture={closeMenus} />
 
 {#snippet session(row)}
   {@const answering = app.busy && row.name === app.sessionsCurrent}
@@ -145,7 +161,7 @@
     {/if}
   </div>
   {#if options === row.name && editing !== row.name && !answering}
-    <div class="options">
+    <div class="options" use:showOptions>
       <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> Rename</button>
       <button onclick={() => mark(row.name, row.mark === "pinned" ? null : "pinned")}>
         <Icon name="pin" size={15} /> {row.mark === "pinned" ? "Unpin" : "Pin"}

@@ -379,9 +379,9 @@ export async function openWorkspace(path) {
 }
 
 export async function closeWorkspace() {
+  setSearch(""); // first: a search still on its way fails when the core stops, and isn't an error
   await attempt(core.stop());
   app.workspace = null;
-  setSearch("");
   app.screen = "welcome";
   document.title = "Quark";
 }
@@ -460,7 +460,9 @@ async function runSearch() {
   });
   if (seq !== searchSeq) return;
   searchAsked = -1;
-  app.search.results = result?.results ?? [];
+  // "superseded": the core dropped it for a newer one; that answer isn't "no matches".
+  if (result?.superseded) searchAgain = true;
+  else app.search.results = result?.results ?? [];
   if (searchAgain) runSearch();
 }
 
