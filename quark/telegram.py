@@ -51,6 +51,7 @@ from . import config
 from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
 from .session import validate_name
+from .team import team_task
 from .telegram_profiles import ProfilesFlow, merge_strings
 from .tools.base import Tool
 
@@ -87,6 +88,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/provider [profile] — list the model profiles or switch to one\n"
             "/profiles — add, use and pair model profiles, with buttons\n"
             "/duo — local worker + cloud expert: status, on/off\n"
+            "/equipo <task> — architect, senior, junior and reviewer work on it in turn (/equipo: roles)\n"
             "/expert <message> — send this message to the expert model\n"
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
@@ -124,6 +126,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_provider": "Model profiles / switch",
         "cmd_duo": "Local worker + cloud expert",
         "cmd_expert": "Send a message to the expert model",
+        "cmd_equipo": "Team of roles works on a task (no task: list roles)",
         "error": "⚠️ {error}",
         "stopped": "⏹ Stopped.",
         "nothing_running": "Nothing is running.",
@@ -179,6 +182,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
             "/profiles — añadir, usar y emparejar perfiles de modelo, con botones\n"
             "/duo — currante local + experto en la nube: estado, on/off\n"
+            "/equipo <tarea> — arquitecto, senior, junior y reviewer la trabajan por turnos (/equipo: roles)\n"
             "/expert <mensaje> — mandar este mensaje al modelo experto\n"
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
@@ -216,6 +220,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_provider": "Perfiles de modelo / cambiar",
         "cmd_duo": "Currante local + experto en la nube",
         "cmd_expert": "Mandar un mensaje al modelo experto",
+        "cmd_equipo": "Equipo de roles trabaja una tarea (sin tarea: ver roles)",
         "error": "⚠️ {error}",
         "stopped": "⏹ Parado.",
         "nothing_running": "No hay nada en marcha.",
@@ -770,7 +775,9 @@ class TelegramBridge(ProfilesFlow, Server):
                 self.send(chat, self.t("busy"))
                 return
             self.send(chat, self.t("new", session=self.agent.session.name))
-        elif name in ("context", "rename", "provider", "duo"):
+        elif name in ("equipo", "team") and self.agent is not None and team_task(f"/equipo {argument}") is not None:
+            self._send_to_agent(chat, f"/equipo {argument}")
+        elif name in ("context", "rename", "provider", "duo", "equipo", "team"):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
                 return
@@ -1394,7 +1401,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 raise
         commands = [
             "stop", "status", "sessions", "web", "new", "rename", "undo", "plan", "build",
-            "expert", "duo", "profiles", "provider", "context", "sh", "help",
+            "expert", "equipo", "duo", "profiles", "provider", "context", "sh", "help",
         ]
         try:
             self.api.call(

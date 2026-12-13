@@ -66,6 +66,11 @@ BUILTIN_COMMANDS = [
         "input": {"hint": "optional focus for the summary"},
     },
     {
+        "name": "equipo",
+        "description": "Run a team on a task: arquitecto plans, senior codes, junior tests, reviewer reviews",
+        "input": {"hint": "the task"},
+    },
+    {
         "name": "init",
         "description": "Write QUARK.md, a guide to this project that Quark reads in every session",
         "input": {"hint": "optional focus"},

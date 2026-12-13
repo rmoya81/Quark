@@ -493,6 +493,21 @@ class Agent:
         # Reload messages added to the on-disk session by other Quark instances
         # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
         self.session.load()
+        from .team import run_team, team_task
+
+        task = team_task(user_input)
+        if task is not None:
+            # /equipo TASK: the team of named subagents runs the turn (see team.py).
+            token = current_cancel.set(cancel)
+            self.running_mode = mode or self.mode
+            self._turn_checkpointed = False
+            try:
+                result = run_team(self, user_input.strip(), task, on_delta, on_tool, cancel)
+                self._checkpoint_after()
+                return result
+            finally:
+                current_cancel.reset(token)
+                self.running_mode = None
         token = current_cancel.set(cancel)
         self._on_reasoning = on_reasoning
         self.running_mode = mode or self.mode
