@@ -663,6 +663,7 @@ export const BUILTIN_COMMANDS = [
   { name: "duo", description: "Local worker + cloud expert: status, on/off, roles", hint: "[on|off|worker P|expert P|review on|off]" },
   { name: "expert", description: "Send this message to the expert model", hint: "MESSAGE" },
   { name: "worker", description: "Send this message to the worker model", hint: "MESSAGE" },
+  { name: "equipo", description: "Team: arquitecto plans, senior codes, junior tests, reviewer reviews (no task: list roles)", hint: "[TASK | init]" },
 ];
 
 async function builtin(name, argument) {
@@ -694,6 +695,12 @@ export async function runSlash(text) {
       app.focusProfiles = true;
       await loadSetup();
       return true;
+    case "equipo":
+    case "team":
+      if (argument && !["init", "roles"].includes(argument.toLowerCase())) {
+        return !!(await attempt(core.request("send", { text: `/equipo ${argument}`, mode: app.status.mode })));
+      }
+      return builtin(command, argument);
     case "rename":
     case "context":
     case "provider":

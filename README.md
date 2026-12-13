@@ -518,11 +518,22 @@ Quark looks for them in `.agents/agents/` and `.claude/agents/` (workspace), the
 When `--subagents-mode` is `ask` or `auto`, `spawn_agent` lists every definition it found (name and description) and takes an optional `agent` argument, so the model can pick one whose description matches the task. That side agent runs exactly like any other (isolated copy, merged back), but with:
 
 - **the file's body as its instructions**, ahead of Quark's own short side-agent note;
-- **`tools`** (and `disallowedTools`) limiting which of the side agent's tools it gets. Claude Code's names (`Read`, `Write`, `Edit`, `Grep`, `Glob`, `LS`, `WebSearch`), agy's (`read_file`, `edit_file`, `write_file`, `run_command`, ...) and Quark's own are all understood. Names Quark doesn't have are ignored and mentioned in the result. Side agents never get a shell, so `Bash`/`run_command` is ignored too. Omitting `tools` gives every side-agent tool;
+- **`tools`** (and `disallowedTools`) limiting which of the side agent's tools it gets. Claude Code's names (`Read`, `Write`, `Edit`, `Grep`, `Glob`, `LS`, `WebSearch`), agy's (`read_file`, `edit_file`, `write_file`, `run_command`, ...) and Quark's own are all understood. Names Quark doesn't have are ignored and mentioned in the result. A side agent gets a shell only when its `tools` list `Bash` (or `run_command`/`run_shell`) and the main session has one, with the same approval (`--shell-mode`), sandbox and network settings, working in its isolated copy. Omitting `tools` gives every side-agent tool except the shell;
 - **`model`**: `inherit` (the default) keeps the current model; `sonnet`, `opus`, `haiku` and `fable` map to Claude models on `--provider anthropic`, and `flash`/`pro` to Gemini models on `--provider gemini`; any other value is used as a full model id on the current provider. A short name with no equivalent on the current provider (say `flash` on Anthropic) falls back to the current model and the result says so;
+- **`profile`** (Quark only): run on one of your provider profiles from `~/.quark/config.json` (its provider, URL, model and key), so a role can use another server or a cloud model while the session stays on a local one. `model`, if also set, then picks another model on that profile's provider. A profile that doesn't exist falls back to the current model and the result says so;
 - **`maxTurns`** replacing the default budget of 12 tool rounds.
 
 Other fields (`color`, `permissionMode`, `hooks`, `mcpServers`, `skills`, `mainAgent`, ...) are ignored, the same way both tools ignore fields they don't know. agy's `subagent: false` (main-agent only) skips the file.
+
+#### The team: `/equipo`
+
+Quark ships seven role templates for a small development team: `arquitecto` (designs and plans; reads and searches the web, writes nothing), `senior` (implements; files and shell), `junior` (writes and runs tests; files and shell), `reviewer` (reviews and gives a verdict; read-only), `devops` (environment, CI/CD, packaging; files and shell), `pm` (requirements and task plans; files, no shell) and `researcher` (compares options with sources; web and files).
+
+- `/equipo TASK` (or `/team TASK`) runs **arquitecto → senior → junior → reviewer** on the task, one after another. Each works like a named subagent, in its own isolated copy, and its changes are merged back before the next starts, so the junior tests the senior's code and the reviewer reads both. Each role gets the task plus the earlier roles' reports and diffs. The chain stops if the architect or the senior fails, and the reply ends with the reviewer's verdict. It is one turn: `/undo` takes back every file the team changed. It doesn't need `--subagents-mode` (you asked for it), but it doesn't run in Plan mode, and without a shell (`--shell-mode off`) no role can run the tests.
+- `/equipo` lists the roles with the model and tools each one gets.
+- `/equipo init` copies the seven templates to `.agents/agents/` (existing files are left alone) so you can edit their instructions, `tools`, `model` or `profile`. On `--provider ollama` it writes the Ollama cloud models the roles were tuned for (`nemotron-3-super:cloud`, `deepseek-v4-pro:cloud` for the reviewer, `qwen3.5:cloud` for devops); elsewhere every role starts on the current model (`model: inherit`). A role defined in any subagent folder above replaces the bundled one, and with `--subagents-mode` on, `spawn_agent` can use all seven.
+
+It works the same in the terminal, the TUI, `quark web`, the desktop app, Telegram and ACP editors.
 
 ### Plugins
 
@@ -748,6 +759,7 @@ quark/
   plugins.py           Typed Python plugins (*.py under ~/.quark/plugins or ./.agents/plugins), plus `quark plugin init` scaffolding
   mcp_catalog.py       Built-in catalog of standard MCP servers, backing `quark mcp list`/`add`/`import`
   user_agents.py       Named subagent discovery (.agents/agents, .claude/agents, ...): frontmatter, tool/model mapping
+  team.py              /equipo: arquitecto -> senior -> junior -> reviewer over named subagents; team_roles/ holds the 7 templates
   mcp_oauth.py         OAuth for remote MCP servers: discovery, PKCE login (`quark mcp login`), token storage and refresh
   user_commands.py     Markdown slash command discovery (.claude/commands, .cursor/commands, ...) and $ARGUMENTS/$N rendering
   cli.py               argparse-based entry point

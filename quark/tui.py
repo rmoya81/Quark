@@ -42,7 +42,7 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -64,6 +64,7 @@ SLASH_COMMANDS = (
     "/provider",
     "/profiles",
     "/duo",
+    "/equipo",
     "/expert",
     "/worker",
     "/exit",
@@ -583,7 +584,7 @@ class QuarkTUI(App):
                 self._refresh_mode()
 
             self.push_screen(ProfilesScreen(self.agent, report))
-        elif command in ("/context", "/rename", "/provider", "/duo"):
+        elif command in ("/context", "/rename", "/provider", "/duo", "/equipo", "/team"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
         elif command == "/fork":

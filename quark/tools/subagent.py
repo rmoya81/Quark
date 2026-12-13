@@ -23,6 +23,9 @@ MAX_SIDE_AGENT_ITERATIONS = 12
 # How much of the merged diff goes back to the main agent with the side agent's answer, so it
 # can check the work without reading every changed file again.
 MAX_DIFF_IN_RESULT = 4000
+# Caches a side agent leaves behind when it runs code or tests (in a repository without a
+# .gitignore for them): never merged back into the workspace.
+CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
 
 SIDE_AGENT_SYSTEM_PROMPT = (
     "You are a short-lived side agent working alone in an isolated copy of a project, spawned "
@@ -199,6 +202,11 @@ class SpawnAgentTool(Tool):
         # Named subagents from .agents/agents/*.md, .claude/agents/*.md, ... (see
         # quark/user_agents.py), keyed by lower-cased name.
         self.agents = {agent.name.lower(): agent for agent in agents or []}
+        # Set by whoever builds the agent: the run's named providers (routing.Profiles), for a
+        # subagent's `profile:`, and the main agent's run_shell, whose approval, sandbox and
+        # network settings a subagent that lists Bash/run_shell in its `tools` gets.
+        self.profiles = None
+        self.shell_template = None
         if self.agents:
             listing = "\n".join(f"- {agent.name}: {agent.description}" for agent in self.agents.values())
             self.description += (
@@ -346,10 +354,26 @@ class SpawnAgentTool(Tool):
         # Its own copy (sharing the HTTP client and credentials), so side agents running at
         # the same time don't overwrite each other's per-turn settings on one object.
         provider = copy.copy(self.provider)
+        base = self.provider
         system_prompt = SIDE_AGENT_SYSTEM_PROMPT
         max_iterations = MAX_SIDE_AGENT_ITERATIONS
         notes: list[str] = []
         if definition is not None:
+            shell = self.shell_template
+            if shell is not None and "run_shell" in definition.allowed_tools(["run_shell"])[0]:
+                from .shell import RunShellTool
+
+                # Only for a subagent that asks for it, and only when the main agent has a
+                # shell: same approval (ask/auto), sandbox and network rules, in its own copy.
+                side_tools.register(
+                    RunShellTool(
+                        isolated,
+                        confirm=shell.confirm,
+                        sandbox=shell.sandbox,
+                        network=shell.network,
+                        windows_shell=shell.windows_shell,
+                    )
+                )
             available = [tool.name for tool in side_tools.all()]
             allowed, unknown = definition.allowed_tools(available)
             for name in available:
@@ -362,16 +386,24 @@ class SpawnAgentTool(Tool):
                     f"Error: subagent '{definition.name}' has none of the tools a side agent can use "
                     f"({', '.join(available)}); check `tools` in {definition.path}"
                 )
-            model = definition.resolve_model(getattr(self.provider, "name", ""))
-            if model and model != self.provider.model:
+            if definition.profile:
+                try:
+                    if self.profiles is None:
+                        raise ValueError("no profiles are loaded in this run")
+                    base = self.profiles.get(definition.profile)
+                    provider = copy.copy(base)
+                except Exception as exc:  # noqa: BLE001 - run on the current model instead
+                    notes.append(f"profile '{definition.profile}' not available ({exc}), so it ran on {base.model}")
+            model = definition.resolve_model(getattr(base, "name", ""))
+            if model and model != base.model:
                 # A shallow copy shares the HTTP client and credentials; only the model differs,
                 # and the main agent's own provider is left as it was.
-                provider = copy.copy(self.provider)
+                provider = copy.copy(base)
                 provider.model = model
             elif definition.model and definition.model.lower() != "inherit" and not model:
                 notes.append(
                     f"model '{definition.model}' has no equivalent on this provider, so it ran on "
-                    f"{self.provider.model}"
+                    f"{base.model}"
                 )
             if definition.prompt:
                 system_prompt = f"{definition.prompt}\n\n{SIDE_AGENT_SYSTEM_PROMPT}"
@@ -396,7 +428,11 @@ class SpawnAgentTool(Tool):
     def _diff(isolated: Path, base_commit: str, prefix: str) -> str:
         """The side agent's changes as a unified diff, cut to MAX_DIFF_IN_RESULT characters."""
         shown = _run_git(
-            ["diff", "--cached", "--no-renames", "--no-color", base_commit, "--", prefix or "."], isolated
+            [
+                "diff", "--cached", "--no-renames", "--no-color", base_commit, "--", prefix or ".",
+                *(f":(exclude,glob)**/{name}/**" for name in sorted(CACHE_DIRS)),
+            ],
+            isolated,
         ).stdout.strip()
         if not shown:
             return ""
@@ -413,7 +449,9 @@ class SpawnAgentTool(Tool):
         diff = _run_git(
             ["diff", "--cached", "--name-only", "-z", "--no-renames", base_commit, "--", prefix or "."], isolated
         )
-        return [name for name in diff.stdout.split("\0") if name]
+        return [
+            name for name in diff.stdout.split("\0") if name and not CACHE_DIRS.intersection(name.split("/"))
+        ]
 
     def _merge_back(
         self, top: Path, isolated: Path, base_commit: str, prefix: str

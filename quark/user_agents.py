@@ -7,6 +7,7 @@ as they are:
     description: Reviews a diff for bugs and security issues. Use after a change.
     tools: Read, Grep, Glob        # optional; omitted = every tool a side agent has
     model: sonnet                  # optional; omitted or "inherit" = the current model
+    profile: glm                   # optional (Quark only): a profile from ~/.quark/config.json
     ---
     You are a rigorous code reviewer. ...
 
@@ -50,6 +51,7 @@ TOOL_ALIASES: dict[str, list[str]] = {
     "grep": ["search_files"],
     "ls": ["list_dir"],
     "websearch": ["web_search"],
+    "webfetch": ["web_fetch"],
     "bash": ["run_shell"],
     # agy
     "run_command": ["run_shell"],
@@ -58,6 +60,7 @@ TOOL_ALIASES: dict[str, list[str]] = {
     "grep_search": ["search_files"],
     "find_by_name": ["search_files"],
     "search_web": ["web_search"],
+    "read_url_content": ["web_fetch"],
     # Quark's own names map to themselves.
     "read_file": ["read_file"],
     "write_file": ["write_file"],
@@ -67,6 +70,7 @@ TOOL_ALIASES: dict[str, list[str]] = {
     "list_dir": ["list_dir"],
     "search_files": ["search_files"],
     "web_search": ["web_search"],
+    "web_fetch": ["web_fetch"],
     "run_shell": ["run_shell"],
 }
 
@@ -95,6 +99,9 @@ class AgentDefinition:
     tools: list[str] | None = None  # as written in the file; None = not restricted
     disallowed_tools: list[str] = field(default_factory=list)
     model: str | None = None
+    # A Quark profile (routing.Profiles) to run on: its provider, model and key. `model`, when
+    # also set, then picks another model on that profile's provider.
+    profile: str | None = None
     max_turns: int | None = None
     path: Path | None = None
 
@@ -229,6 +236,7 @@ def load_agent(path: Path, fallback_name: str) -> AgentDefinition | None:
         tools=_as_list(fields.get("tools")),
         disallowed_tools=_as_list(fields.get("disallowedTools")) or [],
         model=text_field("model") or None,
+        profile=text_field("profile") or None,
         max_turns=int(max_turns_text) if max_turns_text.isdigit() and int(max_turns_text) > 0 else None,
         path=path,
     )
