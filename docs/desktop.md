@@ -61,6 +61,9 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 - **Sessions and their tree** in the sidebar, one window per folder. Each one's "⋯" menu
   renames it (double-clicking its name does too), pins it to the top, archives it (kept, but folded
   away at the bottom) or deletes it.
+- **Search** above the sessions finds them by name or by what you and the model wrote (not
+  reasoning or tool output), ignoring case and accents, pinned and archived ones included.
+  **Esc** or the ✕ brings the list back.
 - **Undo**: `/undo`, `/rewind`, or editing an earlier message puts back the files the agent
   changed since then (see [file checkpoints](getting-started.md#terminal-ui)).
 - **`@files`**, **`/commands`** (including your custom ones), pasted and dropped **images**,

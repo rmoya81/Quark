@@ -7,7 +7,9 @@ import re
 import sys
 import tempfile
 import time
+import unicodedata
 from pathlib import Path
+from typing import Callable
 
 from .message import Message
 
@@ -22,6 +24,46 @@ def validate_name(name: str) -> str:
             f"Invalid session name {name!r}: use up to 64 letters, digits, '.', '_' or '-'"
         )
     return name
+
+
+_ACCENTS = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
+_ATTACHED_TAG = re.compile(r'<attached_file name="([^"]*)"[^>]*>|</attached_file>')
+# Characters shown around a search match. Little before it: the sidebar shows two narrow lines,
+# and with wide characters a longer lead would push the match out of sight.
+SNIPPET_BEFORE, SNIPPET_AFTER = 12, 80
+
+
+def _fold(text: str) -> str:
+    """`text` as search compares it: without case or accents."""
+    if text.isascii():
+        return text.lower()
+    return _ACCENTS.sub("", unicodedata.normalize("NFKD", text)).casefold()
+
+
+def _snippet(text: str, query: str) -> str | None:
+    """The part of `text` around the first match of the (already folded) `query`, or None."""
+    folded = _fold(text)
+    found = folded.find(query)
+    if found < 0:
+        return None
+
+    def original(position: int) -> int:
+        # Folding can change lengths ("\u00df" -> "ss"), so look for the character that lands there.
+        if text.isascii():
+            return position
+        low, high = 0, len(text)
+        while low < high:
+            middle = (low + high) // 2
+            if len(_fold(text[: middle + 1])) > position:
+                high = middle
+            else:
+                low = middle + 1
+        return low
+
+    start = max(0, original(found) - SNIPPET_BEFORE)
+    end = original(found + len(query) - 1) + 1 + SNIPPET_AFTER
+    cut = ("\u2026" if start else "") + text[start:end] + ("\u2026" if end < len(text) else "")
+    return cut.encode("utf-8", "replace").decode("utf-8")  # a lone surrogate can't be sent
 
 
 def workspace_dir(workspace: Path | None) -> Path:
@@ -341,6 +383,42 @@ class Session:
                 }
             )
         return nodes
+
+    @staticmethod
+    def search(directory: Path, query: str, stale: Callable[[], bool] = lambda: False) -> list[dict] | None:
+        """The sessions in `directory` whose name, or the text of a user or assistant message,
+        contains `query`, ignoring case and accents: `{"name", "mtime", "mark", "snippet"}`, name
+        matches first, then newest first ("snippet" is None if only the name matched). Only
+        reads: a damaged or unexpected file is skipped, not moved aside as `load()` would.
+        Gives up and returns None as soon as `stale()` says nobody wants the answer anymore."""
+        # strip(): a lone spacing accent ("\u00b4") folds to just a space, which is everywhere.
+        query = _fold(" ".join(query.split())).strip()
+        if not query or not directory.is_dir():
+            return []
+        marks = Session.marks(directory)
+        results = []
+        for path in directory.glob("*.json"):
+            if stale():
+                return None
+            if path.name.endswith(".corrupt.json") or not _VALID_NAME.match(path.stem) or not path.is_file():
+                continue
+            try:
+                messages = json.loads(path.read_text(encoding="utf-8"))["messages"]
+                mtime = path.stat().st_mtime
+                snippet = None
+                for message in messages:
+                    if message["role"] not in ("user", "assistant"):
+                        continue
+                    text = _ATTACHED_TAG.sub(r"\1", message.get("content") or "")
+                    snippet = _snippet(" ".join(text.split()), query)
+                    if snippet:
+                        break
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                continue
+            named = query in _fold(path.stem)
+            if named or snippet:
+                results.append((not named, -mtime, {"name": path.stem, "mtime": mtime, "mark": marks.get(path.stem), "snippet": snippet}))
+        return [result for *_, result in sorted(results, key=lambda r: r[:2])]
 
 
 class MemorySession(Session):
