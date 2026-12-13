@@ -1097,6 +1097,7 @@ class Server:
                 provider.set_effort(chosen[0])
         end: dict[str, Any] = {"turn": turn_id}
         notices: list[str] = []
+        agent.on_notice = lambda text: self.emit("notice", text=text)
         try:
             answer = agent.step(
                 text,
@@ -1111,6 +1112,8 @@ class Server:
         except Exception as exc:  # noqa: BLE001 - the client shows it on the turn
             traceback.print_exc(file=sys.stderr)
             end["error"] = _describe_error(exc)
+        finally:
+            agent.on_notice = None
         self._finish_busy("turn_end", end, notices)
 
     def _finish_busy(self, event: str, data: dict, notices: list[str] | None = None) -> None:

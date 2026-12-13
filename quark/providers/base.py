@@ -18,6 +18,10 @@ T = TypeVar("T")
 RETRY_STATUSES = frozenset({408, 409, 429, 500, 502, 503, 504, 529})
 MAX_ATTEMPTS = 4
 MAX_RETRY_DELAY = 30.0
+# Seconds to wait for a server to accept the connection; the short one when another model is
+# ready to take over (see Provider.fail_fast).
+CONNECT_TIMEOUT = 30.0
+FAIL_FAST_CONNECT_TIMEOUT = 5.0
 
 
 EFFORT_LEVELS = (None, "low", "medium", "high")
@@ -68,7 +72,10 @@ class Provider(ABC):
         # None leaves the provider's default; Anthropic needs a value and uses DEFAULT_MAX_TOKENS.
         self.max_tokens: int | None = None
         self._client: httpx.Client | None = None
-        self._client_timeout: float | None = None
+        self._client_timeout: tuple[float, float] | None = None
+        # Give up on a server that can't be reached after one short attempt instead of several
+        # long ones. Only reaching it: a slow reply (a local model loading) still gets `timeout`.
+        self.fail_fast = False
         self._emitted = False
         self.supports_images = True
         # Reasoning effort ("low", "medium", "high"), sent only when set and only by providers
@@ -81,11 +88,12 @@ class Provider(ABC):
 
     def http(self) -> httpx.Client:
         """One connection pool per provider, so each request doesn't pay a new TLS handshake."""
-        if self._client is None or self._client_timeout != self.timeout:
+        wanted = (self.timeout, FAIL_FAST_CONNECT_TIMEOUT if self.fail_fast else CONNECT_TIMEOUT)
+        if self._client is None or self._client_timeout != wanted:
             if self._client is not None:
                 self._client.close()
-            self._client = httpx.Client(timeout=httpx.Timeout(self.timeout, connect=30))
-            self._client_timeout = self.timeout
+            self._client = httpx.Client(timeout=httpx.Timeout(wanted[0], connect=wanted[1]))
+            self._client_timeout = wanted
         return self._client
 
     def with_retries(self, attempt: Callable[[], T]) -> T:
@@ -98,7 +106,8 @@ class Provider(ABC):
             try:
                 return attempt()
             except (RetryableError, httpx.TransportError) as exc:
-                if self._emitted or number == MAX_ATTEMPTS - 1 or is_cancelled():
+                unreachable = self.fail_fast and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout))
+                if self._emitted or unreachable or number == MAX_ATTEMPTS - 1 or is_cancelled():
                     if isinstance(exc, ProviderError):
                         raise
                     raise ProviderError(f"connection error: {exc}") from exc

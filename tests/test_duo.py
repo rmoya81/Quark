@@ -3,13 +3,14 @@
 import argparse
 import json
 
+import httpx
 import pytest
 
 from quark import config
 from quark.agent import Agent
 from quark.commands import context_command, duo_command, provider_command, rename_command, run_builtin_command
 from quark.message import Message, ToolCall
-from quark.providers.base import CompletionResult, Provider
+from quark.providers.base import CompletionResult, Provider, ProviderError
 from quark.routing import Duo, Profiles, ProfileError, load_profiles, parse_review
 from quark.session import Session
 from quark.tools.base import Tool, ToolRegistry
@@ -110,8 +111,8 @@ def test_duo_settings_are_validated(tmp_path):
 def test_profiles_are_validated():
     with pytest.raises(ProfileError):
         load_profiles({"profiles": {"x": {"model": "no provider"}}})
-    with pytest.raises(ProfileError):
-        load_profiles({"profiles": {"x": {"provider": "custom", "colour": "red"}}})
+    # An unknown setting (a typo, or one from a newer Quark) is skipped, not fatal.
+    assert load_profiles({"profiles": {"x": {"provider": "custom", "colour": "red"}}}) == {"x": {"provider": "custom"}}
     assert load_profiles({"profiles": {"x": {"provider": "custom"}}}) == {"x": {"provider": "custom"}}
 
 
@@ -154,6 +155,47 @@ def test_the_expert_takes_over_when_the_worker_fails(tmp_path):
     assert "failed recently" in agent.duo.choose("x", "build").reason
     agent.duo.worker_down_until = 0
     assert agent.duo.choose("x", "build").role == "worker"
+
+
+def test_the_takeover_is_announced_while_the_turn_runs(tmp_path):
+    agent, _, expert = make_duo_agent(tmp_path, [RuntimeError("down")], [text("rescued")])
+    seen = []
+    agent.on_notice = lambda notice: seen.append((notice, len(expert.requests)))
+    agent.step("list the files")
+    assert len(seen) == 1 and "took over" in seen[0][0]
+    assert seen[0][1] == 0  # before the expert was even asked
+    assert agent.pop_notices() == []
+
+
+def test_only_a_worker_with_an_expert_behind_it_fails_fast(tmp_path):
+    agent, worker, expert = make_duo_agent(tmp_path, [text("a"), text("b")], [text("c")])
+    agent.step("one")
+    assert worker.fail_fast and not expert.fail_fast
+    agent.duo.enabled = False
+    agent.provider = worker
+    agent.step("two")
+    assert not worker.fail_fast
+    agent, worker, _ = make_duo_agent(tmp_path, [text("a")], [], escalate_on_failure=False)
+    agent.step("one")
+    assert not worker.fail_fast
+
+
+def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
+    provider = ScriptedProvider("custom", "m")
+    provider.fail_fast = True
+    assert provider.http().timeout.connect == 5 and provider.http().timeout.read == provider.timeout
+    for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out")):
+        calls = []
+
+        def attempt(error=error):
+            calls.append(1)
+            raise error
+
+        with pytest.raises(ProviderError):
+            provider.with_retries(attempt)
+        assert len(calls) == 1
+    provider.fail_fast = False
+    assert provider.http().timeout.connect == 30
 
 
 def test_without_escalation_a_worker_failure_is_raised(tmp_path):
@@ -378,3 +420,17 @@ def test_telegram_new_named_session_button_rename_and_expert(tmp_path, monkeypat
     run_until(bridge, api, lambda: "expert says hi" in api.edits())
     # Without a duo there's one model: the message goes to it without the prefix.
     assert agent.session.messages[-2].content == "hola"
+
+
+def test_both_models_are_told_the_real_pair(tmp_path):
+    agent, worker, expert = make_duo_agent(tmp_path, [text("hi")], [text("deep")])
+    worker.base_url = "http://localhost:8080/v1"
+    expert.model = "glm-5.3-flash:cloud"
+    agent.profiles.specs["local"]["description"] = "a local model on another PC"
+    agent.step("hola")
+    agent.step("/expert hola")
+    for system in (worker.requests[0]["system"], expert.requests[0]["system"]):
+        assert "These two are the only ones" in system
+        assert "Worker (routine turns): profile 'local': model strata-local via the custom provider, on a server on the user's own machine or network (http://localhost:8080/v1) (a local model on another PC)." in system
+        assert "profile 'main': model glm-5.3-flash:cloud via the ollama provider, on Ollama cloud" in system
+    assert "Models in this conversation" not in Agent(provider=worker, tools=ToolRegistry(), session=Session("x", workspace=tmp_path)).full_system_prompt()

@@ -864,6 +864,7 @@ class QuarkTUI(App):
             self.call_from_thread(self._refresh_mode)
 
         self._cancel = threading.Event()
+        self.agent.on_notice = lambda notice: self.call_from_thread(self._add_message, "system", notice)
         try:
             answer = self.agent.step(
                 text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
@@ -878,6 +879,7 @@ class QuarkTUI(App):
             if thought and reasoning:
                 self.call_from_thread(thought[0].update, "".join(reasoning))
             self._cancel = None
+            self.agent.on_notice = None
             self.call_from_thread(self._unlock_prompt)
 
     @work(thread=True)
