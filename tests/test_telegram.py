@@ -736,11 +736,27 @@ def test_web_links_to_the_current_session_without_the_token(tmp_path, monkeypatc
     url = urlsplit(button["url"])
     assert (url.scheme, url.netloc, url.path) == ("https", "pc.example.net:8444", "/")
     assert parse_qs(url.query)["session"] == ["idea"] and "token=" not in button["url"]
+    assert "sig" not in parse_qs(url.query)  # no web token saved on this machine: nothing to sign with
     assert asked == ["https://pc.example.net:8444/"] and "isn't answering" not in api.sent()[-1]
 
     api.push_text("/web", user=OWNER + 1)
     bridge.poll_once(timeout=0)
     assert "private" in api.sent()[-1] and len(api.keyboards()) == 1
+
+
+def test_web_link_is_signed_with_the_web_token_so_it_opens_without_a_click(tmp_path, monkeypatch):
+    from quark import config, webui
+
+    _answering(monkeypatch, 401)
+    (config.CONFIG_DIR).mkdir(parents=True, exist_ok=True)
+    (config.CONFIG_DIR / "web-token").write_text("t" * 32 + "\n")
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net"})
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    link = api.keyboards()[-1]["inline_keyboard"][0][0]["url"]
+    query = {k: v[-1] for k, v in parse_qs(urlsplit(link).query).items()}
+    assert webui.link_is_signed("t" * 32, query) and "t" * 32 not in link
+    assert not webui.link_is_signed("u" * 32, query)
 
 
 def test_web_says_when_it_is_down_or_not_set(tmp_path, monkeypatch):

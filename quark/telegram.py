@@ -972,8 +972,11 @@ class TelegramBridge(ProfilesFlow, Server):
 
     def _web_link(self, chat: int) -> None:
         """/web: a button that opens the bot's session in `quark web`, at the address in "web_url".
-        The link never carries the access token: the browser needs to have signed in before."""
+        The link never carries the access token: the browser needs to have signed in before. It's
+        signed with it, though (when the web's token is saved here), so the web opens it at once."""
         import httpx
+
+        from . import webui
 
         base = urlsplit(str(self.settings.get("web_url") or ""))
         if base.scheme not in ("http", "https") or not base.hostname:
@@ -984,7 +987,11 @@ class TelegramBridge(ProfilesFlow, Server):
             return
         root = f"{base.scheme}://{base.netloc}/"
         session = self.agent.session.name
-        link = f"{root}?{urlencode({'workspace': str(self.workspace or Path.cwd()), 'session': session})}"
+        params = {"workspace": str(self.workspace or Path.cwd()), "session": session}
+        token = webui.read_token()
+        if token:  # signed, so the web opens it without asking for a click first
+            params = webui.sign_link(token, params)
+        link = f"{root}?{urlencode(params)}"
         text = self.t("web_link", session=session)
         try:
             status = httpx.get(root, timeout=5).status_code  # 401: it's there, and wants the token
