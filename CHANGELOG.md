@@ -37,6 +37,14 @@ All notable changes to this project are documented here. Format loosely follows
   `/web` links (signed with the web's token, valid 7 days) still open at once.
 
 ### Added
+- `/equipo TASK`: a team of role subagents works on the task in turn — `arquitecto` plans,
+  `senior` implements, `junior` writes and runs tests, `reviewer` reviews and gives a verdict —
+  each in its own isolated copy, merged back before the next. `/equipo` lists the roles and
+  `/equipo init` copies the seven templates (also `devops`, `pm`, `researcher`) to
+  `.agents/agents/` to edit. Terminal, TUI, `quark web`, desktop app, Telegram and ACP.
+- Named subagents: `profile:` runs one on a provider profile from `~/.quark/config.json`, and one
+  that lists `Bash` gets the main session's shell (same approval, sandbox and network rules).
+  `WebFetch` maps to `web_fetch`.
 - Search field in the sidebar (desktop app and `quark web`): finds this folder's sessions, pinned
   and archived included, by name or by the text of their messages, ignoring case and accents.
 - Sessions can be pinned (listed first) or archived (out of the way in a folded group, not deleted),

@@ -631,6 +631,9 @@ class Server:
             self._require_idle()
         before = agent.session.name
         text = run_builtin_command(agent, f"/{name} {argument}".strip())
+        if text is None:
+            # `/equipo TASK` is a turn, not an instant command: the front end sends it.
+            raise RequestError(f"/{name} {argument.strip()} is a message: send it")
         if agent.session.name != before:
             self._session_seen = None
             self.emit("session_changed", session=agent.session.name)

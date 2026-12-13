@@ -667,6 +667,11 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
     agent.context_window = context_window
     agent.profiles = profiles
+    spawn = tools.get("spawn_agent")
+    if spawn is not None and hasattr(spawn, "shell_template"):
+        # Named subagents may use a profile (`profile:`) and, when they list Bash, the shell.
+        spawn.profiles = profiles
+        spawn.shell_template = tools.get("run_shell")
     if duo is not None:
         agent.attach_duo(duo)
         # Side agents do routine, well-scoped work: the worker runs them.

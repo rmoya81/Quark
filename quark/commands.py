@@ -495,8 +495,18 @@ def duo_command(agent, argument: str) -> str:
     return duo.summary()
 
 
+def equipo_command(agent, argument: str) -> str | None:
+    """/equipo lists the team's roles, /equipo init copies them to .agents/agents/; None for
+    /equipo TASK, which is a message for the agent (see team.py)."""
+    from .team import team_command
+
+    return team_command(agent, argument)
+
+
 BUILTIN_COMMANDS = {
     "context": context_command,
+    "equipo": equipo_command,
+    "team": equipo_command,
     "rename": rename_command,
     "provider": provider_command,
     "profiles": lambda agent, argument: provider_command(agent, ""),
@@ -505,8 +515,8 @@ BUILTIN_COMMANDS = {
 
 
 def run_builtin_command(agent, text: str) -> str | None:
-    """Runs /context, /rename, /provider or /duo (shared by every front end); None when `text`
-    is something else."""
+    """Runs /context, /rename, /provider, /duo or /equipo (shared by every front end); None when
+    `text` is something else, including `/equipo TASK`."""
     if not text.startswith("/"):
         return None
     name, _, argument = text[1:].partition(" ")
@@ -517,9 +527,12 @@ def run_builtin_command(agent, text: str) -> str | None:
 
 
 def is_routed_message(text: str) -> bool:
-    """`/expert ...` and `/worker ...` are messages for the agent (the duo routes them)."""
+    """`/expert ...` and `/worker ...` are messages for the agent (the duo routes them), and so
+    is `/equipo TASK` (the team runs it)."""
+    from .team import team_task
+
     head = text.strip().split(" ", 1)[0].lower()
-    return head in ("/expert", "/worker")
+    return head in ("/expert", "/worker") or team_task(text) is not None
 
 
 def apply_saved_duo(agent) -> str:
