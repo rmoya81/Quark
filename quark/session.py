@@ -26,11 +26,12 @@ except ImportError:
 
 SESSIONS_DIR = Path.home() / ".quark" / "sessions"
 
-_VALID_NAME = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$")
+_VALID_NAME = re.compile(r"^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}\Z")
 
 
 def validate_name(name: str) -> str:
-    if not _VALID_NAME.match(name):
+    # ".corrupt.json" files are the ones set aside by load(), so a name ending so would vanish.
+    if not _VALID_NAME.match(name) or name.endswith(".corrupt"):
         raise ValueError(
             f"Invalid session name {name!r}: use up to 64 letters, digits, '.', '_' or '-'"
         )
@@ -454,7 +455,7 @@ class Session:
         for path in directory.glob("*.json"):
             if stale():
                 return None
-            if path.name.endswith(".corrupt.json") or not _VALID_NAME.match(path.stem) or not path.is_file():
+            if path.name.endswith(".corrupt.json") or path.name.startswith(".") or not path.is_file():
                 continue
             try:
                 info = path.stat()

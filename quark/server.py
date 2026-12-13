@@ -252,7 +252,8 @@ class Server:
 
     def _answer(self, request_id: Any, method: str, work: Callable[[], Any]) -> None:
         """Runs `work` and writes its reply. A handler that would hold up the requests behind it
-        (cancel, approve, send) returns a function instead: that one runs on its own thread."""
+        (cancel, approve, send, search) returns a function instead: that one runs on its own
+        thread, and its reply is dropped if the server was closed meanwhile (except "shutdown")."""
         try:
             result = work()
         except RequestError as exc:

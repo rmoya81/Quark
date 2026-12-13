@@ -330,7 +330,8 @@ def build_parser() -> argparse.ArgumentParser:
             action="append",
             metavar="NAME",
             help="Also accept requests addressed to this host name, for a trusted proxy on this "
-            "computer such as `tailscale serve`. Exact name, no port or wildcards; repeatable. "
+            "computer such as `tailscale serve`. Give the name only, as the browser shows it: any port is accepted, "
+            "wildcards and URLs are not. Repeatable. "
             'Added to "web_allow_hosts" in ~/.quark/config.json. The access token is still needed.',
         )
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
