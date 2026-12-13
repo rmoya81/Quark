@@ -20,6 +20,7 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "shell_timeout": 90,
       "notify_start": true,               # say hello when the bot comes online
       "mirror": false,                    # also send here the replies given in `quark tui`/`web`
+      "web_url": "https://pc.example.net",  # where `quark web` is reached from the phone, for /web
       "api_base": "https://api.telegram.org",  # or a self-hosted Bot API server
       "fallbacks": [                      # optional: tried in order when the model fails
         {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"},
@@ -44,6 +45,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlencode, urlsplit
 
 from . import config
 from .agent import OVERTHINKING_NUDGE
@@ -79,6 +81,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/status — model, session, context and cost\n"
             "/new — clear the current session · /new <name> — start a new one\n"
             "/sessions — list your sessions and switch to one (the web's too)\n"
+            "/web — open the current session in the browser\n"
             "/rename <name> — rename the current session\n"
             "/context [tokens] — see or change the context window\n"
             "/provider [profile] — list the model profiles or switch to one\n"
@@ -97,6 +100,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_text": "(no text in the reply)",
         "mirrored": "💻 From the terminal · {question}",
         "sessions": "💬 Sessions in {workspace} (newest first). Now on: {current}",
+        "archived": "\n🗄 {count} archived: they're in the web. /session <name> opens one.",
+        "web_open": "🌐 Open {session}",
+        "web_link": "Session {session} in the browser. If it asks for the access token, open the link "
+        "in the browser where you already use Quark (in Telegram's own viewer: ⋮ → Open in…).",
+        "web_down": "⚠️ Quark web isn't answering right now ({error}). The link will work when it's back on.\n\n",
+        "web_unset": "I don't know the web's address. Set \"web_url\" in ~/.quark/telegram.json and restart the bot.",
+        "cmd_web": "Open this session in the browser",
         "no_sessions": "No saved sessions yet in this workspace.",
         "session_opened": "💬 Now on session {session} ({count} messages).{last}",
         "session_last": "\n\nLast reply:\n{text}",
@@ -163,6 +173,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/status — modelo, sesión, contexto y coste\n"
             "/new — vaciar la sesión actual · /new <nombre> — empezar una nueva\n"
             "/sessions — ver tus sesiones y pasar a otra (la de la web también)\n"
+            "/web — abrir la sesión actual en el navegador\n"
             "/rename <nombre> — renombrar la sesión actual\n"
             "/context [tokens] — ver o cambiar la ventana de contexto\n"
             "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
@@ -181,6 +192,13 @@ STRINGS: dict[str, dict[str, str]] = {
         "no_text": "(la respuesta no trae texto)",
         "mirrored": "💻 Desde la terminal · {question}",
         "sessions": "💬 Sesiones en {workspace} (las más recientes primero). Ahora en: {current}",
+        "archived": "\n🗄 {count} archivadas: están en la web. /session <nombre> abre una.",
+        "web_open": "🌐 Abrir {session}",
+        "web_link": "Sesión {session} en el navegador. Si te pide el token de acceso, abre el enlace "
+        "en el navegador donde ya usas Quark (en el visor de Telegram: ⋮ → Abrir en…).",
+        "web_down": "⚠️ La web de Quark no responde ahora mismo ({error}). El enlace servirá cuando vuelva.\n\n",
+        "web_unset": "No sé la dirección de la web. Pon \"web_url\" en ~/.quark/telegram.json y reinicia el bot.",
+        "cmd_web": "Abrir esta sesión en el navegador",
         "no_sessions": "Todavía no hay sesiones guardadas en este workspace.",
         "session_opened": "💬 Ahora en la sesión {session} ({count} mensajes).{last}",
         "session_last": "\n\nÚltima respuesta:\n{text}",
@@ -783,6 +801,8 @@ class TelegramBridge(ProfilesFlow, Server):
                 self._open_session(chat, argument)
             else:
                 self._list_sessions(chat)
+        elif name == "web":
+            self._web_link(chat)
         elif name in ("plan", "build"):
             try:
                 self.m_set_mode(name)
@@ -920,28 +940,62 @@ class TelegramBridge(ProfilesFlow, Server):
         return self.t("ago_day", n=int(seconds // 86400))
 
     def _list_sessions(self, chat: int) -> None:
-        """/sessions: every saved session of this workspace, newest first, one button each.
+        """/sessions: this workspace's sessions, one button each: the pinned ones, then the rest,
+        newest first. Archived ones are only counted.
         The one `quark web` or the TUI is using is the one that changed last."""
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
         current = self.agent.session.name
-        nodes = sorted(self.m_sessions()["nodes"], key=lambda n: n["mtime"], reverse=True)[:SESSION_BUTTONS]
-        if not nodes:
+        saved = self.m_sessions()["nodes"]
+        nodes = [n for n in saved if n["mark"] != "archived" or n["name"] == current]
+        archived = len(saved) - len(nodes)
+        nodes = sorted(nodes, key=lambda n: (n["mark"] == "pinned", n["mtime"]), reverse=True)[:SESSION_BUTTONS]
+        if not saved:
             self.send(chat, self.t("no_sessions"), keyboard=[[{"text": self.t("new_session"), "callback_data": "sn"}]])
             return
         self._session_choices = [n["name"] for n in nodes]
         keyboard = [
             [
                 {
-                    "text": f"{'✅ ' if n['name'] == current else ''}{n['name']} · {n['messages']} · {self._ago(n['mtime'])}",
+                    "text": f"{'✅ ' if n['name'] == current else ''}{'📌 ' if n['mark'] == 'pinned' else ''}{n['name']} · {n['messages']} · {self._ago(n['mtime'])}",
                     "callback_data": f"ss:{i}",
                 }
             ]
             for i, n in enumerate(nodes)
         ]
         keyboard.append([{"text": self.t("new_session"), "callback_data": "sn"}])
-        self.send(chat, self.t("sessions", workspace=self.workspace, current=current), keyboard=keyboard)
+        text = self.t("sessions", workspace=self.workspace, current=current)
+        if archived:
+            text += self.t("archived", count=archived)
+        self.send(chat, text, keyboard=keyboard)
+
+    def _web_link(self, chat: int) -> None:
+        """/web: a button that opens the bot's session in `quark web`, at the address in "web_url".
+        The link never carries the access token: the browser needs to have signed in before."""
+        import httpx
+
+        base = urlsplit(str(self.settings.get("web_url") or ""))
+        if base.scheme not in ("http", "https") or not base.hostname:
+            self.send(chat, self.t("web_unset"))
+            return
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return
+        root = f"{base.scheme}://{base.netloc}/"
+        session = self.agent.session.name
+        link = f"{root}?{urlencode({'workspace': str(self.workspace or Path.cwd()), 'session': session})}"
+        text = self.t("web_link", session=session)
+        try:
+            status = httpx.get(root, timeout=5).status_code  # 401: it's there, and wants the token
+            problem = "" if status in (200, 401) else f"HTTP {status}"
+        except httpx.HTTPError as exc:
+            problem = type(exc).__name__
+        if problem:
+            text = self.t("web_down", error=problem) + text
+        button = [[{"text": self.t("web_open", session=session), "url": link}]]
+        if self.send(chat, text, keyboard=button) is None:  # Telegram refuses buttons to some addresses
+            self.send(chat, f"{text}\n\n{link}")
 
     def _new_named_session(self, chat: int, name: str) -> None:
         """/new <name> and the ➕ button: an empty session under that name, which the bot stays
@@ -1318,7 +1372,7 @@ class TelegramBridge(ProfilesFlow, Server):
             if exc.code == 401:
                 raise
         commands = [
-            "stop", "status", "sessions", "new", "rename", "undo", "plan", "build",
+            "stop", "status", "sessions", "web", "new", "rename", "undo", "plan", "build",
             "expert", "duo", "profiles", "provider", "context", "sh", "help",
         ]
         try:

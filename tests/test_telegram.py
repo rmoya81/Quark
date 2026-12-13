@@ -3,6 +3,7 @@ import itertools
 import os
 import threading
 import time
+from urllib.parse import parse_qs, urlsplit
 
 from quark.agent import Agent
 from quark.message import ToolCall
@@ -708,3 +709,63 @@ def test_session_by_name_and_the_choice_survives_a_restart(tmp_path, monkeypatch
     again.restore_session()
     assert agent2.session.name == "other"
     assert again._offset == bridge._offset  # the offset is still kept next to it
+
+
+def _answering(monkeypatch, reply):
+    import httpx
+
+    asked = []
+
+    def get(url, **kwargs):
+        asked.append(url)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx.Response(reply)
+
+    monkeypatch.setattr("httpx.get", get)
+    return asked
+
+
+def test_web_links_to_the_current_session_without_the_token(tmp_path, monkeypatch):
+    asked = _answering(monkeypatch, 401)
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net:8444/?token=secret"})
+    bridge._new_named_session(OWNER, "idea")
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    button = api.keyboards()[-1]["inline_keyboard"][0][0]
+    url = urlsplit(button["url"])
+    assert (url.scheme, url.netloc, url.path) == ("https", "pc.example.net:8444", "/")
+    assert parse_qs(url.query)["session"] == ["idea"] and "token=" not in button["url"]
+    assert asked == ["https://pc.example.net:8444/"] and "isn't answering" not in api.sent()[-1]
+
+    api.push_text("/web", user=OWNER + 1)
+    bridge.poll_once(timeout=0)
+    assert "private" in api.sent()[-1] and len(api.keyboards()) == 1
+
+
+def test_web_says_when_it_is_down_or_not_set(tmp_path, monkeypatch):
+    import httpx
+
+    _answering(monkeypatch, httpx.ConnectError("no"))
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net"})
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    assert "isn't answering" in api.sent()[-1] and api.keyboards()
+    bridge.settings.pop("web_url")
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    assert "web_url" in api.sent()[-1]
+
+
+def test_sessions_lists_pinned_first_and_only_counts_archived(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    agent.session.save()
+    for name in ("old", "done", "new"):
+        agent.session.clone(name)
+    bridge.m_mark_session("old", "pinned")
+    bridge.m_mark_session("done", "archived")
+    api.push_text("/sessions")
+    bridge.poll_once(timeout=0)
+    labels = [row[0]["text"] for row in api.keyboards()[-1]["inline_keyboard"]]
+    assert labels[0].startswith("📌 old") and not any("done" in label for label in labels)
+    assert "1 archived" in api.sent()[-1]
