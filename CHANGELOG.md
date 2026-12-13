@@ -5,7 +5,34 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- Duo: when the worker's server can't be reached, the expert takes over after one 5-second attempt
+  (it was four of 30 seconds), and the web UI, the desktop app, Telegram and the TUI say so at
+  once instead of after the reply. A worker that is reachable but slow still gets its full timeout.
+
+### Fixed
+- The open session can be deleted from the sidebar: Quark moves to the latest other one, or to a
+  new chat. It still asks first.
+- A session deleted while another front end (e.g. `quark telegram`) had it open came back whole with
+  that one's next message. It now starts empty.
+- `quark web`: opening the URL with the token from another app (a QR code, a chat) no longer ends
+  in "Open the URL that `quark web` printed": the page asks again by itself, which sends the
+  `SameSite=Strict` cookie the browser held back.
+
 ### Added
+- Sessions can be pinned (listed first) or archived (out of the way in a folded group, not deleted),
+  from a "⋯" menu that also holds Rename and, set apart, Delete. Telegram's `/sessions` follows it.
+- Telegram `/web`: a button that opens the bot's current session in `quark web`, at the address in
+  `"web_url"` (`~/.quark/telegram.json`). The link doesn't carry the access token.
+- `quark web`: `?session=NAME` opens that session.
+- `quark web` fits a phone: the sidebar is a drawer, the chat and the message box use the whole
+  width, the header stays compact (the session name under the controls), touch targets are larger and nothing depends on hovering.
+  On a touch screen Enter starts a new line and the button sends. The desktop app is unchanged.
+- Duo: both models are told the real pair (each one's profile, model and where it runs, plus an
+  optional `description`) and that no other model is in the conversation, so they don't invent others.
+- `quark web --allow-host NAME` (repeatable) and `"web_allow_hosts"` in `~/.quark/config.json`:
+  exact host names to accept besides localhost, to reach the web UI through a trusted proxy such
+  as `tailscale serve`. None by default; the token and the `Origin` check still apply.
 - Attach PDFs and text or code files, not only images, from the paperclip in the desktop app
   and `quark web` (or drop them on the message box). A PDF's text is extracted with pypdf (new
   dependency) and goes into the message with page markers; scanned PDFs without a text layer
