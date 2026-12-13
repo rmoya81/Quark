@@ -314,12 +314,16 @@ class Server:
             seen, self._session_seen = self._session_seen, (path, stamp)
             if seen is None or seen[0] != path or seen[1] == stamp:
                 return False
-            if stamp is None:
+            name = agent.session.name
+            # load() follows a rename made elsewhere, and empties the session if it was deleted.
+            agent.session.load()
+            if stamp is None and agent.session.path == path:
                 agent.session.messages, agent.session.usage = [], {}
-            else:
-                agent.session.load()
             agent.invalidate_usage()
-        self.emit("session_updated", session=agent.session.name)
+            renamed = agent.session.name != name
+            if renamed:
+                self._session_seen = None
+        self.emit("session_changed" if renamed else "session_updated", session=agent.session.name)
         self._emit_status()
         return True
 
@@ -838,6 +842,7 @@ class Server:
             validate_name(name)
             if name == agent.session.name:
                 self._require_idle()
+                agent.session.load()  # follows a rename made elsewhere since the last turn
                 agent.session.rename(new_name)
                 self._session_seen = None
                 self.emit("session_changed", session=agent.session.name)
@@ -851,9 +856,13 @@ class Server:
                 session.path = session.directory / f"{name}.json"
                 session.messages, session.usage, session.parent = [], {}, None
                 session.load()
+                if session.name != name:  # renamed elsewhere a moment ago
+                    raise RequestError(f"No session named '{name}'.")
                 session.rename(new_name)
         except FileExistsError:
             raise RequestError(f"There's already a session named '{new_name}'.") from None
+        except FileNotFoundError:
+            raise RequestError(f"Session '{name}' was renamed or deleted elsewhere; reload the list.") from None
         except ValueError as exc:
             raise RequestError(str(exc)) from exc
         return self.m_sessions()
@@ -1139,6 +1148,7 @@ class Server:
         end: dict[str, Any] = {"turn": turn_id}
         notices: list[str] = []
         agent.on_notice = lambda text: self.emit("notice", text=text)
+        name = agent.session.name
         try:
             answer = agent.step(
                 text,
@@ -1155,7 +1165,18 @@ class Server:
             end["error"] = _describe_error(exc)
         finally:
             agent.on_notice = None
+        if agent.session.name != name:  # renamed by another front end during the turn
+            self.emit("session_changed", session=agent.session.name)
+        # Deleted by another front end during the turn: its save was skipped (see Session.save).
+        deleted = getattr(agent.session, "_deleted", False)
         self._finish_busy("turn_end", end, notices)
+        if deleted:
+            self.emit(
+                "session_updated",
+                session=agent.session.name,
+                notice=f"Session '{agent.session.name}' was deleted in another window, so that answer "
+                "wasn't saved. Your next message starts a new conversation.",
+            )
 
     def _finish_busy(self, event: str, data: dict, notices: list[str] | None = None) -> None:
         """Marks the server idle (or claims the next queued turn) *before* announcing the end,
