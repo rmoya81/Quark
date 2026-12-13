@@ -57,7 +57,9 @@
 
 <main class="chat">
   <header class="bar" data-tauri-drag-region>
-    {#if !app.sidebar}
+    {#if app.narrow}
+      <button class="icon-btn" title="Sessions and settings" aria-label="Open the sidebar" onclick={() => (app.drawer = true)}><Icon name="sidebar" /></button>
+    {:else if !app.sidebar}
       <button class="icon-btn" title="Show sidebar" onclick={() => (app.sidebar = true)}><Icon name="sidebar" /></button>
     {/if}
     <div class="title" data-tauri-drag-region>
@@ -84,7 +86,7 @@
       <Icon name="down" size={13} />
     </button>
     <ContextMeter />
-    {#if app.sidebar}
+    {#if app.sidebar && !app.narrow}
       <button class="icon-btn" title="Hide sidebar" onclick={() => (app.sidebar = false)}><Icon name="sidebar" /></button>
     {/if}
   </header>

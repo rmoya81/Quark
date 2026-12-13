@@ -1,0 +1,234 @@
+/* Phones. Everything here hangs from [data-narrow] (a screen narrower than the desktop app's
+   smallest window, or a phone on its side) or [data-touch]; see watchScreen() in lib/store.svelte.js.
+   The desktop layout lives in the components and doesn't depend on this file. */
+
+[data-narrow],
+[data-narrow] body,
+[data-narrow] #app {
+  height: 100vh;
+  height: 100dvh;
+}
+
+/* ---- layout */
+
+[data-narrow] .shell.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+[data-narrow] .shell > .sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  z-index: 31;
+  width: min(320px, 85vw);
+  padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+  box-shadow: var(--shadow);
+  animation: drawer-in 0.18s var(--ease);
+}
+[data-narrow] .shell > .scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  border: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+@keyframes drawer-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+/* ---- header: the controls on one line (the model name takes what's left), the session's name under them */
+
+[data-narrow] .chat .bar {
+  height: auto;
+  min-height: 52px;
+  gap: 6px;
+  flex-wrap: wrap;
+  row-gap: 0;
+  padding: calc(6px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 4px
+    calc(6px + env(safe-area-inset-left));
+}
+[data-narrow] .chat .bar .title {
+  order: 1;
+  width: 100%;
+  justify-content: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+[data-narrow] .chat .bar .title .sep,
+[data-narrow] .chat .bar .title .ws,
+[data-narrow] .chat .bar .spacer,
+[data-narrow] .chat .bar .cost {
+  display: none;
+}
+[data-narrow] .chat .bar .model {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+[data-narrow] .chat .bar .mname {
+  flex: 1;
+  text-align: left;
+}
+[data-narrow] .chat .bar .meter {
+  padding: 0 4px;
+}
+
+/* ---- conversation */
+
+[data-narrow] .chat .scroller {
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+[data-narrow] .chat .column {
+  padding: 16px calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left));
+}
+[data-narrow] .chat .column > * {
+  min-width: 0;
+  max-width: 100%;
+}
+[data-narrow] .chat .empty {
+  margin-top: 6vh;
+}
+[data-narrow] .turn .body {
+  padding-left: 0;
+}
+[data-narrow] .turn .body > * {
+  min-width: 0;
+  max-width: 100%;
+}
+[data-narrow] .chat .md,
+[data-narrow] .chat .utext {
+  font-size: 15px;
+}
+/* Wide tables scroll inside their own box instead of breaking words. */
+[data-narrow] .md th,
+[data-narrow] .md td {
+  overflow-wrap: normal;
+}
+[data-narrow] .approval .buttons {
+  flex-wrap: wrap;
+}
+[data-narrow] .approval .buttons .btn {
+  flex: 1 1 auto;
+}
+
+/* ---- message box */
+
+[data-narrow] .chat .composer-wrap {
+  padding: 0 calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
+    calc(10px + env(safe-area-inset-left));
+}
+[data-narrow] .composer textarea {
+  max-height: 35dvh;
+}
+[data-narrow] .composer .hint {
+  visibility: hidden;
+}
+[data-narrow] .composer .menu {
+  left: 0;
+  right: 0;
+  max-height: 40dvh;
+}
+[data-narrow] .composer .images {
+  flex-wrap: wrap;
+}
+
+/* ---- dialogs and settings */
+
+[data-narrow] .overlay {
+  padding-top: calc(12px + env(safe-area-inset-top));
+}
+[data-narrow] .overlay .items {
+  max-height: 60dvh;
+}
+[data-narrow] .setup {
+  grid-template-columns: minmax(0, 1fr);
+  padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+}
+[data-narrow] .setup .panel {
+  padding: 18px 16px;
+}
+[data-narrow] .setup .panel > header,
+[data-narrow] .setup .panel .row {
+  flex-wrap: wrap;
+}
+
+/* ---- fingers: bigger targets, nothing hidden behind a hover. 16px fields stop the browser from
+   zooming in when one gets the focus. */
+
+[data-touch] input:not([type="radio"], [type="checkbox"]),
+[data-touch] select,
+[data-touch] textarea {
+  font-size: 16px !important;
+}
+[data-touch] kbd {
+  display: none;
+}
+[data-touch] .icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+}
+[data-touch] .bar .modes button {
+  min-height: 34px;
+}
+[data-touch] .bar .model,
+[data-touch] .composer .mode {
+  height: 40px;
+}
+[data-touch] .composer .send {
+  flex: none;
+  width: 44px;
+  height: 44px;
+}
+[data-touch] .composer .rm,
+[data-touch] .composer .rm-file {
+  width: 28px;
+  height: 28px;
+}
+[data-touch] .btn,
+[data-touch] .setup .chip,
+[data-touch] .setup .provider {
+  min-height: 42px;
+}
+[data-touch] .sidebar .open,
+[data-touch] .sidebar .menu button,
+[data-touch] .sidebar .new-chat,
+[data-touch] .overlay .items button,
+[data-touch] .composer .menu button,
+[data-touch] .tool .head,
+[data-touch] .reasoning summary {
+  min-height: 44px;
+}
+[data-touch] .user-row .user-actions,
+[data-touch] .turn .actions,
+[data-touch] .welcome .forget {
+  opacity: 1;
+}
+/* The session's buttons sit beside its name instead of over it. */
+[data-touch] .sidebar .row {
+  display: flex;
+  align-items: center;
+}
+[data-touch] .sidebar .row .open,
+[data-touch] .sidebar .row.opened .open {
+  flex: 1;
+  min-width: 0;
+  padding-right: 6px;
+}
+[data-touch] .sidebar .row .actions {
+  position: static;
+  transform: none;
+  gap: 0;
+  opacity: 1;
+}
+[data-touch] .sidebar .options button,
+[data-touch] .sidebar .fold {
+  min-height: 44px;
+}
+[data-touch] .sidebar .options .danger {
+  margin-top: 18px;
+}
+[data-touch] .sidebar .row.opened .meta,
+[data-touch] .sidebar .row:hover .meta {
+  visibility: visible;
+}

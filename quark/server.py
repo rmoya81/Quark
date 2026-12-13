@@ -789,6 +789,19 @@ class Server:
         if not path.is_file():
             raise RequestError(f"No session named '{name}'.")
         path.unlink()
+        Session.set_mark(agent.session.directory, name, None)
+        return self.m_sessions()
+
+    def m_mark_session(self, name: str, mark: str | None = None) -> dict:
+        """Pins ("pinned") or archives ("archived") a session of this workspace, or undoes it (None)."""
+        directory = self._require_agent().session.directory
+        try:
+            validate_name(name)
+            if not (directory / f"{name}.json").is_file():
+                raise RequestError(f"No session named '{name}'.")
+            Session.set_mark(directory, name, mark)
+        except ValueError as exc:
+            raise RequestError(str(exc)) from exc
         return self.m_sessions()
 
     def m_rename_session(self, name: str, new_name: str) -> dict:
@@ -1048,6 +1061,7 @@ class Server:
         "new_session": m_new_session,
         "delete_session": m_delete_session,
         "rename_session": m_rename_session,
+        "mark_session": m_mark_session,
         "fork": m_fork,
         "clone": m_clone,
         "rewind": m_rewind,

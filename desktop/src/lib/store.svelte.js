@@ -28,6 +28,9 @@ export const app = $state({
   palette: false,
   modelPicker: false,
   sidebar: true,
+  narrow: false, // a phone: the sidebar is a drawer over the chat (see mobile.css)
+  touch: false, // the main pointer is a finger
+  drawer: false, // whether that drawer is open
   theme: localStorage.getItem("quark.theme") || "system",
   recent: JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"),
 });
@@ -36,6 +39,24 @@ let itemSeq = 0;
 const nextKey = () => `i${++itemSeq}`;
 
 // ---------------------------------------------------------------------------- helpers
+
+// Narrower than the desktop app's smallest window, or a phone on its side.
+const NARROW = "(max-width: 719px), (max-height: 500px) and (pointer: coarse)";
+
+/** Keeps app.narrow/app.touch, and the attributes mobile.css looks at, in step with the screen. */
+export function watchScreen() {
+  const stop = [["narrow", NARROW], ["touch", "(pointer: coarse)"]].map(([name, query]) => {
+    const media = window.matchMedia(query);
+    const update = () => {
+      app[name] = media.matches;
+      document.documentElement.toggleAttribute(`data-${name}`, media.matches);
+    };
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  });
+  return () => stop.forEach((f) => f());
+}
 
 export function toast(text, tone = "info") {
   const id = nextKey();
@@ -169,6 +190,27 @@ function flushText() {
 
 // ---------------------------------------------------------------------------- core events
 
+// `?session=NAME` (the link /web gives in Telegram): opened once the core is up. It stays in the
+// address, so a reload comes back to it, until another session or folder is opened.
+let linked = isTauri ? null : new URLSearchParams(location.search).get("session");
+
+function forgetLink() {
+  linked = null;
+  const url = new URL(location.href);
+  if (isTauri || !url.searchParams.has("session")) return;
+  url.searchParams.delete("session");
+  history.replaceState(null, "", url);
+}
+
+async function openLinked() {
+  const name = linked;
+  linked = null;
+  const result = await attempt(core.request("open_session", { name }));
+  if (!result) return refreshHistory();
+  applyHistory(result);
+  if (!result.messages?.length) toast(`“${name}” has no messages: it's new, or it was deleted.`);
+}
+
 core.on("ready", (info) => {
   app.info = info;
   if (!info.ready) {
@@ -179,7 +221,8 @@ core.on("ready", (info) => {
   app.error = null;
   app.status = info.status || {};
   app.screen = "chat";
-  refreshHistory();
+  if (linked) openLinked();
+  else refreshHistory();
   refreshSessions();
   focusComposer();
   // The effort picked last time (saved per browser/app), unless set on the command line.
@@ -281,6 +324,7 @@ core.on("job_end", ({ job, text, error, history }) => {
 });
 
 core.on("session_changed", ({ session }) => {
+  if (session !== new URLSearchParams(location.search).get("session")) forgetLink();
   app.sessionsCurrent = session;
   refreshSessions();
 });
@@ -314,6 +358,7 @@ async function notifyIfHidden(title, body) {
 
 export async function openWorkspace(path) {
   if (!path) return;
+  if (app.workspace && app.workspace !== path) forgetLink(); // its session belongs to the link's folder
   app.workspace = path;
   app.screen = "starting";
   app.timeline = [];
@@ -349,7 +394,11 @@ export async function pickWorkspace() {
 }
 
 export async function newWindow() {
-  if (!isTauri) return window.open(location.href, "_blank");
+  if (!isTauri) {
+    const url = new URL(location.href);
+    url.searchParams.delete("session");
+    return window.open(url, "_blank");
+  }
   const { invoke } = await import("@tauri-apps/api/core");
   await attempt(invoke("new_window"));
 }
@@ -462,7 +511,21 @@ function uniqueName(base) {
 }
 
 export async function deleteSession(name) {
+  if (name === app.sessionsCurrent) {
+    // The core doesn't delete the session it has open: move to the latest other one, or a new chat.
+    const next = app.sessions
+      .filter((s) => s.name !== name && s.mark !== "archived")
+      .sort((a, b) => b.mtime - a.mtime)[0];
+    await (next ? openSession(next.name) : newSession());
+    if (app.sessionsCurrent === name) return; // couldn't switch; the error is already on screen
+  }
   const result = await attempt(core.request("delete_session", { name }));
+  if (result) app.sessions = result.nodes;
+}
+
+/** mark: "pinned", "archived" or null for neither. */
+export async function markSession(name, mark) {
+  const result = await attempt(core.request("mark_session", { name, mark }));
   if (result) app.sessions = result.nodes;
 }
 
@@ -642,7 +705,7 @@ export async function runSlash(text) {
       await setMode(command);
       return true;
     case "tree":
-      app.sidebar = true;
+      app.sidebar = app.drawer = true;
       return true;
     case "read-dir": {
       const result = await attempt(core.request("read_dir", { argument }));

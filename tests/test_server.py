@@ -12,7 +12,7 @@ from quark import config
 from quark.agent import Agent
 from quark.message import ToolCall
 from quark.providers.base import CompletionResult, Provider
-from quark.server import Server, describe_call, save_setup
+from quark.server import RequestError, Server, describe_call, save_setup
 from quark.session import Session
 from quark.tools.base import Tool, ToolRegistry
 
@@ -406,3 +406,25 @@ def test_rename_any_session_from_the_list(tmp_path, monkeypatch):
     assert "error" in bad
     missing = call(server, out, "rename_session", request_id=8, name="nope", new_name="x")
     assert "No session" in missing["error"]["message"]
+
+
+def test_sessions_can_be_pinned_and_archived(tmp_path, monkeypatch):
+    server, _, agent = make_server(tmp_path, monkeypatch, [])
+    agent.session.save()
+    idea = agent.session.clone("idea")
+    written = idea.path.stat().st_mtime_ns
+
+    def marks(result):
+        return {n["name"]: n["mark"] for n in result["nodes"]}
+
+    assert marks(server.m_sessions()) == {"default": None, "idea": None}
+    assert marks(server.m_mark_session("idea", "pinned"))["idea"] == "pinned"
+    assert marks(server.m_mark_session("idea", "archived"))["idea"] == "archived"  # one or the other
+    assert idea.path.stat().st_mtime_ns == written  # marking leaves the conversation's file alone
+    assert marks(server.m_rename_session("idea", "plan")) == {"default": None, "plan": "archived"}
+    server.m_delete_session("plan")
+    Session("plan", workspace=tmp_path).save()
+    assert marks(server.m_sessions())["plan"] is None  # a new session doesn't inherit the old one's mark
+    for name, mark in (("nope", "pinned"), ("plan", "starred"), ("../x", "pinned")):
+        with pytest.raises(RequestError):
+            server.m_mark_session(name, mark)
