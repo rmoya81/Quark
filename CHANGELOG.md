@@ -5,36 +5,7 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
-### Changed
-- Duo: when the worker's server can't be reached, the expert takes over after one 5-second attempt
-  (it was four of 30 seconds), and the web UI, the desktop app, Telegram and the TUI say so at
-  once instead of after the reply. A worker that is reachable but slow still gets its full timeout.
-
-### Fixed
-- The open session can be deleted from the sidebar: Quark moves to the latest other one, or to a
-  new chat. It still asks first.
-- A session deleted while another front end (e.g. `quark telegram`) had it open came back whole with
-  that one's next message. It now starts empty.
-- `quark web`: opening the URL with the token from another app (a QR code, a chat) no longer ends
-  in "Open the URL that `quark web` printed": the page asks again by itself, which sends the
-  `SameSite=Strict` cookie the browser held back.
-- Two Quarks renaming sessions to the same name at once could lose one of those conversations
-  (one file moved over the other). Renames, saves and pins now take a lock on the sessions folder.
-- Renaming a session while another window was answering in it split the conversation in two (the
-  answer went back under the old name). That window now follows the new name, during the turn or
-  while idle. Deleting it there meanwhile no longer brings it back with that answer: the window says
-  so and starts a new conversation.
-- A window opening a session just as it was renamed could see it empty and leave a stub with the
-  old name. The rename is recorded before the file moves.
-- Duo: the models were told the worker's server address. Now only whether it runs locally or
-  remotely, and the expert's note on a worker failure leaves out addresses.
-
-### Security
-- `quark web`: a link from another site to an address with a folder or session (`?workspace=`,
-  `?session=`) opened Quark already signed in, there: the page that asks again for the
-  `SameSite=Strict` cookie went on by itself. Now such a link shows the folder and session and
-  waits for a click. The bare address, the redirect from the token URL (the QR) and Telegram's
-  `/web` links (signed with the web's token, valid 7 days) still open at once.
+## [0.10.0] - 2026-12-13
 
 ### Added
 - `/equipo TASK`: a team of role subagents works on the task in turn — `arquitecto` plans,
@@ -120,6 +91,9 @@ All notable changes to this project are documented here. Format loosely follows
   signatures (`.sig`) for each installer, plus `.app.tar.gz` for macOS.
 
 ### Changed
+- Duo: when the worker's server can't be reached, the expert takes over after one 5-second attempt
+  (it was four of 30 seconds), and the web UI, the desktop app, Telegram and the TUI say so at
+  once instead of after the reply. A worker that is reachable but slow still gets its full timeout.
 - Side agents asked for in the same reply run at the same time (up to four) with
   `--subagents-mode auto`, instead of one after another; merges back stay one at a time. Each
   side agent's result now includes its diff, and side agents are told to check expected
@@ -134,10 +108,34 @@ All notable changes to this project are documented here. Format loosely follows
 - `bench/run.py` keeps each Quark run's session (every tool call and result) in `logs/`.
 
 ### Fixed
+- The open session can be deleted from the sidebar: Quark moves to the latest other one, or to a
+  new chat. It still asks first.
+- A session deleted while another front end (e.g. `quark telegram`) had it open came back whole with
+  that one's next message. It now starts empty.
+- `quark web`: opening the URL with the token from another app (a QR code, a chat) no longer ends
+  in "Open the URL that `quark web` printed": the page asks again by itself, which sends the
+  `SameSite=Strict` cookie the browser held back.
+- Two Quarks renaming sessions to the same name at once could lose one of those conversations
+  (one file moved over the other). Renames, saves and pins now take a lock on the sessions folder.
+- Renaming a session while another window was answering in it split the conversation in two (the
+  answer went back under the old name). That window now follows the new name, during the turn or
+  while idle. Deleting it there meanwhile no longer brings it back with that answer: the window says
+  so and starts a new conversation.
+- A window opening a session just as it was renamed could see it empty and leave a stub with the
+  old name. The rename is recorded before the file moves.
+- Duo: the models were told the worker's server address. Now only whether it runs locally or
+  remotely, and the expert's note on a worker failure leaves out addresses.
 - `quark telegram`: a dropped connection was retried every 5 seconds forever with a log line
   each time; it now backs off up to a minute and logs once until it's back. A second program
   polling the same bot (409) is named as such, a revoked token (401) stops the bot instead of
   looping, and a webhook left on the bot is removed at startup.
+
+### Security
+- `quark web`: a link from another site to an address with a folder or session (`?workspace=`,
+  `?session=`) opened Quark already signed in, there: the page that asks again for the
+  `SameSite=Strict` cookie went on by itself. Now such a link shows the folder and session and
+  waits for a click. The bare address, the redirect from the token URL (the QR) and Telegram's
+  `/web` links (signed with the web's token, valid 7 days) still open at once.
 
 ## [0.9.0] - 2026-12-05
 
