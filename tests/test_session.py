@@ -424,3 +424,53 @@ def test_search_snippet_keeps_the_match_near_its_start(tmp_path):
 def test_search_gives_up_when_stale(tmp_path):
     directory = _saved(tmp_path, "chat", ("user", "needle")).directory
     assert Session.search(directory, "needle", stale=lambda: True) is None
+
+
+def test_tree_skips_session_files_that_are_not_objects(tmp_path):
+    (tmp_path / "list.json").write_text("[1, 2]", encoding="utf-8")
+    (tmp_path / "odd.json").write_text('{"parent": "x", "messages": 5}', encoding="utf-8")
+    (tmp_path / "ok.json").write_text('{"messages": []}', encoding="utf-8")
+    names = {node["name"]: node for node in Session.tree(tmp_path)}
+    assert set(names) == {"odd", "ok"}
+    assert names["odd"]["messages"] == 0 and names["odd"]["parent"] is None
+
+
+def test_concurrent_set_mark_loses_no_marks(tmp_path):
+    import threading
+
+    names = [f"s{i}" for i in range(40)]
+    threads = [threading.Thread(target=Session.set_mark, args=(tmp_path, n, "pinned")) for n in names]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert set(Session.marks(tmp_path)) == set(names)
+
+
+def test_set_mark_is_safe_across_processes(tmp_path):
+    import subprocess, sys
+
+    code = "import sys; from pathlib import Path; from quark.session import Session; Session.set_mark(Path(sys.argv[1]), sys.argv[2], 'archived')"
+    procs = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path), f"p{i}"]) for i in range(12)]
+    for p in procs:
+        assert p.wait() == 0
+    assert len(Session.marks(tmp_path)) == 12
+
+
+def test_search_gives_up_inside_a_big_session_and_skips_oversized_ones(tmp_path, monkeypatch):
+    import json
+    from quark import session as mod
+
+    (tmp_path / "big.json").write_text(json.dumps({"messages": [{"role": "user", "content": "x"}] * 50}), encoding="utf-8")
+    calls = []
+
+    def stale():
+        calls.append(1)
+        return len(calls) > 3
+
+    assert Session.search(tmp_path, "zzz", stale) is None
+    assert len(calls) < 10  # not 50: it checks between messages, not only between files
+    monkeypatch.setattr(mod, "SEARCH_MAX_BYTES", 10)
+    (tmp_path / "needle.json").write_text(json.dumps({"messages": [{"role": "user", "content": "needle"}]}), encoding="utf-8")
+    found = Session.search(tmp_path, "needle")
+    assert [r["name"] for r in found] == ["needle"] and found[0]["snippet"] is None  # name only

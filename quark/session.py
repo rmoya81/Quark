@@ -35,6 +35,9 @@ _ATTACHED_TAG = re.compile(r'<attached_file name="([^"]*)"[^>]*>|</attached_file
 SNIPPET_BEFORE, SNIPPET_AFTER = 12, 80
 
 
+SEARCH_MAX_BYTES = 32 * 1024 * 1024  # larger sessions are searched by name only
+
+
 def _fold(text: str) -> str:
     """`text` as search compares it: without case or accents."""
     if text.isascii():
@@ -495,7 +498,12 @@ class Session:
                 data = json.loads(path.read_text(encoding="utf-8"))
             except (ValueError, OSError):
                 continue
-            parent = data.get("parent") or {}
+            if not isinstance(data, dict):
+                continue
+            parent = data.get("parent")
+            if not isinstance(parent, dict):
+                parent = {}
+            messages = data.get("messages")
             nodes.append(
                 {
                     "name": path.stem,
@@ -503,7 +511,7 @@ class Session:
                     "relation": parent.get("relation"),
                     "at": parent.get("at"),
                     "summary": parent.get("summary"),
-                    "messages": len(data.get("messages", [])),
+                    "messages": len(messages) if isinstance(messages, list) else 0,
                     "mtime": path.stat().st_mtime,
                     "mark": marks.get(path.stem),
                 }
@@ -529,10 +537,15 @@ class Session:
             if path.name.endswith(".corrupt.json") or not _VALID_NAME.match(path.stem) or not path.is_file():
                 continue
             try:
-                messages = json.loads(path.read_text(encoding="utf-8"))["messages"]
-                mtime = path.stat().st_mtime
+                info = path.stat()
+                mtime = info.st_mtime
                 snippet = None
+                # A huge session would take tens of seconds and gigabytes to parse (and a
+                # search nobody waits for would keep running): match only its name.
+                messages = [] if info.st_size > SEARCH_MAX_BYTES else json.loads(path.read_text(encoding="utf-8"))["messages"]
                 for message in messages:
+                    if stale():
+                        return None
                     if message["role"] not in ("user", "assistant"):
                         continue
                     text = _ATTACHED_TAG.sub(r"\1", message.get("content") or "")
