@@ -50,6 +50,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from . import config
 from .tools.base import Tool
@@ -73,6 +74,19 @@ PROFILE_KEYS = (
     "images", "request_timeout", "description",
 )
 LOCAL_URL_RE = re.compile(r"//(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)")
+_ANY_URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")
+
+
+def hide_addresses(text: str, base_url: str | None = None) -> str:
+    """`text` without URLs, nor the host of `base_url`: what a model is told about the other one
+    (an error from the worker's server, say) mustn't reveal where that server is."""
+    text = _ANY_URL_RE.sub("<address>", text)
+    host = urlsplit(base_url or "").hostname
+    if host:
+        text = re.sub(re.escape(host), "<address>", text, flags=re.IGNORECASE)
+    return text
+
+
 
 ESCALATE_TOOL = "ask_expert"
 ESCALATE_DESCRIPTION = (
@@ -313,7 +327,8 @@ class Duo:
 
     def describe_model(self, name: str) -> str:
         """One line about a profile for the models themselves: which model, through what, and
-        where it runs. Never includes keys."""
+        whether it runs locally or remotely. Never includes keys or addresses: the expert is
+        often a cloud model, and the worker's address is nothing it needs to know."""
         provider = self.profiles.get(name)
         model = provider.model
         via = getattr(provider, "name", "") or "?"
@@ -321,9 +336,9 @@ class Duo:
         if model.endswith(":cloud") or model.endswith("-cloud"):
             where = "Ollama cloud (runs on Ollama's servers)"
         elif url and LOCAL_URL_RE.search(url):
-            where = f"a server on the user's own machine or network ({url})"
+            where = "a server on the user's own machine or network"
         elif url:
-            where = url
+            where = "a remote server"
         else:
             where = f"the {via} API"
         line = f"profile '{name}': model {model} via the {via} provider, on {where}"

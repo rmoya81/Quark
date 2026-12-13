@@ -353,12 +353,18 @@ class Agent:
     def _escalate(self, reason: str) -> None:
         """The expert takes over the rest of this turn, with the whole conversation so far."""
         worker_model = self.provider.model
+        worker_url = getattr(self.provider, "base_url", None)
+        from .routing import hide_addresses
+
         self._use_role("expert")
         self.duo.stats["escalations"] += 1
         self.invalidate_usage()
         # Told to the expert in its system prompt (rebuilt on the switch), not written into the
         # conversation, so the user's messages stay as they wrote them.
-        self._handover = f"This turn started on the worker model {worker_model}; you took over because {reason}."
+        self._handover = (
+            f"This turn started on the worker model {worker_model}; you took over because "
+            f"{hide_addresses(reason, worker_url)}."
+        )
         self._notify(f"Expert {self.provider.model} took over from {worker_model}: {reason}.")
 
     def _turn_diff(self) -> str:
