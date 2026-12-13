@@ -732,6 +732,7 @@ def test_web_links_to_the_current_session_without_the_token(tmp_path, monkeypatc
     bridge._new_named_session(OWNER, "idea")
     api.push_text("/web")
     bridge.poll_once(timeout=0)
+    bridge._web_thread.join(5)
     button = api.keyboards()[-1]["inline_keyboard"][0][0]
     url = urlsplit(button["url"])
     assert (url.scheme, url.netloc, url.path) == ("https", "pc.example.net:8444", "/")
@@ -766,6 +767,7 @@ def test_web_says_when_it_is_down_or_not_set(tmp_path, monkeypatch):
     bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net"})
     api.push_text("/web")
     bridge.poll_once(timeout=0)
+    bridge._web_thread.join(5)
     assert "isn't answering" in api.sent()[-1] and api.keyboards()
     bridge.settings.pop("web_url")
     api.push_text("/web")
@@ -785,3 +787,41 @@ def test_sessions_lists_pinned_first_and_only_counts_archived(tmp_path, monkeypa
     labels = [row[0]["text"] for row in api.keyboards()[-1]["inline_keyboard"]]
     assert labels[0].startswith("📌 old") and not any("done" in label for label in labels)
     assert "1 archived" in api.sent()[-1]
+
+
+def test_web_handles_a_malformed_address_and_keeps_its_path(tmp_path, monkeypatch):
+    asked = _answering(monkeypatch, 200)
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "http://[broken"})
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    assert "web_url" in api.sent()[-1]  # answers instead of staying silent
+    for bad in ("https://pc.example.net:notaport", "https://"):
+        bridge.settings["web_url"] = bad
+        api.push_text("/web")
+        bridge.poll_once(timeout=0)
+        assert "web_url" in api.sent()[-1]
+    bridge.settings["web_url"] = "https://me:pw@pc.example.net:8444/quark/?x=1#frag"
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)
+    bridge._web_thread.join(5)
+    assert asked == ["https://pc.example.net:8444/quark/"]
+    assert "pw" not in api.keyboards()[-1]["inline_keyboard"][0][0]["url"]
+
+
+def test_web_does_not_block_the_bot_while_the_check_waits(tmp_path, monkeypatch):
+    import threading
+
+    release = threading.Event()
+
+    def slow_get(url, **kw):
+        release.wait(5)
+        return type("R", (), {"status_code": 200})()
+
+    monkeypatch.setattr("httpx.get", slow_get)
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net"})
+    api.push_text("/web")
+    bridge.poll_once(timeout=0)  # returns although the check is still waiting
+    assert not api.keyboards()
+    release.set()
+    bridge._web_thread.join(5)
+    assert api.keyboards()

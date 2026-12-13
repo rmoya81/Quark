@@ -978,14 +978,21 @@ class TelegramBridge(ProfilesFlow, Server):
 
         from . import webui
 
-        base = urlsplit(str(self.settings.get("web_url") or ""))
-        if base.scheme not in ("http", "https") or not base.hostname:
+        try:
+            base = urlsplit(str(self.settings.get("web_url") or "").strip())
+            host, port = base.hostname, base.port  # either can raise on a malformed address
+        except ValueError:
+            host = port = None
+            base = urlsplit("")
+        if base.scheme not in ("http", "https") or not host:
             self.send(chat, self.t("web_unset"))
             return
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
-        root = f"{base.scheme}://{base.netloc}/"
+        # Keeps a path (quark web behind a proxy under /quark/); drops credentials, query and fragment.
+        netloc = f"[{host}]" if ":" in host else host
+        root = f"{base.scheme}://{netloc}{f':{port}' if port else ''}{base.path.rstrip('/')}/"
         session = self.agent.session.name
         params = {"workspace": str(self.workspace or Path.cwd()), "session": session}
         token = webui.read_token()
@@ -993,16 +1000,23 @@ class TelegramBridge(ProfilesFlow, Server):
             params = webui.sign_link(token, params)
         link = f"{root}?{urlencode(params)}"
         text = self.t("web_link", session=session)
-        try:
-            status = httpx.get(root, timeout=5).status_code  # 401: it's there, and wants the token
-            problem = "" if status in (200, 401) else f"HTTP {status}"
-        except httpx.HTTPError as exc:
-            problem = type(exc).__name__
-        if problem:
-            text = self.t("web_down", error=problem) + text
-        button = [[{"text": self.t("web_open", session=session), "url": link}]]
-        if self.send(chat, text, keyboard=button) is None:  # Telegram refuses buttons to some addresses
-            self.send(chat, f"{text}\n\n{link}")
+
+        def check_and_send() -> None:
+            # Off the polling thread: an address that doesn't answer takes up to 5 s to give up on.
+            nonlocal text
+            try:
+                status = httpx.get(root, timeout=5).status_code  # 401: it's there, and wants the token
+                problem = "" if status in (200, 401) else f"HTTP {status}"
+            except (httpx.HTTPError, ValueError) as exc:
+                problem = type(exc).__name__
+            if problem:
+                text = self.t("web_down", error=problem) + text
+            button = [[{"text": self.t("web_open", session=session), "url": link}]]
+            if self.send(chat, text, keyboard=button) is None:  # Telegram refuses buttons to some addresses
+                self.send(chat, f"{text}\n\n{link}")
+
+        self._web_thread = threading.Thread(target=check_and_send, daemon=True)
+        self._web_thread.start()
 
     def _new_named_session(self, chat: int, name: str) -> None:
         """/new <name> and the ➕ button: an empty session under that name, which the bot stays

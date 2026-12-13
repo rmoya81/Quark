@@ -183,8 +183,8 @@ def test_only_a_worker_with_an_expert_behind_it_fails_fast(tmp_path):
 def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
     provider = ScriptedProvider("custom", "m")
     provider.fail_fast = True
-    assert provider.http().timeout.connect == 5 and provider.http().timeout.read == provider.timeout
-    for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out")):
+    assert provider.http().timeout.connect == 5 and provider.http().timeout.read == 120 and provider.timeout > 120
+    for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out"), httpx.ReadTimeout("silent")):
         calls = []
 
         def attempt(error=error):
@@ -195,7 +195,7 @@ def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
             provider.with_retries(attempt)
         assert len(calls) == 1
     provider.fail_fast = False
-    assert provider.http().timeout.connect == 30
+    assert provider.http().timeout.connect == 30 and provider.http().timeout.read == provider.timeout
 
 
 def test_without_escalation_a_worker_failure_is_raised(tmp_path):
@@ -458,3 +458,25 @@ def test_a_worker_error_handed_to_the_expert_hides_the_workers_address(tmp_path)
     system = expert.requests[0]["system"]
     assert "you took over because the worker's request failed" in system and "502 Bad Gateway" in system
     assert "192.0.2" not in system and "8080" not in system
+
+
+def test_fail_fast_gives_up_on_a_server_that_accepts_but_never_answers(monkeypatch):
+    import socket
+    import time
+
+    from quark.providers import base
+
+    monkeypatch.setattr(base, "FAIL_FAST_READ_TIMEOUT", 0.5)
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(5)  # accepts connections (the kernel does) and never replies
+    try:
+        provider = ScriptedProvider("custom", "m")
+        provider.fail_fast = True
+        url = f"http://127.0.0.1:{server.getsockname()[1]}/"
+        started = time.time()
+        with pytest.raises(ProviderError):
+            provider.with_retries(lambda: provider.http().post(url, content=b"x"))
+        assert time.time() - started < 5
+    finally:
+        server.close()
