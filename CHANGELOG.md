@@ -18,6 +18,23 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web`: opening the URL with the token from another app (a QR code, a chat) no longer ends
   in "Open the URL that `quark web` printed": the page asks again by itself, which sends the
   `SameSite=Strict` cookie the browser held back.
+- Two Quarks renaming sessions to the same name at once could lose one of those conversations
+  (one file moved over the other). Renames, saves and pins now take a lock on the sessions folder.
+- Renaming a session while another window was answering in it split the conversation in two (the
+  answer went back under the old name). That window now follows the new name, during the turn or
+  while idle. Deleting it there meanwhile no longer brings it back with that answer: the window says
+  so and starts a new conversation.
+- A window opening a session just as it was renamed could see it empty and leave a stub with the
+  old name. The rename is recorded before the file moves.
+- Duo: the models were told the worker's server address. Now only whether it runs locally or
+  remotely, and the expert's note on a worker failure leaves out addresses.
+
+### Security
+- `quark web`: a link from another site to an address with a folder or session (`?workspace=`,
+  `?session=`) opened Quark already signed in, there: the page that asks again for the
+  `SameSite=Strict` cookie went on by itself. Now such a link shows the folder and session and
+  waits for a click. The bare address, the redirect from the token URL (the QR) and Telegram's
+  `/web` links (signed with the web's token, valid 7 days) still open at once.
 
 ### Added
 - Search field in the sidebar (desktop app and `quark web`): finds this folder's sessions, pinned
