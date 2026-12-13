@@ -317,3 +317,18 @@ def test_the_token_survives_a_restart(tmp_path, monkeypatch):
     assert webui._saved_token() == first
     if os.name == "posix":
         assert (tmp_path / "web-token").stat().st_mode & 0o777 == 0o600
+
+
+def test_non_ascii_token_or_cookie_gets_an_answer_not_a_dropped_connection(server):
+    port = server.server_address[1]
+    _, res = request(server, "GET", "/?token=" + "%C3%B1%C3%B1", cookie=False)
+    assert res.status == 403
+    _, res = request(server, "GET", "/api/events?client=a", cookie=False,
+                     headers={"Cookie": f"{webui.COOKIE}_{port}=ñ".encode("utf-8").decode("latin-1")})
+    assert res.status == 401
+
+
+@pytest.mark.parametrize("body", ["[]", '"x"', "5", '{"workspace": 5}', '{"workspace": []}', "{not json"])
+def test_start_with_a_bad_body_is_a_400(server, body):
+    _, res = request(server, "POST", "/api/start?client=a", body=body)
+    assert res.status == 400

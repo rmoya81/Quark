@@ -506,6 +506,8 @@ class Agent:
             # With an expert ready to take over, don't wait long for a worker that's off.
             self.duo.expert.fail_fast = False
             self.duo.worker.fail_fast = self.duo.escalate_on_failure and self.duo.worker is not self.duo.expert
+            # /worker forced onto a worker that failed recently: one second to see if it's back.
+            self.duo.worker.probe = route.role == "worker" and self.duo.worker_is_down()
             self._use_role(route.role)
         else:
             self._role = None

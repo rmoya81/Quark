@@ -474,3 +474,20 @@ def test_search_gives_up_inside_a_big_session_and_skips_oversized_ones(tmp_path,
     (tmp_path / "needle.json").write_text(json.dumps({"messages": [{"role": "user", "content": "needle"}]}), encoding="utf-8")
     found = Session.search(tmp_path, "needle")
     assert [r["name"] for r in found] == ["needle"] and found[0]["snippet"] is None  # name only
+
+
+def test_rename_refuses_names_that_would_vanish(tmp_path):
+    from quark.session import validate_name
+
+    for bad in ("algo.corrupt", "x.corrupt", "name\n", "a b", ""):
+        with pytest.raises(ValueError):
+            validate_name(bad)
+    assert validate_name("algo.corrupt2") == "algo.corrupt2"
+
+
+def test_search_finds_sessions_the_list_shows(tmp_path):
+    import json
+
+    (tmp_path / "weird name.json").write_text(json.dumps({"messages": [{"role": "user", "content": "needle"}]}), encoding="utf-8")
+    assert [n["name"] for n in Session.tree(tmp_path)] == ["weird name"]
+    assert [r["name"] for r in Session.search(tmp_path, "needle")] == ["weird name"]

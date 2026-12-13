@@ -22,6 +22,7 @@ MAX_RETRY_DELAY = 30.0
 # ready to take over (see Provider.fail_fast).
 CONNECT_TIMEOUT = 30.0
 FAIL_FAST_CONNECT_TIMEOUT = 5.0
+PROBE_CONNECT_TIMEOUT = 1.0  # forced onto a server that failed a moment ago: just check it is back
 # With another model ready to take over, a server that accepted the connection but says nothing
 # for this long (a hung local server; a model that loads slower than this loses to the expert).
 FAIL_FAST_READ_TIMEOUT = 120.0
@@ -79,6 +80,7 @@ class Provider(ABC):
         # Give up on a server that can't be reached after one short attempt instead of several
         # long ones. Only reaching it: a slow reply (a local model loading) still gets `timeout`.
         self.fail_fast = False
+        self.probe = False  # with fail_fast: a shorter wait still, for a server known to be down
         self._emitted = False
         self.supports_images = True
         # Reasoning effort ("low", "medium", "high"), sent only when set and only by providers
@@ -93,7 +95,7 @@ class Provider(ABC):
         """One connection pool per provider, so each request doesn't pay a new TLS handshake."""
         wanted = (
             min(self.timeout, FAIL_FAST_READ_TIMEOUT) if self.fail_fast else self.timeout,
-            FAIL_FAST_CONNECT_TIMEOUT if self.fail_fast else CONNECT_TIMEOUT,
+            (PROBE_CONNECT_TIMEOUT if self.probe else FAIL_FAST_CONNECT_TIMEOUT) if self.fail_fast else CONNECT_TIMEOUT,
         )
         if self._client is None or self._client_timeout != wanted:
             if self._client is not None:
