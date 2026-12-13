@@ -35,6 +35,8 @@ def workspace_dir(workspace: Path | None) -> Path:
 
 
 class Session:
+    _on_disk = False  # whether this object has read or written its file
+
     def __init__(self, name: str = "default", workspace: Path | None = None):
         self.name = validate_name(name)
         self.directory = workspace_dir(workspace)
@@ -55,6 +57,11 @@ class Session:
             # bring the old name back on its next save.
             new_name = self._renamed_to()
             if new_name is None:
+                if self._on_disk:
+                    # Deleted by another front end: start empty, so the next save doesn't bring
+                    # the deleted conversation back.
+                    self.messages, self.usage, self.parent = [], {}, None
+                    self._on_disk = False
                 return
             self.name = new_name
             self.path = self.directory / f"{new_name}.json"
@@ -72,6 +79,7 @@ class Session:
                 for key, entry in data.get("usage", {}).items()
             }
             self.parent = data.get("parent")
+            self._on_disk = True
         except (ValueError, KeyError, TypeError) as exc:
             # A damaged file shouldn't stop Quark from starting; keep it for inspection.
             backup = self.path.with_suffix(".corrupt.json")
@@ -102,6 +110,7 @@ class Session:
                 handle.write(payload)
             os.chmod(temp, 0o600)
             os.replace(temp, self.path)
+            self._on_disk = True
         except BaseException:
             try:
                 os.unlink(temp)
@@ -194,6 +203,9 @@ class Session:
         self.usage = {}
         if self.path.is_file():
             self.path.unlink()
+        # What gets written next is a new conversation: it mustn't be born folded away.
+        if self.marks(self.directory).get(self.name) == "archived":
+            self.set_mark(self.directory, self.name, None)
 
     RENAMES_FILE = ".renames.json"
 
@@ -249,9 +261,41 @@ class Session:
             if isinstance(parent, dict) and parent.get("name") == old_name:
                 parent["name"] = new_name
                 path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        self.set_mark(self.directory, new_name, self.marks(self.directory).get(old_name))
+        self.set_mark(self.directory, old_name, None)
         renames = {k: v for k, v in self._renames().items() if k != new_name}
         renames[old_name] = {"to": new_name, "at": time.time()}
         (self.directory / self.RENAMES_FILE).write_text(json.dumps(renames, indent=2), encoding="utf-8")
+
+    MARKS_FILE = ".marks.json"
+
+    MARKS = ("pinned", "archived")
+
+    @classmethod
+    def marks(cls, directory: Path) -> dict[str, str]:
+        """The sessions of `directory` that are pinned or archived: name -> "pinned" | "archived".
+        Kept apart from the session files, so marking one never touches its conversation."""
+        try:
+            data = json.loads((directory / cls.MARKS_FILE).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return {k: v for k, v in data.items() if v in cls.MARKS} if isinstance(data, dict) else {}
+
+    @classmethod
+    def set_mark(cls, directory: Path, name: str, mark: str | None) -> None:
+        """Pins or archives a session (one or the other), or neither with None."""
+        if mark is not None and mark not in cls.MARKS:
+            raise ValueError(f"Unknown mark {mark!r}: use one of {', '.join(cls.MARKS)}")
+        marks = cls.marks(directory)
+        if marks.get(name) == mark:
+            return
+        marks.pop(name, None)
+        if mark:
+            marks[name] = mark
+        fd, temp = tempfile.mkstemp(dir=directory, prefix=cls.MARKS_FILE, suffix=".tmp")
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(marks, handle, indent=2)
+        os.replace(temp, directory / cls.MARKS_FILE)
 
     @staticmethod
     def list_sessions(workspace: Path | None = None) -> list[str]:
@@ -266,8 +310,8 @@ class Session:
     def tree(directory: Path) -> list[dict]:
         """Every saved session in `directory` (a resolved sessions directory, i.e. a
         `Session.directory` or `workspace_dir(workspace)` — not a project workspace path),
-        as flat nodes `{"name", "parent", "relation", "at", "summary", "messages", "mtime"}`
-        ("parent"/"relation"/"at"/"summary" are None for a session nobody forked, cloned
+        as flat nodes `{"name", "parent", "relation", "at", "summary", "messages", "mtime", "mark"}`
+        ("mark" is "pinned", "archived" or None; "parent"/"relation"/"at"/"summary" are None for a session nobody forked, cloned
         or rewound). Reads each file's JSON directly instead of building `Message`
         objects, since only the counts and lineage are needed. A session whose `parent`
         points at a name that no longer exists still appears, simply with no edge drawn
@@ -275,6 +319,7 @@ class Session:
         if not directory.is_dir():
             return []
         nodes = []
+        marks = Session.marks(directory)
         for path in sorted(directory.glob("*.json")):
             if path.name.endswith(".corrupt.json") or path.name.startswith("."):
                 continue
@@ -292,6 +337,7 @@ class Session:
                     "summary": parent.get("summary"),
                     "messages": len(data.get("messages", [])),
                     "mtime": path.stat().st_mtime,
+                    "mark": marks.get(path.stem),
                 }
             )
         return nodes

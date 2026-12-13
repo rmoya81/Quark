@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import {
     app, startCore, pickWorkspace, newSession, toggleMode, cancel, newWindow, focusComposer,
-    openWorkspace, closeWorkspace, loadSetup,
+    openWorkspace, closeWorkspace, loadSetup, watchScreen,
   } from "./lib/store.svelte.js";
   import Welcome from "./components/Welcome.svelte";
   import Setup from "./components/Setup.svelte";
@@ -25,13 +25,17 @@
   });
 
   onMount(() => {
+    const unwatch = watchScreen();
     document.documentElement.dataset.platform = isMac ? "mac" : navigator.userAgent.includes("Windows") ? "windows" : "linux";
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e) => (prefersDark = e.matches);
     media.addEventListener("change", onChange);
     startCore();
     startUpdateChecks();
-    return () => media.removeEventListener("change", onChange);
+    return () => {
+      unwatch();
+      media.removeEventListener("change", onChange);
+    };
   });
 
   function onKeydown(e) {
@@ -50,7 +54,8 @@
       pickWorkspace();
     } else if (mod(e) && e.key.toLowerCase() === "b") {
       e.preventDefault();
-      app.sidebar = !app.sidebar;
+      if (app.narrow) app.drawer = !app.drawer;
+      else app.sidebar = !app.sidebar;
     } else if (mod(e) && e.key === ".") {
       e.preventDefault();
       if (inChat) toggleMode();
@@ -58,7 +63,10 @@
       e.preventDefault();
       if (inChat && !app.busy) loadSetup();
     } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker) {
-      if (app.busy) {
+      if (app.narrow && app.drawer) {
+        e.preventDefault();
+        app.drawer = false;
+      } else if (app.busy) {
         e.preventDefault();
         cancel();
       } else {
@@ -93,8 +101,11 @@
     </div>
   </div>
 {:else}
-  <div class="shell" class:collapsed={!app.sidebar}>
-    {#if app.sidebar}
+  <div class="shell" class:collapsed={app.narrow || !app.sidebar}>
+    {#if app.narrow ? app.drawer : app.sidebar}
+      {#if app.narrow}
+        <button class="scrim" aria-label="Close the sidebar" onclick={() => (app.drawer = false)}></button>
+      {/if}
       <Sidebar />
     {/if}
     <Chat />

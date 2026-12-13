@@ -34,7 +34,8 @@
   $effect(() => {
     void app.composerFocus;
     tick().then(() => {
-      textarea?.focus();
+      // On a phone, focusing an empty box would only raise the keyboard over the conversation.
+      if (!app.touch || app.composer.text) textarea?.focus();
       autosize();
     });
   });
@@ -153,7 +154,8 @@
       toggleMode();
       return;
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    // A touch keyboard has no Shift+Enter: Enter starts a new line and the button sends.
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing && !app.touch) {
       e.preventDefault();
       submit();
       return;

@@ -38,3 +38,9 @@ def isolate_quark_home(tmp_path, monkeypatch):
 def isolate_checkpoints(tmp_path, monkeypatch):
     """File snapshots (quark/checkpoints.py) go to a per-test folder, never ~/.quark/checkpoints."""
     monkeypatch.setattr("quark.checkpoints.CHECKPOINTS_DIR", tmp_path / ".quark-checkpoints")
+
+
+@pytest.fixture(autouse=True)
+def _own_sessions_dir(tmp_path, monkeypatch):
+    """No test reads or writes the sessions in the real home."""
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / ".quark-sessions")

@@ -1,18 +1,20 @@
 <script>
   import {
-    app, newSession, openSession, deleteSession, renameSession, pickWorkspace, closeWorkspace, openWorkspace,
+    app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
     loadSetup, setTheme, baseName, newWindow, confirmAction,
   } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
 
   let menu = $state(false);
+  const closeDrawer = () => (app.drawer = false); // on a phone, what was chosen shows right away
 
-  // Session.tree() nodes -> a flat list in tree order with depth, newest roots first.
-  let rows = $derived.by(() => {
-    const byName = new Map(app.sessions.map((n) => [n.name, n]));
+  // Session.tree() nodes -> a flat list in tree order with depth, newest roots first. A node whose
+  // parent is in another group (or gone) is a root in its own.
+  function treeRows(nodes) {
+    const byName = new Map(nodes.map((n) => [n.name, n]));
     const children = new Map();
-    for (const node of app.sessions) {
+    for (const node of nodes) {
       const parent = byName.has(node.parent) ? node.parent : null;
       if (!children.has(parent)) children.set(parent, []);
       children.get(parent).push(node);
@@ -27,7 +29,12 @@
     };
     walk(null, 0);
     return out;
-  });
+  }
+
+  let pinned = $derived(treeRows(app.sessions.filter((n) => n.mark === "pinned")));
+  let others = $derived(treeRows(app.sessions.filter((n) => !n.mark)));
+  let archived = $derived(treeRows(app.sessions.filter((n) => n.mark === "archived")));
+  let showArchived = $state(false);
 
   function when(mtime) {
     const seconds = Date.now() / 1000 - mtime;
@@ -47,8 +54,10 @@
   // Inline rename: the row's name turns into a text field (Enter saves, Esc cancels).
   let editing = $state(null);
   let draft = $state("");
+  let options = $state(null); // the session whose options are showing
 
   function startRename(name) {
+    options = null;
     editing = name;
     draft = name;
   }
@@ -76,10 +85,62 @@
     node.select();
   }
 
+  function mark(name, value) {
+    options = null;
+    markSession(name, value);
+  }
+
   async function confirmDelete(name) {
+    options = null;
     if (await confirmAction(`Delete the session “${name}”? This can't be undone.`)) deleteSession(name);
   }
 </script>
+
+{#snippet session(row)}
+  {@const answering = app.busy && row.name === app.sessionsCurrent}
+  <div class="row" class:active={row.name === app.sessionsCurrent} class:opened={options === row.name} style="--depth: {row.depth}">
+    {#if editing === row.name}
+      <input
+        class="rename"
+        aria-label="New name for {row.name}"
+        maxlength="100"
+        bind:value={draft}
+        onkeydown={renameKeys}
+        onblur={() => finishRename(true)}
+        use:focusSelect
+      />
+    {:else}
+      <button class="open" onclick={() => { closeDrawer(); openSession(row.name); }} disabled={app.busy && row.name !== app.sessionsCurrent}
+        ondblclick={() => !answering && startRename(row.name)}
+        title={row.summary || row.name}>
+        {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
+        <span class="sname">{row.name}</span>
+        {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
+        <span class="meta">{when(row.mtime)}</span>
+      </button>
+      {#if !answering}
+        <div class="actions">
+          <button class="icon-btn" title="Options" aria-label="Options for {row.name}" aria-expanded={options === row.name}
+            onclick={() => (options = options === row.name ? null : row.name)}>
+            <Icon name="dots" size={app.touch ? 18 : 15} stroke={2.6} />
+          </button>
+        </div>
+      {/if}
+    {/if}
+  </div>
+  {#if options === row.name && editing !== row.name && !answering}
+    <div class="options">
+      <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> Rename</button>
+      <button onclick={() => mark(row.name, row.mark === "pinned" ? null : "pinned")}>
+        <Icon name="pin" size={15} /> {row.mark === "pinned" ? "Unpin" : "Pin"}
+      </button>
+      <button onclick={() => mark(row.name, row.mark === "archived" ? null : "archived")}>
+        <Icon name="archive" size={15} /> {row.mark === "archived" ? "Unarchive" : "Archive"}
+      </button>
+      <button class="danger" onclick={() => confirmDelete(row.name)}><Icon name="trash" size={15} /> Delete</button>
+    </div>
+  {/if}
+{/snippet}
 
 <aside class="sidebar">
   <div class="top" data-tauri-drag-region>
@@ -111,58 +172,37 @@
     </div>
   </div>
 
-  <button class="new-chat" onclick={newSession} disabled={app.busy}>
+  <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={app.busy}>
     <Icon name="plus" size={16} /> New chat
   </button>
 
   <div class="list">
+    {#if pinned.length}
+      <div class="list-title">Pinned</div>
+      {#each pinned as row (row.name)}{@render session(row)}{/each}
+    {/if}
     <div class="list-title">Sessions</div>
-    {#each rows as row (row.name)}
-      <div class="row" class:active={row.name === app.sessionsCurrent} style="--depth: {row.depth}">
-        {#if editing === row.name}
-          <input
-            class="rename"
-            aria-label="New name for {row.name}"
-            maxlength="100"
-            bind:value={draft}
-            onkeydown={renameKeys}
-            onblur={() => finishRename(true)}
-            use:focusSelect
-          />
-        {:else}
-          <button class="open" onclick={() => openSession(row.name)} disabled={app.busy && row.name !== app.sessionsCurrent}
-            ondblclick={() => !(app.busy && row.name === app.sessionsCurrent) && startRename(row.name)}
-            title={row.summary || row.name}>
-            {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
-            <span class="sname">{row.name}</span>
-            {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
-            <span class="meta">{when(row.mtime)}</span>
-          </button>
-          <div class="actions">
-            {#if !(app.busy && row.name === app.sessionsCurrent)}
-              <button class="icon-btn" title="Rename" aria-label="Rename {row.name}" onclick={() => startRename(row.name)}>
-                <Icon name="edit" size={13} />
-              </button>
-            {/if}
-            {#if row.name !== app.sessionsCurrent}
-              <button class="icon-btn" title="Delete session" aria-label="Delete {row.name}" onclick={() => confirmDelete(row.name)}>
-                <Icon name="trash" size={13} />
-              </button>
-            {/if}
-          </div>
-        {/if}
-      </div>
+    {#each others as row (row.name)}
+      {@render session(row)}
     {:else}
-      <p class="empty">No saved sessions yet. Your first message starts one.</p>
+      {#if !app.sessions.length}<p class="empty">No saved sessions yet. Your first message starts one.</p>{/if}
     {/each}
+    {#if archived.length}
+      <button class="list-title fold" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
+        <Icon name={showArchived ? "down" : "chevron"} size={12} /> Archived ({archived.length})
+      </button>
+      {#each archived as row (row.name)}
+        {#if showArchived || row.name === app.sessionsCurrent}{@render session(row)}{/if}
+      {/each}
+    {/if}
   </div>
 
   <div class="bottom">
-    <button class="icon-btn" title="Settings" onclick={loadSetup} disabled={app.busy}><Icon name="settings" /></button>
+    <button class="icon-btn" title="Settings" onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /></button>
     <button class="icon-btn" title="Theme: {app.theme}" onclick={cycleTheme}>
       <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "eye"} />
     </button>
-    <button class="icon-btn" title="Commands" onclick={() => (app.palette = true)}><Icon name="command" /></button>
+    <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name="command" /></button>
     <span class="version">v{app.info?.version}</span>
   </div>
 </aside>
@@ -283,6 +323,46 @@
     font-weight: 600;
     padding: 8px 10px 6px;
   }
+  .fold {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    border: 0;
+    background: transparent;
+  }
+  .fold:hover {
+    color: var(--text-2);
+  }
+  .options {
+    margin: 2px 4px 8px 10px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elev);
+  }
+  .options button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13.5px;
+    text-align: left;
+  }
+  .options button:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+  /* Delete stands apart from the rest. */
+  .options .danger {
+    margin-top: 9px;
+    color: var(--danger);
+  }
   .row {
     position: relative;
     padding-left: calc(var(--depth) * 14px);
@@ -352,11 +432,13 @@
     height: 24px;
   }
   .row:hover .actions,
+  .row.opened .actions,
   .actions:focus-within {
     opacity: 1;
   }
-  .row:hover .open {
-    padding-right: 62px;
+  .row:hover .open,
+  .row.opened .open {
+    padding-right: 34px;
   }
   .rename {
     width: 100%;
@@ -368,7 +450,8 @@
     font: inherit;
     outline: none;
   }
-  .row:hover .meta {
+  .row:hover .meta,
+  .row.opened .meta {
     visibility: hidden;
   }
   .empty {

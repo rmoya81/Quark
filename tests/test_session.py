@@ -216,6 +216,7 @@ def test_tree_reports_every_session_with_its_lineage_and_message_count(tmp_path,
         "summary": None,
         "messages": 1,
         "mtime": nodes["branch"]["mtime"],
+        "mark": None,
     }
     assert nodes["copy"]["relation"] == "clone"
 
@@ -311,3 +312,26 @@ def test_set_abandoned_summary_is_a_no_op_without_a_parent(tmp_path, monkeypatch
     session.set_abandoned_summary("shouldn't be stored anywhere")  # no parent, so nothing to attach it to
 
     assert session.parent is None
+
+
+def test_a_session_deleted_elsewhere_does_not_come_back(tmp_path):
+    here, bot = Session("shared", workspace=tmp_path), Session("shared", workspace=tmp_path)
+    here.append(Message(role="user", content="secret"))
+    here.save()
+    bot.load()
+    assert [m.content for m in bot.messages] == ["secret"]
+    here.path.unlink()
+    bot.load()  # what every turn does first
+    assert bot.messages == [] and bot.usage == {}
+    bot.append(Message(role="user", content="new"))
+    bot.load()  # never saved since: nothing was deleted, so nothing is dropped
+    assert [m.content for m in bot.messages] == ["new"]
+
+
+def test_new_conversation_in_an_archived_session_is_not_archived(tmp_path):
+    session = Session("idea", workspace=tmp_path)
+    session.save()
+    for mark, kept in (("archived", None), ("pinned", "pinned")):
+        Session.set_mark(session.directory, "idea", mark)
+        session.clear()
+        assert Session.marks(session.directory).get("idea") == kept
