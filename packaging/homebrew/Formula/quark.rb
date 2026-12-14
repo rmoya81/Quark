@@ -3,8 +3,8 @@ class Quark < Formula
 
   desc "Lightweight AI coding agent for the terminal (any model, local or cloud)"
   homepage "https://rmoya81.github.io/Quark/"
-  url "https://files.pythonhosted.org/packages/b4/34/20495d02b10bf77e3d4fe5d38091a71c045ea6ffe3c4e9fdec5b16311b7b/quark_ai-0.9.0.tar.gz"
-  sha256 "a592a99942c2935e0c9e2d578bf2738606c4cacb1e617466b2cc04c6b6b46341"
+  url "https://files.pythonhosted.org/packages/b6/cc/e1774bff1ece141d9082449436a80da72214ea002fc89eb11278f001e4a5/quark_ai-0.10.0.tar.gz"
+  sha256 "f40daf31322c67e891cb3e8395665352509e388799511eea21621a0cc95df52b"
   license "MIT"
   head "https://github.com/rmoya81/Quark.git", branch: "main"
 
@@ -69,6 +69,11 @@ class Quark < Formula
   resource "pygments" do
     url "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz"
     sha256 "610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c"
+  end
+
+  resource "pypdf" do
+    url "https://files.pythonhosted.org/packages/e5/d0/f3a47dbd3f5b0cb678f4b58f0ee38e44eb168b0a9f0e1b462fa946be5a43/pypdf-7.3.1.tar.gz"
+    sha256 "b4ff1c72c540a8491e7bab197e34eb4f21db5d92e4c962a66b1cf4abf336e234"
   end
 
   resource "rich" do
