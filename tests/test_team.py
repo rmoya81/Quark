@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 from quark.agent import Agent
 from quark.checkpoints import CheckpointStore, rewind_command
@@ -13,6 +14,10 @@ from quark.team import CHAIN, OLLAMA_MODELS, ROLES, bundled_roles, resolve_roles
 from quark.tools import default_registry
 from quark.tools.approval import approve_all
 from quark.user_agents import load_agent
+
+# Forward slashes: on Windows run_shell uses Git Bash, which reads the backslashes in
+# C:\...\python.exe as escapes.
+PYTHON = Path(sys.executable).as_posix()
 
 ROLE_OF = {
     "You are the architect": "arquitecto",
@@ -63,7 +68,7 @@ class TeamProvider(Provider):
         if role == "junior" and "run_shell" in tool_names and messages[-1].tool_call_id == "t1":
             return CompletionResult(
                 content="",
-                tool_calls=[ToolCall(id="t2", name="run_shell", arguments={"command": f"{sys.executable} -m pytest -q test_calc.py"})],
+                tool_calls=[ToolCall(id="t2", name="run_shell", arguments={"command": f'"{PYTHON}" -m pytest -q test_calc.py'})],
             )
         if role == "junior":
             return CompletionResult(content=f"Tests written. Last tool output:\n{messages[-1].content}")
