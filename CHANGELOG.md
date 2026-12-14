@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
+  and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
+  task. `/web` also gives the address on the computer itself.
+- `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
+
 ### Fixed
 - TUI: the header names the profile that is really in use (`strata/qwen`), not the main provider's
   type with the duo worker's model, and follows the duo when the expert answers.

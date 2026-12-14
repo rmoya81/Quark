@@ -21,6 +21,9 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "notify_start": true,               # say hello when the bot comes online
       "mirror": false,                    # also send here the replies given in `quark tui`/`web`
       "web_url": "https://pc.example.net",  # where `quark web` is reached from the phone, for /web
+      "web_local": "http://localhost:8765",  # and from this computer (this is the default)
+      "web_start": "systemctl --user start quark-web",  # optional: /web turns it on with this
+      "web_stop": "systemctl --user stop quark-web",    # optional: and /weboff turns it off
       "api_base": "https://api.telegram.org",  # or a self-hosted Bot API server
       "fallbacks": [                      # optional: tried in order when the model fails
         {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"},
@@ -39,6 +42,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import threading
@@ -58,6 +62,8 @@ from .tools.base import Tool
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
 STATE_PATH = config.CONFIG_DIR / "telegram-state.json"
 LEGACY_TOKEN_PATH = config.CONFIG_DIR / "telegram.token"
+WEB_LOCAL = "http://localhost:8765/"
+WEB_SWITCH_SECONDS = 15.0  # how long /web and /weboff wait for the web to come up or go away
 TOKEN_ENV = "QUARK_TELEGRAM_TOKEN"
 
 MAX_MESSAGE = 4000  # Telegram's limit is 4096 characters; leave room for a prefix
@@ -83,6 +89,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/new — clear the current session · /new <name> — start a new one\n"
             "/sessions — list your sessions and switch to one (the web's too)\n"
             "/web — open the current session in the browser\n"
+            "/weboff — turn the web off\n"
             "/rename <name> — rename the current session\n"
             "/context [tokens] — see or change the context window\n"
             "/provider [profile] — list the model profiles or switch to one\n"
@@ -109,6 +116,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "web_down": "⚠️ Quark web isn't answering right now ({error}). The link will work when it's back on.\n\n",
         "web_unset": "I don't know the web's address. Set \"web_url\" in ~/.quark/telegram.json and restart the bot.",
         "cmd_web": "Open this session in the browser",
+        "web_local": "\n\nOn the computer:\n{link}",
+        "web_start_failed": "⚠️ I couldn't turn the web on: {error}",
+        "web_off": "🌙 Web off. /web turns it on again.",
+        "web_already_off": "The web was already off. /web turns it on.",
+        "web_stop_failed": "⚠️ I couldn't turn the web off: {error}",
+        "web_stop_unset": "I don't know how to turn the web off. Set \"web_stop\" in ~/.quark/telegram.json and restart the bot.",
+        "web_busy": "⏳ The web is in the middle of a task. Turning it off now cuts it short.",
+        "web_unsure": "I can't tell whether the web is in the middle of a task. Turning it off would cut it short.",
+        "web_off_anyway": "🌙 Turn it off anyway",
+        "web_keep": "Leave it on",
+        "web_kept": "The web stays on.",
+        "web_timeout": "it isn't answering at {address}",
+        "web_still_on": "it's still answering at {address}",
+        "cmd_weboff": "Turn the web off",
         "no_sessions": "No saved sessions yet in this workspace.",
         "session_opened": "💬 Now on session {session} ({count} messages).{last}",
         "session_last": "\n\nLast reply:\n{text}",
@@ -177,6 +198,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/new — vaciar la sesión actual · /new <nombre> — empezar una nueva\n"
             "/sessions — ver tus sesiones y pasar a otra (la de la web también)\n"
             "/web — abrir la sesión actual en el navegador\n"
+            "/weboff — apagar la web\n"
             "/rename <nombre> — renombrar la sesión actual\n"
             "/context [tokens] — ver o cambiar la ventana de contexto\n"
             "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
@@ -203,6 +225,20 @@ STRINGS: dict[str, dict[str, str]] = {
         "web_down": "⚠️ La web de Quark no responde ahora mismo ({error}). El enlace servirá cuando vuelva.\n\n",
         "web_unset": "No sé la dirección de la web. Pon \"web_url\" en ~/.quark/telegram.json y reinicia el bot.",
         "cmd_web": "Abrir esta sesión en el navegador",
+        "web_local": "\n\nEn el ordenador:\n{link}",
+        "web_start_failed": "⚠️ No he podido encender la web: {error}",
+        "web_off": "🌙 Web apagada. /web la vuelve a encender.",
+        "web_already_off": "La web ya estaba apagada. /web la enciende.",
+        "web_stop_failed": "⚠️ No he podido apagar la web: {error}",
+        "web_stop_unset": "No sé cómo apagar la web. Pon \"web_stop\" en ~/.quark/telegram.json y reinicia el bot.",
+        "web_busy": "⏳ La web está a mitad de una tarea. Si la apagas ahora, se corta.",
+        "web_unsure": "No puedo saber si la web está a mitad de una tarea. Si la apagas, se cortaría.",
+        "web_off_anyway": "🌙 Apagarla igualmente",
+        "web_keep": "Dejarla encendida",
+        "web_kept": "La web sigue encendida.",
+        "web_timeout": "no responde en {address}",
+        "web_still_on": "sigue respondiendo en {address}",
+        "cmd_weboff": "Apagar la web",
         "no_sessions": "Todavía no hay sesiones guardadas en este workspace.",
         "session_opened": "💬 Ahora en la sesión {session} ({count} mensajes).{last}",
         "session_last": "\n\nÚltima respuesta:\n{text}",
@@ -540,6 +576,7 @@ class TelegramBridge(ProfilesFlow, Server):
         self._fallback_index = 0  # 0 = the main model
         self._fallback_since = 0.0
         self._offset = self._load_offset()
+        self._web_lock = threading.Lock()
         self._last_typing = 0.0
         self.mirror = bool(settings.get("mirror", False))
         # Mirror state: which session file, how many of its messages are already accounted
@@ -810,6 +847,8 @@ class TelegramBridge(ProfilesFlow, Server):
                 self._list_sessions(chat)
         elif name == "web":
             self._web_link(chat)
+        elif name == "weboff":
+            self._web_off(chat)
         elif name in ("plan", "build"):
             try:
                 self.m_set_mode(name)
@@ -918,6 +957,14 @@ class TelegramBridge(ProfilesFlow, Server):
             self._answer(query)
             chat = (message.get("chat") or {}).get("id", sender)
             self._profile_button(chat, message.get("message_id"), rest)
+        elif kind == "wo":
+            self._answer(query)
+            chat = (message.get("chat") or {}).get("id", sender)
+            if rest == "1":
+                self.edit(chat, message["message_id"], "🌙 …")
+                self._web_off(chat, force=True)
+            else:
+                self.edit(chat, message["message_id"], self.t("web_kept"))
         elif kind == "sn":
             self._answer(query)
             chat = (message.get("chat") or {}).get("id", sender)
@@ -977,40 +1024,101 @@ class TelegramBridge(ProfilesFlow, Server):
             text += self.t("archived", count=archived)
         self.send(chat, text, keyboard=keyboard)
 
+    def _web_root(self, setting: str, default: str = "") -> str | None:
+        """The address in that setting, ending in "/", or None if it isn't a usable one. Keeps a
+        path (quark web behind a proxy under /quark/); drops credentials, query and fragment."""
+        try:
+            base = urlsplit(str(self.settings.get(setting) or default).strip())
+            host, port = base.hostname, base.port  # either can raise on a malformed address
+        except ValueError:
+            return None
+        if base.scheme not in ("http", "https") or not host:
+            return None
+        netloc = f"[{host}]" if ":" in host else host
+        return f"{base.scheme}://{netloc}{f':{port}' if port else ''}{base.path.rstrip('/')}/"
+
+    def _web_local(self) -> str:
+        return self._web_root("web_local") or WEB_LOCAL
+
+    def _web_is_up(self) -> bool:
+        import httpx
+
+        try:  # 401: it's there, and wants the token
+            return httpx.get(self._web_local(), timeout=3, trust_env=False).status_code in (200, 401)
+        except (httpx.HTTPError, ValueError):
+            return False
+
+    def _web_wait(self, up: bool) -> bool:
+        deadline = time.monotonic() + WEB_SWITCH_SECONDS
+        while self._web_is_up() is not up:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.2)
+        return True
+
+    def _web_command(self, setting: str) -> str | None:
+        """Runs "web_start" or "web_stop" (no shell); what went wrong, or None."""
+        command = self.settings[setting]
+        try:
+            argv = shlex.split(command) if isinstance(command, str) else [str(part) for part in command]
+            done = subprocess.run(
+                argv, capture_output=True, text=True, errors="replace", timeout=30,
+                stdin=subprocess.DEVNULL, env=config.subprocess_env(),
+            )
+        except (OSError, ValueError, TypeError, IndexError, subprocess.SubprocessError) as exc:
+            return str(exc) or type(exc).__name__
+        if done.returncode:
+            return (done.stderr or done.stdout or "").strip()[-500:] or f"exit {done.returncode}"
+        return None
+
+    def _web_job(self, job: Callable[[], None]) -> None:
+        """Off the polling thread (turning the web on or asking it can take seconds), one at a time."""
+
+        def run() -> None:
+            with self._web_lock:
+                job()
+
+        self._web_thread = threading.Thread(target=run, daemon=True)
+        self._web_thread.start()
+
     def _web_link(self, chat: int) -> None:
-        """/web: a button that opens the bot's session in `quark web`, at the address in "web_url".
-        The link never carries the access token: the browser needs to have signed in before. It's
-        signed with it, though (when the web's token is saved here), so the web opens it at once."""
+        """/web: a button that opens the bot's session in `quark web`, at the address in "web_url",
+        and its address on this computer. With "web_start", it turns the web on first if it's off.
+        The links never carry the access token: the browser needs to have signed in before. They're
+        signed with it, though (when the web's token is saved here), so the web opens them at once."""
         import httpx
 
         from . import webui
 
-        try:
-            base = urlsplit(str(self.settings.get("web_url") or "").strip())
-            host, port = base.hostname, base.port  # either can raise on a malformed address
-        except ValueError:
-            host = port = None
-            base = urlsplit("")
-        if base.scheme not in ("http", "https") or not host:
+        starts = bool(self.settings.get("web_start"))
+        local = self._web_local() if starts or self.settings.get("web_local") else None
+        root = self._web_root("web_url")
+        if root is None and (local is None or self.settings.get("web_url")):
             self.send(chat, self.t("web_unset"))
             return
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
-        # Keeps a path (quark web behind a proxy under /quark/); drops credentials, query and fragment.
-        netloc = f"[{host}]" if ":" in host else host
-        root = f"{base.scheme}://{netloc}{f':{port}' if port else ''}{base.path.rstrip('/')}/"
         session = self.agent.session.name
         params = {"workspace": str(self.workspace or Path.cwd()), "session": session}
-        token = webui.read_token()
-        if token:  # signed, so the web opens it without asking for a click first
-            params = webui.sign_link(token, params)
-        link = f"{root}?{urlencode(params)}"
-        text = self.t("web_link", session=session)
 
         def check_and_send() -> None:
-            # Off the polling thread: an address that doesn't answer takes up to 5 s to give up on.
-            nonlocal text
+            if starts and not self._web_is_up():
+                problem = self._web_command("web_start")
+                if problem is None and not self._web_wait(up=True):
+                    problem = self.t("web_timeout", address=local)
+                if problem:
+                    self.send(chat, self.t("web_start_failed", error=problem))
+                    return
+            token = webui.read_token()  # after starting it: its first run is what creates the token
+            query = urlencode(webui.sign_link(token, params) if token else params)
+            text = self.t("web_link", session=session)
+            if local:
+                text += self.t("web_local", link=f"{local}?{query}")
+            if root is None:
+                self.send(chat, text)
+                return
+            link = f"{root}?{query}"
             try:
                 status = httpx.get(root, timeout=5).status_code  # 401: it's there, and wants the token
                 problem = "" if status in (200, 401) else f"HTTP {status}"
@@ -1022,8 +1130,45 @@ class TelegramBridge(ProfilesFlow, Server):
             if self.send(chat, text, keyboard=button) is None:  # Telegram refuses buttons to some addresses
                 self.send(chat, f"{text}\n\n{link}")
 
-        self._web_thread = threading.Thread(target=check_and_send, daemon=True)
-        self._web_thread.start()
+        self._web_job(check_and_send)
+
+    def _web_busy(self) -> bool | None:
+        """Whether a page of `quark web` is in the middle of a task; None if it doesn't say."""
+        import httpx
+
+        from . import webui
+
+        local = self._web_local()
+        port = urlsplit(local).port
+        cookie = f"{webui.COOKIE}{f'_{port}' if port else ''}={webui.read_token() or ''}"
+        try:
+            reply = httpx.get(f"{local}api/state", timeout=5, trust_env=False, headers={"Cookie": cookie})
+            return bool(reply.json()["busy"]) if reply.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, KeyError, TypeError):
+            return None
+
+    def _web_off(self, chat: int, force: bool = False) -> None:
+        """/weboff: turns `quark web` off with "web_stop"; asks first if that would cut a task short."""
+        if not self.settings.get("web_stop"):
+            self.send(chat, self.t("web_stop_unset"))
+            return
+
+        def stop() -> None:
+            if not self._web_is_up():
+                self.send(chat, self.t("web_already_off"))
+                return
+            busy = False if force else self._web_busy()
+            if busy is not False:
+                keyboard = [[{"text": self.t("web_off_anyway"), "callback_data": "wo:1"},
+                             {"text": self.t("web_keep"), "callback_data": "wo:0"}]]
+                self.send(chat, self.t("web_busy" if busy else "web_unsure"), keyboard=keyboard)
+                return
+            problem = self._web_command("web_stop")
+            if problem is None and not self._web_wait(up=False):
+                problem = self.t("web_still_on", address=self._web_local())
+            self.send(chat, self.t("web_stop_failed", error=problem) if problem else self.t("web_off"))
+
+        self._web_job(stop)
 
     def _new_named_session(self, chat: int, name: str) -> None:
         """/new <name> and the ➕ button: an empty session under that name, which the bot stays
@@ -1400,7 +1545,7 @@ class TelegramBridge(ProfilesFlow, Server):
             if exc.code == 401:
                 raise
         commands = [
-            "stop", "status", "sessions", "web", "new", "rename", "undo", "plan", "build",
+            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "plan", "build",
             "expert", "equipo", "duo", "profiles", "provider", "context", "sh", "help",
         ]
         try:

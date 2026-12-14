@@ -272,7 +272,7 @@ quark telegram         # start the bot (Ctrl+C to stop)
 2. Run `quark telegram pair`. It checks the token, shows a one-time code, and waits for you to send `/pair <code>` to your bot from your own Telegram account. Your numeric user id and the token are saved to `~/.quark/telegram.json` (readable only by you). Run it again from another account to allow a second one. The token can also come from `QUARK_TELEGRAM_TOKEN`.
 3. Run `quark telegram` with the same flags as `quark tui` (`--workspace`, `--provider`, `--model`, `--shell-mode`, `--session`, …).
 
-In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session (`/new <name>` starts a new one, as does the "➕ New session" button under `/sessions`), `/rename <name>` renames it, `/context`, `/provider`, `/duo` and `/expert` work as in the TUI (see [Two models on one conversation](#two-models-on-one-conversation-worker--expert)), `/sessions` lists the workspace's sessions (newest first, so the one `quark web` or the TUI is using is at the top) with a button each to switch to it, `/session <name>` does the same by name, `/web` gives a button that opens the current session in `quark web` (see `web_url` below), `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
+In the chat, plain text goes to the agent. `/stop` stops the reply in progress, `/status` shows the model, session, context and cost, `/new` clears the session (`/new <name>` starts a new one, as does the "➕ New session" button under `/sessions`), `/rename <name>` renames it, `/context`, `/provider`, `/duo` and `/expert` work as in the TUI (see [Two models on one conversation](#two-models-on-one-conversation-worker--expert)), `/sessions` lists the workspace's sessions (newest first, so the one `quark web` or the TUI is using is at the top) with a button each to switch to it, `/session <name>` does the same by name, `/web` gives a button that opens the current session in `quark web` (see `web_url` below) and `/weboff` turns it off, `/plan` and `/build` switch mode, and your custom slash commands work too. `/sh <command>` runs a shell command directly in the workspace (90 s limit); commands that look destructive (`reboot`, `mkfs`, `rm -rf /`, …) ask for confirmation first. Messages, buttons and replies are in English or Spanish, following your Telegram language (or `"language"` in the file).
 
 Files come as attachments. In Telegram mode the agent gets a `send_file` tool and is told you're on your phone: ask for "a snake game in HTML" and it writes `snake.html` in the workspace and sends it to the chat as a document you can open or share, instead of pasting the code or giving you a path you can't reach. It can send any file in the workspace (or the read-only directories) up to 50 MB, Telegram's limit for bots.
 
@@ -304,6 +304,8 @@ Optional settings in `~/.quark/telegram.json`:
   "mirror": false,
   "uploads_dir": "telegram-uploads",
   "web_url": "https://pc.example.net",
+  "web_start": "systemctl --user start quark-web",
+  "web_stop": "systemctl --user stop quark-web",
   "fallbacks": [
     {"provider": "custom", "model": "qwen3", "base_url": "http://localhost:8082/v1"},
     "local"
@@ -311,7 +313,7 @@ Optional settings in `~/.quark/telegram.json`:
 }
 ```
 
-`fallbacks` (a provider, or the name of a [profile](#provider-profiles)) are tried in order when a reply fails before anything was written (the server is off, a quota ran out, …); the bot says which model it switched to, and goes back to the main one after 30 minutes. `"shell_command": false` turns `/sh` off. `web_url` is the address where your phone reaches `quark web` (a trusted proxy such as `tailscale serve`), for `/web`; its link never carries the access token, so open it in a browser where you have already signed in.
+`fallbacks` (a provider, or the name of a [profile](#provider-profiles)) are tried in order when a reply fails before anything was written (the server is off, a quota ran out, …); the bot says which model it switched to, and goes back to the main one after 30 minutes. `"shell_command": false` turns `/sh` off. `web_url` is the address where your phone reaches `quark web` (a trusted proxy such as `tailscale serve`), for `/web`; its link never carries the access token, so open it in a browser where you have already signed in. With `web_start` and `web_stop` (commands, run without a shell), `quark web` doesn't need to be always on: `/web` turns it on if it's off and waits until it answers, and `/weboff` turns it off, asking first if one of its pages is in the middle of a task. `/web` then gives the address on the computer too (`web_local`, default `http://localhost:8765`). Use a service for it, like the one below with `web` instead of `telegram`, without `enable`: a process started by the bot itself would stop with it.
 
 To keep it running on Linux, a systemd user service works (`systemctl --user enable --now quark-telegram`):
 

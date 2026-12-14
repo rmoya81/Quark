@@ -1,9 +1,12 @@
 import argparse
 import itertools
 import os
+import subprocess
 import threading
 import time
 from urllib.parse import parse_qs, urlsplit
+
+import pytest
 
 from quark.agent import Agent
 from quark.message import ToolCall
@@ -754,6 +757,7 @@ def test_web_link_is_signed_with_the_web_token_so_it_opens_without_a_click(tmp_p
     bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings={"web_url": "https://pc.example.net"})
     api.push_text("/web")
     bridge.poll_once(timeout=0)
+    bridge._web_thread.join(5)
     link = api.keyboards()[-1]["inline_keyboard"][0][0]["url"]
     query = {k: v[-1] for k, v in parse_qs(urlsplit(link).query).items()}
     assert webui.link_is_signed("t" * 32, query) and "t" * 32 not in link
@@ -806,6 +810,96 @@ def test_web_handles_a_malformed_address_and_keeps_its_path(tmp_path, monkeypatc
     bridge._web_thread.join(5)
     assert asked == ["https://pc.example.net:8444/quark/"]
     assert "pw" not in api.keyboards()[-1]["inline_keyboard"][0][0]["url"]
+
+
+@pytest.fixture
+def switchable_web(monkeypatch):
+    """A web that "web_start" and "web_stop" turn on and off, with pages that may be working."""
+    import httpx
+
+    state = {"up": False, "busy": False, "commands": [], "broken": False, "cookie": None}
+
+    def get(url, **kwargs):
+        if not state["up"]:
+            raise httpx.ConnectError("off")
+        if url.endswith("/api/state"):
+            state["cookie"] = kwargs["headers"]["Cookie"]
+            return httpx.Response(401) if state["busy"] is None else httpx.Response(200, json={"busy": state["busy"]})
+        return httpx.Response(401)
+
+    def run(argv, **kwargs):
+        state["commands"].append(argv)
+        if not state["broken"]:
+            state["up"] = argv[-1] == "on"
+        failed = state["broken"] == "command"
+        return subprocess.CompletedProcess(argv, int(failed), "", "Unit not found." if failed else "")
+
+    monkeypatch.setattr("httpx.get", get)
+    monkeypatch.setattr("quark.telegram.subprocess.run", run)
+    monkeypatch.setattr("quark.telegram.WEB_SWITCH_SECONDS", 0.3)
+    state["settings"] = {"web_url": "https://pc.example.net", "web_start": "switch 'the web' on", "web_stop": ["switch", "off"]}
+    return state
+
+
+def _say(bridge, api, text=None, button=None):
+    api.push_text(text) if text else api.push_button(button)
+    bridge.poll_once(timeout=0)
+    bridge._web_thread.join(5)
+    return api.sent()[-1]
+
+
+def test_web_turns_the_web_on_only_when_it_is_off(tmp_path, monkeypatch, switchable_web):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings=switchable_web["settings"])
+    text = _say(bridge, api, "/web")
+    assert switchable_web["commands"] == [["switch", "the web", "on"]]
+    assert "http://localhost:8765/?workspace=" in text and "isn't answering" not in text
+    assert api.keyboards()[-1]["inline_keyboard"][0][0]["url"].startswith("https://pc.example.net/?")
+    _say(bridge, api, "/web")
+    assert len(switchable_web["commands"]) == 1
+
+    # Without a "web_url" there's still the address on this computer.
+    bridge.settings.pop("web_url")
+    buttons = len(api.keyboards())
+    assert "http://localhost:8765/?" in _say(bridge, api, "/web") and len(api.keyboards()) == buttons
+
+
+def test_web_says_why_it_did_not_start(tmp_path, monkeypatch, switchable_web):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings=switchable_web["settings"])
+    switchable_web["broken"] = "command"
+    assert "Unit not found." in _say(bridge, api, "/web")
+    switchable_web["broken"] = "silent"
+    assert "isn't answering at http://localhost:8765/" in _say(bridge, api, "/web")
+    bridge.settings["web_start"] = "'unclosed"
+    assert "couldn't turn the web on" in _say(bridge, api, "/web")
+    assert not api.keyboards()  # no link to a web that isn't there
+
+
+def test_weboff_turns_it_off_and_asks_before_cutting_a_task(tmp_path, monkeypatch, switchable_web):
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [], settings=switchable_web["settings"])
+    assert "already off" in _say(bridge, api, "/weboff") and not switchable_web["commands"]
+
+    switchable_web["up"] = True
+    assert "Web off" in _say(bridge, api, "/weboff") and not switchable_web["up"]
+    assert switchable_web["cookie"].startswith("quark_web_token_8765=")
+
+    for busy, words in ((True, "middle of a task"), (None, "can't tell")):
+        switchable_web.update(up=True, busy=busy)
+        assert words in _say(bridge, api, "/weboff") and switchable_web["up"]
+        _say(bridge, api, button="wo:0")
+        assert switchable_web["up"] and "stays on" in api.edits()[-1]
+        assert "Web off" in _say(bridge, api, button="wo:1") and not switchable_web["up"]
+
+    switchable_web.update(up=True, busy=False, broken="silent")
+    assert "still answering" in _say(bridge, api, "/weboff")
+    commands = len(switchable_web["commands"])
+    api.push_text("/weboff", user=OWNER + 1)
+    api.push_button("wo:1", user=OWNER + 1)
+    bridge.poll_once(timeout=0)
+    assert len(switchable_web["commands"]) == commands
+    bridge.settings.pop("web_stop")
+    api.push_text("/weboff")
+    bridge.poll_once(timeout=0)
+    assert "web_stop" in api.sent()[-1]
 
 
 def test_web_does_not_block_the_bot_while_the_check_waits(tmp_path, monkeypatch):
