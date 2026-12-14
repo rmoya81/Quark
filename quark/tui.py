@@ -29,6 +29,7 @@ from .commands import (
     resolve_model,
     run_builtin_command,
 )
+from .routing import MAIN_PROFILE
 from .session import Session, validate_name
 from .checkpoints import describe_rewind, rewind_command
 from .compact import compact_now, estimate_tokens, summarize_abandoned_branch
@@ -384,7 +385,7 @@ class QuarkTUI(App):
     def __init__(self, agent: Agent, provider_label: str):
         super().__init__()
         self.agent = agent
-        self.provider_label = provider_label
+        self._main_prefix = provider_label.split("/", 1)[0]
         self._cancel: threading.Event | None = None
         self._busy = False
         self._queue: list[tuple[str, str]] = []  # (text, mode it was sent in)
@@ -395,6 +396,15 @@ class QuarkTUI(App):
             question = getattr(tool, "approval_question", None)
             if question and tool.confirm is not approve_all:
                 tool.confirm = functools.partial(self._confirm, question)
+
+    @property
+    def provider_label(self) -> str:
+        """"profile/model" of the provider in use right now (a duo or /provider switches it);
+        the main provider, which has no name of its own, shows its type instead."""
+        provider = self.agent.provider
+        profile = getattr(provider, "profile", None)
+        prefix = profile if profile and profile != MAIN_PROFILE else self._main_prefix
+        return f"{prefix}/{provider.model}"
 
     def _confirm(self, question: str, detail: str) -> bool:
         """Called from the agent's worker thread; blocks it until the user answers."""
@@ -633,8 +643,6 @@ class QuarkTUI(App):
         except ValueError as exc:
             self._add_message("system", str(exc))
             return
-        provider_prefix = self.provider_label.split("/", 1)[0]
-        self.provider_label = f"{provider_prefix}/{model}"
         self._refresh_mode()
         self._add_message("system", message)
 
@@ -833,7 +841,16 @@ class QuarkTUI(App):
             widget.update(text)
             log.scroll_end(animate=False)
 
+        shown = [self.agent.provider]
+
+        def sync_label() -> None:
+            # A duo picks (or changes) the model inside the turn.
+            if self.agent.provider is not shown[0]:
+                shown[0] = self.agent.provider
+                self.call_from_thread(self._refresh_mode)
+
         def on_delta(chunk: str) -> None:
+            sync_label()
             buffer.append(chunk)
             if due():
                 self.call_from_thread(paint, reply, "".join(buffer))
@@ -842,6 +859,7 @@ class QuarkTUI(App):
         thought: list[Static] = []
 
         def on_reasoning(chunk: str) -> None:
+            sync_label()
             reasoning.append(chunk)
             if not thought:
                 widget = Static("", classes="reasoning", markup=False)

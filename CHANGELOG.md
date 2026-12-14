@@ -5,6 +5,10 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- TUI: the header names the profile that is really in use (`strata/qwen`), not the main provider's
+  type with the duo worker's model, and follows the duo when the expert answers.
+
 ## [0.10.0] - 2026-12-13
 
 ### Added

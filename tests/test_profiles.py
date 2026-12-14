@@ -269,6 +269,41 @@ async def test_tui_profiles_screen_adds_tests_and_pairs(tmp_path, monkeypatch, m
         assert any("Profile local saved" in w.source for w in app.query(".bubble.system .content"))
 
 
+async def test_tui_header_names_the_profile_in_use(tmp_path, monkeypatch):
+    from quark.routing import Duo, Profiles
+    from quark.tui import QuarkTUI
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+    seen = []
+
+    class Streaming(FakeProvider):
+        def complete(self, messages, tools, system, on_delta=None):
+            on_delta("ok")
+            seen.append(app.sub_title.split(" · ")[1])
+            return CompletionResult(content="ok")
+
+    main, worker = Streaming(), Streaming()
+    worker.name, worker.model = "custom", "qwen-local"
+    agent = Agent(provider=main, tools=ToolRegistry(), session=Session("p", workspace=tmp_path))
+    agent.profiles = Profiles(main, specs={"local": {"provider": "custom", "model": "qwen-local"}})
+    worker.profile = "local"
+    agent.profiles._built["local"] = worker
+    agent.attach_duo(Duo.from_settings(agent.profiles, {"worker": "local"}))
+    # What the command line passes: the main provider's type with the active model.
+    app = QuarkTUI(agent=agent, provider_label="ollama/qwen-local")
+    async with app.run_test() as pilot:
+        assert app.sub_title.startswith("Build · local/qwen-local · ")
+        for text in ("/worker hi", "/expert hi"):
+            app._start_message(text, "build")
+            await app.workers.wait_for_complete()
+            await pilot.pause()
+        assert seen == ["local/qwen-local", "ollama/glm-cloud"]
+        # Between turns the worker is the active model again.
+        assert app.sub_title.startswith("Build · local/qwen-local · ")
+        app._handle_command("/provider main")
+        assert app.sub_title.startswith("Build · ollama/glm-cloud · ")
+
+
 def test_in_wsl_a_windows_server_is_found_on_the_host(monkeypatch, model_server):
     port = model_server["url"].rsplit(":", 1)[1].split("/")[0]
     monkeypatch.setattr(profile_setup, "in_wsl", lambda: True)
