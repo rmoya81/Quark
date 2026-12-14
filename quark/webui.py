@@ -171,7 +171,7 @@ def core_command() -> list[str]:
 
 def _forwarded_args(args: argparse.Namespace, workspace: str) -> str:
     options = {k: v for k, v in vars(args).items() if _jsonable(v)}
-    for key in ("host", "port", "open", "web"):
+    for key in ("host", "port", "open", "web", "idle_exit"):
         options.pop(key, None)
     options["command"] = "serve"
     options["workspace"] = workspace
@@ -209,13 +209,32 @@ class Core:
         self.write_lock = threading.Lock()
         self.last_seen = time.monotonic()
         self.listening = 0
+        self._working = False
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self) -> None:
         for line in self.process.stdout:
+            self._note_work(line)
             self.lines.put(("line", line.rstrip("\n")))
         self.process.wait()
         self.lines.put(("exit", json.dumps({"code": self.process.returncode})))
+
+    def _note_work(self, line: str) -> None:
+        """Follows the turns (and /compact, /init) of this core from the events it prints."""
+        if '"turn_' not in line and '"job_' not in line:
+            return  # most lines are streamed text: don't parse them twice
+        try:
+            event = json.loads(line).get("event")
+        except (ValueError, AttributeError):
+            return
+        if event in ("turn_start", "job_start"):
+            self._working = True
+        elif event in ("turn_end", "job_end"):
+            self._working = False
+
+    @property
+    def busy(self) -> bool:
+        return self._working and self.process.poll() is None
 
     def send(self, line: str) -> None:
         with self.write_lock:
@@ -257,6 +276,12 @@ class Cores:
     def get(self, client: str) -> Core | None:
         with self.lock:
             return self.cores.get(client)
+
+    def state(self) -> dict:
+        """How many pages are open and whether any of them is in the middle of a task."""
+        with self.lock:
+            cores = list(self.cores.values())
+        return {"pages": len(cores), "busy": any(core.busy for core in cores)}
 
     def stop(self, client: str) -> None:
         with self.lock:
@@ -420,6 +445,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(401, NO_ACCESS.encode("utf-8"))
         if url.path == "/api/events":
             return self._events(query.get("client", ""))
+        if url.path == "/api/state":  # asked by Telegram's /weboff before turning this off
+            body = json.dumps(self.server.cores.state()).encode("utf-8")
+            return self._reply(200, body, "application/json; charset=utf-8")
         return self._static(url.path)
 
     def do_OPTIONS(self):
@@ -547,6 +575,20 @@ def _saved_token() -> str:
     return token
 
 
+def _exit_when_idle(server: WebServer, minutes: float, check_every: float = 5.0) -> None:
+    """--idle-exit: stops the server after that long without a single page open. A closed page's
+    core goes away by itself (see Cores._reap), so "no cores" is "nobody is using this"."""
+    last_used = time.monotonic()
+    while True:
+        time.sleep(check_every)
+        if server.cores.state()["pages"]:
+            last_used = time.monotonic()
+        elif time.monotonic() - last_used >= minutes * 60:
+            print(f"No page open for {minutes:g} min: stopping (--idle-exit).", file=sys.stderr)
+            server.shutdown()
+            return
+
+
 def serve_web(args: argparse.Namespace) -> int:
     if not (STATIC_DIR / "index.html").is_file():
         print("Error: the web UI isn't built (quark/web_ui/index.html is missing).", file=sys.stderr)
@@ -570,6 +612,9 @@ def serve_web(args: argparse.Namespace) -> int:
     sys.stderr.flush()
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
+    idle = getattr(args, "idle_exit", None) or 0
+    if idle > 0:
+        threading.Thread(target=_exit_when_idle, args=(server, idle), daemon=True).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

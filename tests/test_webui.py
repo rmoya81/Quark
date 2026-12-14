@@ -332,3 +332,46 @@ def test_non_ascii_token_or_cookie_gets_an_answer_not_a_dropped_connection(serve
 def test_start_with_a_bad_body_is_a_400(server, body):
     _, res = request(server, "POST", "/api/start?client=a", body=body)
     assert res.status == 400
+
+
+def test_state_says_whether_a_page_is_working(server, tmp_path, monkeypatch):
+    script = tmp_path / "working_core.py"
+    script.write_text(
+        "import json, sys\n"
+        "for line in sys.stdin:\n"
+        "    print(json.dumps({'event': json.loads(line)['method'], 'data': {'text': 'x'}}), flush=True)\n"
+    )
+    monkeypatch.setenv("QUARK_CORE_COMMAND", f"{sys.executable} {script}")
+
+    def state():
+        _, res = request(server, "GET", "/api/state")
+        assert res.status == 200
+        return json.loads(res.read())
+
+    def wait_for(busy):
+        deadline = time.monotonic() + 5
+        while state()["busy"] is not busy and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert state() == {"pages": 1, "busy": busy}
+
+    assert request(server, "GET", "/api/state", cookie=False)[1].status == 401
+    assert state() == {"pages": 0, "busy": False}
+    request(server, "POST", "/api/start?client=a", body="{}")
+    for event, busy in (("turn_start", True), ("turn_end", False), ("job_start", True), ("job_end", False), ("turn_start", True)):
+        request(server, "POST", "/api/send?client=a", body=json.dumps({"method": event}))
+        wait_for(busy)
+    server.cores.get("a").process.kill()  # a core that died isn't working any more
+    wait_for(False)
+
+
+def test_idle_exit_waits_for_the_last_page(server, monkeypatch):
+    assert build_parser().parse_args(["web"]).idle_exit is None
+    assert build_parser().parse_args(["web", "--idle-exit", "30"]).idle_exit == 30
+    stopped = threading.Event()
+    monkeypatch.setattr(server, "shutdown", stopped.set)
+    request(server, "POST", "/api/start?client=a", body="{}")
+    threading.Thread(target=webui._exit_when_idle, args=(server, 0.2 / 60, 0.02), daemon=True).start()
+    assert not stopped.wait(0.6)
+    server.cores.stop("a")
+    assert stopped.wait(5)
+    monkeypatch.undo()  # the fixture shuts the real server down

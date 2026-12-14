@@ -334,6 +334,12 @@ def build_parser() -> argparse.ArgumentParser:
             "wildcards and URLs are not. Repeatable. "
             'Added to "web_allow_hosts" in ~/.quark/config.json. The access token is still needed.',
         )
+        sub.add_argument(
+            "--idle-exit",
+            type=float,
+            metavar="MINUTES",
+            help="Stop the web server after this long without a page open (default: never).",
+        )
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
 
     subparsers.add_parser(
