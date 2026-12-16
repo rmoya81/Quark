@@ -21,6 +21,7 @@
     { label: "Clone this chat", icon: "copy", run: () => clone(), idle: true },
     { label: "Compact the conversation", icon: "compress", run: () => compact(), idle: true },
     { label: "Write the project guide (QUARK.md)", icon: "sparkle", run: () => initGuide(), idle: true },
+    { label: "Switch provider…", icon: "bot", run: () => (app.providerPicker = true) },
     { label: "Switch model…", icon: "bot", run: () => (app.modelPicker = true) },
     { label: "Build mode", icon: "edit", keys: `${M}.`, run: () => setMode("build") },
     { label: "Plan mode (read-only)", icon: "eye", keys: `${M}.`, run: () => setMode("plan") },

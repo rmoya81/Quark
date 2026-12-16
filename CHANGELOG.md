@@ -10,7 +10,8 @@ All notable changes to this project are documented here. Format loosely follows
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.
 - `quark web` and desktop app: the provider (a profile or the duo) has its own button next to the
-  model's. With the duo on, the picker lists the worker's and the expert's models apart.
+  model's, and each opens its own list right under it. With the duo on, the model's lists the
+  worker's and the expert's apart.
 - Settings has a "Back to the chat" button that stays in sight, and Esc closes it. In the browser,
   Back closes Settings, the picker, the palette or the phone's sidebar instead of leaving Quark.
 - Settings says so when Quark was started with `--provider`, `--model` or `--base-url`, which win
