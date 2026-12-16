@@ -138,6 +138,12 @@ token: `https://my-pc.example.ts.net:8444/?token=...`, with the one in `~/.quark
 has both can run the agent on your computer, so don't publish it to the internet (no Tailscale
 Funnel).
 
+To sign a phone in without typing that, set `"web_url": "https://my-pc.example.ts.net:8444"` in
+`~/.quark/config.json` (the one in `telegram.json` is used otherwise). The page opened at
+`localhost` on the computer then has an **Open on your phone** button with a QR code. The code
+carries the token, so don't share it; pages opened through the proxy don't have the button and
+are refused the code.
+
 Updates, native notifications and drag-and-drop of files are desktop-only; pasting images works
 in both.
 

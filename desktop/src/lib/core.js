@@ -7,7 +7,7 @@
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-// Set by `quark web` in the index.html it serves: {workspace, version}.
+// Set by `quark web` in the index.html it serves: {workspace, version, phone}.
 export const webBoot = (typeof window !== "undefined" && window.__QUARK_WEB__) || null;
 
 const BRIDGE = webBoot
@@ -25,6 +25,13 @@ const api = (path) => `${BRIDGE}/api/${path}?client=${encodeURIComponent(CLIENT)
 async function post(path, body) {
   const res = await fetch(api(path), { method: "POST", body, credentials: "same-origin" });
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+}
+
+// The link for "Open on your phone", with the access token; only `quark web` on this computer gives it.
+export async function phoneLink() {
+  const res = await fetch(api("phone"), { method: "POST", credentials: "same-origin" });
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+  return res.json();
 }
 
 async function tauriTransport(onLine, onExit) {

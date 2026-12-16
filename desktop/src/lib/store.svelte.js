@@ -29,6 +29,7 @@ export const app = $state({
   composerFocus: 0, // bumped to ask the composer to focus itself
   palette: false,
   providerPicker: false,
+  phone: false, // the QR that opens Quark on a phone
   modelPicker: false,
   modelQuery: "", // what the picker's search starts with
   sidebar: true,
@@ -240,10 +241,11 @@ let leaving = false; // our own history.back() is on its way
 let settle = 0;
 
 export const layerOpen = () =>
-  app.providerPicker || app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
+  app.phone || app.providerPicker || app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
 
 function closeTopLayer() {
-  if (app.providerPicker) app.providerPicker = false;
+  if (app.phone) app.phone = false;
+  else if (app.providerPicker) app.providerPicker = false;
   else if (app.modelPicker) app.modelPicker = false;
   else if (app.palette) app.palette = false;
   else if (app.narrow && app.drawer) app.drawer = false;

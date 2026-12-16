@@ -323,6 +323,28 @@ class Cores:
 # ---------------------------------------------------------------------------- HTTP
 
 
+def phone_url(proxy_hosts: frozenset[str]) -> str | None:
+    """The address a phone reaches this at through the proxy: "web_url" in ~/.quark/config.json, or
+    the one Telegram's /web uses. None without one, or if its name isn't one we answer to."""
+    try:
+        telegram = json.loads((config.CONFIG_DIR / "telegram.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        telegram = None
+    for saved in (config.load_saved_config(), telegram):
+        address = saved.get("web_url") if isinstance(saved, dict) else None
+        if not address:
+            continue
+        try:
+            base = urlsplit(str(address).strip())
+            host, port = base.hostname, base.port  # either can raise on a malformed address
+        except ValueError:
+            return None
+        if base.scheme not in ("http", "https") or not host or host not in proxy_hosts:
+            return None
+        return f"{base.scheme}://{host}{f':{port}' if port else ''}{base.path.rstrip('/')}/"
+    return None
+
+
 def _same_token(given: str, token: str) -> bool:
     """compare_digest of two texts, which raises on non-ASCII ones: compare their bytes."""
     return hmac.compare_digest(given.encode("utf-8", "replace"), token.encode("utf-8", "replace"))
@@ -411,6 +433,22 @@ class Handler(BaseHTTPRequestHandler):
         given = jar[name].value if name in jar else ""
         return _same_token(given, token)
 
+    def _on_this_computer(self) -> bool:
+        """The page was opened here, at localhost, not through a proxy (which also connects from
+        this computer, but with its own Host and forwarding headers)."""
+        host = (self.headers.get("Host") or "").lower()
+        port = self.server.server_address[1]
+        forwarded = any(h.lower().startswith(("x-forwarded-", "forwarded", "tailscale-")) for h in self.headers)
+        near = self.client_address[0] in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+        return near and not forwarded and host in (f"localhost:{port}", f"127.0.0.1:{port}", f"[::1]:{port}")
+
+    def _phone_url(self) -> str | None:
+        """Where to send a phone, or None. Never for a page that isn't on this computer: the link
+        made with it carries the access token."""
+        if self.server.token is None or not self._on_this_computer():
+            return None
+        return phone_url(self.server.proxy_hosts)
+
     def _same_origin(self) -> bool:
         origin = self.headers.get("Origin")
         if not origin or self.server.token is None:
@@ -486,6 +524,12 @@ class Handler(BaseHTTPRequestHandler):
                 b"Open the URL it printed in the terminal again.",
             )
         path = urlsplit(self.path).path
+        if path == "/api/phone":  # the QR of "Open on your phone"
+            address = self._phone_url()
+            if address is None:
+                return self._reply(403, b"Only from this computer, and with the web's address set.")
+            link = {"url": f"{address}?{urlencode({'token': self.server.token})}", "days": COOKIE_DAYS}
+            return self._reply(200, json.dumps(link).encode("utf-8"), "application/json; charset=utf-8")
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
@@ -525,7 +569,8 @@ class Handler(BaseHTTPRequestHandler):
         if target.name == "index.html":
             if self.server.token is not None:  # each visit starts the cookie's days again
                 headers["Set-Cookie"] = self._cookie()
-            boot = json.dumps({"workspace": self.server.workspace, "version": __version__})
+            boot = {"workspace": self.server.workspace, "version": __version__, "phone": self._phone_url() is not None}
+            boot = json.dumps(boot)
             script = f"<script>window.__QUARK_WEB__ = {boot.replace('<', chr(92) + 'u003c')};</script>"
             body = body.replace(b"<head>", b"<head>" + script.encode("utf-8"), 1)
         content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"

@@ -3,6 +3,7 @@
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
     loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch,
   } from "../lib/store.svelte.js";
+  import { webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
 
@@ -274,6 +275,9 @@
       <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "eye"} />
     </button>
     <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name="command" /></button>
+    {#if webBoot?.phone}
+      <button class="icon-btn" title="Open on your phone" aria-label="Open on your phone" onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
+    {/if}
     <span class="version">v{app.info?.version}</span>
   </div>
 </aside>
