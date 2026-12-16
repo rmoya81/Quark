@@ -21,6 +21,8 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web` and desktop app: reloading the page, or leaving and coming back, went back to the
   starting provider (or the duo) and model. The last choice is kept in the browser, until the
   profiles or the duo in `~/.quark/config.json` change.
+- `quark web` started in a folder that has its own `quark/` (a checkout of Quark, for one) ran that
+  code in its cores instead of the installed one.
 - With the duo on, choosing a cloud model sent its name to the worker's server. A local server is no
   longer asked for a model it doesn't list.
 - With the duo on, changing a model keeps the history within the smaller of the two windows.
