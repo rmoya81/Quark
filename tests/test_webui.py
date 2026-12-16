@@ -375,3 +375,17 @@ def test_idle_exit_waits_for_the_last_page(server, monkeypatch):
     server.cores.stop("a")
     assert stopped.wait(5)
     monkeypatch.undo()  # the fixture shuts the real server down
+
+
+def test_cores_run_this_quark_and_not_one_in_the_current_folder(tmp_path, monkeypatch):
+    import subprocess
+
+    from quark import __version__
+    from quark.webui import core_command
+
+    monkeypatch.delenv("QUARK_CORE_COMMAND", raising=False)
+    (tmp_path / "quark").mkdir()
+    (tmp_path / "quark" / "__init__.py").write_text("raise SystemExit('the wrong quark')")
+    result = subprocess.run([*core_command(), "--version"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert __version__ in result.stdout

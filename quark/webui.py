@@ -159,14 +159,22 @@ def child_args() -> argparse.Namespace | None:
     return argparse.Namespace(**json.loads(raw))
 
 
+# `python -m quark` would look in the current folder first: run from a checkout of Quark (or any
+# folder with a quark/ in it), the cores would load that code instead of this one's.
+CORE_BOOTSTRAP = (
+    "import runpy, sys; root = sys.argv.pop(1); sys.path[:] = [p for p in sys.path if p]; "
+    "root in sys.path or sys.path.insert(0, root); runpy.run_module('quark', run_name='__main__', alter_sys=True)"
+)
+
+
 def core_command() -> list[str]:
-    """How to start Quark again: the frozen executable itself, or this Python with `-m quark`."""
+    """How to start Quark again: the frozen executable itself, or this Python with this same code."""
     custom = os.environ.get("QUARK_CORE_COMMAND")  # development: e.g. "/path/python -m quark"
     if custom:
         return custom.split()
     if getattr(sys, "frozen", False):
         return [sys.executable]
-    return [sys.executable, "-m", "quark"]
+    return [sys.executable, "-c", CORE_BOOTSTRAP, str(Path(__file__).resolve().parent.parent)]
 
 
 def _forwarded_args(args: argparse.Namespace, workspace: str) -> str:
