@@ -28,6 +28,7 @@ export const app = $state({
   composer: { text: "", images: [], files: [] },
   composerFocus: 0, // bumped to ask the composer to focus itself
   palette: false,
+  providerPicker: false,
   modelPicker: false,
   modelQuery: "", // what the picker's search starts with
   sidebar: true,
@@ -239,10 +240,11 @@ let leaving = false; // our own history.back() is on its way
 let settle = 0;
 
 export const layerOpen = () =>
-  app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
+  app.providerPicker || app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
 
 function closeTopLayer() {
-  if (app.modelPicker) app.modelPicker = false;
+  if (app.providerPicker) app.providerPicker = false;
+  else if (app.modelPicker) app.modelPicker = false;
   else if (app.palette) app.palette = false;
   else if (app.narrow && app.drawer) app.drawer = false;
   else closeSetup();
@@ -616,7 +618,7 @@ export async function setProvider(name) {
 }
 
 export async function openProfiles() {
-  app.modelPicker = false;
+  app.providerPicker = false;
   app.focusProfiles = true;
   await loadSetup();
 }

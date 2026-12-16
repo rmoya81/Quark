@@ -1,13 +1,13 @@
 <script>
-  import { onMount } from "svelte";
-  import { app, listProfiles, listModels, setModel, setProvider, openProfiles, focusComposer } from "../lib/store.svelte.js";
+  import { onMount, tick } from "svelte";
+  import { app, listProfiles, listModels, setModel, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
+  import { under } from "../lib/under.js";
 
   let query = $state(app.modelQuery);
   let info = $state(null); // the core's `profiles` answer
   let lists = $state([]); // one per model in use: [{ profile, role, provider, models, current, closed, error, loading }]
-  let switching = $state(false);
-  let index = $state(0);
+  let index = $state(null); // null until it's moved: the model in use
   let input = $state();
 
   onMount(() => {
@@ -40,28 +40,6 @@
     return (name === "main" ? info.main : info.profiles.find((p) => p.name === name))?.provider ?? "";
   }
 
-  let providers = $derived.by(() => {
-    if (!info) return [];
-    const duo = app.status.duo;
-    const out = [{ name: "main", provider: info.main.provider, model: info.main.model }, ...info.profiles.map((p) => ({ name: p.name, provider: p.provider, model: p.model_now }))]
-      .map((p) => ({ ...p, on: !duo && (app.status.profile || "main") === p.name }));
-    if (info.duo.worker) {
-      const [worker, expert] = duo ? [duo.worker, duo.expert] : [info.duo.worker, info.duo.expert];
-      out.unshift({ name: null, label: "Duo", provider: `${worker} + ${expert}`, model: "A worker and an expert share the work", on: !!duo });
-    }
-    return out;
-  });
-
-  async function choose(provider) {
-    if (provider.on || switching) return;
-    switching = true;
-    if (await setProvider(provider.name)) {
-      query = "";
-      await load();
-    }
-    switching = false;
-  }
-
   // What the arrows and Enter go through: every list's models, then the typed name for the
   // servers that may take one they don't list.
   let shown = $derived.by(() => {
@@ -77,12 +55,26 @@
     ...shown.flatMap((list) => list.rows.map((m) => ({ key: `${list.role}/${m.id}`, id: m.id, list }))),
     ...shown.filter((list) => list.custom).map((list) => ({ key: `${list.role}//`, id: list.custom, list })),
   ]);
-  let selected = $derived(options[Math.min(index, options.length - 1)]?.key);
-  const hover = (key) => (index = options.findIndex((o) => o.key === key));
+  let at = $derived(
+    index === null ? (query.trim() ? 0 : Math.max(0, options.findIndex((o) => o.id === o.list.current))) : Math.min(index, options.length - 1)
+  );
+  let selected = $derived(options[at]?.key);
+  let hovered = null;
+  const hover = (key) => {
+    hovered = key;
+    index = options.findIndex((o) => o.key === key);
+  };
+
+  // Keep the selected row in sight when it moved by itself or with the arrows, not the mouse.
+  let items;
+  $effect(() => {
+    if (selected !== hovered) tick().then(() => items?.querySelector(".sel")?.scrollIntoView({ block: "nearest" }));
+    hovered = null;
+  });
 
   $effect(() => {
     void query;
-    index = 0;
+    index = null;
   });
 
   function close() {
@@ -102,13 +94,13 @@
       close();
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      index = Math.min(index + 1, options.length - 1);
+      index = Math.min(at + 1, options.length - 1);
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      index = Math.max(index - 1, 0);
+      index = Math.max(at - 1, 0);
     } else if (e.key === "Enter" && e.target === input) {
       e.preventDefault();
-      const option = options[Math.min(index, options.length - 1)];
+      const option = options[at];
       if (option) pick(option.id, option.list);
     }
   }
@@ -120,30 +112,15 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay" onclick={close}>
-  <div class="picker" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label="Provider and model">
-    <div class="providers">
-      <div class="head">
-        <span class="title">Provider</span>
-        <button class="manage" onclick={openProfiles} disabled={app.busy}><Icon name="settings" size={13} /> Add or edit…</button>
-        <button class="icon-btn" title="Close" aria-label="Close" onclick={close}><Icon name="x" size={15} /></button>
-      </div>
-      <div class="chips" role="radiogroup" aria-label="Provider">
-        {#each providers as p (p.name)}
-          <button class="prov" role="radio" aria-checked={p.on} class:on={p.on} disabled={app.busy || switching} title={p.model} onclick={() => choose(p)}>
-            <b>{p.label ?? p.name}</b><small>{p.provider}</small>
-          </button>
-        {/each}
-      </div>
-      {#if app.busy}<p class="hint">Wait for the reply to finish to change provider.</p>{/if}
-    </div>
+  <div class="picker" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label="Model" use:under={".bar .model:not(.provider)"}>
     <div class="search">
       <Icon name="search" size={16} />
       <input bind:this={input} bind:value={query} placeholder="Search a model, or type any name" spellcheck="false" autocapitalize="off" autocomplete="off" />
     </div>
-    <div class="items">
+    <div class="items" bind:this={items}>
       {#each shown as list (list.role)}
-        {#if list.role}
-          <div class="list-head"><b>{list.role}</b> {list.profile} · {list.provider}</div>
+        {#if list.profile}
+          <div class="list-head">{#if list.role}<b>{list.role}</b>{/if} {list.profile} · {list.provider}</div>
         {/if}
         {#if list.error}
           <p class="note">Couldn't list the models of {list.profile} ({list.error}). You can type a name.</p>
@@ -184,7 +161,7 @@
     padding-top: 10vh;
   }
   .picker {
-    width: min(560px, 92vw);
+    width: min(460px, 92vw);
     border-radius: 16px;
     border: 1px solid var(--border);
     background: var(--bg-elev);
@@ -216,80 +193,14 @@
     color: var(--muted);
     overflow-wrap: anywhere;
   }
-  .providers {
-    padding: 10px 14px 12px;
-    border-bottom: 1px solid var(--border);
-  }
-  .head {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin-bottom: 6px;
-  }
-  .title,
   .list-head {
-    flex: 1;
     font-size: 12px;
     color: var(--muted);
-  }
-  .list-head {
     padding: 8px 10px 4px;
   }
   .list-head b {
     color: var(--text);
     margin-right: 4px;
-  }
-  .manage {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--muted);
-    font-size: 12.5px;
-  }
-  .manage:hover:not(:disabled) {
-    background: var(--surface-2);
-    color: var(--text);
-  }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .prov {
-    display: grid;
-    gap: 1px;
-    padding: 6px 12px;
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    background: var(--surface);
-    color: var(--text-2);
-    text-align: left;
-  }
-  .prov b {
-    font-weight: 560;
-    font-size: 13px;
-  }
-  .prov small {
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-  .prov.on {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--text);
-  }
-  .prov:disabled:not(.on),
-  .manage:disabled {
-    opacity: 0.55;
-  }
-  .hint {
-    margin: 8px 0 0;
-    font-size: 12.5px;
-    color: var(--muted);
   }
   .items {
     max-height: 50vh;

@@ -74,7 +74,7 @@
       <button role="radio" aria-checked={app.status.mode === "plan"} class:on={app.status.mode === "plan"}
         onclick={() => setMode("plan")} title="Plan: read-only, Quark proposes changes">Plan</button>
     </div>
-    <button class="model provider" onclick={() => (app.modelPicker = true)} title="Switch provider" aria-label="Provider: {app.status.duo ? "duo" : app.status.profile || "main"}">
+    <button class="model provider" onclick={() => (app.providerPicker = true)} title="Switch provider" aria-label="Provider: {app.status.duo ? "duo" : app.status.profile || "main"}">
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
       <Icon name="down" size={13} />
     </button>
