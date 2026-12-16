@@ -57,7 +57,7 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
   the full output.
 - **Approvals inline**: in `ask` mode, `run_shell`, MCP tools and subagents ask before they run,
   right in the conversation (**Enter** allows, **Esc** denies).
-- **Build and Plan modes**, a **model picker**, and a live context gauge.
+- **Build and Plan modes**, a **provider and model picker** (one list for each of the two with the duo on), and a live context gauge.
 - **Sessions and their tree** in the sidebar, one window per folder. Each one's "⋯" menu
   renames it (double-clicking its name does too), pins it to the top, archives it (kept, but folded
   away at the bottom) or deletes it.

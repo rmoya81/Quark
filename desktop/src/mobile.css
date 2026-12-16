@@ -65,6 +65,10 @@
   min-width: 0;
   max-width: none;
 }
+[data-narrow] .chat .bar .model.provider {
+  flex: none;
+  max-width: 84px;
+}
 [data-narrow] .chat .bar .mname {
   flex: 1;
   text-align: left;

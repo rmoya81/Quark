@@ -504,3 +504,68 @@ def test_local_url_regex_covers_the_private_ranges():
     for url in ("https://api.openai.com/v1", "http://172.15.0.1", "http://172.32.0.1", "http://11.0.0.1",
                 "http://193.168.1.1", "https://example.com/10.0.0.1"):
         assert not LOCAL_URL_RE.search(url), url
+
+
+def _duo_server(tmp_path):
+    import io
+
+    from quark.server import Server
+
+    agent, worker, main = make_duo_agent(tmp_path, [], [])
+    worker.list_models = lambda: [{"id": "strata-local"}, {"id": "strata-small", "context_window": 8000}]
+    main.list_models = lambda: [{"id": "glm-cloud"}, {"id": "glm-big", "context_window": 200000}]
+    server = Server(argparse.Namespace(), io.StringIO(), build=lambda args: agent)
+    server.start()
+    return server, agent, worker, main
+
+
+def test_each_of_the_duos_models_is_chosen_on_its_own(tmp_path):
+    from quark.server import RequestError
+
+    server, agent, worker, main = _duo_server(tmp_path)
+    assert [m["id"] for m in server.m_models("main")()["models"]] == ["glm-cloud", "glm-big"]
+    assert server.m_models("local")()["closed"] is True
+
+    server.m_set_model("glm-big", "main")
+    assert (worker.model, main.model) == ("strata-local", "glm-big")
+    assert agent.context_window == 32000  # the worker's, still the smaller one
+    server.m_set_model("strata-small", "local")
+    assert agent.context_window == 8000
+
+    with pytest.raises(RequestError, match="doesn't have glm-cloud"):
+        server.m_set_model("glm-cloud", "local")  # a local server only has what it lists
+    server.m_set_model("another:cloud", "main")  # a cloud one may take more
+    assert (worker.model, main.model) == ("strata-small", "another:cloud")
+
+
+def test_a_new_core_takes_back_the_models_chosen_before(tmp_path):
+    server, _, _, _ = _duo_server(tmp_path)
+    server.m_models("main")()
+    server.m_set_model("glm-big", "main")
+    assert server.status()["choice"]["duo"] == ["local", "main"]
+    server.m_profile_use("main")
+    choice = json.loads(json.dumps(server.status()["choice"]))
+
+    other, agent, worker, main = _duo_server(tmp_path)
+    assert agent.duo_active()
+    assert other.m_restore_choice(choice)["restored"] is True
+    assert not agent.duo_active() and agent.provider is main and main.model == "glm-big"
+    assert agent.context_window == 200000
+    assert other.status()["choice"] == choice
+
+    # Settings changed since: they win.
+    config.save_config({"duo": {"worker": "local", "review": "off"}})
+    third, agent, _, main = _duo_server(tmp_path)
+    assert third.m_restore_choice(choice)["restored"] is False
+    assert agent.duo_active() and main.model == "glm-cloud"
+
+
+def test_restoring_a_choice_skips_what_is_gone(tmp_path):
+    server, agent, _, main = _duo_server(tmp_path)
+    base = server.status()["choice"]["base"]
+    for bad in (None, {}, "x"):
+        assert server.m_restore_choice(bad)["restored"] is False
+    server.m_restore_choice({"base": base, "duo": None, "profile": "gone", "models": {"gone": {"id": "a"}, "main": {"id": "glm-big"}, "local": "?"}})
+    assert agent.duo_active() and main.model == "glm-big"
+    server.m_restore_choice({"base": base, "duo": ["main"], "models": {}})
+    assert agent.duo_active()

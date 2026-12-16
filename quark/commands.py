@@ -147,27 +147,35 @@ def resolve_model(models: list[dict], argument: str) -> str:
     return argument
 
 
-def apply_model(agent, models: list[dict], model: str) -> str:
-    """Switches the provider's model, adopting the catalog's context window and image support."""
-    from .compact import threshold_for_window
-
+def apply_model(agent, models: list[dict], model: str, provider=None) -> str:
+    """Switches the model of `provider` (default: the one in use), adopting the catalog's context
+    window and image support. With the duo on there are two to choose from: the history has to fit
+    the smaller of their windows."""
+    provider = provider or agent.provider
+    profiles = getattr(agent, "profiles", None)
+    duo = agent.duo if agent.duo_active() else None
     info = next((m for m in models if m["id"] == model), None)
     if info and info.get("images") is False and agent.has_images():
         raise ValueError(
             f"{model} doesn't accept images and this conversation has some; start one with /new first."
         )
-    old = agent.provider.model
-    agent.provider.model = model
+    old = provider.model
+    provider.model = model
     notes = []
     if not info:
         if models:
             notes.append("not in the provider's catalog, so the configured context window and image settings stay")
     else:
         if info.get("context_window"):
-            agent.compact_threshold = threshold_for_window(info["context_window"])
+            if profiles is not None and getattr(provider, "profile", None):
+                profiles.set_window(provider.profile, info["context_window"])
+            if duo is not None:
+                apply_context_window(agent, duo.smallest_window())
+            elif provider is agent.provider:
+                apply_context_window(agent, info["context_window"])
             notes.append(f"context window {info['context_window']:,} tokens (compaction adjusted)")
         if "images" in info:
-            agent.provider.supports_images = info["images"]
+            provider.supports_images = info["images"]
             notes.append("accepts images" if info["images"] else "doesn't accept images")
         if not info.get("context_window") and "images" not in info:
             notes.append("the catalog doesn't say its context window or image support, so the configured ones stay")
@@ -547,7 +555,11 @@ def apply_saved_duo(agent) -> str:
         if agent.duo is not None:
             agent.duo.enabled = False
         return "Duo off."
-    duo = Duo.from_settings(profiles, settings)
+    return start_duo(agent, Duo.from_settings(profiles, settings))
+
+
+def start_duo(agent, duo) -> str:
+    """Puts `duo` in charge of this conversation from the next turn on."""
     if agent.duo is not None:
         duo.stats = agent.duo.stats
     agent.attach_duo(duo)
