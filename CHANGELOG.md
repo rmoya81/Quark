@@ -22,6 +22,8 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed
+- On a phone, the session's name sat alone under the buttons and looked like a label of one of them.
+  It's now at the top, beside the sidebar button, with the folder; the buttons go under it.
 - `quark web`: closing the browser (a phone does it by itself) lost the access and asked for the URL
   with the token again. The browser now keeps it for 30 days after the last visit.
 - `quark web` and desktop app: reloading the page, or leaving and coming back, went back to the
