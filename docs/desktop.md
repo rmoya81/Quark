@@ -108,9 +108,10 @@ the browser for you, and `quark serve --web` is the same command.
 
 It listens on `127.0.0.1` only, so nothing else on the network can reach it; from WSL 2 the
 Windows browser reaches it at `localhost` as usual. The URL carries a random access token,
-which the page swaps for a cookie on the first visit; requests without it, or from other web
+which the page swaps for a cookie on the first visit (kept for 30 days after the last one); requests without it, or from other web
 sites, are refused. The token is kept in `~/.quark/web-token`, so an open tab keeps working
-after you restart `quark web`; delete that file to get a new one. `--host 0.0.0.0` makes it reachable from other machines: only do that on
+after you restart `quark web`; delete that file and
+restart it to get a new one, which also signs out every browser. `--host 0.0.0.0` makes it reachable from other machines: only do that on
 a network you trust, since anyone with the URL can run the agent on your computer.
 
 ### From your phone, through a private proxy
