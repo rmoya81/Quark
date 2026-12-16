@@ -19,6 +19,9 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web`: "Open on your phone" (sidebar and command palette) shows a QR code that opens Quark on
   the phone, signed in. It only appears at `localhost` on the computer itself, and needs the
   address of the proxy: `"web_url"` in `~/.quark/config.json`, or the one Telegram's `/web` uses.
+- `quark web` on a phone: pulling down from the header, or from the conversation when it's at the
+  top, reloads the page, as in other web sites. It comes back to the same session with the message
+  being written, and doesn't reload in the middle of a reply.
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed

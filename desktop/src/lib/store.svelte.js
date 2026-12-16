@@ -880,7 +880,35 @@ export function baseName(path) {
   return (path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
 }
 
+const DRAFT_KEY = "quark.draft";
+
+/** Pull down to reload (quark web on a phone): comes back to this folder and session, with the
+    message being written. False, saying why, if it would lose something. */
+export function reloadPage() {
+  if (app.busy) {
+    toast("Wait for the reply to finish: reloading would stop it.");
+    return false;
+  }
+  if (app.composer.images.length || app.composer.files.length) {
+    toast("Send or remove the attachments first: reloading would lose them.");
+    return false;
+  }
+  const url = new URL(location.href);
+  if (app.workspace && app.workspace !== webBoot?.workspace) url.searchParams.set("workspace", app.workspace);
+  else url.searchParams.delete("workspace");
+  if (app.timeline.length && app.sessionsCurrent) url.searchParams.set("session", app.sessionsCurrent);
+  history.replaceState(history.state, "", url);
+  if (app.composer.text) sessionStorage.setItem(DRAFT_KEY, app.composer.text);
+  location.reload();
+  return true;
+}
+
 export async function startCore() {
+  const draft = isTauri ? null : sessionStorage.getItem(DRAFT_KEY);
+  if (draft) {
+    sessionStorage.removeItem(DRAFT_KEY);
+    app.composer.text = draft;
+  }
   await core.connect();
   if (isTauri) {
     const { invoke } = await import("@tauri-apps/api/core");

@@ -9,6 +9,12 @@
   height: 100dvh;
 }
 
+/* Pulling down reloads (PullReload.svelte): not the browser's own gesture on top of it. */
+[data-narrow],
+[data-narrow] body {
+  overscroll-behavior-y: contain;
+}
+
 /* ---- layout */
 
 [data-narrow] .shell.collapsed {

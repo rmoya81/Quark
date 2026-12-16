@@ -5,6 +5,8 @@
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
   import Icon from "./Icon.svelte";
+  import PullReload from "./PullReload.svelte";
+  import { webBoot } from "../lib/core.js";
   import Logo from "./Logo.svelte";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
 
@@ -151,6 +153,7 @@
   {/if}
 
   <Composer />
+  {#if webBoot}<PullReload />{/if}
 </main>
 
 <style>
