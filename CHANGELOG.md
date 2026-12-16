@@ -9,9 +9,21 @@ All notable changes to this project are documented here. Format loosely follows
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.
+- `quark web` and desktop app: the provider (a profile or the duo) has its own button next to the
+  model's. With the duo on, the picker lists the worker's and the expert's models apart.
+- Settings has a "Back to the chat" button that stays in sight, and Esc closes it. In the browser,
+  Back closes Settings, the picker, the palette or the phone's sidebar instead of leaving Quark.
+- Settings says so when Quark was started with `--provider`, `--model` or `--base-url`, which win
+  over the provider saved there.
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed
+- `quark web` and desktop app: reloading the page, or leaving and coming back, went back to the
+  starting provider (or the duo) and model. The last choice is kept in the browser, until the
+  profiles or the duo in `~/.quark/config.json` change.
+- With the duo on, choosing a cloud model sent its name to the worker's server. A local server is no
+  longer asked for a model it doesn't list.
+- With the duo on, changing a model keeps the history within the smaller of the two windows.
 - TUI: the header names the profile that is really in use (`strata/qwen`), not the main provider's
   type with the duo worker's model, and follows the duo when the expert answers.
 

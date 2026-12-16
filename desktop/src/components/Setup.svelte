@@ -1,11 +1,12 @@
 <script>
-  import { app, saveSetup, closeWorkspace, baseName } from "../lib/store.svelte.js";
+  import { app, saveSetup, closeSetup, closeWorkspace, baseName } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
 
   const setup = app.setup ?? { providers: [] };
   const firstRun = !setup.configured;
+  const flags = Object.entries(setup.flags ?? {}).map(([k, v]) => `--${k.replace("_", "-")} ${v}`).join(" ");
 
   let provider = $state(setup.provider || "anthropic");
   let model = $state(setup.model || "");
@@ -71,6 +72,11 @@
 </script>
 
 <div class="setup" data-tauri-drag-region>
+  {#if app.info?.ready}
+    <div class="topbar" data-tauri-drag-region>
+      <button type="button" class="btn" onclick={closeSetup}><span class="back"><Icon name="chevron" size={15} /></span> Back to the chat</button>
+    </div>
+  {/if}
   <form class="panel" onsubmit={save}>
     <header>
       <Logo size={36} />
@@ -86,6 +92,11 @@
 
     <section>
       <h2>Provider</h2>
+      {#if flags}
+        <p class="flags"><Icon name="alert" size={15} />
+          <span>Quark was started with <code>{flags}</code>, and that wins over what you save here. To use another provider or
+          model, pick it in the chat (the buttons at the top) or add it under Model profiles, below.</span></p>
+      {/if}
       <div class="providers">
         {#each setup.providers as p (p.name)}
           <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
@@ -154,7 +165,7 @@
     {/if}
 
     <footer>
-      <button type="button" class="btn ghost" onclick={() => (app.info?.ready ? (app.screen = "chat") : closeWorkspace())}>
+      <button type="button" class="btn ghost" onclick={() => (app.info?.ready ? closeSetup() : closeWorkspace())}>
         {app.info?.ready ? "Cancel" : "Back"}
       </button>
       <button type="submit" class="btn primary" disabled={saving}>
@@ -179,6 +190,34 @@
     background:
       radial-gradient(1000px 500px at 50% -20%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
       var(--bg);
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    width: min(680px, 100%);
+    display: flex;
+  }
+  .topbar .btn {
+    box-shadow: var(--shadow);
+    background: var(--bg-elev);
+  }
+  .back {
+    display: inline-flex;
+    transform: rotate(180deg);
+  }
+  .flags {
+    display: flex;
+    gap: 8px;
+    margin: 0 0 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .flags code {
+    overflow-wrap: anywhere;
   }
   .panel {
     width: min(680px, 100%);

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import hashlib
 import io
 import itertools
 import json
@@ -213,7 +214,9 @@ class Server:
         self._turn_ids = itertools.count(1)
         self._approval_ids = itertools.count(1)
         self._approvals: dict[str, tuple[threading.Event, list[bool]]] = {}
-        self._models: list[dict] = []
+        self._models: dict[str | None, list[dict]] = {}  # profile -> the models its server lists
+        self._picked: dict[str, dict] = {}  # profile -> the model chosen for it in this run
+        self._main: tuple = ()  # what Quark was started with, before any change of model
         self._mention_index: list[str] | None = None
         self._closed = threading.Event()
         self._search_stale = threading.Event()  # set to make the running search give up
@@ -351,6 +354,9 @@ class Server:
 
     def _attach(self, agent: Agent) -> None:
         self.agent = agent
+        self._models, self._picked = {}, {}
+        main = agent.profiles.get("main") if getattr(agent, "profiles", None) else agent.provider
+        self._main = (getattr(main, "name", ""), main.model, getattr(main, "base_url", None))
         self._mention_index = None
         read_file = agent.tools.get("read_file")
         self.workspace = getattr(read_file, "workspace", None)
@@ -443,7 +449,70 @@ class Server:
                 if agent.duo_active()
                 else None
             ),
+            "choice": self._choice(),
         }
+
+    # -- which models are in use ------------------------------------------------------------
+
+    def _choice(self) -> dict:
+        """Which profile (or duo) and models this conversation is on. Nothing here is saved by the
+        core: a client may keep it and give it back with `restore_choice` (a reloaded page gets a
+        new core). "base" ties it to the settings it was made under: when those change, they win."""
+        agent = self.agent
+        duo = agent.duo if agent.duo_active() else None
+        saved = config.load_saved_config()
+        base = json.dumps([self._main, saved.get("profiles"), saved.get("duo")], sort_keys=True, default=str)
+        return {
+            "base": hashlib.sha256(base.encode()).hexdigest()[:16],
+            "duo": [duo.worker_name, duo.expert_name] if duo else None,
+            "profile": None if duo else getattr(agent.provider, "profile", None),
+            "models": self._picked,
+        }
+
+    def m_restore_choice(self, choice: dict) -> dict:
+        """Puts a `choice` from an earlier status back. What can't be (a profile that's gone, a
+        model that takes no images in a conversation with some) is left as it was."""
+        from .commands import _profiles, provider_command, start_duo
+        from .routing import Duo, load_duo_settings
+
+        self._require_idle()
+        agent = self._require_agent()
+        if not isinstance(choice, dict) or choice.get("base") != self._choice()["base"]:
+            return {"restored": False, "status": self.status()}
+        profiles = _profiles(agent)
+        for name, info in (choice.get("models") or {}).items():
+            try:
+                info = {"id": str(info["id"]), **{k: info[k] for k in ("context_window", "images") if k in info}}
+                apply_model(agent, [info], info["id"], profiles.get(name))
+                self._picked[name] = info
+            except (KeyError, TypeError, ValueError, RuntimeError):
+                continue
+        try:
+            if choice.get("duo"):
+                worker, expert = choice["duo"]
+                current = agent.duo if agent.duo_active() else None
+                if current is None or (current.worker_name, current.expert_name) != (worker, expert):
+                    settings = {**load_duo_settings(), "worker": worker, "expert": expert, "enabled": True}
+                    start_duo(agent, Duo.from_settings(profiles, settings))
+            elif choice.get("profile") and (
+                agent.duo_active() or choice["profile"] != getattr(agent.provider, "profile", None)
+            ):
+                provider_command(agent, choice["profile"])
+        except (TypeError, ValueError, RuntimeError) as exc:
+            print(f"quark: couldn't go back to the models chosen before: {exc}", file=sys.stderr)
+        self._emit_status()
+        return {"restored": True, "status": self.status()}
+
+    def _provider_of(self, profile: str | None):
+        from .commands import _profiles
+
+        agent = self._require_agent()
+        if not profile:
+            return agent.provider
+        try:
+            return _profiles(agent).get(profile)
+        except (ValueError, RuntimeError) as exc:
+            raise RequestError(str(exc)) from exc
 
     def _emit_status(self) -> None:
         self.emit("status", **self.status())
@@ -483,7 +552,8 @@ class Server:
         return "pong"
 
     def m_setup_get(self) -> dict:
-        return setup_state()
+        flags = {k: getattr(self.args, k, None) for k in ("provider", "model", "base_url")}
+        return {**setup_state(), "flags": {k: v for k, v in flags.items() if v}}
 
     def m_setup_save(self, **params) -> dict:
         self._require_idle()
@@ -581,20 +651,44 @@ class Server:
         self._emit_status()
         return self.status()
 
-    def m_models(self) -> dict:
-        agent = self._require_agent()
-        try:
-            self._models = agent.provider.list_models()
-        except Exception as exc:  # noqa: BLE001 - offline, or no /models endpoint
-            return {"current": agent.provider.model, "models": [], "error": str(exc)}
-        return {"current": agent.provider.model, "models": self._models}
+    def m_models(self, profile: str | None = None) -> dict | Callable[[], dict]:
+        """The models a profile's server lists (default: the one in use). Given a profile, it
+        answers from its own thread: the duo's two servers are asked at once, and one that's off
+        doesn't hold up the other."""
+        provider = self._provider_of(profile)
+        name = getattr(provider, "profile", None)
 
-    def m_set_model(self, model: str) -> dict:
+        def ask() -> dict:
+            try:
+                models = provider.list_models()
+            except Exception as exc:  # noqa: BLE001 - offline, or no /models endpoint
+                return {"current": provider.model, "models": [], "error": str(exc)}
+            self._models[name] = models
+            return {"current": provider.model, "models": models, "closed": self._closed_catalog(provider, models)}
+
+        return ask if profile else ask()
+
+    @staticmethod
+    def _closed_catalog(provider, models: list[dict]) -> bool:
+        """A local server only has the models it lists (a cloud one may take names it doesn't)."""
+        return bool(models) and getattr(provider, "name", "") == "custom"
+
+    def m_set_model(self, model: str, profile: str | None = None) -> dict:
         agent = self._require_agent()
+        provider = self._provider_of(profile)
+        name = getattr(provider, "profile", None)
+        models = self._models.get(name, [])
+        info = next((m for m in models if m["id"] == model), None)
+        if info is None and self._closed_catalog(provider, models):
+            raise RequestError(f"{name or 'This server'} doesn't have {model}. It has: {', '.join(m['id'] for m in models[:10])}.")
         try:
-            message = apply_model(agent, self._models, model)
+            message = apply_model(agent, models, model, provider)
         except ValueError as exc:
             raise RequestError(str(exc)) from exc
+        if name:
+            self._picked[name] = {k: v for k, v in (info or {"id": model}).items() if k in ("id", "context_window", "images")}
+            if agent.duo_active():
+                message = f"{name}: {message}"
         self._emit_status()
         return {"message": message, "status": self.status()}
 
@@ -649,8 +743,11 @@ class Server:
         agent = self._require_agent()
         settings = load_duo_settings()
         main = agent.profiles.get(MAIN_PROFILE) if getattr(agent, "profiles", None) else agent.provider
+        profiles = describe_profiles(getattr(agent.provider, "profile", None), settings)
+        for row in profiles:
+            row["model_now"] = self._picked.get(row["name"], {}).get("id") or row["model"]
         return {
-            "profiles": describe_profiles(getattr(agent.provider, "profile", None), settings),
+            "profiles": profiles,
             "main": {"provider": getattr(main, "name", ""), "model": main.model},
             "presets": PRESETS,
             "context_choices": list(CONTEXT_CHOICES),
@@ -697,8 +794,12 @@ class Server:
         except (ProfileError, ValueError) as exc:
             raise RequestError(str(exc)) from exc
         _profiles(agent).reload()
+        for changed in (name, previous):
+            self._models.pop(changed, None)
+            self._picked.pop(changed, None)
         if agent.duo is not None:
             self._apply_duo()
+        self._emit_status()
         return self.m_profiles()
 
     def m_profile_remove(self, name: str) -> dict:
@@ -715,6 +816,8 @@ class Server:
         from .commands import _profiles
 
         _profiles(agent).reload()
+        self._picked.pop(name, None)
+        self._emit_status()
         return self.m_profiles()
 
     def m_profile_use(self, name: str) -> dict:
@@ -1086,6 +1189,7 @@ class Server:
         "approve": m_approve,
         "set_mode": m_set_mode,
         "models": m_models,
+        "restore_choice": m_restore_choice,
         "set_model": m_set_model,
         "set_effort": m_set_effort,
         "builtin": m_builtin,

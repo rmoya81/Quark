@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import {
     app, startCore, pickWorkspace, newSession, toggleMode, cancel, newWindow, focusComposer,
-    openWorkspace, closeWorkspace, loadSetup, watchScreen,
+    openWorkspace, closeWorkspace, loadSetup, closeSetup, layerOpen, syncBack, watchScreen,
   } from "./lib/store.svelte.js";
   import Welcome from "./components/Welcome.svelte";
   import Setup from "./components/Setup.svelte";
@@ -23,6 +23,9 @@
   $effect(() => {
     document.documentElement.dataset.theme = theme;
   });
+
+  let layer = $derived(layerOpen());
+  $effect(() => syncBack(layer));
 
   onMount(() => {
     const unwatch = watchScreen();
@@ -62,6 +65,9 @@
     } else if (mod(e) && e.key === ",") {
       e.preventDefault();
       if (inChat && !app.busy) loadSetup();
+    } else if (e.key === "Escape" && app.screen === "setup" && app.info?.ready) {
+      e.preventDefault();
+      closeSetup();
     } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker) {
       if (app.narrow && app.drawer) {
         e.preventDefault();

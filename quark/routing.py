@@ -203,6 +203,7 @@ class Profiles:
         for name in list(self._built):
             if name != MAIN_PROFILE and specs.get(name) != self.specs.get(name):
                 del self._built[name]
+                self._windows.pop(name, None)
         self.specs = specs
 
     def names(self) -> list[str]:
@@ -222,6 +223,10 @@ class Profiles:
             return self._windows[name]
         value = self.specs.get(name, {}).get("context_window")
         return int(value) if value else None
+
+    def set_window(self, name: str, window: int | None) -> None:
+        """For this run: the context window of the model now in use under `name`."""
+        self._windows[name] = window
 
     def describe(self, name: str) -> str:
         if name in self._built:

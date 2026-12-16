@@ -6,6 +6,7 @@ import { core, isTauri, webBoot } from "./core.js";
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
 const EFFORT_KEY = "quark.effort";
+const CHOICE_KEY = "quark.models";
 export const EFFORT_LEVELS = [null, "low", "medium", "high"];
 
 export const app = $state({
@@ -28,6 +29,7 @@ export const app = $state({
   composerFocus: 0, // bumped to ask the composer to focus itself
   palette: false,
   modelPicker: false,
+  modelQuery: "", // what the picker's search starts with
   sidebar: true,
   narrow: false, // a phone: the sidebar is a drawer over the chat (see mobile.css)
   touch: false, // the main pointer is a finger
@@ -200,7 +202,80 @@ function forgetLink() {
   const url = new URL(location.href);
   if (isTauri || !url.searchParams.has("session")) return;
   url.searchParams.delete("session");
-  history.replaceState(null, "", url);
+  history.replaceState(history.state, "", url);
+}
+
+// The models in use (provider or duo, and each one's model) live in the core, and every page load
+// starts a new one: the last choice is kept here and given back to it. It's the core's own
+// `choice`, tied to the settings it was made under: if those change, they win.
+let keepChoice = false; // not until the one from last time is back
+
+async function restoreChoice() {
+  keepChoice = false;
+  const saved = readJson(CHOICE_KEY);
+  if (saved) {
+    const result = await core.request("restore_choice", { choice: saved }).catch(() => null);
+    if (result) app.status = result.status;
+  }
+  keepChoice = true;
+  rememberChoice(app.status);
+}
+
+function rememberChoice(status) {
+  if (keepChoice && status?.choice) localStorage.setItem(CHOICE_KEY, JSON.stringify(status.choice));
+}
+
+function readJson(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+// The browser's Back closes what's open over the chat (Settings, the model picker, the palette,
+// the sidebar on a phone) instead of leaving Quark: one history entry is there while something is.
+let leaving = false; // our own history.back() is on its way
+let settle = 0;
+
+export const layerOpen = () =>
+  app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
+
+function closeTopLayer() {
+  if (app.modelPicker) app.modelPicker = false;
+  else if (app.palette) app.palette = false;
+  else if (app.narrow && app.drawer) app.drawer = false;
+  else closeSetup();
+}
+
+/** Call it when layerOpen() changes. */
+export function syncBack(open) {
+  if (isTauri || leaving) return;
+  clearTimeout(settle);
+  if (open && !history.state?.quarkLayer) history.pushState({ quarkLayer: true }, "");
+  else if (!open && history.state?.quarkLayer) {
+    // Wait: one layer often gives way to another (sidebar -> Settings).
+    settle = setTimeout(() => {
+      leaving = true;
+      history.back();
+    }, 250);
+  }
+}
+
+if (!isTauri && typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    const session = new URLSearchParams(location.search).get("session");
+    if (session && !linked && session !== app.sessionsCurrent) forgetLink();
+    const ours = leaving;
+    leaving = false;
+    if (!ours && !history.state?.quarkLayer && layerOpen()) closeTopLayer();
+    syncBack(layerOpen());
+  });
+}
+
+export function closeSetup() {
+  app.screen = "chat";
+  focusComposer();
 }
 
 async function openLinked() {
@@ -222,6 +297,7 @@ core.on("ready", (info) => {
   app.error = null;
   app.status = info.status || {};
   app.screen = "chat";
+  restoreChoice();
   if (linked) openLinked();
   else refreshHistory();
   refreshSessions();
@@ -233,6 +309,7 @@ core.on("ready", (info) => {
 
 core.on("status", (status) => {
   app.status = status;
+  rememberChoice(status);
   app.busy = !!status.busy;
 });
 
@@ -413,9 +490,16 @@ export async function loadSetup() {
 }
 
 export async function saveSetup(values) {
-  const info = await core.request("setup.save", values); // errors shown by the form
-  app.info = info;
-  return info;
+  const choice = localStorage.getItem(CHOICE_KEY);
+  localStorage.removeItem(CHOICE_KEY); // what's saved now is what should be used
+  try {
+    const info = await core.request("setup.save", values); // errors shown by the form
+    app.info = info;
+    return info;
+  } catch (err) {
+    if (choice) localStorage.setItem(CHOICE_KEY, choice);
+    throw err;
+  }
 }
 
 export async function refreshHistory() {
@@ -514,12 +598,31 @@ export function toggleMode() {
   return setMode(app.status.mode === "plan" ? "build" : "plan");
 }
 
-export async function listModels() {
-  return core.request("models");
+export const listProfiles = () => core.request("profiles");
+
+export const listModels = (profile) => core.request("models", { profile });
+
+/** Every turn goes to this profile, or to the duo (null). */
+export async function setProvider(name) {
+  const result = await attempt(
+    name ? core.request("profile.use", { name }) : core.request("builtin", { name: "duo", argument: "on" })
+  );
+  if (!result) return false;
+  if (result.text?.startsWith("Error")) {
+    toast(result.text, "error");
+    return false;
+  }
+  return true;
 }
 
-export async function setModel(model) {
-  const result = await attempt(core.request("set_model", { model }));
+export async function openProfiles() {
+  app.modelPicker = false;
+  app.focusProfiles = true;
+  await loadSetup();
+}
+
+export async function setModel(model, profile = null) {
+  const result = await attempt(core.request("set_model", { model, profile }));
   if (result) {
     app.status = result.status;
     system(result.message);
@@ -695,8 +798,7 @@ export async function runSlash(text) {
       await newSession();
       return true;
     case "profiles":
-      app.focusProfiles = true;
-      await loadSetup();
+      await openProfiles();
       return true;
     case "equipo":
     case "team":
@@ -743,8 +845,11 @@ export async function runSlash(text) {
       await initGuide(argument);
       return true;
     case "model":
-      if (argument) await setModel(argument);
-      else app.modelPicker = true;
+      if (argument && !app.status.duo) await setModel(argument);
+      else {
+        app.modelQuery = argument; // with the duo on, pick which of the two it's for
+        app.modelPicker = true;
+      }
       return true;
     case "plan":
     case "build":
