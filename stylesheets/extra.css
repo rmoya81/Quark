@@ -1,0 +1,53 @@
+.hero {
+  text-align: center;
+  padding: 1.5rem 0 1rem;
+}
+
+.hero h1 {
+  margin-bottom: 0.5rem;
+}
+
+.hero > p {
+  font-size: 1.15rem;
+  color: var(--md-default-fg-color--light);
+  max-width: 40rem;
+  margin: 0 auto 1.5rem;
+}
+
+.md-typeset img[alt^="Quark's terminal UI"] {
+  display: block;
+  margin: 0 auto 1.5rem;
+  border-radius: 0.4rem;
+  border: 1px solid var(--md-default-fg-color--lightest);
+  max-width: 100%;
+}
+
+/* The logo is purple; on the purple header it disappeared. Draw it white there. */
+.md-header .md-logo img {
+  filter: brightness(0) invert(1);
+}
+
+.hero h1 {
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+
+.hero-install {
+  max-width: 22rem;
+  margin: 0 auto 1.5rem;
+  text-align: left;
+}
+
+.hero .md-button {
+  margin: 0.3rem;
+}
+
+/* Screenshots of the desktop app */
+.md-typeset img[alt^="Quark's desktop app"],
+.md-typeset img[alt^="Approving a shell command"] {
+  display: block;
+  margin: 1rem auto 1.5rem;
+  border-radius: 0.5rem;
+  box-shadow: var(--md-shadow-z2);
+  max-width: 100%;
+}
