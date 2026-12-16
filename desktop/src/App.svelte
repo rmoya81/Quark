@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import {
     app, startCore, pickWorkspace, newSession, toggleMode, cancel, newWindow, focusComposer,
-    openWorkspace, closeWorkspace, loadSetup, closeSetup, layerOpen, syncBack, watchScreen,
+    openWorkspace, closeWorkspace, loadSetup, closeSetup, layerOpen, syncBack, watchScreen, canLeave,
   } from "./lib/store.svelte.js";
   import Welcome from "./components/Welcome.svelte";
   import Setup from "./components/Setup.svelte";
@@ -53,7 +53,7 @@
       newWindow();
     } else if (mod(e) && e.key.toLowerCase() === "n") {
       e.preventDefault();
-      if (inChat && !app.busy) newSession();
+      if (inChat && canLeave()) newSession();
     } else if (mod(e) && e.key.toLowerCase() === "o") {
       e.preventDefault();
       pickWorkspace();

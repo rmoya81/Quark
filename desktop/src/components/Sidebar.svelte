@@ -1,7 +1,7 @@
 <script>
   import {
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
-    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch,
+    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
@@ -32,8 +32,14 @@
     return out;
   }
 
+  // One that is answering its first message may not be in the list yet, and is the way back to it.
+  let unlisted = $derived(
+    Object.keys(app.others)
+      .filter((name) => answeringElsewhere(name) && !app.sessions.some((s) => s.name === name))
+      .map((name) => ({ name, mtime: Date.now() / 1000 })),
+  );
   let pinned = $derived(treeRows(app.sessions.filter((n) => n.mark === "pinned")));
-  let others = $derived(treeRows(app.sessions.filter((n) => !n.mark)));
+  let others = $derived(treeRows([...unlisted, ...app.sessions.filter((n) => !n.mark)]));
   let archived = $derived(treeRows(app.sessions.filter((n) => n.mark === "archived")));
   let showArchived = $state(false);
 
@@ -61,6 +67,8 @@
       setSearch("");
     }
   }
+
+  const STATE = { working: "Answering", waiting: "Needs your permission", done: "Finished", error: "Hit an error" };
 
   const RELATION = { fork: "forked", clone: "copy", abandoned: "rewound" };
 
@@ -130,7 +138,8 @@
 <svelte:window onkeydowncapture={closeMenus} />
 
 {#snippet session(row)}
-  {@const answering = app.busy && row.name === app.sessionsCurrent}
+  {@const answering = (app.busy && row.name === app.sessionsCurrent) || answeringElsewhere(row.name)}
+  {@const state = app.others[row.name]?.state ?? (answering ? "working" : null)}
   <div class="row" class:active={row.name === app.sessionsCurrent} class:opened={options === row.name} style="--depth: {row.depth}">
     {#if editing === row.name}
       <input
@@ -143,13 +152,17 @@
         use:focusSelect
       />
     {:else}
-      <button class="open" onclick={() => { closeDrawer(); openSession(row.name); }} disabled={app.busy && row.name !== app.sessionsCurrent}
+      <button class="open" onclick={() => { closeDrawer(); openSession(row.name); }} disabled={!canLeave() && row.name !== app.sessionsCurrent}
         ondblclick={() => !answering && startRename(row.name)}
         title={row.summary || row.name}>
         {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
         <span class="sname">{row.name}</span>
         {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
-        <span class="meta">{when(row.mtime)}</span>
+        {#if state}
+          <span class="state {state}" role="img" title={STATE[state]} aria-label={STATE[state]}></span>
+        {:else}
+          <span class="meta">{when(row.mtime)}</span>
+        {/if}
       </button>
       {#if !answering}
         <div class="actions">
@@ -205,7 +218,7 @@
     </div>
   </div>
 
-  <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={app.busy}>
+  <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={!canLeave()}>
     <Icon name="plus" size={16} /> New chat
   </button>
 
@@ -235,7 +248,7 @@
       <div class="list-title" role="status">{app.search.results ? `Results (${app.search.results.length})` : "Searching…"}</div>
       {#each app.search.results ?? [] as hit (hit.name)}
         <button class="hit" class:active={hit.name === app.sessionsCurrent} title={hit.name}
-          disabled={app.busy && hit.name !== app.sessionsCurrent}
+          disabled={!canLeave() && hit.name !== app.sessionsCurrent}
           onclick={() => { closeDrawer(); openSession(hit.name); }}>
           <span class="hit-head">
             <span class="sname">{hit.name}</span>
@@ -263,7 +276,7 @@
         <Icon name={showArchived ? "down" : "chevron"} size={12} /> Archived ({archived.length})
       </button>
       {#each archived as row (row.name)}
-        {#if showArchived || row.name === app.sessionsCurrent}{@render session(row)}{/if}
+        {#if showArchived || row.name === app.sessionsCurrent || app.others[row.name]}{@render session(row)}{/if}
       {/each}
     {/if}
     {/if}
@@ -562,6 +575,23 @@
     font-size: 11.5px;
     color: var(--faint);
     font-variant-numeric: tabular-nums;
+  }
+  .state {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin: 0 4px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+  .state.working {
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  .state.waiting {
+    background: var(--warn);
+  }
+  .state.error {
+    background: var(--danger);
   }
   .actions {
     position: absolute;

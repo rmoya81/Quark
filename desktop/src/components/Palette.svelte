@@ -5,7 +5,7 @@
     setTheme, closeWorkspace, refreshHistory, focusComposer,
   } from "../lib/store.svelte.js";
   import { checkForUpdates } from "../lib/updater.svelte.js";
-  import { isTauri, webBoot } from "../lib/core.js";
+  import { isTauri, manyCores, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
 
   const isMac = navigator.userAgent.includes("Mac");
@@ -16,7 +16,7 @@
   let input;
 
   const actions = [
-    { label: "New chat", icon: "plus", keys: `${M}N`, run: newSession, idle: true },
+    { label: "New chat", icon: "plus", keys: `${M}N`, run: () => newSession(), idle: !manyCores },
     { label: "Fork this chat", icon: "branch", run: () => fork(), idle: true },
     { label: "Clone this chat", icon: "copy", run: () => clone(), idle: true },
     { label: "Compact the conversation", icon: "compress", run: () => compact(), idle: true },

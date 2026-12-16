@@ -1,7 +1,7 @@
 // App state and the actions that change it. Components read `app` and call the exported
 // functions; everything the core reports arrives through the event handlers below.
 
-import { core, isTauri, webBoot } from "./core.js";
+import { core, isTauri, manyCores, webBoot } from "./core.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
@@ -22,6 +22,10 @@ export const app = $state({
   search: { query: "", results: null }, // the sidebar's search; results: null until the core answers
   queued: [],
   busy: false,
+  // Other conversations that kept answering when this one was opened: name -> {state: working |
+  // waiting (for a permission) | done | error}. The last two, until they're opened.
+  others: {},
+  opening: null, // the conversation on its way to the screen, while another core starts for it
   error: null,
   crash: null,
   toast: null,
@@ -293,6 +297,7 @@ async function openLinked() {
 
 core.on("ready", (info) => {
   app.info = info;
+  app.opening = null;
   if (!info.ready) {
     app.error = info.error;
     loadSetup();
@@ -303,6 +308,7 @@ core.on("ready", (info) => {
   app.screen = "chat";
   restoreChoice();
   if (linked) openLinked();
+  else if (isParked(app.status.session)) comeBack(app.status.session); // restarted on that one
   else refreshHistory();
   refreshSessions();
   focusComposer();
@@ -437,10 +443,166 @@ async function notifyIfHidden(title, body) {
   }
 }
 
+// ---------------------------------------------------------------------------- several at once
+
+// A core has one conversation open and can't change it in the middle of a reply. So, in a browser,
+// opening another conversation then starts a second core for it, and the one that is answering goes
+// to the background ("parked") with what was on screen. Coming back to it shows that again and
+// replays what it said meanwhile: the reply goes on, and can be stopped or given a permission.
+// When a parked one finishes, its core stops: the conversation is in its file, like any other.
+
+// Each core holds a connection, and browsers allow 6 per site over plain http (all tabs together).
+const MAX_PARKED = 2;
+const parked = []; // {name, link, view, error, notices}
+const leftovers = new Map(); // name -> what a finished one has to say that isn't in its file
+
+const isParked = (name) => parked.some((p) => p.name === name);
+
+/** Whether it's answering in the background: it can be opened, but not renamed or deleted. */
+export const answeringElsewhere = (name) => ["working", "waiting"].includes(app.others[name]?.state);
+
+/** Whether another conversation can be opened now. */
+export const canLeave = () => !app.opening && (manyCores || !app.busy);
+
+function showView(view) {
+  Object.assign(app, view);
+  if (view.sessionsCurrent !== new URLSearchParams(location.search).get("session")) forgetLink();
+  // A search on its way was asked to the other core.
+  searchSeq++;
+  searchAsked = -1;
+  searchAgain = false;
+}
+
+/** Puts `link` on screen with `view`. The reply in progress, if any, goes on in the background. */
+function swapTo(link, view) {
+  flushText();
+  if (app.busy) {
+    const { timeline, queued, busy, status, info, sessionsCurrent: name } = app;
+    const p = { name, view: { timeline, queued, busy, status, info, sessionsCurrent: name }, error: null, notices: [] };
+    const item = timeline.findLast((i) => i.kind === "assistant" && !i.done);
+    const waiting = item?.blocks.some((b) => (b.type === "approval" ? b : b.approval)?.state === "pending");
+    p.link = core.show(link, (event, data) => heard(p, event, data));
+    parked.push(p);
+    app.others[name] = { state: waiting ? "waiting" : "working" };
+  } else {
+    core.show(link);
+  }
+  delete app.others[view.sessionsCurrent];
+  showView(view);
+}
+
+/** Something happened in a parked conversation. */
+function heard(p, event, data) {
+  if (event === "approval_request") {
+    app.others[p.name] = { state: "waiting" };
+    toast(`“${p.name}” needs your permission to go on.`);
+    notifyIfHidden("Quark needs your permission", p.name);
+  } else if (event === "approval_done") {
+    app.others[p.name] = { state: "working" };
+  } else if (event === "session_changed" && data.session !== p.name) {
+    // Renamed from another front end.
+    delete app.others[p.name];
+    p.name = p.view.sessionsCurrent = data.session;
+    app.others[p.name] = { state: "working" };
+    refreshSessions();
+  } else if (event === "turn_end" || event === "job_end") {
+    p.error = data.error || null;
+    p.text = data.text || "";
+  } else if (event === "notice") {
+    p.notices.push(data.text);
+  } else if (event === "exit") {
+    p.error = data.stderr || data.message || "The Quark core stopped unexpectedly.";
+    parkedEnded(p);
+  } else if (event === "status" && !data.busy) {
+    parkedEnded(p);
+  }
+}
+
+function parkedEnded(p) {
+  parked.splice(parked.indexOf(p), 1);
+  core.drop(p.link);
+  app.others[p.name] = { state: p.error ? "error" : "done" };
+  leftovers.set(p.name, p);
+  const title = p.error ? `“${p.name}” hit an error` : `“${p.name}” finished`;
+  toast(title, p.error ? "error" : "info");
+  notifyIfHidden(title, p.error || p.text || "");
+  refreshSessions();
+}
+
+/** Shows a parked conversation again, where it is now. */
+function comeBack(name) {
+  const p = parked.find((p) => p.name === name);
+  parked.splice(parked.indexOf(p), 1);
+  swapTo(p.link, p.view);
+  core.catchUp();
+  refreshSessions();
+}
+
+/** Opens a conversation (`method`: open_session or new_session) while another one is answering. */
+async function openBeside(method, name) {
+  if (parked.length >= MAX_PARKED) {
+    toast(`${MAX_PARKED + 1} conversations are answering at once, and that's the most. Wait for one of them, or stop it.`, "error");
+    return false;
+  }
+  app.opening = name;
+  let link = null;
+  try {
+    const { workspace } = app;
+    const started = await core.startAnother(workspace);
+    link = started.link;
+    const ask = (what, params) => core.request(what, params, link);
+    // The same models, effort and mode as here: in plan mode, the new one mustn't change files.
+    const { choice, effort, mode } = app.status;
+    if (choice) await ask("restore_choice", { choice }).catch(() => null);
+    if (effort) await ask("set_effort", { effort }).catch(() => null);
+    if (mode) await ask("set_mode", { mode });
+    const result = await ask(method, { name });
+    const info = await ask("info");
+    await core.settled();
+    if (app.workspace !== workspace || app.opening !== name) throw null; // gone to another folder
+    swapTo(link, {
+      timeline: historyToTimeline(result.messages || []),
+      queued: [], busy: false, status: info.status, info, sessionsCurrent: result.session,
+    });
+    core.forgetHeld();
+    refreshSessions();
+    return true;
+  } catch (err) {
+    if (link) core.drop(link);
+    if (err) toast(err.message || String(err), "error");
+    return false;
+  } finally {
+    if (app.opening === name) app.opening = null;
+  }
+}
+
+/** Stops the ones in the background, asking first. False: the user would rather not. */
+async function endParked(what) {
+  if (parked.length) {
+    const names = parked.map((p) => `“${p.name}”`).join(" and ");
+    if (!(await confirmAction(`Quark is still answering in ${names}. ${what} stops it.`, "Continue"))) return false;
+  }
+  for (const p of parked.splice(0)) core.drop(p.link);
+  app.others = {};
+  leftovers.clear();
+  return true;
+}
+
+/** What a conversation that finished in the background said and isn't in its file. */
+function showLeftovers(name) {
+  delete app.others[name];
+  const p = leftovers.get(name);
+  leftovers.delete(name);
+  for (const notice of p?.notices ?? []) system(notice);
+  if (p?.error) system(p.error, "error");
+}
+
 // ---------------------------------------------------------------------------- actions
 
 export async function openWorkspace(path) {
   if (!path) return;
+  if (path !== app.workspace && !(await endParked("Opening another folder"))) return;
+  app.opening = null;
   if (app.workspace && app.workspace !== path) forgetLink(); // its session belongs to the link's folder
   app.workspace = path;
   app.screen = "starting";
@@ -460,6 +622,8 @@ export async function openWorkspace(path) {
 }
 
 export async function closeWorkspace() {
+  if (!(await endParked("Closing the folder"))) return;
+  app.opening = null;
   setSearch(""); // first: a search still on its way fails when the core stops, and isn't an error
   await attempt(core.stop());
   app.workspace = null;
@@ -512,8 +676,9 @@ export async function refreshHistory() {
 }
 
 export async function refreshSessions() {
+  const { link } = core;
   const result = await core.request("sessions").catch(() => null);
-  if (result) {
+  if (result && link === core.link) {
     app.sessions = result.nodes;
     app.sessionsCurrent = result.current;
     if (app.search.query.trim()) runSearch(); // what matches may have changed
@@ -634,22 +799,35 @@ export async function setModel(model, profile = null) {
 }
 
 export async function openSession(name) {
-  if (name === app.sessionsCurrent) return;
-  const result = await attempt(core.request("open_session", { name }));
-  if (result) applyHistory(result);
+  if (name === app.sessionsCurrent || app.opening) return;
+  await core.settled();
+  if (isParked(name)) comeBack(name);
+  else if (app.busy && manyCores) {
+    if (!(await openBeside("open_session", name))) return;
+  } else {
+    const result = await attempt(core.request("open_session", { name }));
+    if (!result) return;
+    applyHistory(result);
+  }
+  showLeftovers(name);
 }
 
-export async function newSession() {
-  const name = `chat-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`;
-  const result = await attempt(core.request("new_session", { name: uniqueName(name) }));
-  if (result) {
+export async function newSession(name = null) {
+  if (app.opening) return false;
+  if (!name) name = uniqueName(`chat-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "")}`);
+  if (app.busy && manyCores) {
+    if (!(await openBeside("new_session", name))) return false;
+  } else {
+    const result = await attempt(core.request("new_session", { name }));
+    if (!result) return false;
     applyHistory(result);
-    focusComposer();
   }
+  focusComposer();
+  return true;
 }
 
 function uniqueName(base) {
-  const taken = new Set(app.sessions.map((s) => s.name));
+  const taken = new Set([app.sessionsCurrent, ...Object.keys(app.others), ...app.sessions.map((s) => s.name)]);
   if (!taken.has(base)) return base;
   let n = 2;
   while (taken.has(`${base}-${n}`)) n++;
@@ -666,7 +844,10 @@ export async function deleteSession(name) {
     if (app.sessionsCurrent === name) return; // couldn't switch; the error is already on screen
   }
   const result = await attempt(core.request("delete_session", { name }));
-  if (result) app.sessions = result.nodes;
+  if (!result) return;
+  app.sessions = result.nodes;
+  delete app.others[name];
+  leftovers.delete(name);
 }
 
 /** mark: "pinned", "archived" or null for neither. */
@@ -682,6 +863,8 @@ export async function renameSession(name, newName) {
   if (!result) return false;
   app.sessions = result.nodes;
   app.sessionsCurrent = result.current;
+  delete app.others[name];
+  leftovers.delete(name);
   return true;
 }
 
@@ -791,16 +974,7 @@ export async function runSlash(text) {
   const argument = rest.join(" ").trim();
   switch (command) {
     case "new":
-      if (argument) {
-        const result = await attempt(core.request("new_session", { name: argument.split(/\s+/)[0] }));
-        if (result) {
-          applyHistory(result);
-          focusComposer();
-        }
-        return !!result;
-      }
-      await newSession();
-      return true;
+      return newSession(argument.split(/\s+/)[0] || null);
     case "profiles":
       await openProfiles();
       return true;
@@ -885,8 +1059,12 @@ const DRAFT_KEY = "quark.draft";
 /** Pull down to reload (quark web on a phone): comes back to this folder and session, with the
     message being written. False, saying why, if it would lose something. */
 export function reloadPage() {
-  if (app.busy) {
-    toast("Wait for the reply to finish: reloading would stop it.");
+  if (app.busy || parked.length || app.opening) {
+    toast(
+      parked.length && !app.busy
+        ? `Wait for “${parked[0].name}” to finish: reloading would stop it.`
+        : "Wait for the reply to finish: reloading would stop it.",
+    );
     return false;
   }
   if (app.composer.images.length || app.composer.files.length) {

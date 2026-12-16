@@ -22,6 +22,9 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web` on a phone: pulling down from the header, or from the conversation when it's at the
   top, reloads the page, as in other web sites. It comes back to the same session with the message
   being written, and doesn't reload in the middle of a reply.
+- `quark web`: another conversation can be opened, or a new one started, while Quark is answering. The
+  reply goes on in the background, up to two at once besides the one on screen; the sidebar marks
+  which are answering, need a permission or have finished, and going back shows the reply live.
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed

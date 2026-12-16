@@ -14,22 +14,26 @@ const BRIDGE = webBoot
   ? ""
   : (typeof window !== "undefined" && new URLSearchParams(location.search).get("bridge")) || "http://127.0.0.1:8765";
 
-// Every page (browser tab) gets its own core, like every desktop window does.
-const CLIENT =
+// A browser page can have several cores (one per conversation that is answering); a desktop
+// window has one.
+export const manyCores = !isTauri;
+
+// Every core a page (browser tab) starts has its own client id.
+const newClient = () =>
   typeof crypto !== "undefined" && crypto.randomUUID
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
-const api = (path) => `${BRIDGE}/api/${path}?client=${encodeURIComponent(CLIENT)}`;
+const api = (path, client) => `${BRIDGE}/api/${path}?client=${encodeURIComponent(client)}`;
 
-async function post(path, body) {
-  const res = await fetch(api(path), { method: "POST", body, credentials: "same-origin" });
+async function post(url, body) {
+  const res = await fetch(url, { method: "POST", body, credentials: "same-origin" });
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
 }
 
 // The link for "Open on your phone", with the access token; only `quark web` on this computer gives it.
 export async function phoneLink() {
-  const res = await fetch(api("phone"), { method: "POST", credentials: "same-origin" });
+  const res = await fetch(api("phone", newClient()), { method: "POST", credentials: "same-origin" });
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
   return res.json();
 }
@@ -51,20 +55,20 @@ async function tauriTransport(onLine, onExit) {
 }
 
 async function bridgeTransport(onLine, onExit) {
+  const client = newClient();
   let source = null;
   const close = () => {
     source?.close();
     source = null;
   };
-  if (typeof window !== "undefined") {
-    // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
-    window.addEventListener("pagehide", () => navigator.sendBeacon?.(api("stop"), ""));
-  }
+  // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
+  const leave = () => navigator.sendBeacon?.(api("stop", client), "");
+  if (typeof window !== "undefined") window.addEventListener("pagehide", leave);
   return {
     async start(workspace) {
       close();
-      await post("start", JSON.stringify({ workspace }));
-      const current = (source = new EventSource(api("events")));
+      await post(api("start", client), JSON.stringify({ workspace }));
+      const current = (source = new EventSource(api("events", client)));
       current.addEventListener("line", (e) => onLine(e.data));
       current.addEventListener("exit", (e) => {
         current.close();
@@ -72,20 +76,26 @@ async function bridgeTransport(onLine, onExit) {
         onExit(JSON.parse(e.data));
       });
     },
-    send: (line) => post("send", line),
+    send: (line) => post(api("send", client), line),
     async stop() {
       close();
-      await post("stop", "");
+      await post(api("stop", client), "");
     },
-    dispose: close,
+    dispose() {
+      close();
+      if (typeof window !== "undefined") window.removeEventListener("pagehide", leave);
+    },
   };
 }
 
-export class Core {
-  constructor() {
-    this.nextId = 1;
+// The connection to one core process. While `peek` is set the core is in the background: its
+// events are kept in `held`, for when the page comes back to it, and `peek` is told about each.
+class Link {
+  constructor(events) {
     this.pending = new Map();
-    this.handlers = new Map();
+    this.held = [];
+    this.peek = null;
+    this.events = events;
     this.transport = null;
   }
 
@@ -93,35 +103,12 @@ export class Core {
     const make = isTauri ? tauriTransport : bridgeTransport;
     this.transport = await make(
       (line) => this.#receive(line),
-      (info) => this.#exited(info),
+      (info) => {
+        this.failPending("The Quark core stopped.");
+        this.#event("exit", info ?? {});
+      },
     );
-  }
-
-  start(workspace) {
-    this.#failPending("The Quark core restarted.");
-    return this.transport.start(workspace);
-  }
-
-  stop() {
-    this.#failPending("The Quark core stopped.");
-    return this.transport?.stop();
-  }
-
-  on(event, handler) {
-    if (!this.handlers.has(event)) this.handlers.set(event, new Set());
-    this.handlers.get(event).add(handler);
-    return () => this.handlers.get(event).delete(handler);
-  }
-
-  request(method, params = {}) {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.transport.send(JSON.stringify({ id, method, params })).catch((err) => {
-        this.pending.delete(id);
-        reject(err);
-      });
-    });
+    return this;
   }
 
   #receive(line) {
@@ -131,11 +118,7 @@ export class Core {
     } catch {
       return;
     }
-    if (msg.event) {
-      for (const h of this.handlers.get(msg.event) ?? []) h(msg.data ?? {});
-      for (const h of this.handlers.get("*") ?? []) h(msg.event, msg.data ?? {});
-      return;
-    }
+    if (msg.event) return this.#event(msg.event, msg.data ?? {});
     const waiter = this.pending.get(msg.id);
     if (!waiter) return;
     this.pending.delete(msg.id);
@@ -143,14 +126,126 @@ export class Core {
     else waiter.resolve(msg.result);
   }
 
-  #exited(info) {
-    this.#failPending("The Quark core stopped.");
-    for (const h of this.handlers.get("exit") ?? []) h(info ?? {});
+  #event(event, data) {
+    if (!this.peek) return this.events(event, data);
+    this.held.push([event, data]);
+    this.peek(event, data);
   }
 
-  #failPending(reason) {
+  failPending(reason) {
     for (const { reject } of this.pending.values()) reject(new Error(reason));
     this.pending.clear();
+  }
+}
+
+let nextId = 1;
+
+export class Core {
+  constructor() {
+    this.handlers = new Map();
+    this.link = null; // the core on screen
+  }
+
+  async connect() {
+    this.link = await this.#newLink();
+  }
+
+  #newLink() {
+    return new Link((event, data) => this.#emit(event, data)).connect();
+  }
+
+  #emit(event, data) {
+    for (const h of this.handlers.get(event) ?? []) h(data);
+    for (const h of this.handlers.get("*") ?? []) h(event, data);
+  }
+
+  start(workspace) {
+    this.link.failPending("The Quark core restarted.");
+    return this.link.transport.start(workspace);
+  }
+
+  stop() {
+    this.link?.failPending("The Quark core stopped.");
+    return this.link?.transport.stop();
+  }
+
+  on(event, handler) {
+    if (!this.handlers.has(event)) this.handlers.set(event, new Set());
+    this.handlers.get(event).add(handler);
+    return () => this.handlers.get(event).delete(handler);
+  }
+
+  request(method, params = {}, link = this.link) {
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      link.pending.set(id, { resolve, reject });
+      link.transport.send(JSON.stringify({ id, method, params })).catch((err) => {
+        link.pending.delete(id);
+        reject(err);
+      });
+    });
+  }
+
+  // -- several cores at once (browser only) ------------------------------------------------
+
+  /** Starts another core in the background. Resolves with it and the `info` it got ready with. */
+  async startAnother(workspace) {
+    const link = await this.#newLink();
+    try {
+      const info = await new Promise((resolve, reject) => {
+        link.peek = (event, data) => {
+          if (event === "ready") resolve(data);
+          else if (event === "exit") reject(new Error(data.stderr || data.message || "The Quark core stopped unexpectedly."));
+        };
+        link.transport.start(workspace).catch(reject);
+      });
+      if (!info.ready) throw new Error(info.error || "Quark isn't set up yet.");
+      return { link, info };
+    } catch (err) {
+      this.drop(link);
+      throw err;
+    }
+  }
+
+  /** Puts `link` on screen. The one that was there goes to the background if `peek` is given (see
+      Link), or stops. Follow it with `catchUp()` once the page shows that conversation. */
+  show(link, peek = null) {
+    const before = this.link;
+    this.link = link;
+    if (peek) before.peek = peek;
+    else this.drop(before);
+    return before;
+  }
+
+  /** Replays what the core on screen said while it was in the background. */
+  catchUp() {
+    const held = this.link.held.splice(0);
+    this.link.peek = null;
+    for (const [event, data] of held) this.#emit(event, data);
+  }
+
+  /** For a core that was just started: the page already shows where it is. */
+  forgetHeld() {
+    this.link.held = [];
+    this.link.peek = null;
+  }
+
+  /** Stops a background core. What was asked to it and not answered stays so: nobody is waiting. */
+  drop(link) {
+    link.peek = () => {};
+    link.pending.clear();
+    link.transport.stop().catch(() => {}); // the server also stops it, once nobody listens to it
+    link.transport.dispose();
+  }
+
+  /** Waits (not long) for the answers on their way, so that they don't land on another chat. */
+  settled() {
+    const { pending } = this.link;
+    return new Promise((resolve) => {
+      const limit = Date.now() + 1500;
+      const check = () => (pending.size && Date.now() < limit ? setTimeout(check, 30) : resolve());
+      check();
+    });
   }
 }
 

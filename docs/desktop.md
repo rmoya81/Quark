@@ -103,7 +103,9 @@ quark --provider openai --model gpt-5.2 web      # global options go before `web
 
 Open the printed URL. Each browser tab gets its own agent, started with the options you gave
 `quark web` (provider, model, tool mode...), in the folder you ran it from; **Open folder**
-in the command palette switches to another one. `--port` picks another port, `--open` opens
+in the command palette switches to another one. Opening another conversation, or a new one, while
+Quark is answering starts a second agent for it; the reply goes on in the background (up to two at
+once) and the sidebar shows when it ends or needs a permission. `--port` picks another port, `--open` opens
 the browser for you, and `quark serve --web` is the same command.
 
 It listens on `127.0.0.1` only, so nothing else on the network can reach it; from WSL 2 the

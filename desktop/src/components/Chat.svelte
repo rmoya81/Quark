@@ -95,6 +95,10 @@
     {/if}
   </header>
 
+  {#if app.opening}
+    <div class="opening" role="status">Opening “{app.opening}”…</div>
+  {/if}
+
   <div class="scroller" bind:this={scroller} onscroll={onScroll}>
     <div class="column" bind:this={column}>
       {#if !app.timeline.length}
@@ -157,6 +161,15 @@
 </main>
 
 <style>
+  .opening {
+    align-self: center;
+    margin: 8px 0 -8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    font-size: 12.5px;
+    animation: fade-up 0.14s var(--ease);
+  }
   .chat {
     position: relative;
     display: flex;
