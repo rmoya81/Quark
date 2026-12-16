@@ -19,6 +19,8 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed
+- `quark web`: closing the browser (a phone does it by itself) lost the access and asked for the URL
+  with the token again. The browser now keeps it for 30 days after the last visit.
 - `quark web` and desktop app: reloading the page, or leaving and coming back, went back to the
   starting provider (or the duo) and model. The last choice is kept in the browser, until the
   profiles or the duo in `~/.quark/config.json` change.

@@ -47,6 +47,9 @@ from . import __version__, config
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
 COOKIE = "quark_web_token"
+# Kept this long after the last visit. Without it the cookie ends with the browser, which a phone
+# closes by itself, and the next visit needed the URL with the token again.
+COOKIE_DAYS = 30
 NO_ACCESS = "Open the URL that `quark web` printed in the terminal (it carries the access token)."
 # A page opened from another app (a QR code, a chat) arrives without the Strict cookie even when the
 # browser has it. Asking again from a page of our own sends it; without one, this says what to do.
@@ -395,6 +398,10 @@ class Handler(BaseHTTPRequestHandler):
         port = (self.headers.get("Host") or "").rpartition(":")[2]
         return f"{COOKIE}_{port}" if port.isascii() and port.isdigit() else COOKIE
 
+    def _cookie(self) -> str:
+        age = COOKIE_DAYS * 86400
+        return f"{self._cookie_name()}={self.server.token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
+
     def _authorized(self) -> bool:
         token = self.server.token
         if token is None:
@@ -439,12 +446,11 @@ class Handler(BaseHTTPRequestHandler):
         if given is not None and self.server.token is not None:
             if not _same_token(given, self.server.token):
                 return self._reply(403, b"Wrong token. Use the URL `quark web` printed.")
-            cookie = f"{self._cookie_name()}={self.server.token}; Path=/; HttpOnly; SameSite=Strict"
             rest = {k: v for k, v in query.items() if k != "token"}
             if rest:  # opened from another app, this redirect may arrive without the new cookie
                 rest = sign_link(self.server.token, rest)
             location = url.path + ("?" + urlencode(rest) if rest else "")
-            return self._reply(303, b"", headers={"Set-Cookie": cookie, "Location": location or "/"})
+            return self._reply(303, b"", headers={"Set-Cookie": self._cookie(), "Location": location or "/"})
         if not self._authorized():
             if url.path == "/":
                 if not query or link_is_signed(self.server.token, query):
@@ -515,14 +521,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(500, b"The web UI isn't built: run `npm run build:web` in desktop/.")
             return self._reply(404, b"Not found.")
         body = target.read_bytes()
+        headers = {}
         if target.name == "index.html":
+            if self.server.token is not None:  # each visit starts the cookie's days again
+                headers["Set-Cookie"] = self._cookie()
             boot = json.dumps({"workspace": self.server.workspace, "version": __version__})
             script = f"<script>window.__QUARK_WEB__ = {boot.replace('<', chr(92) + 'u003c')};</script>"
             body = body.replace(b"<head>", b"<head>" + script.encode("utf-8"), 1)
         content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type in ("application/javascript", "image/svg+xml"):
             content_type += "; charset=utf-8"
-        self._reply(200, body, content_type)
+        self._reply(200, body, content_type, headers)
 
     def _events(self, client: str) -> None:
         core = self.server.cores.get(client)

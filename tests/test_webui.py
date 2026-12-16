@@ -117,6 +117,18 @@ def test_token_url_sets_a_strict_cookie_and_redirects(server):
     assert cookie.startswith(f"{webui.COOKIE}_{server.server_address[1]}=")
 
 
+def test_the_cookie_outlives_the_browser_and_each_visit_renews_it(server):
+    # A phone closes the browser by itself: a cookie without Max-Age is gone with it.
+    lasting = f"Max-Age={webui.COOKIE_DAYS * 86400};"
+    _, res = request(server, "GET", "/?token=secret-token", cookie=False)
+    assert lasting in res.getheader("Set-Cookie")
+    _, res = request(server, "GET", "/")
+    renewed = res.getheader("Set-Cookie")
+    assert res.status == 200 and lasting in renewed and "HttpOnly" in renewed and "SameSite=Strict" in renewed
+    _, res = request(server, "GET", "/", cookie=False)  # nobody gets one without the token
+    assert res.status == 401 and res.getheader("Set-Cookie") is None
+
+
 def test_a_cookie_from_another_port_does_not_log_in(server):
     # Same name, other port (cookies ignore ports): a cookie another service set isn't Quark's.
     port = server.server_address[1]
