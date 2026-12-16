@@ -174,6 +174,42 @@ def proxied(server, monkeypatch):
     return server
 
 
+def test_the_phone_link_is_only_for_the_computer_itself(proxied, tmp_path, monkeypatch):
+    home = tmp_path / "quark-home"
+    home.mkdir()
+    monkeypatch.setattr(config, "CONFIG_DIR", home)
+    monkeypatch.setattr(config, "load_saved_config", lambda: {})
+    port = proxied.server_address[1]
+
+    def ask(**kwargs):
+        _, res = request(proxied, "POST", "/api/phone?client=a", **kwargs)
+        return res.status, res.read().decode()
+
+    def boot(host):
+        _, res = request(proxied, "GET", "/", headers={"Host": host})
+        return '"phone": true' in res.read().decode()
+
+    assert ask()[0] == 403 and not boot(f"localhost:{port}")  # no address to send the phone to
+    (home / "telegram.json").write_text(json.dumps({"web_url": f"https://{PROXY}:8444"}))
+    for host in (f"localhost:{port}", f"127.0.0.1:{port}"):
+        status, body = ask(headers={"Host": host})
+        assert status == 200 and json.loads(body)["url"] == f"https://{PROXY}:8444/?token=secret-token"
+        assert boot(host)
+    assert not boot(f"{PROXY}:8444")
+    for kwargs in (
+        {"cookie": False},
+        {"headers": {"Host": f"{PROXY}:8444"}},
+        {"headers": {"X-Forwarded-For": "100.64.0.9"}},  # a proxy that rewrites the Host
+        {"headers": {"Tailscale-User-Login": "someone"}},
+        {"headers": {"Origin": "http://localhost:9999"}},
+        {"headers": {"Origin": "https://evil.example"}},
+    ):
+        status, body = ask(**kwargs)
+        assert status in (401, 403) and "secret-token" not in body
+    (home / "telegram.json").write_text(json.dumps({"web_url": "https://elsewhere.example/"}))
+    assert ask()[0] == 403  # a name we don't answer to doesn't get the token
+
+
 @pytest.mark.parametrize("host", [PROXY, f"{PROXY}:8444"])
 def test_a_proxy_name_is_refused_unless_configured(server, host):
     _, res = request(server, "GET", "/", headers={"Host": host})

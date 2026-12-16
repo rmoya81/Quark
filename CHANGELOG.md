@@ -16,6 +16,9 @@ All notable changes to this project are documented here. Format loosely follows
   Back closes Settings, the picker, the palette or the phone's sidebar instead of leaving Quark.
 - Settings says so when Quark was started with `--provider`, `--model` or `--base-url`, which win
   over the provider saved there.
+- `quark web`: "Open on your phone" (sidebar and command palette) shows a QR code that opens Quark on
+  the phone, signed in. It only appears at `localhost` on the computer itself, and needs the
+  address of the proxy: `"web_url"` in `~/.quark/config.json`, or the one Telegram's `/web` uses.
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
 
 ### Fixed

@@ -11,6 +11,7 @@
   import Palette from "./components/Palette.svelte";
   import ModelPicker from "./components/ModelPicker.svelte";
   import ProviderPicker from "./components/ProviderPicker.svelte";
+  import Phone from "./components/Phone.svelte";
   import Toast from "./components/Toast.svelte";
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { startUpdateChecks } from "./lib/updater.svelte.js";
@@ -69,7 +70,7 @@
     } else if (e.key === "Escape" && app.screen === "setup" && app.info?.ready) {
       e.preventDefault();
       closeSetup();
-    } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker && !app.providerPicker) {
+    } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker && !app.providerPicker && !app.phone) {
       if (app.narrow && app.drawer) {
         e.preventDefault();
         app.drawer = false;
@@ -119,6 +120,9 @@
   </div>
   {#if app.palette}
     <Palette />
+  {/if}
+  {#if app.phone}
+    <Phone />
   {/if}
   {#if app.providerPicker}
     <ProviderPicker />
