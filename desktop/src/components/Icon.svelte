@@ -46,6 +46,7 @@
     key: "M15 9a4 4 0 1 0-3.9 4.9L9 16H7v2H5v2H3v-3l6.1-6.1A4 4 0 0 0 15 9zM16 8h.01",
     download: "M12 4v11M7 10l5 5 5-5M5 20h14",
     phone: "M7 3h10v18H7zM11 18h2",
+    message: "M4 5h16v11H9l-5 4z",
     refresh: "M20 11a8 8 0 0 0-14.8-3.7L3 10M3 4v6h6M4 13a8 8 0 0 0 14.8 3.7L21 14M21 20v-6h-6",
   };
 </script>

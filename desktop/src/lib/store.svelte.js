@@ -372,8 +372,9 @@ core.on("tool_end", ({ turn, call, output, error }) => {
 
 // An approval belongs to the tool call that's waiting on it (tool_start comes first); if
 // there's none (e.g. an MCP server at start-up), it's shown on its own.
-core.on("approval_request", ({ id, question, detail }) => {
-  const approval = { type: "approval", id, question, detail, state: "pending" };
+core.on("approval_request", ({ id, question, detail, expires_in }) => {
+  const expires = expires_in ? Date.now() + expires_in * 1000 : null;
+  const approval = { type: "approval", id, question, detail, state: "pending", expires, note: null };
   const item = app.timeline.findLast((i) => i.kind === "assistant" && !i.done);
   const tool = item?.blocks.findLast((b) => b.type === "tool" && b.running);
   if (tool) tool.approval = approval;
@@ -382,12 +383,14 @@ core.on("approval_request", ({ id, question, detail }) => {
   if (isTauri) import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().requestUserAttention?.(2)).catch(() => {});
 });
 
-core.on("approval_done", ({ id, approved }) => {
+core.on("approval_done", ({ id, approved, note }) => {
   for (const item of app.timeline) {
     if (item.kind !== "assistant") continue;
     for (const b of item.blocks) {
       const approval = b.type === "approval" ? b : b.approval;
-      if (approval?.id === id) approval.state = approved ? "approved" : "denied";
+      if (approval?.id !== id) continue;
+      approval.state = approved ? "approved" : "denied";
+      approval.note = note || null;
     }
   }
 });
@@ -821,8 +824,9 @@ export async function cancel() {
 
 // always: allow this kind of request (every shell command, one MCP tool...) for the rest of this
 // conversation, until Quark restarts.
-export async function approve(id, approved, always = false) {
-  await attempt(core.request("approve", { id, approved, always }));
+// `note` with a refusal: what to do instead, which the model gets with it.
+export async function approve(id, approved, always = false, note = null) {
+  await attempt(core.request("approve", note ? { id, approved, always, note } : { id, approved, always }));
 }
 
 export async function setMode(mode) {

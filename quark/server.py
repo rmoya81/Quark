@@ -35,6 +35,7 @@ import json
 import os
 import sys
 import threading
+import time
 import traceback
 from pathlib import Path
 from typing import Any, Callable, TextIO
@@ -44,6 +45,7 @@ from .agent import Agent
 from .documents import DocumentError, attach_files, split_attached_files
 from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
 from .session import Session, validate_name
+from .tools.base import deny_with
 
 PROTOCOL_VERSION = 1
 MAX_MENTIONS = 12
@@ -218,6 +220,7 @@ class Server:
         # of request in that session is allowed without asking again, until this server stops.
         self._always_allowed: set[tuple[str, str]] = set()
         self._approval_questions: dict[str, str] = {}
+        self._approval_notes: dict[str, str] = {}  # refused permission id -> what to do instead
         self._models: dict[str | None, list[dict]] = {}  # profile -> the models its server lists
         self._picked: dict[str, dict] = {}  # profile -> the model chosen for it in this run
         self._main: tuple = ()  # what Quark was started with, before any change of model
@@ -392,16 +395,30 @@ class Server:
         result: list[bool] = []
         self._approvals[approval_id] = (answered, result)
         self._approval_questions[approval_id] = question
-        self.emit("approval_request", id=approval_id, question=question, detail=detail)
+        deny_after = config.approval_deny_after()
+        self.emit("approval_request", id=approval_id, question=question, detail=detail, expires_in=deny_after or None)
         cancel = self._cancel
+        started = time.monotonic()
+        note = None
         while not answered.wait(0.2):
             if self._closed.is_set() or (cancel is not None and cancel.is_set()):
                 result.append(False)
                 break
+            if deny_after and time.monotonic() - started >= deny_after:
+                result.append(False)
+                note = f"Nobody answered within {deny_after / 60:g} minutes; it was refused. Don't retry it."
+                break
         self._approvals.pop(approval_id, None)
         self._approval_questions.pop(approval_id, None)
-        self.emit("approval_done", id=approval_id, approved=bool(result and result[0]))
-        return bool(result and result[0])
+        note = self._approval_notes.pop(approval_id, None) or note
+        approved = bool(result and result[0])
+        if not approved and note:
+            deny_with(note)
+        done = {"id": approval_id, "approved": approved}
+        if not approved and note:
+            done["note"] = note
+        self.emit("approval_done", **done)
+        return approved
 
     def shutdown(self) -> None:
         self._closed.set()
@@ -646,12 +663,16 @@ class Server:
         agent = self.agent
         return agent.session.name if agent is not None else ""
 
-    def m_approve(self, id: str, approved: bool, always: bool = False) -> dict:
+    def m_approve(self, id: str, approved: bool, always: bool = False, note: str | None = None) -> dict:
+        """Answers a permission. `always`: also allow that kind for the rest of the conversation.
+        `note` with a refusal: what to do instead, which the model gets with the refusal."""
         pending = self._approvals.get(id)
         if pending is None:
             raise RequestError("That approval is no longer pending.")
         if approved and always and id in self._approval_questions:
             self._always_allowed.add((self._session_name(), self._approval_questions[id]))
+        if not approved and isinstance(note, str) and note.strip():
+            self._approval_notes[id] = note.strip()[:2000]
         answered, result = pending
         result.append(bool(approved))
         answered.set()
