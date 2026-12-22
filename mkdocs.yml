@@ -57,6 +57,7 @@ nav:
       - Editors (Zed, JetBrains, Neovim): editors.md
       - Remote API (phone, scripts): remote-api.md
       - Scheduled tasks and webhooks: schedule.md
+      - Scripts and CI (JSON, GitHub Action): scripting.md
   - Reference:
       - Configuration & tools: reference.md
       - Community plugins: PLUGINS.md
