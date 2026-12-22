@@ -31,7 +31,7 @@ from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
 from .tools.base import ToolRegistry
-from .tools.cancel import current_cancel
+from .tools.cancel import Cancelled, current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
     "You are Quark, a lightweight AI agent. Use the available tools when they "
@@ -70,6 +70,10 @@ STATE_CHANGING_TOOLS = frozenset({"write_file", "edit_file", "delete_file", "del
 MAX_PARALLEL_SIDE_AGENTS = 4
 
 CANCELLED_TEXT = "[stopped by the user]"
+WAITING_TEXT = (
+    "Quark is already answering in this conversation in another window (the terminal, the web "
+    "or Telegram); this message goes as soon as that reply ends."
+)
 TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
 TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "length"})
 OVERTHINKING_NUDGE = (
@@ -80,10 +84,6 @@ OVERTHINKING_NUDGE = (
 
 # Called before (output=None) and after each tool call runs.
 OnTool = Callable[[str, dict, "str | None"], None]
-
-
-class Cancelled(Exception):
-    pass
 
 
 class Agent:
@@ -445,6 +445,39 @@ class Agent:
             result = self._step(feedback, on_delta, on_tool, cancel)
         return result
 
+    def _complete(self, request: dict, on_chunk: OnDelta, cancel: threading.Event | None):
+        """provider.complete(), stoppable at any moment: a local model can spend minutes reading
+        a long prompt before its first word, and nothing arrives to notice Esc in the meantime.
+        The request runs on its own thread; on Esc the turn ends at once and that thread is
+        left to stop at its next byte (on_chunk raises Cancelled, which closes the stream)."""
+
+        def call():
+            return self.provider.complete(
+                messages=request["messages"], tools=request["tools"], system=request["system"], on_delta=on_chunk
+            )
+
+        if cancel is None:
+            return call()
+        done = threading.Event()
+        outcome: dict = {}
+
+        def run() -> None:
+            try:
+                outcome["result"] = call()
+            except BaseException as exc:  # noqa: BLE001 - handed to the turn's own thread
+                outcome["error"] = exc
+            finally:
+                done.set()
+
+        # A copy of this context, so the turn's cancel flag (current_cancel) reaches the provider.
+        threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
+        while not done.wait(0.1):
+            if cancel.is_set():
+                raise Cancelled
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["result"]
+
     def _finish(self, text: str) -> str:
         # Ending on an assistant message keeps user/assistant alternation valid for the next turn.
         self.session.append(Message(role="assistant", content=text))
@@ -489,7 +522,17 @@ class Agent:
         mode: str | None = None,
     ) -> str:
         """Runs one user turn. `mode` overrides the current mode for this turn only, so a queued
-        message keeps the mode it was sent in."""
+        message keeps the mode it was sent in. Another Quark answering in the same session
+        (the TUI, the web, Telegram) is waited for first, so neither overwrites the other."""
+        turn = getattr(self.session, "turn", None)
+        if turn is None:
+            return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+        with turn(waiting=lambda: self._notify(WAITING_TEXT), cancel=cancel) as ready:
+            if not ready:
+                return CANCELLED_TEXT
+            return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+
+    def _turn(self, user_input, on_delta, on_tool, cancel, on_reasoning, mode) -> str:
         # Reload messages added to the on-disk session by other Quark instances
         # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
         self.session.load()
@@ -634,12 +677,7 @@ class Agent:
             partial.clear()
             request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, system)
             try:
-                result = self.provider.complete(
-                    messages=request["messages"],
-                    tools=request["tools"],
-                    system=request["system"],
-                    on_delta=on_chunk,
-                )
+                result = self._complete(request, on_chunk, cancel)
             except Cancelled:
                 return self._finish(f"{''.join(partial).rstrip()}\n{CANCELLED_TEXT}".lstrip())
             except Exception as exc:  # noqa: BLE001 - the expert can take over a failed worker
