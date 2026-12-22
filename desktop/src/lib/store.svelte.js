@@ -302,8 +302,14 @@ export function closeSetup() {
 async function openLinked() {
   const name = linked;
   linked = null;
-  const result = await attempt(core.request("open_session", { name }));
-  if (!result) return refreshHistory();
+  let result = null;
+  try {
+    result = await core.request("open_session", { name });
+  } catch (err) {
+    if (err?.code === "owned" && (await attachTo(err.core, name))) return;
+    if (err?.code !== "owned") toast(err.message || String(err), "error");
+    return refreshHistory();
+  }
   applyHistory(result);
   if (!result.messages?.length) toast(`“${name}” has no messages: it's new, or it was deleted.`);
 }
@@ -439,6 +445,18 @@ core.on("session_updated", async ({ notice } = {}) => {
 
 core.on("abandoned_summary", () => refreshSessions());
 
+// This page's core opened a conversation another page's core already has (at start, say): follow
+// that one instead (see attachTo).
+core.on("session_shared", ({ core: coreId, session }) => {
+  if (!app.busy) attachTo(coreId, session);
+});
+
+// Back after a long time away: more happened than the server keeps. Read it all again.
+core.on("resync", () => {
+  refreshHistory();
+  refreshSessions();
+});
+
 core.on("exit", (info) => {
   if (app.screen === "welcome") return;
   app.busy = false;
@@ -569,7 +587,16 @@ async function openBeside(method, name) {
     if (choice) await ask("restore_choice", { choice }).catch(() => null);
     if (effort) await ask("set_effort", { effort }).catch(() => null);
     if (mode) await ask("set_mode", { mode });
-    const result = await ask(method, { name });
+    let result;
+    try {
+      result = await ask(method, { name });
+    } catch (err) {
+      if (err?.code !== "owned") throw err;
+      core.drop(link);
+      link = null;
+      app.opening = null;
+      return attachTo(err.core, name);
+    }
     const info = await ask("info");
     await core.settled();
     if (app.workspace !== workspace || app.opening !== name) throw null; // gone to another folder
@@ -589,13 +616,53 @@ async function openBeside(method, name) {
   }
 }
 
+/** Follows the core another page (another device) has `name` open in, instead of opening it
+    here too: two cores on one conversation would overwrite each other's messages. Both pages
+    then show the same conversation live, and what either sends goes to the same queue. */
+async function attachTo(coreId, name) {
+  if (!manyCores || app.opening) return false;
+  app.opening = name;
+  let link = null;
+  try {
+    const { workspace } = app;
+    const started = await core.attachAnother(coreId);
+    link = started.link;
+    const { busy } = started.attached;
+    const ask = (what, params) => core.request(what, params, link);
+    const info = await ask("info");
+    const result = await ask("history");
+    let messages = result.messages || [];
+    if (busy) {
+      // The task in progress is replayed from its start (catchUp below): leave it out here.
+      const last = messages.findLastIndex((m) => m.role === "user");
+      if (last >= 0) messages = messages.slice(0, last);
+    }
+    await core.settled();
+    if (app.workspace !== workspace || app.opening !== name) throw null;
+    swapTo(link, {
+      timeline: historyToTimeline(messages),
+      queued: [], busy: false, status: info.status, info, sessionsCurrent: result.session,
+    });
+    core.catchUp();
+    refreshSessions();
+    toast("Also open on another screen: both show it live.");
+    return true;
+  } catch (err) {
+    if (link) core.drop(link);
+    if (err) toast(err.message || String(err), "error");
+    return false;
+  } finally {
+    if (app.opening === name) app.opening = null;
+  }
+}
+
 /** Stops the ones in the background, asking first. False: the user would rather not. */
 async function endParked(what) {
   if (parked.length) {
     const names = parked.map((p) => `“${p.name}”`).join(" and ");
     if (!(await confirmAction(`Quark is still answering in ${names}. ${what} stops it.`, "Continue"))) return false;
   }
-  for (const p of parked.splice(0)) core.drop(p.link);
+  for (const p of parked.splice(0)) core.drop(p.link, true);
   app.others = {};
   leftovers.clear();
   return true;
@@ -820,9 +887,20 @@ export async function openSession(name) {
   else if (app.busy && manyCores) {
     if (!(await openBeside("open_session", name))) return;
   } else {
-    const result = await attempt(core.request("open_session", { name }));
-    if (!result) return;
-    applyHistory(result);
+    let result = null;
+    try {
+      result = await core.request("open_session", { name });
+    } catch (err) {
+      if (err?.code === "owned") {
+        if (!(await attachTo(err.core, name))) return;
+      } else if (err?.code === "shared") {
+        if (!(await openBeside("open_session", name))) return; // this one stays on the other screen
+      } else {
+        toast(err.message || String(err), "error");
+        return;
+      }
+    }
+    if (result) applyHistory(result);
   }
   showLeftovers(name);
 }
@@ -833,9 +911,17 @@ export async function newSession(name = null) {
   if (app.busy && manyCores) {
     if (!(await openBeside("new_session", name))) return false;
   } else {
-    const result = await attempt(core.request("new_session", { name }));
-    if (!result) return false;
-    applyHistory(result);
+    let result = null;
+    try {
+      result = await core.request("new_session", { name });
+    } catch (err) {
+      if (err?.code !== "shared") {
+        toast(err.message || String(err), "error");
+        return false;
+      }
+      if (!(await openBeside("new_session", name))) return false; // this one stays on the other screen
+    }
+    if (result) applyHistory(result);
   }
   focusComposer();
   return true;
@@ -1074,12 +1160,11 @@ const DRAFT_KEY = "quark.draft";
 /** Pull down to reload (quark web on a phone): comes back to this folder and session, with the
     message being written. False, saying why, if it would lose something. */
 export function reloadPage() {
-  if (app.busy || parked.length || app.opening) {
-    toast(
-      parked.length && !app.busy
-        ? `Wait for “${parked[0].name}” to finish: reloading would stop it.`
-        : "Wait for the reply to finish: reloading would stop it.",
-    );
+  // A reply in progress goes on in the server (quark/webui.py keeps a working core) and the page,
+  // reloaded on the same conversation, follows it again. Not in the desktop app: there the
+  // window's core goes with it.
+  if (app.opening || (isTauri && (app.busy || parked.length))) {
+    toast("Wait for the reply to finish: reloading would stop it.");
     return false;
   }
   if (app.composer.images.length || app.composer.files.length) {
