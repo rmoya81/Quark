@@ -107,6 +107,9 @@ def test_reads_and_edits_use_the_editors_unsaved_buffer(tmp_path, monkeypatch):
     assert editor.writes == [(path, "x = 1\ny = 3\n")]
     assert calc.read_text(encoding="utf-8") == "x = 1\ny = 3\n"
     assert editor.reads.count(path) >= 2
+    # The editor's review shows the change against the buffer it was made on.
+    diff = [c for u in wire.updates("tool_call_update") for c in u.get("content") or [] if c.get("type") == "diff"]
+    assert diff[0]["oldText"] == "x = 1\ny = 2\n" and diff[0]["newText"] == "x = 1\ny = 3\n"
 
 
 def test_without_unsaved_changes_reads_stay_as_on_disk(tmp_path):
