@@ -69,6 +69,37 @@ def find_sandbox() -> tuple[str, str] | None:
     return None
 
 
+# Credentials in the home folder a command has no business reading: hidden inside the sandbox
+# (an empty folder in their place), since with the network on it could send them anywhere.
+# One that contains the workspace is left alone, or the workspace itself would disappear.
+SECRET_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".quark", ".config/gh", ".config/gcloud")
+SECRET_FILES = (".netrc", ".git-credentials", ".pypirc", ".npmrc")
+# Inside the workspace's .git, what git runs later, outside the sandbox (hooks, and config
+# settings such as core.hooksPath or core.fsmonitor): read-only, so a sandboxed command can't
+# plant something that runs unsandboxed at the user's next commit. Commits still work.
+GIT_PROTECTED = ("hooks", "config")
+
+
+def _secret_paths(workspace: Path, home: Path | None = None) -> tuple[list[Path], list[Path]]:
+    home = home or Path.home()
+    resolved = Path(os.path.realpath(workspace))
+
+    def keep(path: Path) -> bool:
+        real = Path(os.path.realpath(path))
+        return real.exists() and real != resolved and real not in resolved.parents
+
+    dirs = [home / name for name in SECRET_DIRS if keep(home / name) and (home / name).is_dir()]
+    files = [home / name for name in SECRET_FILES if keep(home / name) and (home / name).is_file()]
+    return dirs, files
+
+
+def _git_protected(workspace: Path) -> list[Path]:
+    git = Path(workspace) / ".git"
+    if not git.is_dir():
+        return []  # a worktree's .git file points elsewhere; nothing of it lives here
+    return [git / name for name in GIT_PROTECTED if (git / name).exists()]
+
+
 def build_sandboxed_argv(bwrap: str, command: str, workspace: Path, network: bool = True) -> list[str]:
     """The argv to run `command` (via `sh -c`) inside a bubblewrap sandbox rooted
     at the real filesystem, read-only, with `workspace` the one writable path.
@@ -81,6 +112,15 @@ def build_sandboxed_argv(bwrap: str, command: str, workspace: Path, network: boo
         "--proc", "/proc",
         "--tmpfs", "/tmp",
         "--bind", root, root,
+    ]
+    for path in _git_protected(workspace):
+        argv += ["--ro-bind", str(path), str(path)]
+    dirs, files = _secret_paths(workspace)
+    for path in dirs:
+        argv += ["--tmpfs", str(path)]
+    for path in files:
+        argv += ["--ro-bind", "/dev/null", str(path)]
+    argv += [
         "--chdir", root,
         "--unshare-pid",
     ]
@@ -90,9 +130,10 @@ def build_sandboxed_argv(bwrap: str, command: str, workspace: Path, network: boo
     return argv
 
 
-def seatbelt_profile(network: bool = True) -> str:
+def seatbelt_profile(network: bool = True, hidden: list[Path] | None = None, read_only: list[Path] | None = None) -> str:
     """The Seatbelt (SBPL) profile: everything allowed except file writes outside
-    the WORKSPACE/TMPDIR parameters, temp dirs and /dev, and optionally network."""
+    the WORKSPACE/TMPDIR parameters, temp dirs and /dev, and optionally network. `hidden`
+    paths can't be read either; `read_only` ones (inside the workspace) can't be written."""
     lines = [
         "(version 1)",
         "(allow default)",
@@ -108,6 +149,13 @@ def seatbelt_profile(network: bool = True) -> str:
         '    (regex #"^/dev/tty")',
         '    (regex #"^/dev/fd/"))',
     ]
+    def quoted(path: Path) -> str:
+        return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+    for path in read_only or []:
+        lines.append(f"(deny file-write* (subpath {quoted(path)}))")
+    for path in hidden or []:
+        lines.append(f"(deny file-read* file-write* (subpath {quoted(path)}))")
     if not network:
         lines.append("(deny network*)")
     return "\n".join(lines) + "\n"
@@ -117,9 +165,10 @@ def build_seatbelt_argv(sandbox_exec: str, command: str, workspace: Path, networ
     """The argv to run `command` (via `sh -c`) under sandbox-exec with
     seatbelt_profile(). Seatbelt matches real paths (/var is /private/var), so
     the workspace and temp dir are passed resolved."""
+    dirs, files = _secret_paths(workspace)
     return [
         sandbox_exec,
-        "-p", seatbelt_profile(network),
+        "-p", seatbelt_profile(network, hidden=[*dirs, *files], read_only=_git_protected(workspace)),
         "-D", f"WORKSPACE={os.path.realpath(workspace)}",
         "-D", f"TMPDIR={os.path.realpath(tempfile.gettempdir())}",
         "sh", "-c", command,

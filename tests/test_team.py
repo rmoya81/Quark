@@ -293,3 +293,17 @@ async def test_equipo_from_the_tui(tmp_path, monkeypatch):
                 break
         assert (workspace / "calc.py").exists()
         assert len(app.query(".bubble.user")) == 1
+
+
+class NoVerdictProvider(TeamProvider):
+    def complete(self, messages, tools, system, on_delta=None):
+        result = super().complete(messages, tools, system, on_delta)
+        if "Verdict" in result.content:
+            return CompletionResult(content="I read it.")
+        return result
+
+
+def test_a_review_without_a_verdict_is_called_unreviewed(tmp_path, monkeypatch):
+    agent, _ = make_agent(tmp_path, monkeypatch, NoVerdictProvider())
+    reply = agent.step("/equipo add calc.add")
+    assert "Reviewer: no verdict" in reply

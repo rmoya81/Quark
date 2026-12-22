@@ -22,7 +22,7 @@ from .commands import (
 from .compact import summarize_abandoned_branch
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
-from .session import Session, workspace_dir
+from .session import Session, validate_name, workspace_dir
 from .tools import default_registry
 from .user_commands import command_roots, discover_commands, render_command
 
@@ -132,6 +132,16 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "run_shell permissions: off (default, tool hidden), ask (approve each command), "
             "auto (run without asking). Also QUARK_SHELL_MODE, or shell_mode in ~/.quark/config.json."
+        ),
+    )
+    parser.add_argument(
+        "--edit-mode",
+        default=None,
+        choices=list(config.EDIT_MODES),
+        help=(
+            "Changes to files: auto (default, the agent writes, edits and deletes in the workspace "
+            "without asking; /undo takes it back) or ask (approve each change, shown first). Also "
+            "QUARK_EDIT_MODE, or edit_mode in ~/.quark/config.json."
         ),
     )
     parser.add_argument(
@@ -624,6 +634,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
         shell_network=config.resolve_shell_network(getattr(args, "shell_network", None)),
         plugins=plugins,
+        edit_mode=config.resolve_edit_mode(getattr(args, "edit_mode", None)),
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
@@ -717,18 +728,102 @@ def build_agent(args: argparse.Namespace) -> Agent:
     return agent
 
 
-def _print_delta(text: str) -> None:
-    print(text, end="", flush=True)
+class _ChatTurn:
+    """What `quark chat` prints during one turn: the reply as it streams (stdout), each tool call
+    on its own line (stderr, so a script reading stdout gets only the answer), and at the end
+    whatever part of the final reply never streamed, such as "Stopped: ..." from a safeguard."""
+
+    def __init__(self, stream: bool):
+        self.stream = stream
+        self.streamed: list[str] = []
+
+    def delta(self, text: str) -> None:
+        self.streamed.append(text)
+        print(text, end="", flush=True)
+
+    def tool(self, name: str, arguments: dict, output: str | None) -> None:
+        from .server import describe_call
+
+        if output is None:
+            if self.streamed and not "".join(self.streamed).endswith("\n"):
+                print(flush=True)
+                self.streamed.append("\n")
+            print(f"  · {describe_call(name, arguments)}", file=sys.stderr, flush=True)
+        elif output.startswith("Error"):
+            first = output.strip().splitlines()[0] if output.strip() else output
+            print(f"    ✗ {first[:160]}", file=sys.stderr, flush=True)
+
+    def finish(self, reply: str) -> None:
+        if not self.stream:
+            print(reply)
+            return
+        shown = "".join(self.streamed).strip()
+        final = reply.strip()
+        if not final or shown.endswith(final):
+            print()
+        elif shown and final.startswith(shown):
+            print(final[len(shown):].rstrip())
+        else:
+            print(("\n" if shown else "") + final)
+
+    def run(self, agent: Agent, text: str) -> None:
+        reply = agent.step(text, on_delta=self.delta if self.stream else None, on_tool=self.tool)
+        self.finish(reply)
+
+
+_CHAT_HELP = """Commands:
+  /plan, /build        switch mode (Plan only reads)
+  /model [NAME]        list or pick a model;  /provider, /duo, /context, /rename
+  /new [NAME]          start a new conversation (the current one is kept)
+  /resume [NAME]       list this folder's conversations, or open one
+  /compact [FOCUS]     summarize the history to free context
+  /fork, /clone        branch the conversation;  /tree shows the branches
+  /rewind N, /undo     go back N messages / the last turn, files included
+  /init                write QUARK.md;  /read-dir DIR  add a read-only folder
+  @file                attach a file;  exit or Ctrl+D  quit"""
+
+
+def _switch_chat_session(agent: Agent, text: str) -> str:
+    """/new [NAME] and /resume [NAME] in `quark chat`; the conversation left stays saved."""
+    from .commands import format_sessions
+
+    command, _, argument = text.partition(" ")
+    name = argument.strip().split()[0] if argument.strip() else ""
+    directory = agent.session.directory
+    if command.lower() == "/resume":
+        if not name:
+            return format_sessions(Session.tree(directory), current=agent.session.name) + "\nOpen one with /resume NAME."
+        if not (directory / f"{name}.json").is_file():
+            return f"No saved session '{name}'. /resume lists them."
+    else:
+        name = name or Session.unused_name(directory)
+        if (directory / f"{name}.json").is_file():
+            return f"Error: session '{name}' already exists (/resume {name} opens it)."
+    try:
+        name = validate_name(name)
+    except ValueError as exc:
+        return f"Error: {exc}"
+    previous = agent.session.name if agent.session.path.is_file() else None
+    session = Session.__new__(Session)
+    session.name, session.directory, session.path = name, directory, directory / f"{name}.json"
+    session.messages, session.usage, session.parent = [], {}, None
+    session.load()
+    agent.session = session
+    agent.tools.evidence.clear()
+    agent.invalidate_usage()
+    kept = f" '{previous}' is kept: /resume {previous} goes back." if previous else ""
+    return f"Now in '{name}' ({len(session.messages)} message(s)).{kept}"
 
 
 def run_chat(args: argparse.Namespace) -> int:
     agent = build_agent(args)
-    on_delta = None if args.no_stream else _print_delta
+    stream = not args.no_stream
     provider_name = config.resolve_provider(args.provider)
+    # Notices (a duo handover, a context mismatch) show as they happen, not only after the turn.
+    agent.on_notice = lambda text: print(f"Note: {text}", file=sys.stderr, flush=True)
 
     if args.message:
-        reply = agent.step(" ".join(args.message), on_delta=on_delta)
-        print(reply if args.no_stream else "")
+        _ChatTurn(stream).run(agent, " ".join(args.message))
         for notice in agent.pop_notices():
             print(f"Note: {notice}", file=sys.stderr)
         return 0
@@ -739,8 +834,8 @@ def run_chat(args: argparse.Namespace) -> int:
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
         f"(files included; /undo for just the last turn), "
-        f"/tree to see how sessions branch, /rename, /context, /provider and /duo, "
-        f"@file to attach a file{custom_hint}, "
+        f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /provider and /duo, "
+        f"@file to attach a file{custom_hint}, /help for the list, "
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
@@ -785,6 +880,27 @@ def run_chat(args: argparse.Namespace) -> int:
             nodes = Session.tree(agent.session.directory)
             print(format_tree(nodes, current=agent.session.name))
             continue
+        if command in {"/help", "/?"}:
+            print(_CHAT_HELP)
+            continue
+        if command == "/new" or command.startswith("/new ") or command == "/resume" or command.startswith("/resume "):
+            print(_switch_chat_session(agent, user_input.strip()))
+            continue
+        if command == "/compact" or command.startswith("/compact "):
+            from .compact import compact_now, estimate_tokens
+
+            if not agent.session.messages:
+                print("Nothing to compact — the conversation is empty.")
+                continue
+            before = estimate_tokens(agent.session.messages)
+            try:
+                agent.session.messages = compact_now(agent.session.messages, agent.provider, user_input.strip()[len("/compact"):].strip())
+                agent.session.save()
+                agent.invalidate_usage()
+                print(f"Compacted: history ~{before:,} → ~{estimate_tokens(agent.session.messages):,} tokens.")
+            except Exception as exc:  # noqa: BLE001 - a failed summary shouldn't end the chat
+                print(f"Error compacting: {exc}", file=sys.stderr)
+            continue
         builtin = run_builtin_command(agent, user_input.strip())
         if builtin is not None:
             print(builtin)
@@ -798,14 +914,13 @@ def run_chat(args: argparse.Namespace) -> int:
                 print(f"Unknown command: /{custom_name}")
                 continue
         try:
-            reply = agent.step(user_input, on_delta=on_delta)
+            _ChatTurn(stream).run(agent, user_input)
         except KeyboardInterrupt:
             print("\n[interrupted]")
             continue
         except Exception as exc:  # noqa: BLE001 - one failed request shouldn't end the session
             print(f"\nError: {exc}", file=sys.stderr)
             continue
-        print(reply if args.no_stream else "")
         for notice in agent.pop_notices():
             print(f"Note: {notice}", file=sys.stderr)
 
@@ -947,7 +1062,11 @@ def run_default(args: argparse.Namespace) -> int:
 def run_init() -> int:
     from .onboarding import run_onboarding
 
-    run_onboarding()
+    try:
+        run_onboarding()
+    except (EOFError, KeyboardInterrupt):
+        print("\nSetup cancelled; nothing was saved.", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -988,12 +1107,9 @@ def run_checkpoints(args: argparse.Namespace) -> int:
 def run_sessions(args: argparse.Namespace) -> int:
     if args.sessions_command == "list":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
-        names = Session.list_sessions(workspace)
-        if not names:
-            print("No saved sessions.")
-        else:
-            for name in names:
-                print(name)
+        from .commands import format_sessions
+
+        print(format_sessions(Session.tree(workspace_dir(workspace))))
         return 0
     if args.sessions_command == "clear":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -1221,7 +1337,7 @@ def run_mcp_auth(args: argparse.Namespace) -> int:
     return 0
 
 
-def _maybe_run_onboarding(command: str | None) -> None:
+def _maybe_run_onboarding(command: str | None, args: argparse.Namespace | None = None) -> None:
     """First-ever `chat`/`tui` run with no saved config yet triggers the
     interactive wizard once, so the common flags don't need retyping every
     time. Skipped for scripted/non-interactive use (no tty) so it never
@@ -1230,11 +1346,17 @@ def _maybe_run_onboarding(command: str | None) -> None:
         return
     if config.load_saved_config():
         return
+    if args is not None and (getattr(args, "provider", None) or getattr(args, "profile", None)):
+        return  # chosen on the command line: nothing to ask
     if not sys.stdin.isatty():
         return
     from .onboarding import run_onboarding
 
-    run_onboarding()
+    try:
+        run_onboarding()
+    except (EOFError, KeyboardInterrupt):
+        print("\nSetup cancelled; run `quark init` whenever you want to do it.", file=sys.stderr)
+        raise SystemExit(1) from None
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1284,7 +1406,7 @@ def main(argv: list[str] | None = None) -> int:
             from .telegram import run as run_telegram
 
             return run_telegram(args)
-        _maybe_run_onboarding(args.command)
+        _maybe_run_onboarding(args.command, args)
         if args.command == "tui":
             return run_tui(args)
         if args.command is None:

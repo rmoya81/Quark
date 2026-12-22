@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import threading
 import time
 
@@ -43,8 +44,8 @@ THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
-    "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C quits. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /plan, /build, /init, /read-dir, /exit."
+    "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -57,6 +58,7 @@ SLASH_COMMANDS = (
     "/rewind",
     "/undo",
     "/tree",
+    "/resume",
     "/plan",
     "/build",
     "/init",
@@ -82,7 +84,46 @@ MODE_PLACEHOLDERS = {
 }
 
 
-class ApprovalScreen(ModalScreen[bool]):
+_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+
+
+def escape_html(text: str) -> str:
+    """Markdown treats `<word>` as an HTML tag and Textual shows nothing for it, so a reply that
+    says `Vec<String>` or a usage line such as `/rewind <messages-back>` lost those words.
+    Escapes `<` outside code spans and fenced code blocks, where Markdown already keeps it."""
+    if "<" not in text:
+        return text
+    out, fenced = [], False
+    for line in text.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+            out.append(line)
+            continue
+        if fenced:
+            out.append(line)
+            continue
+        parts, last = [], 0
+        for match in _CODE_SPAN.finditer(line):
+            parts.append(line[last : match.start()].replace("<", "&lt;"))
+            parts.append(match.group(0))
+            last = match.end()
+        parts.append(line[last:].replace("<", "&lt;"))
+        out.append("".join(parts))
+    return "\n".join(out)
+
+
+class SafeMarkdown(Markdown):
+    """Markdown that shows `<...>` as written (see escape_html)."""
+
+    def __init__(self, markdown: str | None = None, **kwargs):
+        super().__init__(escape_html(markdown) if markdown else markdown, **kwargs)
+
+    def update(self, markdown: str):
+        return super().update(escape_html(markdown))
+
+
+class ApprovalScreen(ModalScreen["bool | str"]):
     CSS = """
     ApprovalScreen {
         align: center middle;
@@ -98,9 +139,13 @@ class ApprovalScreen(ModalScreen[bool]):
         height: auto;
         margin: 1 0 0 0;
     }
+    #detail {
+        height: auto;
+        max-height: 20;
+    }
     """
 
-    BINDINGS = [("y", "approve", "Run"), ("n,escape", "reject", "Reject")]
+    BINDINGS = [("y", "approve", "Run"), ("a", "always", "Always"), ("n,escape", "reject", "Reject")]
 
     def __init__(self, question: str, detail: str):
         super().__init__()
@@ -110,16 +155,21 @@ class ApprovalScreen(ModalScreen[bool]):
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
             yield Static(self.question, classes="label")
-            yield Static(self.detail, markup=False)
+            with VerticalScroll(id="detail"):
+                yield Static(self.detail, markup=False)
             with Horizontal(id="buttons"):
                 yield Button("Allow (y)", id="approve", variant="warning")
+                yield Button("Always, until Quark closes (a)", id="always")
                 yield Button("Reject (n)", id="reject")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "approve")
+        self.dismiss({"approve": True, "always": "always"}.get(event.button.id, False))
 
     def action_approve(self) -> None:
         self.dismiss(True)
+
+    def action_always(self) -> None:
+        self.dismiss("always")
 
     def action_reject(self) -> None:
         self.dismiss(False)
@@ -378,7 +428,7 @@ class QuarkTUI(App):
     """
 
     BINDINGS = [
-        ("ctrl+c", "quit", "Quit"),
+        Binding("ctrl+c", "interrupt", "Stop/Quit", priority=True),
         ("escape", "cancel", "Stop"),
         Binding("tab", "toggle_mode", "Build/Plan", priority=True),
     ]
@@ -393,10 +443,23 @@ class QuarkTUI(App):
         self._models: list[dict] = []
         self._running_mode: str | None = None
         # The default stdin prompts can't work while Textual owns the terminal.
-        for tool in agent.tools.all():
-            question = getattr(tool, "approval_question", None)
-            if question and tool.confirm is not approve_all:
-                tool.confirm = functools.partial(self._confirm, question)
+        registry = agent.tools
+        for tool in registry.all():
+            self._route_approval(tool)
+        # Tools a progressive topic unlocks later are registered then; route theirs too.
+        original_register = registry.register
+
+        def register(tool):
+            self._route_approval(tool)
+            original_register(tool)
+
+        registry.register = register
+        self._always: set[str] = set()  # questions answered "always" in this run
+
+    def _route_approval(self, tool) -> None:
+        question = getattr(tool, "approval_question", None)
+        if question and getattr(tool, "confirm", approve_all) is not approve_all:
+            tool.confirm = functools.partial(self._confirm, question)
 
     @property
     def provider_label(self) -> str:
@@ -408,16 +471,28 @@ class QuarkTUI(App):
         return f"{prefix}/{provider.model}"
 
     def _confirm(self, question: str, detail: str) -> bool:
-        """Called from the agent's worker thread; blocks it until the user answers."""
+        """Called from the agent's worker thread; blocks it until the user answers. "Always"
+        allows the same kind of request (every command, every file change...) without asking
+        again until Quark closes."""
+        if question in self._always:
+            return True
         answered = threading.Event()
         result: list[bool] = []
 
-        def on_answer(approved: bool | None) -> None:
+        def on_answer(approved: "bool | str | None") -> None:
+            if approved == "always":
+                self._always.add(question)
             result.append(bool(approved))
             answered.set()
 
-        self.call_from_thread(self.push_screen, ApprovalScreen(question, detail), on_answer)
-        answered.wait()
+        screen = ApprovalScreen(question, detail)
+        self.call_from_thread(self.push_screen, screen, on_answer)
+        cancel = self._cancel
+        while not answered.wait(0.2):
+            if cancel is not None and cancel.is_set():  # Ctrl+C while the question is open
+                self.call_from_thread(screen.dismiss, False)
+                answered.wait(2)
+                return False
         return result[0]
 
     def compose(self) -> ComposeResult:
@@ -551,6 +626,25 @@ class QuarkTUI(App):
         self._refresh_mode()
         self._run_step(send_text if send_text is not None else text, mode)
 
+    QUIT_WINDOW = 2.0  # seconds within which a second Ctrl+C quits
+
+    def action_interrupt(self) -> None:
+        """Ctrl+C: stops the reply in progress (like Esc) instead of quitting in the middle of it;
+        with nothing running, a second Ctrl+C within two seconds quits."""
+        import time as _time
+
+        now = _time.monotonic()
+        if self._busy:
+            self.action_cancel()
+            self._last_interrupt = 0.0
+            self.notify("Stopped. Ctrl+C again, with nothing running, quits.", timeout=3)
+            return
+        if now - getattr(self, "_last_interrupt", 0.0) <= self.QUIT_WINDOW:
+            self.exit()
+            return
+        self._last_interrupt = now
+        self.notify("Press Ctrl+C again to quit.", timeout=self.QUIT_WINDOW)
+
     def action_cancel(self) -> None:
         self._queue.clear()
         self._refresh_hint()
@@ -608,6 +702,8 @@ class QuarkTUI(App):
             self._cmd_rewind(argument, undo=True)
         elif command == "/tree":
             self._cmd_tree()
+        elif command == "/resume":
+            self._cmd_resume(argument)
         elif command == "/read-dir":
             self._add_message("system", read_dir_command(self.agent.tools.read_roots, argument))
             self._refresh_mode()
@@ -724,10 +820,40 @@ class QuarkTUI(App):
         log.mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self._refresh_mode()
-        if kept is not None:
-            self._add_message("system", f"{summary}. The previous one, '{kept}', is kept: `quark --session {kept}` opens it again.")
+        if kept is not None and (branch.directory / f"{kept}.json").is_file():
+            self._add_message("system", f"{summary}. The previous one, '{kept}', is kept: `/resume {kept}` opens it again.")
         else:
-            self._add_message("system", f"{summary} — now continuing there. The original session is unchanged.")
+            self._add_message("system", f"{summary} — now continuing there." + ("" if kept else " The original session is unchanged."))
+
+    def _cmd_resume(self, argument: str) -> None:
+        """/resume lists this workspace's conversations; /resume NAME opens one (the current one
+        stays as it is)."""
+        from .commands import format_sessions
+
+        directory = self.agent.session.directory
+        name = argument.split()[0] if argument.strip() else ""
+        if not name:
+            listing = format_sessions(Session.tree(directory), current=self.agent.session.name)
+            self._add_message("system", f"```\n{listing}\n```\nOpen one with `/resume NAME`.")
+            return
+        if name == self.agent.session.name:
+            self._add_message("system", f"'{name}' is already open.")
+            return
+        try:
+            validate_name(name)
+        except ValueError as exc:
+            self._add_message("system", f"Error: {exc}")
+            return
+        if not (directory / f"{name}.json").is_file():
+            self._add_message("system", f"No saved session '{name}'. `/resume` lists them.")
+            return
+        session = Session.__new__(Session)
+        session.name, session.directory, session.path = name, directory, directory / f"{name}.json"
+        session.messages, session.usage, session.parent = [], {}, None
+        session.load()
+        previous = self.agent.session.name
+        self.agent.tools.evidence.clear()
+        self._switch_to_branch(session, f"Opened '{name}' ({len(session.messages)} message(s))", kept=previous)
 
     def _cmd_tree(self) -> None:
         nodes = Session.tree(self.agent.session.directory)
@@ -798,7 +924,7 @@ class QuarkTUI(App):
         if role == "user":
             content = Static(text, classes="content", markup=False)
         else:
-            content = Markdown(text, classes="content")
+            content = SafeMarkdown(text, classes="content")
         bubble.mount(content)
 
         log.scroll_end(animate=False)
@@ -871,7 +997,7 @@ class QuarkTUI(App):
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
             # Text streamed before a tool call stays in place, above the tool line, in order.
             if buffer:
-                kept = Markdown("".join(buffer), classes="content")
+                kept = SafeMarkdown("".join(buffer), classes="content")
                 self.call_from_thread(bubble.mount, kept, before=reply)
             buffer.clear()
             if thought and reasoning:

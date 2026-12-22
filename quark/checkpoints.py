@@ -177,7 +177,31 @@ class CheckpointStore:
             args[2:2] = ["-p", head]
         commit = self._git(args).stdout.decode().strip()
         self._git(["update-ref", "HEAD", commit])
+        self._pack_now_and_then()
         return commit
+
+    PACK_EVERY = 50  # snapshots between two looks at whether the store needs packing
+
+    def _pack_now_and_then(self) -> None:
+        """Snapshots are loose, uncompressed-across-versions objects that only ever pile up:
+        every PACK_EVERY snapshots, `git gc --auto` packs them (deltas between versions of the
+        same file) once there are enough, in the background so no turn waits for it."""
+        counter = self.git_dir / "quark-snapshots"
+        try:
+            count = int(counter.read_text() or 0) + 1 if counter.is_file() else 1
+            counter.write_text(str(count))
+        except (OSError, ValueError):
+            return
+        if count % self.PACK_EVERY:
+            return
+        try:
+            subprocess.Popen(
+                ["git", "gc", "--auto", "--quiet"],
+                cwd=self.workspace, env=self._env(), stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            pass
 
     def has(self, commit: str) -> bool:
         if not (self.git_dir / "HEAD").is_file():

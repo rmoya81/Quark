@@ -300,6 +300,11 @@ def run_team(
             "Reviewer: approved." if approved else "Reviewer: changes needed (see the review above). "
             "Ask for the fixes, or run /equipo again with them."
         )
+    elif "reviewer" in reports and "reviewer" not in failed:
+        summary.append(
+            "Reviewer: no verdict (no 'Verdict: approve' or 'Verdict: changes needed' line), so "
+            "treat the change as unreviewed: check it, or run the tests, before keeping it."
+        )
     if "junior" in failed:
         summary.append("The junior failed, so the change has no new tests.")
     if "reviewer" in failed:
