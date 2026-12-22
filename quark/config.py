@@ -289,6 +289,20 @@ def resolve_shell_mode(override: str | None = None, allow_shell: bool | None = N
     return mode
 
 
+EDIT_MODES = ("ask", "auto")
+
+
+def resolve_edit_mode(override: str | None = None) -> str:
+    """`auto` (default) lets the agent change files in the workspace without asking (checkpoints
+    let /undo take it back); `ask` approves each write, edit and delete, showing the change.
+    Also QUARK_EDIT_MODE, or edit_mode in ~/.quark/config.json."""
+    mode = (override or os.environ.get("QUARK_EDIT_MODE", "").strip() or load_saved_config().get("edit_mode") or "auto")
+    mode = str(mode).strip().lower()
+    if mode not in EDIT_MODES:
+        raise ValueError(f"Invalid edit mode '{mode}'; use one of: {', '.join(EDIT_MODES)}")
+    return mode
+
+
 def resolve_minimal_tools(override: bool | None = None) -> bool:
     if override is not None:
         return override

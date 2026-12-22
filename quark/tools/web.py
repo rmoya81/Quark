@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import os
 import re
+import time
 from typing import Any
 
 import httpx
@@ -38,6 +39,10 @@ def _ddg_url(href: str) -> str:
     return html.unescape(href)
 
 
+def _busy(response: httpx.Response) -> httpx.Response:
+    return httpx.Response(503, request=response.request)
+
+
 def _search_duckduckgo(query: str) -> list[dict[str, str]]:
     response = httpx.post(
         "https://html.duckduckgo.com/html/",
@@ -47,6 +52,8 @@ def _search_duckduckgo(query: str) -> list[dict[str, str]]:
         follow_redirects=True,
     )
     response.raise_for_status()
+    if response.status_code == 202:  # "too many requests, try later", with no results in it
+        raise httpx.HTTPStatusError("DuckDuckGo is busy (202)", request=response.request, response=_busy(response))
     results = []
     for match in _DDG_RESULT.finditer(response.text):
         results.append(
@@ -150,7 +157,26 @@ class WebSearchTool(Tool):
             if not api_key:
                 raise ValueError("QUARK_BRAVE_API_KEY is not set")
             return _search_brave(query, api_key)
-        return _search_duckduckgo(query)
+        return _with_retry(lambda: _search_duckduckgo(query))
+
+
+SEARCH_ATTEMPTS = 3
+
+
+def _with_retry(search):
+    """DuckDuckGo's HTML page sometimes drops the connection or answers 5xx/202 (busy) for a
+    moment: tries again twice, after 1 s and 2 s, before giving up."""
+    for attempt in range(SEARCH_ATTEMPTS):
+        try:
+            return search()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code < 500 or attempt == SEARCH_ATTEMPTS - 1:
+                raise
+        except httpx.TransportError:
+            if attempt == SEARCH_ATTEMPTS - 1:
+                raise
+        time.sleep(attempt + 1)
+    raise AssertionError("unreachable")
 
 
 # --- web_fetch --------------------------------------------------------------

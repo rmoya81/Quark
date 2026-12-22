@@ -88,6 +88,23 @@ def format_tree(nodes: list[dict], current: str) -> str:
     return "\n".join(lines) if lines else "No sessions in this workspace yet."
 
 
+def format_sessions(nodes: list[dict], current: str | None = None, limit: int = 30) -> str:
+    """Saved sessions, most recent first: name, when it last changed, how many messages, and
+    how it starts (for /resume and `quark sessions list`)."""
+    import time as _time
+
+    nodes = sorted(nodes, key=lambda n: n.get("mtime") or 0, reverse=True)
+    lines = []
+    for node in nodes[:limit]:
+        when = _time.strftime("%Y-%m-%d %H:%M", _time.localtime(node["mtime"])) if node.get("mtime") else "?"
+        mark = "* " if node["name"] == current else "  "
+        title = node.get("title") or "(empty)"
+        lines.append(f"{mark}{node['name']}  ·  {when}  ·  {node.get('messages', 0)} msg  ·  {title}")
+    if len(nodes) > limit:
+        lines.append(f"  … and {len(nodes) - limit} more")
+    return "\n".join(lines) if lines else "No saved sessions."
+
+
 def format_status(agent) -> str:
     """'~12,345 tokens (62%) · $0.0421' (or as much of that as is known): the live
     token/context/cost readout shown in the TUI's header subtitle."""
