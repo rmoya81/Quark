@@ -122,7 +122,6 @@ def test_an_app_gets_its_key_and_uses_a_bearer_header(phone_ready):
 
 
 def test_revoking_a_device_signs_it_out_at_once_even_mid_stream(phone_ready, scripted, monkeypatch):
-    monkeypatch.setattr(webui, "HEARTBEAT", 0.2)
     key, device = paired_key(phone_ready)
     other, _ = paired_key(phone_ready)
     headers = phone_headers(phone_ready, key)
@@ -134,7 +133,9 @@ def test_revoking_a_device_signs_it_out_at_once_even_mid_stream(phone_ready, scr
     assert [d["id"] for d in json.loads(res.read())["devices"]][0] == device["id"]
     _, res = request(phone_ready, "POST", "/api/devices/revoke", body=json.dumps({"id": device["id"]}), headers=local(phone_ready))
     assert res.status == 200 and json.loads(res.read())["revoked"][0]["id"] == device["id"]
+    revoked_at = time.monotonic()
     events.fp.read()  # the stream ends (it would wait forever otherwise: the test would time out)
+    assert time.monotonic() - revoked_at < 2
     _, res = request(phone_ready, "GET", "/api/cores", headers=headers, cookie=False)
     assert res.status == 401
     _, res = request(phone_ready, "GET", "/api/cores", headers=phone_headers(phone_ready, other), cookie=False)
