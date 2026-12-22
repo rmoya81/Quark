@@ -2,23 +2,71 @@
   import { onMount } from "svelte";
   import { encode } from "uqr";
   import { app, focusComposer } from "../lib/store.svelte.js";
-  import { phoneLink } from "../lib/core.js";
+  import { listDevices, phoneLink, revokeDevice } from "../lib/core.js";
   import Icon from "./Icon.svelte";
 
-  let code = $state(null); // { size, path, host, days }
+  let code = $state(null); // { size, path, host, days, minutes, expires }
   let error = $state(null);
+  let devices = $state(null); // [{ id, name, created, last_used }]
+  let known = null; // device ids before this code was shown
+  let paired = $state(null); // the device that just used the code
+  let now = $state(Date.now());
   let box;
 
-  onMount(async () => {
-    box.focus();
+  async function makeCode() {
+    error = null;
+    paired = null;
+    code = null;
     try {
-      const { url, days } = await phoneLink();
+      const { url, days, minutes } = await phoneLink();
       const { data, size } = encode(url, { ecc: "M", border: 4 });
       const path = data.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
-      code = { size, path, host: new URL(url).hostname, days };
+      code = { size, path, host: new URL(url).hostname, days, minutes, expires: Date.now() + minutes * 60_000 };
+      known = devices ? new Set(devices.map((d) => d.id)) : null;
     } catch (err) {
       error = err.message;
     }
+  }
+
+  async function refresh() {
+    try {
+      devices = await listDevices();
+    } catch {
+      return;
+    }
+    if (known === null) known = new Set(devices.map((d) => d.id));
+    const fresh = devices.find((d) => !known.has(d.id));
+    if (fresh && code && !paired) paired = fresh;
+  }
+
+  async function revoke(device) {
+    try {
+      await revokeDevice(device.id);
+    } catch (err) {
+      error = err.message;
+    }
+    await refresh();
+  }
+
+  // Today: the time (two phones of the same model tell apart by it); before: the day.
+  const day = (seconds) => {
+    const date = new Date(seconds * 1000);
+    return date.toDateString() === new Date().toDateString()
+      ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
+      : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+  };
+  const left = $derived(code ? Math.max(0, Math.floor((code.expires - now) / 1000)) : 0);
+
+  onMount(() => {
+    box.focus();
+    refresh().then(makeCode);
+    // While it's open: notices the phone that signs in, and counts down the code's minutes.
+    const poll = setInterval(refresh, 2000);
+    const tick = setInterval(() => (now = Date.now()), 1000);
+    return () => {
+      clearInterval(poll);
+      clearInterval(tick);
+    };
   });
 
   function close() {
@@ -43,15 +91,33 @@
       <b>Open on your phone</b>
       <button class="icon-btn" title="Close" aria-label="Close" onclick={close}><Icon name="x" /></button>
     </div>
-    {#if code}
+    {#if paired}
+      <p class="done" role="status"><Icon name="check" size={14} /> <b>{paired.name}</b> is signed in.</p>
+      <button class="ghost" onclick={makeCode}>Sign in another device</button>
+    {:else if code && left > 0}
       <svg class="qr" viewBox="0 0 {code.size} {code.size}" shape-rendering="crispEdges" role="img" aria-label="QR code">
         <rect width={code.size} height={code.size} fill="#fff" />
         <path d={code.path} fill="#000" />
       </svg>
       <p>Scan it with the phone's camera. The phone has to reach <span class="host">{code.host}</span>: if that's a private network such as Tailscale, turn it on there first.</p>
-      <p class="warn"><Icon name="key" size={14} /> The code carries your access key: whoever scans it can use Quark on this computer. The phone stays signed in for {code.days} days after its last visit.</p>
+      <p class="warn"><Icon name="key" size={14} /> The code works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} more. The phone gets a key of its own, which you can take back below, and stays signed in for {code.days} days after its last visit.</p>
+    {:else if code}
+      <p>The code has expired.</p>
+      <button class="ghost" onclick={makeCode}>New code</button>
     {:else}
       <p>{error ? `Couldn't make the code (${error}).` : "Loading…"}</p>
+    {/if}
+    {#if devices?.length}
+      <h3>Signed-in devices</h3>
+      <ul class="devices">
+        {#each devices as device (device.id)}
+          <li>
+            <span class="name" title="Id {device.id}">{device.name}</span>
+            <span class="when">since {day(device.created)}, last {day(device.last_used)}</span>
+            <button class="ghost small" onclick={() => revoke(device)} aria-label="Sign out {device.name}">Sign out</button>
+          </li>
+        {/each}
+      </ul>
     {/if}
   </div>
 </div>
@@ -103,8 +169,65 @@
     color: var(--muted);
     font-size: 12.5px;
   }
-  .warn :global(.icon) {
+  .warn :global(.icon),
+  .done :global(.icon) {
     display: inline-block;
     vertical-align: -2px;
+  }
+  .done {
+    color: var(--text);
+    font-size: 14px;
+  }
+  .ghost {
+    margin-top: 10px;
+    font: inherit;
+    font-size: 13px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .ghost:hover {
+    background: var(--surface);
+  }
+  .ghost.small {
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 12px;
+  }
+  h3 {
+    margin: 16px 0 6px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-2);
+  }
+  .devices {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .devices li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    column-gap: 8px;
+    padding: 6px 0;
+    border-top: 1px solid var(--border);
+    font-size: 13px;
+  }
+  .devices .name {
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+  .devices .when {
+    grid-row: 2;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .devices button {
+    grid-row: 1 / span 2;
+    grid-column: 2;
   }
 </style>

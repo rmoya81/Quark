@@ -6,6 +6,15 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark web`: each phone or browser signs in with a **key of its own**. The QR of "Open on your
+  phone" no longer carries the access token: it works once, for 5 minutes. The same window lists
+  the devices with **Sign out**, also `quark web --devices` and `--revoke ID`; a revoked device is
+  cut off at once, even mid-stream. `quark web --pair` prints the one-time link for scripts.
+  Apps can pair with `"key": true` and send `Authorization: Bearer`.
+- `quark web --notify new|URL|off`: push notices to the phone through ntfy when a task needs your
+  OK, finishes or fails and no screen shows it. They say what happened, never what was said.
+- `quark web`: a documented HTTP API for phone apps and scripts (`docs/remote-api.md`),
+  with `GET /api/cores` and `"api": 2` in `/api/state`.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.
