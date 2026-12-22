@@ -319,3 +319,41 @@ def test_json_mode_rejects_a_hooks_ask_instead_of_reading_stdin(tmp_path, monkey
     assert approval["approved"] is False and approval["detail"].startswith("echo ")
     tool = [m.content for m in agent.session.messages if m.role == "tool"]
     assert tool[0].startswith("Error: a hook asked for the user's approval")
+
+
+def test_hooks_and_permission_rules_order(tmp_path, monkeypatch):
+    """Agreed order: hook deny, rule deny, hook or rule allow, then ask. A deny rule beats a
+    hook's allow, and a hook's ask doesn't ask for a call that a deny rule refuses anyway."""
+    from quark.permissions import Rules
+
+    project = tmp_path / "project"
+    project.mkdir()
+    Rules(project).add("deny", "run_shell(rm *)")
+    Rules(project).add("allow", "run_shell(echo *)")
+    asked = []
+    tools = default_registry(workspace=project, allow_shell=True, shell_confirm=lambda d: asked.append(d) or True)
+    hook = script(
+        tmp_path,
+        "decide",
+        "c = data['tool_input']['command']\n"
+        "d = 'deny' if c.startswith('echo deny') else 'allow' if c.startswith('rm a') or c.startswith('ls') else 'ask'\n"
+        "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': d}}))\n",
+    )
+    user_hooks({"PreToolUse": [{"matcher": "run_shell", "hooks": [{"type": "command", "command": hook}]}]})
+    commands = ["rm a", "rm b", "echo deny", "ls", "pwd"]
+    calls = [ToolCall(id=f"c{i}", name="run_shell", arguments={"command": c}) for i, c in enumerate(commands)]
+    agent = make_agent(tmp_path, monkeypatch, [CompletionResult(content="", tool_calls=calls), CompletionResult(content="ok")],
+                       tools=tools, workspace=project)
+    hook_asked = []
+    agent.hooks.approver = lambda detail: hook_asked.append(detail) or True
+
+    agent.step("go")
+
+    out = dict(zip(commands, [m.content for m in agent.session.messages if m.role == "tool"]))
+    assert out["rm a"].startswith("Error: refused by the permission rule `run_shell(rm *)`")  # hook allow loses
+    assert out["rm b"].startswith("Error: refused by the permission rule")  # hook ask: not asked
+    assert out["echo deny"].startswith("Error: blocked by a hook")  # hook deny beats rule allow
+    assert "Error" not in out["ls"]  # hook allow, no rule: runs without asking
+    assert "Error" not in out["pwd"]  # hook ask: asked once, by the hook
+    assert [d.split()[0] for d in hook_asked] == ["run_shell"] and "pwd" in hook_asked[0]
+    assert asked == []  # the tool's own question never came up

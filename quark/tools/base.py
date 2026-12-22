@@ -158,6 +158,15 @@ class ToolRegistry:
             return None
         return None if subject is None else str(subject)
 
+    def refused_by_rule(self, name: str, arguments: dict[str, Any]) -> str | None:
+        """The refusal a deny rule gives this call, or None. Lets a hook's "ask" skip asking
+        for a call that a rule refuses anyway (hook deny, rule deny, allow, then ask)."""
+        tool = self.get(name)
+        decision = self._decide(tool, arguments) if tool is not None else None
+        if decision is not None and decision[0] == "deny":
+            return RULE_REFUSED.format(rule=decision[1])
+        return None
+
     def _decide(self, tool: Tool, arguments: dict[str, Any]) -> tuple[str, str] | None:
         if self.rules is None:
             return None
