@@ -307,3 +307,106 @@ def test_a_review_without_a_verdict_is_called_unreviewed(tmp_path, monkeypatch):
     agent, _ = make_agent(tmp_path, monkeypatch, NoVerdictProvider())
     reply = agent.step("/equipo add calc.add")
     assert "Reviewer: no verdict" in reply
+
+
+class BrokenSeniorProvider(TeamProvider):
+    """The senior leaves an IndentationError (the case from the core review); in the
+    round of fixes it repairs it, unless `stubborn`."""
+
+    def __init__(self, stubborn=False, reviewer_verdict="approve"):
+        super().__init__()
+        self.stubborn = stubborn
+        self.reviewer_verdict = reviewer_verdict
+        self.briefs: dict[str, list[str]] = {}
+
+    def complete(self, messages, tools, system, on_delta=None):
+        role = next((r for text, r in ROLE_OF.items() if text in system), "main")
+        brief = messages[0].content
+        if not any(m.role == "tool" for m in messages):
+            self.briefs.setdefault(role, []).append(brief)
+        fixing = "Problems to fix now" in brief
+        if role == "senior" and fixing and messages[-1].role != "tool":
+            # Overwriting a file takes reading it first.
+            self.calls.append((role, self.model, []))
+            return CompletionResult(content="", tool_calls=[ToolCall(id="r1", name="read_file", arguments={"path": "calc.py"})])
+        if role == "senior" and (messages[-1].role != "tool" or messages[-1].tool_call_id == "r1"):
+            self.calls.append((role, self.model, []))
+            content = "def add(a, b):\nreturn a + b\n" if not fixing or self.stubborn else "def add(a, b):\n    return a + b\n"
+            return CompletionResult(
+                content="", tool_calls=[ToolCall(id="w1", name="write_file", arguments={"path": "calc.py", "content": content})]
+            )
+        if role == "senior":
+            self.calls.append((role, self.model, []))
+            return CompletionResult(content="Fixed the indentation." if fixing else "Added calc.py.")
+        if role == "reviewer":
+            self.calls.append((role, self.model, []))
+            second = "second look" in brief
+            verdict = "approve" if second and not self.stubborn else self.reviewer_verdict
+            return CompletionResult(content=f"Reviewed.\nVerdict: {verdict}")
+        return super().complete(messages, tools, system, on_delta)
+
+
+def _team_agent_with_tests(tmp_path, monkeypatch, provider, shell=True):
+    monkeypatch.setenv("QUARK_TEAM_TEST_COMMAND", f'"{PYTHON}" -B -m pytest -q -p no:cacheprovider')
+    agent, workspace = make_agent(tmp_path, monkeypatch, provider, shell=shell)
+    return agent, workspace
+
+
+def test_team_catches_broken_code_and_fixes_it_in_one_round(tmp_path, monkeypatch):
+    provider = BrokenSeniorProvider(reviewer_verdict="changes needed")
+    agent, workspace = _team_agent_with_tests(tmp_path, monkeypatch, provider)
+    streamed: list[str] = []
+    reply = agent.step("/equipo add calc.add", on_delta=streamed.append)
+
+    order = []
+    for role, _, _ in provider.calls:
+        if not order or order[-1] != role:
+            order.append(role)
+    assert order == ["arquitecto", "senior", "junior", "reviewer", "senior", "reviewer"]
+    # The senior was told what was wrong: the review and the file that doesn't compile.
+    fix_brief = provider.briefs["senior"][-1]
+    assert "The reviewer asked for changes" in fix_brief and "calc.py:2: IndentationError" in fix_brief
+    assert (workspace / "calc.py").read_text() == "def add(a, b):\n    return a + b\n"
+    text = "".join(streamed)
+    assert "Check: 1 changed file(s) don't compile." in text
+    assert "### 5/6 · senior (fixes)" in text and "### 6/6 · reviewer (2nd look)" in text
+    assert "Reviewer: approved." in reply and "After one round of fixes:" in reply
+    assert "Check: tests pass" in reply
+    assert text.endswith(reply)
+    stored = agent.session.messages[-1].content
+    assert "## senior (fixes)" in stored and "Check: tests pass" in stored
+
+
+def test_team_says_plainly_when_the_fixes_dont_work(tmp_path, monkeypatch):
+    provider = BrokenSeniorProvider(stubborn=True)
+    agent, workspace = _team_agent_with_tests(tmp_path, monkeypatch, provider)
+    reply = agent.step("/equipo add calc.add")
+    # The reviewer approved, but the code doesn't compile: one fix round (no second review),
+    # then the closing line says it's broken.
+    assert [r for r, _, _ in provider.calls].count("reviewer") == 1
+    assert "One round of fixes didn't solve everything:" in reply
+    assert "Check: 1 changed file(s) don't compile." in reply
+    assert "broken: fix it, or /undo" in reply
+
+
+def test_team_check_without_a_shell_or_tests(tmp_path, monkeypatch):
+    from quark.team import test_command
+
+    agent, workspace = make_agent(tmp_path, monkeypatch, TeamProvider(), shell=False)
+    reply = agent.step("/equipo add calc.add")
+    assert "Check: the shell is off, so the tests" in reply
+    assert "Reviewer: approved." in reply
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.delenv("QUARK_TEAM_TEST_COMMAND", raising=False)
+    assert test_command(empty) is None
+    (empty / "tests").mkdir()
+    (empty / "tests" / "test_x.py").write_text("")
+    assert test_command(empty).endswith("-B -m pytest -q -p no:cacheprovider")
+    (empty / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
+    assert test_command(empty) == "npm test"
+    (empty / "package.json").write_text('{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}')
+    assert "pytest" in test_command(empty)
+    monkeypatch.setenv("QUARK_TEAM_TEST_COMMAND", "off")
+    assert test_command(empty) is None
