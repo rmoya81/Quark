@@ -33,7 +33,7 @@
     { label: "Theme: light", icon: "sun", run: () => setTheme("light") },
     { label: "Theme: follow the system", icon: "eye", run: () => setTheme("system") },
     { label: "Reload this chat", icon: "refresh", run: refreshHistory },
-    ...(isTauri ? [{ label: "Check for updates", icon: "download", run: () => checkForUpdates(true) }] : []),
+    ...(isTauri || webBoot ? [{ label: "Check for updates", icon: "download", run: () => checkForUpdates(true) }] : []),
     ...(webBoot?.phone ? [{ label: "Open on your phone…", icon: "phone", run: () => (app.phone = true) }] : []),
     { label: "Close folder", icon: "x", run: closeWorkspace },
   ];
