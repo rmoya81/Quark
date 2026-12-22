@@ -9,7 +9,7 @@ from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, 
 from .meta import RequestToolsTool, ToolTopic
 from .search import SearchFilesTool
 from .web import WebFetchTool, WebSearchTool
-from .approval import ApprovalCallback, approve_all
+from .approval import ApprovalCallback, approve_all, stdin_approver
 from .shell import RunShellTool
 from .skills import LoadSkillTool, build_skill_tool
 from .subagent import SpawnAgentTool, build_subagent_tool
@@ -19,13 +19,20 @@ if TYPE_CHECKING:
     from ..providers.base import Provider
 
 
-def _mutating_tools(workspace: Path, evidence: FileEvidence) -> list[Tool]:
-    return [
+def _mutating_tools(workspace: Path, evidence: FileEvidence, edit_mode: str = "auto") -> list[Tool]:
+    tools = [
         WriteFileTool(workspace, evidence),
         EditFileTool(workspace, evidence),
         DeleteFileTool(workspace, evidence),
         DeleteDirectoryTool(workspace, evidence),
     ]
+    if edit_mode == "ask":
+        from .fs import EDIT_QUESTION
+
+        confirm = stdin_approver(EDIT_QUESTION, "--edit-mode auto")
+        for tool in tools:
+            tool.confirm = confirm
+    return tools
 
 
 def _read_only_tools(workspace: Path, evidence: FileEvidence, roots: ReadRoots) -> list[Tool]:
@@ -58,6 +65,7 @@ def default_registry(
     shell_sandbox: bool = False,
     shell_network: bool = True,
     plugins: list | None = None,
+    edit_mode: str = "auto",
 ) -> ToolRegistry:
     workspace = (workspace or Path.cwd()).expanduser().resolve()
     evidence = FileEvidence()
@@ -85,7 +93,7 @@ def default_registry(
             ToolTopic(
                 "files",
                 "write_file, edit_file, delete_file, delete_directory — create, change or delete files/directories.",
-                lambda: _mutating_tools(workspace, evidence),
+                lambda: _mutating_tools(workspace, evidence, edit_mode),
             ),
             ToolTopic(
                 "web",
@@ -145,7 +153,7 @@ def default_registry(
     else:
         tools = [
             *_read_only_tools(workspace, evidence, roots),
-            *_mutating_tools(workspace, evidence),
+            *_mutating_tools(workspace, evidence, edit_mode),
             WebSearchTool(),
             WebFetchTool(),
         ]

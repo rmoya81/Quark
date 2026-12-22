@@ -138,3 +138,111 @@ def test_shell_commands_get_no_keyboard(tmp_path):
     output = tool.run("read answer; echo got=[$answer]", timeout=20)
     assert time.monotonic() - start < 5
     assert "got=[]" in output
+
+
+# -- medium findings -----------------------------------------------------------------------
+
+
+def test_chat_prints_a_final_reply_that_never_streamed(capsys):
+    from quark.cli import _ChatTurn
+
+    turn = _ChatTurn(stream=True)
+    turn.delta("Working on it")
+    turn.tool("read_file", {"path": "a.py"}, None)
+    turn.tool("read_file", {"path": "a.py"}, "Error: a.py is not a file")
+    turn.finish("Stopped: read_file was called 3 times with the same arguments and got the same result.")
+    out = capsys.readouterr()
+    assert "Stopped: read_file was called 3 times" in out.out
+    assert "read_file a.py" in out.err and "✗ Error: a.py is not a file" in out.err
+
+    turn = _ChatTurn(stream=True)
+    turn.delta("partial answ")
+    turn.finish("partial answ\n[stopped by the user]")
+    assert capsys.readouterr().out.count("partial answ") == 1
+
+
+def test_onboarding_skipped_when_the_provider_is_on_the_command_line(monkeypatch):
+    import argparse
+
+    from quark import cli
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("quark.onboarding.run_onboarding", lambda: (_ for _ in ()).throw(AssertionError("asked")))
+    cli._maybe_run_onboarding("chat", argparse.Namespace(provider="custom", profile=None))
+
+
+def test_onboarding_ctrl_d_exits_without_a_traceback(monkeypatch, capsys):
+    import argparse
+
+    import pytest
+
+    from quark import cli
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+
+    def eof():
+        raise EOFError
+
+    monkeypatch.setattr("quark.onboarding.run_onboarding", eof)
+    with pytest.raises(SystemExit):
+        cli._maybe_run_onboarding("chat", argparse.Namespace(provider=None, profile=None))
+    assert "quark init" in capsys.readouterr().err
+
+
+def test_edit_mode_ask_shows_the_change_and_can_refuse_it(tmp_path):
+    from quark.tools import default_registry
+
+    registry = default_registry(workspace=tmp_path, edit_mode="ask")
+    asked = []
+    for name in ("write_file", "edit_file", "delete_file", "delete_directory"):
+        registry.get(name).confirm = lambda detail: asked.append(detail) or False
+    assert "rejected" in registry.execute("write_file", {"path": "a.txt", "content": "hola"})
+    assert not (tmp_path / "a.txt").exists()
+    assert asked[0].startswith("create a.txt") and "hola" in asked[0]
+
+    auto = default_registry(workspace=tmp_path)
+    assert auto.execute("write_file", {"path": "a.txt", "content": "hola"}).startswith("Wrote")
+    registry.execute("read_file", {"path": "a.txt"})
+    assert "rejected" in registry.execute("edit_file", {"path": "a.txt", "old_text": "hola", "new_text": "adios"})
+    assert "- hola" in asked[-1] and "+ adios" in asked[-1]
+    assert (tmp_path / "a.txt").read_text() == "hola"
+
+
+def test_edit_mode_auto_tools_are_not_routed_to_a_dialog(tmp_path):
+    from quark.tools import default_registry
+    from quark.tools.approval import approve_all
+
+    tool = default_registry(workspace=tmp_path).get("write_file")
+    assert tool.confirm is approve_all  # front ends only take over tools that ask
+
+
+def test_edit_file_accepts_the_same_change_sent_twice(tmp_path):
+    from quark.tools import default_registry
+
+    registry = default_registry(workspace=tmp_path)
+    (tmp_path / "calc.py").write_text("return a - b\n")
+    registry.execute("read_file", {"path": "calc.py"})
+    same = {"old_text": "a - b", "new_text": "a + b"}
+    assert registry.execute("edit_file", {"path": "calc.py", **same, "edits": [same]}) == "Edited calc.py"
+    other = {"old_text": "a + b", "new_text": "a * b"}
+    assert "not both" in registry.execute("edit_file", {"path": "calc.py", **same, "edits": [other]})
+
+
+def test_web_search_tries_again_after_a_dropped_connection(monkeypatch):
+    import httpx
+
+    from quark.tools import web
+
+    calls = []
+
+    def flaky(query):
+        calls.append(query)
+        if len(calls) == 1:
+            raise httpx.ConnectError("Connection reset by peer")
+        return [{"title": "T", "url": "https://x", "snippet": "s"}]
+
+    monkeypatch.setattr(web, "_search_duckduckgo", flaky)
+    monkeypatch.setattr(web.time, "sleep", lambda s: None)
+    monkeypatch.delenv("QUARK_SEARCH_BACKEND", raising=False)
+    assert "https://x" in web.WebSearchTool().run("q")
+    assert len(calls) == 2
