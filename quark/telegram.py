@@ -58,6 +58,7 @@ from .session import validate_name
 from .team import team_task
 from .telegram_profiles import ProfilesFlow, merge_strings
 from .tools.base import Tool
+from .webclient import Follower, WebClient, WebError
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
 STATE_PATH = config.CONFIG_DIR / "telegram-state.json"
@@ -71,6 +72,7 @@ EDIT_INTERVAL = 1.2  # seconds between edits of a streaming message (Telegram ra
 STALE_UPDATE_SECONDS = 600  # messages older than this when the bot starts are skipped
 SESSION_BUTTONS = 12  # sessions offered by /sessions
 SESSION_PREVIEW = 600  # characters of the last reply shown after switching sessions
+FOLLOW_INTERVAL = 2.0  # seconds between looks at whether quark web has this conversation open
 MIRROR_INTERVAL = 2.0  # seconds between looks at the session file for replies given elsewhere
 RETRY_PRIMARY_AFTER = 1800  # seconds on a fallback model before trying the main one again
 # Commands that /sh confirms with a button even when Quark runs commands without asking. A list
@@ -112,6 +114,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "tools": "🔧 {count} tool calls",
         "no_text": "(no text in the reply)",
         "mirrored": "💻 From the terminal · {question}",
+        "following": "🔗 This conversation is open in quark web: the bot follows it there, so the phone, the computer and this chat see the same agent.",
+        "unfollowed": "🔗 quark web closed this conversation: the bot answers here on its own again.",
+        "follow_lost": "The conversation's agent in quark web stopped before answering.",
         "sessions": "💬 Sessions in {workspace} (newest first). Now on: {current}",
         "archived": "\n🗄 {count} archived: they're in the web. /session <name> opens one.",
         "web_open": "🌐 Open {session}",
@@ -224,6 +229,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "tools": "🔧 {count} herramientas",
         "no_text": "(la respuesta no trae texto)",
         "mirrored": "💻 Desde la terminal · {question}",
+        "following": "🔗 Esta conversación está abierta en quark web: el bot la sigue allí, así el móvil, el ordenador y este chat ven el mismo agente.",
+        "unfollowed": "🔗 quark web ha cerrado esta conversación: el bot vuelve a responder aquí por su cuenta.",
+        "follow_lost": "El agente de esta conversación en quark web se paró antes de responder.",
         "sessions": "💬 Sesiones en {workspace} (las más recientes primero). Ahora en: {current}",
         "archived": "\n🗄 {count} archivadas: están en la web. /session <nombre> abre una.",
         "web_open": "🌐 Abrir {session}",
@@ -596,6 +604,15 @@ class TelegramBridge(ProfilesFlow, Server):
         self._mirror_stamp: tuple[int, int] | None = None
         self._mirror_checked = 0.0
         self._session_choices: list[str] = []  # names behind the /sessions buttons, by index
+        # Following `quark web`: when the conversation is open in one of its cores, the bot
+        # sends its requests there and shows that core's events (see _follow_check).
+        self.follow_web = bool(settings.get("web_follow", True))
+        self.follower: Follower | None = None
+        self._follow_checked = 0.0
+        self._follow_lock = threading.Lock()
+        self._pending_send: str | None = None  # text the bot just sent to the followed core
+        self._remote_turn: str | None = None  # the followed core's turn in progress
+        self._foreign: dict[str, str] = {}  # turns other screens started there -> their text
 
     # -- Server hooks ---------------------------------------------------------------------
 
@@ -613,6 +630,113 @@ class TelegramBridge(ProfilesFlow, Server):
         with self._events_cond:
             self._events.append((event, data))
             self._events_cond.notify()
+
+    # -- following quark web ---------------------------------------------------------------
+
+    def _agent_call(self, method: str, /, **params: Any) -> Any:
+        """A request for the agent: to the core of `quark web` the bot follows, or to its own."""
+        follower = self.follower
+        if follower is not None and follower.alive:
+            try:
+                return follower.request(method, **params)
+            except WebError as exc:
+                raise RequestError(str(exc)) from None
+        return getattr(self, f"m_{method}")(**params)
+
+    def _web_port(self) -> int:
+        try:
+            return urlsplit(self._web_local()).port or 80
+        except ValueError:
+            return 8765
+
+    def _follow_check(self, force: bool = False) -> None:
+        """Attaches to the core of `quark web` that has this conversation open, if one does,
+        so two agents never write the same session; lets go of it once no page shows it."""
+        if not self.follow_web or self.agent is None:
+            return
+        now = time.monotonic()
+        if not force and now - self._follow_checked < FOLLOW_INTERVAL:
+            return
+        self._follow_checked = now
+        with self._follow_lock:  # the poll loop and the events loop both look
+            self._follow_check_locked()
+
+    def _follow_check_locked(self) -> None:
+        follower = self.follower
+        web = WebClient(self._web_port())
+        if follower is not None:
+            if not follower.alive:
+                return
+            if follower.busy or self.turns or self.approvals:
+                return
+            for core in web.cores():
+                if core.get("core") == follower.core_id and core.get("pages", 0) > 1:
+                    return  # a page still shows it
+            self._unfollow(quiet=False)
+            return
+        if self.busy or self.turns or not web.token:
+            return
+        owner = web.owner(self.workspace or Path.cwd(), self.agent.session.name)
+        if owner is None:
+            return
+        try:
+            self.follower = Follower(web, owner, self._remote_event, self._remote_gone).start()
+        except WebError:
+            self.follower = None
+            return
+        if self.chat:
+            self.send(self.chat, self.t("following"))
+
+    def _unfollow(self, quiet: bool = True) -> None:
+        follower, self.follower = self.follower, None
+        if follower is not None:
+            follower.close()
+            self._mirror_seen = None
+            if not quiet and self.chat:
+                self.send(self.chat, self.t("unfollowed"))
+
+    def _remote_gone(self) -> None:
+        """The followed core stopped: the bot's turns there end, and it answers on its own."""
+        self.follower = None
+        self._mirror_seen = None
+        for turn_id in list(self.turns):
+            self.emit("turn_end", turn=turn_id, error=self.t("follow_lost"))
+        if self.chat:
+            self.emit("notice", text=self.t("unfollowed").removeprefix("🔗 "))
+
+    def _remote_event(self, event: str, data: dict) -> None:
+        """An event of the followed core. The bot shows its own turns as usual; replies that
+        other screens asked for reach the chat only with "mirror" on, as a final answer."""
+        turn = data.get("turn") if isinstance(data.get("turn"), str) else None
+        if event == "turn_start" and turn:
+            self._remote_turn = turn
+            pending = self._pending_send
+            if pending is not None and (data.get("text") or "").strip() == pending.strip():
+                self._pending_send = None
+            elif turn not in self.turns:
+                self._foreign[turn] = data.get("text") or ""
+                return
+        elif event == "queued" and turn:
+            if self._pending_send is None and turn not in self.turns:
+                self._foreign[turn] = ""
+                return
+            self._pending_send = None
+        elif event == "turn_end" and turn in self._foreign:
+            question = " ".join(self._foreign.pop(turn).split())[:80] or "…"
+            answer = (data.get("text") or "").strip()
+            if self.mirror and self.chat and answer and not data.get("error"):
+                with self._send_lock:
+                    self.send(self.chat, self.t("mirrored", question=question) + "\n\n" + answer, html=True)
+            return
+        elif event == "approval_request":
+            if self._remote_turn in self._foreign and not self.mirror:
+                return
+        elif event in ("notice", "delta", "tool_start", "tool_end", "reasoning"):
+            if turn in self._foreign or (turn is None and self._remote_turn in self._foreign):
+                return
+        if event in ("turn_end", "job_end") and turn == self._remote_turn:
+            self._remote_turn = None
+        self.emit(event, **data)
 
     # -- strings / sending ----------------------------------------------------------------
 
@@ -791,8 +915,8 @@ class TelegramBridge(ProfilesFlow, Server):
         if name in ("start", "help"):
             self.send(chat, self.t("help"))
         elif name == "stop":
-            running = self.busy
-            self.m_cancel()
+            running = self.busy or bool(self.follower and self.follower.busy)
+            self._agent_call("cancel")
             self.send(chat, self.t("stopped" if running else "nothing_running"))
         elif name == "status":
             if self.agent is None:
@@ -816,6 +940,7 @@ class TelegramBridge(ProfilesFlow, Server):
             if argument:
                 self._new_named_session(chat, argument.split()[0])
                 return
+            self._unfollow()
             try:
                 self.m_new_session()
             except RequestError:
@@ -829,7 +954,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
                 return
             try:
-                result = self.m_builtin(name, argument)
+                result = self._agent_call("builtin", name=name, argument=argument)
             except RequestError as exc:
                 self.send(chat, self.t("error", error=exc))
                 return
@@ -861,7 +986,7 @@ class TelegramBridge(ProfilesFlow, Server):
             self._web_off(chat)
         elif name in ("plan", "build"):
             try:
-                self.m_set_mode(name)
+                self._agent_call("set_mode", mode=name)
             except RequestError as exc:
                 self.send(chat, self.t("error", error=exc))
                 return
@@ -872,7 +997,7 @@ class TelegramBridge(ProfilesFlow, Server):
             self._shell_command(chat, argument)
         elif self.agent is not None and name in self.agent.user_commands:
             try:
-                result = self.m_command(name, argument)
+                result = self._agent_call("command", name=name, argument=argument)
             except RequestError as exc:
                 self.send(chat, self.t("error", error=exc))
                 return
@@ -889,7 +1014,7 @@ class TelegramBridge(ProfilesFlow, Server):
         words = [w for w in words if w != "--keep-files"]
         try:
             if name == "undo":
-                result = self.m_undo(keep_files=keep_files)
+                result = self._agent_call("undo", keep_files=keep_files)
                 lines = [self.t("undone")]
             else:
                 try:
@@ -899,7 +1024,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 if back <= 0:
                     self.send(chat, self.t("rewind_usage"))
                     return
-                result = self.m_rewind(back, keep_files=keep_files)
+                result = self._agent_call("rewind", back=back, keep_files=keep_files)
                 lines = [self.t("rewound", count=back)]
         except RequestError as exc:
             self.send(chat, self.t("error", error=exc))
@@ -919,9 +1044,13 @@ class TelegramBridge(ProfilesFlow, Server):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
                 return
+        self._follow_check(force=True)
         try:
-            result = self.m_send(text)
+            if self.follower is not None:
+                self._pending_send = text
+            result = self._agent_call("send", text=text)
         except RequestError as exc:
+            self._pending_send = None
             self.send(chat, self.t("error", error=exc))
             return
         self._register_turn(result, chat, text)
@@ -945,7 +1074,7 @@ class TelegramBridge(ProfilesFlow, Server):
         if kind == "ap":
             approval_id, _, verdict = rest.partition(":")
             try:
-                self.m_approve(approval_id, verdict == "1")
+                self._agent_call("approve", id=approval_id, approved=verdict == "1")
             except RequestError:
                 self._answer(query, self.t("expired"))
                 return
@@ -1186,6 +1315,7 @@ class TelegramBridge(ProfilesFlow, Server):
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
+        self._unfollow()
         try:
             self.m_new_session(name)
         except RequestError as exc:
@@ -1210,6 +1340,8 @@ class TelegramBridge(ProfilesFlow, Server):
             if not quiet:
                 self.send(chat, self.t("session_missing", session=name))
             return False
+        if name != self.agent.session.name:
+            self._unfollow()
         try:
             self.m_open_session(name)
         except RequestError:
@@ -1370,7 +1502,7 @@ class TelegramBridge(ProfilesFlow, Server):
 
     def _try_fallback(self, turn: Turn, error: str) -> bool:
         """After a turn failed before producing anything, retries it on the next model."""
-        if self._primary_args is None or self._fallback_index >= len(self._fallbacks):
+        if self._primary_args is None or self._fallback_index >= len(self._fallbacks) or self.follower is not None:
             return False
         if turn.text or turn.tools or not turn.user_text or self.busy or self.queue:
             return False
@@ -1500,7 +1632,7 @@ class TelegramBridge(ProfilesFlow, Server):
         calls), each headed by the question it answers. The bot's own turns are never mirrored:
         while one runs, the file belongs to it, and the count is re-anchored once it ends.
         Returns how many replies were sent."""
-        if not self.mirror or self.agent is None or not self.chat:
+        if not self.mirror or self.agent is None or not self.chat or self.follower is not None:
             return 0
         now = time.monotonic()
         if not force and now - self._mirror_checked < MIRROR_INTERVAL:
@@ -1562,7 +1694,7 @@ class TelegramBridge(ProfilesFlow, Server):
 
     def _expire_approval(self, approval_id: str) -> None:
         try:
-            self.m_approve(approval_id, False)
+            self._agent_call("approve", id=approval_id, approved=False)
         except RequestError:
             pass  # already answered
 
@@ -1610,7 +1742,8 @@ class TelegramBridge(ProfilesFlow, Server):
     def _typing(self) -> None:
         """Keeps "typing…" under the bot's name while a reply is being worked on."""
         now = time.monotonic()
-        if self.busy and self.chat and now - self._last_typing > 4.5:
+        working = self.busy or bool(self.follower is not None and self.turns)
+        if working and self.chat and now - self._last_typing > 4.5:
             self._last_typing = now
             try:
                 self.api.call("sendChatAction", chat_id=self.chat, action="typing")
@@ -1641,6 +1774,7 @@ class TelegramBridge(ProfilesFlow, Server):
                     self.pump_events()
                     self._typing()
                     self.mirror_once()
+                    self._follow_check()
                 except Exception as exc:  # noqa: BLE001
                     print(f"telegram: {exc}", file=sys.stderr)
 
@@ -1662,6 +1796,7 @@ class TelegramBridge(ProfilesFlow, Server):
             return 0
         finally:
             stop.set()
+            self._unfollow()
             self.shutdown()
 
     def _poll_loop(self, started: float, sleep: Callable[[float], None] = time.sleep) -> int:
