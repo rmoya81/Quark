@@ -276,7 +276,7 @@ In the chat, plain text goes to the agent. `/stop` stops the reply in progress, 
 
 Files come as attachments. In Telegram mode the agent gets a `send_file` tool and is told you're on your phone: ask for "a snake game in HTML" and it writes `snake.html` in the workspace and sends it to the chat as a document you can open or share, instead of pasting the code or giving you a path you can't reach. It can send any file in the workspace (or the read-only directories) up to 50 MB, Telegram's limit for bots.
 
-It works the other way too: send the bot a photo or a file (with a caption as your message, or without one) and it's saved in `telegram-uploads/` in the workspace (`uploads_dir` changes the folder) and named in your message, so the agent can open it; photos are also attached for models that see images. Telegram lets bots download files up to 20 MB.
+It works the other way too: send the bot a photo or a file (with a caption as your message, or without one) and it's saved in `telegram-uploads/` in the workspace (`uploads_dir` changes the folder) and named in your message, so the agent can open it; photos are also attached for models that see images. Telegram lets bots download files up to 20 MB. Voice notes become text: see [Voice notes](#voice-notes).
 
 Replies show basic formatting (bold, `code`, code blocks, lists and links); if Telegram refuses a reply's formatting, it's sent as plain text instead. While Quark is working, the chat shows "typing…", and the "/" button lists the commands.
 
@@ -333,6 +333,36 @@ RestartSec=10
 [Install]
 WantedBy=default.target
 ```
+
+### Voice notes
+
+Talk to Quark instead of typing. A voice note sent to the Telegram bot, or recorded with the 🎤 button in `quark web`, is turned into text on your computer and treated as a message: Telegram shows you what it understood ("🎤 …") and sends it on; the web puts it in the message box so you can fix a word before sending. Round videos and audio files sent to the bot are transcribed too; a caption goes before the text.
+
+```bash
+pip install "quark-ai[voice]"     # or, with pipx: pipx inject quark-ai pywhispercpp numpy
+quark voice setup                 # once: downloads the speech model (whisper "small", 488 MB)
+quark voice status                # which engine it uses and what is missing
+quark voice transcribe note.ogg   # try it, and see how long it takes
+```
+
+It runs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) locally, so nothing leaves the computer, and needs `ffmpeg` (or `pip install av`) to read the audio. Without the Python package, a `whisper-cli` binary on the PATH works too (`brew install whisper-cpp`). On a 4-core CPU with no GPU, an 8-second note in Spanish takes about 4 to 6 seconds with the default `small` model; `base` is three times faster but gets more words wrong. Silence is recognised before whisper runs, and what whisper tends to invent in silence ("Subtítulos realizados por…", "[Música]") is dropped.
+
+Instead of the local engine you can use any OpenAI-compatible transcription endpoint (OpenAI, Groq, a local speaches or LocalAI server). Settings go in `~/.quark/config.json` (or `QUARK_VOICE_ENGINE`, `QUARK_VOICE_MODEL`, … `QUARK_VOICE_API_KEY`):
+
+```json
+{
+  "voice": {
+    "engine": "auto",
+    "model": "small",
+    "language": "es",
+    "api_base": "https://api.groq.com/openai/v1",
+    "api_key": "gsk_...",
+    "api_model": "whisper-large-v3-turbo"
+  }
+}
+```
+
+`engine` is `auto` (local if installed, otherwise the endpoint if it has a key), `local`, `api` or `off` (voice notes stay plain files, as before). `model` is a whisper.cpp model name (`tiny`, `base`, `small`, `medium`, `large-v3-turbo-q5_0`, `large-v3-turbo`) or the path of a ggml `.bin` file. Without `language`, a note is transcribed in the chat's language (Telegram's, or `"language"` in `telegram.json`) or the browser's; with `"language": "auto"` whisper detects it every time, which takes about twice as long. The key for `api.openai.com` and `api.groq.com` is also read from `OPENAI_API_KEY` and `GROQ_API_KEY`. The microphone in `quark web` needs HTTPS or `localhost` (`tailscale serve` gives HTTPS); it only appears when an engine is available, Esc cancels a recording, and a recording stops by itself after 5 minutes.
 
 ### Local models and every OpenAI-compatible provider
 

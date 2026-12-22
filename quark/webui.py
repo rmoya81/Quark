@@ -54,6 +54,7 @@ from . import __version__, config
 from . import webpush
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
 from .schedule import Scheduler
+from .voice import ready as voice_ready
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
@@ -1197,6 +1198,14 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(wanted, str) or not wanted:
                 return self._reply(400, b"The request body must be an object with the device's id.")
             return self._json(200, {"revoked": self.server.devices.revoke(wanted)})
+        if path == "/api/transcribe":  # a voice note recorded on the page (see voice.py)
+            from . import voice
+
+            try:
+                heard = voice.transcribe_upload(body)
+            except voice.VoiceError as exc:
+                return self._reply(422, str(exc).encode("utf-8"))
+            return self._reply(200, json.dumps(heard).encode("utf-8"), "application/json; charset=utf-8")
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
@@ -1326,6 +1335,7 @@ class Handler(BaseHTTPRequestHandler):
             "version": __version__,
             "phone": self._phone_url() is not None,
             "maxAnswering": self.server.max_answering,
+            "voice": voice_ready(),
         }
         boot = json.dumps(boot)
         nonce = secrets.token_urlsafe(16)
