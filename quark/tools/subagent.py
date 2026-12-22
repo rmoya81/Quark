@@ -12,7 +12,7 @@ from ..config import subprocess_env
 from ..providers.base import Provider
 from ..user_agents import AgentDefinition, agent_roots, discover_agents
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .base import Tool
+from .base import Tool, active_rules
 from .cancel import is_cancelled
 from .search import _is_skipped_dir
 
@@ -185,6 +185,9 @@ def _summary(answer: str, merged: list[str], conflicted: list[str], unmerged: li
 class SpawnAgentTool(Tool):
     name = "spawn_agent"
     approval_question = SPAWN_QUESTION
+
+    def permission_subject(self, arguments):
+        return str(arguments.get("agent") or "")
     description = (
         "Delegate a bounded, self-contained sub-task to a short-lived side agent that works "
         "alone in its own isolated copy of the workspace, including your uncommitted changes (a "
@@ -263,7 +266,7 @@ class SpawnAgentTool(Tool):
         preview = task if len(task) <= 200 else task[:197] + "..."
         if definition is not None:
             preview = f"[{definition.name}] {preview}"
-        if not self.confirm(preview):
+        if not self.ask(preview):
             return "Error: side agent rejected by user"
         if is_cancelled():
             return "Error: side agent not started: stopped by the user"
@@ -380,6 +383,8 @@ class SpawnAgentTool(Tool):
         from . import default_registry
 
         side_tools = default_registry(workspace=isolated)
+        # The project's permission rules, not those of the temporary copy's folder.
+        side_tools.rules = active_rules()
         # Its own copy (sharing the HTTP client and credentials), so side agents running at
         # the same time don't overwrite each other's per-turn settings on one object.
         provider = copy.copy(self.provider)

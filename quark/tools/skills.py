@@ -91,6 +91,9 @@ def _catalog(skills: list[Skill]) -> str:
 class LoadSkillTool(Tool):
     name = "load_skill"
     approval_question = SKILL_QUESTION
+
+    def permission_subject(self, arguments):
+        return str(arguments.get("name") or "")
     parameters = {
         "type": "object",
         "properties": {
@@ -124,7 +127,7 @@ class LoadSkillTool(Tool):
             return f"Error: '{path or 'SKILL.md'}' is larger than {limit // 1024}KB"
 
         detail = f"{name}/{path}" if path else name
-        if not self.confirm(detail):
+        if not self.ask(detail):
             return f"Error: loading skill {detail} was rejected by the user"
         return target.read_text(encoding="utf-8", errors="replace")
 
