@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Hooks in Claude Code's format: commands that run before and after tool calls (`PreToolUse`,
+  `PostToolUse`), when you send a message (`UserPromptSubmit`) and when the agent is about to finish
+  (`Stop`). They can block a call, change its arguments, skip or force the approval, add context or
+  keep the agent going. Yours go in `~/.quark/config.json`; a project's `.quark/hooks.json` only runs
+  after `/hooks trust`, and stops running if the file changes. `/hooks` lists them, in the terminal,
+  the TUI and the web.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.

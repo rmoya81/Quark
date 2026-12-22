@@ -32,7 +32,7 @@ Two things it optimizes for on purpose:
 If you've used another terminal coding agent, most of what you know carries over directly — Quark just makes different defaults and keeps a smaller footprint:
 
 - **From [pi](https://github.com/earendil-works/pi)**: same idea (a small, dependency-light agent loop instead of a framework), but Quark adds a few things pi doesn't: a terminal UI (`quark tui`) alongside the one-shot/REPL modes, a full session tree (`/fork`, `/clone`, `/rewind`, `/tree`) where rewinding also restores the files the agent changed (`/undo` for the last turn), with lineage tracked across saved sessions and abandoned branches auto-summarized, a live status bar (context/cost), `--shell-sandbox` (write-confinement for `run_shell`: bubblewrap on Linux, Seatbelt on macOS, with an optional network cut), and a typed Python plugin system (`~/.quark/plugins/`) in addition to skills and MCP. Startup is in the same ballpark — see [`scripts/bench_startup.py`](https://github.com/rmoya81/Quark/blob/main/scripts/bench_startup.py) for real numbers instead of marketing ones. For a task-level comparison with the same model, [`bench/`](https://github.com/rmoya81/Quark/tree/main/bench) runs both agents on the same bug-fixing tasks and grades them with hidden tests; anyone can rerun it with their own model.
-- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents, and your `.claude/agents/*.md` subagents load as they are (see [Named subagents](https://rmoya81.github.io/Quark/reference/#named-subagents)); `~/.quark/mcp.json` is Claude Code's MCP config, same shape. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
+- **From Claude Code**: `QUARK.md`/`AGENTS.md` plays the role of `CLAUDE.md` (auto-loaded project context); `.agents/skills/` and `.agents/commands/` work the same way as Claude Code's `SKILL.md` skills and custom slash commands (Quark reads both its own folders and Claude Code's/Cursor's, so nothing needs converting); `spawn_agent` is the rough equivalent of subagents, and your `.claude/agents/*.md` subagents load as they are (see [Named subagents](https://rmoya81.github.io/Quark/reference/#named-subagents)); `~/.quark/mcp.json` is Claude Code's MCP config, same shape. Hooks use Claude Code's format too (see [Hooks](https://rmoya81.github.io/Quark/reference/#hooks)): copy the `hooks` block into `~/.quark/config.json` or the project's `.quark/hooks.json`. The main differences: Quark isn't tied to one provider (19 built in — Anthropic, OpenAI, Azure OpenAI, Ollama, Gemini, OpenRouter, Mistral, Groq, xAI, DeepSeek, Fireworks, Together, Cerebras, AWS Bedrock, Vertex AI, Cloudflare Workers AI, Hugging Face, Moonshot, plus `--provider custom` for any other OpenAI-compatible endpoint), ships no bundled subscription/billing, and is meant to be read end-to-end — the whole agent loop is a few thousand lines, not a black box.
 <!-- --8<-- [end:coming-from] -->
 
 <!-- --8<-- [start:getting-started] -->
@@ -455,6 +455,37 @@ Also `QUARK_READ_DIRS` (separated like `PATH`) or `"read_dirs": [...]` in `~/.qu
 
 It's defense-in-depth on top of approval and the workspace-as-cwd default, not a replacement for either: a command you approve can still read broadly, and with the network on it can reach anything the network can. Without `--shell-network off`, if no sandbox is available (Windows, or Linux without `bwrap`), Quark warns once and runs commands unsandboxed, same as without the flag.
 
+### Hooks
+
+Hooks are your own commands that Quark runs at fixed points of a turn: block `rm -rf` before it runs, format a file right after the agent edits it, add the current branch to every message, or keep the agent going until the tests pass. The format is Claude Code's `hooks` setting, so a block can be copied across:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {"matcher": "run_shell", "hooks": [{"type": "command", "command": "~/.quark/hooks/no-rm.sh"}]}
+    ],
+    "PostToolUse": [
+      {"matcher": "edit_file|write_file",
+       "hooks": [{"type": "command", "command": "jq -r .tool_input.path | xargs ruff format", "timeout": 30}]}
+    ]
+  }
+}
+```
+
+They go in `~/.quark/config.json` (yours: they always run) or in the project's `.quark/hooks.json`. **Project hooks don't run until you approve them**: a repository you clone could carry that file, so Quark tells you it's there and skips it until you look at it with `/hooks` and approve it with `/hooks trust` (in the terminal, the TUI or the web). The approval is for that exact content: if the file changes, by a `git pull` or by the agent itself, the hooks stop running until you approve it again. `/hooks untrust` withdraws it.
+
+| Event | When | Exit code 2 (or `"decision": "block"`) |
+|---|---|---|
+| `PreToolUse` | before a tool call; `matcher` is a regular expression on the tool's name | the call isn't run, and stderr (the reason) goes to the model |
+| `PostToolUse` | after a tool call | stderr goes to the model with the result |
+| `UserPromptSubmit` | when you send a message | the message isn't sent; you see why |
+| `Stop` | when the agent is about to give its final answer | it goes on, with stderr as its next instruction (at most 3 times a turn) |
+
+Each command gets a JSON object on stdin: `hook_event_name`, `session_id`, `transcript_path`, `cwd`, `permission_mode`, and `tool_name` + `tool_input`, `tool_response`, `prompt` or `stop_hook_active`. `tool_input` also carries Claude Code's names for the same arguments (`file_path`, `old_string`, `new_string`), and matchers written with Claude Code's tool names (`Bash`, `Edit`, `Write`, `Read`, ...) match the Quark tool they stand for. Exit 0 is fine (for `UserPromptSubmit`, stdout is added to your message as context); any other code is a failed hook: you see a notice and the turn goes on. A command can also print JSON: `continue: false` with `stopReason` ends the turn, `systemMessage` shows you a notice, and `hookSpecificOutput` can carry `permissionDecision` (`deny` blocks the call, `allow` skips Quark's own approval for it, `ask` asks you even in auto mode), `updatedInput` (new arguments for the call) and `additionalContext`.
+
+Hooks run in the project folder (a side agent's own copy of it, for its calls), with `QUARK_PROJECT_DIR` and `CLAUDE_PROJECT_DIR` set, without the API keys Quark loaded from `.env` files, and outside the shell sandbox, like any program you set up yourself. Default timeout: 60 seconds (`"timeout"` per hook).
+
 ### Skills
 
 Skills are folders of instructions the model can load when a task matches them. With `--skills-mode ask` or `auto` (also `QUARK_SKILLS_MODE`, or `skills_mode` in `~/.quark/config.json`; default `off`), Quark looks for `<name>/SKILL.md` in `~/.quark/skills/`, then the workspace's `skills/`, then `.agents/skills/` (the first skill with a given name wins, up to 24):
@@ -785,6 +816,7 @@ Adding a provider means implementing `Provider.complete()` in `quark/providers/`
 - `write_file`, `edit_file`, and `delete_file` only touch existing files the model has read in their current state, and every write is atomic (temp file + rename) and verified on disk. Symlinks, special files and files with other hard links are refused, `delete_directory` deletes non-empty folders only after every file inside was read in its current state, and API keys/tokens are masked in search results and tool-output previews. They still mutate the filesystem inside the workspace without asking for confirmation, and `run_shell` commands can change files regardless of these checks. Only point Quark at trusted providers/prompts, and run it in an environment you're comfortable with an autonomous agent touching.
 - If you enter an API key during `quark init`, it's written in plaintext to `~/.quark/.env` (permissions set to `600`, readable only by you) — never to `~/.quark/config.json`, which holds only non-secret preferences (provider, model, workspace, tool mode).
 - `quark mcp login` keeps OAuth tokens for remote MCP servers in plaintext in `~/.quark/mcp-auth.json` (permissions `600`), each bound to the URL it was issued for. `quark mcp logout <name>` deletes them.
+- Hooks run commands on your computer. Those in `~/.quark/config.json` are yours; a project's `.quark/hooks.json` only runs after you approve its exact content with `/hooks trust`, and any change to it needs approving again. See [Hooks](https://rmoya81.github.io/Quark/reference/#hooks).
 - `web_fetch` refuses hosts on loopback, private or link-local addresses unless `QUARK_WEB_FETCH_ALLOW_PRIVATE=1` is set.
 
 ## Code signing policy

@@ -394,6 +394,10 @@ class AcpServer:
         registry = agent.tools
         for tool in registry.all():
             self._route_approval(session, tool)
+        if getattr(agent, "hooks", None) is not None:
+            from .hooks import HOOK_QUESTION
+
+            agent.hooks.approver = functools.partial(self._ask_permission, session, HOOK_QUESTION, "hook")
         original_register = registry.register
 
         def register(tool):

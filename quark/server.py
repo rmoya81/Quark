@@ -367,6 +367,10 @@ class Server:
         registry = agent.tools
         for tool in registry.all():
             self._route_approval(tool)
+        if getattr(agent, "hooks", None) is not None:
+            from .hooks import HOOK_QUESTION
+
+            agent.hooks.approver = functools.partial(self._ask_approval, HOOK_QUESTION)
         # Tools a progressive topic unlocks later are registered then; route theirs too.
         original_register = registry.register
 
