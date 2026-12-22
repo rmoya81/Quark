@@ -32,11 +32,23 @@ async function post(url, body) {
   return res;
 }
 
-// The link for "Open on your phone", with the access token; only `quark web` on this computer gives it.
+// The link for "Open on your phone": it carries a pairing code that works once, for a few
+// minutes, and gives the phone a key of its own. Only `quark web` on this computer gives it.
 export async function phoneLink() {
   const res = await fetch(api("phone", newClient()), { method: "POST", credentials: "same-origin" });
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
   return res.json();
+}
+
+// The devices signed in with a key of their own, and taking one back (this computer only).
+export async function listDevices() {
+  const res = await fetch(`${BRIDGE}/api/devices`, { credentials: "same-origin" });
+  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+  return (await res.json()).devices;
+}
+
+export async function revokeDevice(id) {
+  await post(`${BRIDGE}/api/devices/revoke`, JSON.stringify({ id }));
 }
 
 async function tauriTransport(onLine, onExit) {
@@ -65,7 +77,16 @@ async function bridgeTransport(onLine, onExit) {
   };
   // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
   const leave = () => navigator.sendBeacon?.(api("stop", client), "");
-  if (typeof window !== "undefined") window.addEventListener("pagehide", leave);
+  // Whether the page is on screen: the server pushes a notice to the phone (when set up) only
+  // if no page that shows this core is. A beacon still goes out as the page is hidden.
+  const report = () => {
+    const body = JSON.stringify({ visible: document.visibilityState === "visible" });
+    if (!navigator.sendBeacon?.(api("visible", client), body)) post(api("visible", client), body).catch(() => {});
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", report);
+  }
   // The core's output. EventSource reconnects by itself after a dropped connection (a phone
   // that slept, a network change), sending the number of the last event it got, and the server
   // sends what was missed (quark/webui.py).
@@ -84,12 +105,14 @@ async function bridgeTransport(onLine, onExit) {
       close();
       await post(api("start", client), JSON.stringify({ workspace }));
       listen();
+      if (document.visibilityState !== "visible") report();
     },
     /** Follows another page's core (the one that has a conversation open). */
     async attach(coreId) {
       close();
       const attached = await (await post(api("attach", client), JSON.stringify({ core: coreId }))).json();
       listen(attached.since);
+      if (document.visibilityState !== "visible") report();
       return attached;
     },
     send: (line) => post(api("send", client), line),
@@ -101,7 +124,10 @@ async function bridgeTransport(onLine, onExit) {
     },
     dispose() {
       close();
-      if (typeof window !== "undefined") window.removeEventListener("pagehide", leave);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("pagehide", leave);
+        document.removeEventListener("visibilitychange", report);
+      }
     },
   };
 }

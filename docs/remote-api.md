@@ -1,0 +1,182 @@
+# Remote API (`quark web`)
+
+`quark web` is more than the browser page: it's an HTTP API that any client can drive, such as a
+phone app, a script or another front end. The browser interface uses this same API. This page
+describes **API version 2** (`"api": 2` in `GET /api/state`).
+
+The agent itself speaks the line-based JSON protocol of `quark serve` (see the docstring of
+[`quark/server.py`](https://github.com/rmoya81/Quark/blob/main/quark/server.py)). `quark web`
+starts one `quark serve` process per conversation (a **core**). It relays your requests to that
+core and its events back to you, so a remote client sends the same `{"id", "method", "params"}`
+requests and receives the same `{"event", "data"}` events.
+
+## Signing in
+
+Every request needs one of two credentials:
+
+| Credential | Who has it | How it's sent |
+| --- | --- | --- |
+| **Access token** (`~/.quark/web-token`) | The computer itself: the URL `quark web` prints | Cookie `quark_web_token_<port>`, or `Authorization: Bearer <token>` |
+| **Device key** (`qd_…`) | One phone, browser or app, after pairing | The same cookie, or `Authorization: Bearer qd_…` |
+
+A device key can be taken back at any moment without affecting the others. To do that, use
+**Open on your phone → Sign out** on the computer, or `quark web --revoke ID`. A revoked device is
+cut off at once, even in the middle of an event stream. `quark web --new-token` replaces the access
+token and signs out every device.
+
+The keys are stored as SHA-256 hashes in `~/.quark/web-devices.json` (mode 0600). `quark web
+--devices` lists them.
+
+### Pairing a device
+
+1. On the computer, **Open on your phone** (or `quark web --pair`) asks `POST /api/phone`. This
+   works only at `localhost` with the access token, and only with `"web_url"` set. The reply is
+   `{"url": "https://<web_url>/?pair=<code>", "minutes": 5, "days": 30}`. The code works **once**,
+   for **5 minutes**, and is kept only in memory.
+2. The device opens that URL. The page it gets hands the code to `POST /api/pair` from a
+   script, so a link preview that only fetches the address can't use the code up.
+3. `POST /api/pair` with `{"code": "…"}` creates the device and sets its key as an HttpOnly,
+   SameSite=Strict cookie. The page never sees the key.
+
+An **app** sends `{"code": "…", "name": "Quark for Android", "key": true}` instead. It then
+gets the key in the reply, keeps it, and sends it as `Authorization: Bearer qd_…`:
+
+```http
+POST /api/pair
+Content-Type: application/json
+
+{"code": "pA9IO6rov9uiIC6ZTepnIPrP", "name": "Quark for Android", "key": true}
+```
+
+```json
+{"device": {"id": "d5060b27", "name": "Quark for Android", "created": 1798573000, "last_used": 1798573000}, "key": "qd_…"}
+```
+
+A wrong, used or expired code gets **403**.
+
+### Rules every request follows
+
+- **Host.** The `Host` header must be the address `quark web` listens on, or a name added with
+  `--allow-host` / `"web_allow_hosts"` (for example the name `tailscale serve` uses). Any other
+  host gets **403**, which blocks DNS rebinding.
+- **Origin.** A browser `POST` must come from the same origin. Requests without an `Origin`
+  header (apps, scripts) are accepted.
+- **Missing or revoked credential.** The reply is **401**.
+- **Body size.** Bodies are limited to 64 MiB, because pasted images travel inside `send`.
+
+## Endpoints
+
+Every `?client=` below is an id the client makes up, one per conversation it follows; a UUID is
+fine. It ties together that client's requests, its event stream and the replies meant for it.
+
+| Method and path | What it does |
+| --- | --- |
+| `GET /api/state` | `{"pages", "busy", "api": 2, "version"}`: how many cores are running and whether any is working. |
+| `GET /api/cores` | `{"cores": [{"core", "workspace", "session", "busy", "approvals", "pages", "running"}]}`: what's running, to show a list or attach to one. |
+| `GET /api/me` | `{"device": {...} or null, "computer": bool}`: who this credential is. |
+| `POST /api/start?client=C` | Starts a new core for `C`, with body `{"workspace": "/path"}` (optional; default: the one `quark web` serves). |
+| `POST /api/attach?client=C` | Body `{"core": "<id>"}`: `C` follows an existing core and sees what its other clients see. Reply: `{"core", "since", "busy", "session"}`. **410** if that core has stopped. |
+| `GET /api/events?client=C` | The core's output as Server-Sent Events (below). |
+| `POST /api/send?client=C` | One request line for the core: `{"id": 1, "method": "send", "params": {"text": "hi"}}`. |
+| `POST /api/visible?client=C` | Body `{"visible": true/false}`: whether `C` is on screen. Push notices go out only when nothing that shows the core is. |
+| `POST /api/stop?client=C` | `C` leaves its core. The core stops if nobody else follows it and it isn't working. Add `&force=1` to stop it even while working. |
+| `POST /api/phone` | A pairing link (above). Computer only. |
+| `POST /api/pair` | Uses a pairing code (above). No credential needed. |
+| `GET /api/devices` | `{"devices": [{"id", "name", "created", "last_used"}]}`. Computer only (access token). |
+| `POST /api/devices/revoke` | Body `{"id": "<id>"}` (or `"all"`): signs those devices out. Computer only. |
+
+### The event stream
+
+`GET /api/events?client=C` is a standard `text/event-stream`. Each entry is a line of the core,
+numbered:
+
+```text
+id: 42
+event: line
+data: {"event": "delta", "data": {"turn": "t3", "text": "Hel"}}
+
+id: 43
+event: line
+data: {"id": 1, "result": {"turn": "t3"}}
+```
+
+- **`event: line`** carries one line of the core. It is either an event (`{"event", "data"}`) or
+  the reply to one of *your* requests (`{"id", "result" | "error"}`). Replies go only to the
+  client that asked; events go to every client of the core.
+- **`event: exit`** means the core stopped: `{"code": <exit code>}`.
+- **Resuming.** After a dropped connection, reconnect with `Last-Event-ID: 43` (EventSource does
+  this by itself) or `?since=43`, and you get what you missed. Each core keeps its last 20,000
+  lines. If what you missed is gone, you get `{"event": "resync"}`: ask for `history` again.
+- **Keep-alive.** A comment line (`: keep-alive`) arrives every 15 seconds while nothing else does.
+
+### Requests and events
+
+Requests are the methods of `quark serve`: `send`, `cancel`, `approve`, `history`, `sessions`,
+`open_session`, `new_session`, `set_model` and the rest (`Server.METHODS`). The events are
+`ready`, `status`, `turn_start`, `delta`, `reasoning`, `tool_start`, `tool_end`, `turn_end`,
+`job_start`, `job_end`, `approval_request`, `approval_done`, `notice`, `queued`,
+`session_changed` and `session_updated`.
+
+A minimal remote control needs only these:
+
+| To | Send |
+| --- | --- |
+| Ask something | `{"id": 1, "method": "send", "params": {"text": "…"}}`, then follow `delta` … `turn_end` |
+| Answer a permission | On `approval_request` `{"id": "a3", "question", "detail"}`: `{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}`. Add `"always": true` to also allow that kind of step for the rest of the conversation. |
+| Stop the answer | `{"id": 3, "method": "cancel"}` |
+| See the conversation | `{"id": 4, "method": "history"}` |
+
+### One conversation, several screens
+
+A conversation is open in at most one core. Several clients can follow that core: the computer
+and a phone, for example. The core is never stopped halfway through a task because a page
+closed. It goes on while it works or waits for a permission. An idle core that nobody follows
+stops after 2 minutes.
+
+- `open_session` of a conversation that another core has open answers with an error
+  `{"code": "owned", "core": "<id>"}`. Attach to that core instead.
+- While a core has more than one client, a request that would move it to another conversation
+  (`open_session`, `new_session`, `fork`, `clone`, `fork_from`) answers
+  `{"code": "shared"}`. Start a core of your own for that.
+- The event `session_shared` `{"core", "session"}` means that another core already had the
+  conversation this one just opened. Attach to it.
+- After `rewind`, `undo` or `edit_from`, the other clients get `session_updated`: ask for
+  `history` again.
+
+## Push notices
+
+`quark web` can push a notice to your phone through [ntfy](https://ntfy.sh). It sends one when a
+task **needs your OK**, **finishes** or **stops with an error**, and only while no screen shows
+that conversation. A screen counts if it's on screen (`/api/visible`) with its stream open. If
+you leave a permission waiting and nobody comes back within 10 seconds, a notice goes out then.
+
+```bash
+quark web --notify new      # makes a secret topic on ntfy.sh and says how to subscribe
+quark web --notify https://ntfy.example.com/my-topic   # your own server
+quark web --notify off
+```
+
+This saves `"web_notify"` in `~/.quark/config.json`. Add `"web_notify_token"` for a server that
+needs an access token. Restart `quark web` after changing it.
+
+A notice says only what happened and the folder's name, never the conversation or the command.
+On a public server anyone who knows the topic can read it. Tapping it opens the conversation
+through `"web_url"`, with a signed link.
+
+!!! note "Web Push"
+    Notices straight to the browser (Web Push, without the ntfy app) need VAPID keys and
+    the cryptography to encrypt each message. That would be a new dependency, and it isn't
+    there yet. ntfy covers Android today: it uses UnifiedPush, or Firebase in the Google Play
+    build.
+
+## Example with `curl`
+
+```bash
+K=qd_...                                   # a device key, from POST /api/pair with "key": true
+H="https://pc.tailnet.ts.net:8444"
+curl -s -H "Authorization: Bearer $K" $H/api/cores
+curl -s -X POST -H "Authorization: Bearer $K" "$H/api/start?client=me" -d '{}'
+curl -sN -H "Authorization: Bearer $K" "$H/api/events?client=me" &     # the stream
+curl -s -X POST -H "Authorization: Bearer $K" "$H/api/send?client=me" \
+     -d '{"id": 1, "method": "send", "params": {"text": "What changed since yesterday?"}}'
+```

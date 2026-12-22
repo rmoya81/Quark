@@ -345,7 +345,31 @@ def build_parser() -> argparse.ArgumentParser:
             "--new-token",
             action="store_true",
             help="Make a new access token before starting (kept in ~/.quark/web-token): every browser "
-            "and phone signed in with the old one is signed out and needs the new URL or QR.",
+            "and phone signed in with the old one, or with a device key, is signed out and needs the new URL or QR.",
+        )
+        sub.add_argument(
+            "--devices",
+            action="store_true",
+            help="List the devices (phones, other browsers) signed in with a key of their own, and exit.",
+        )
+        sub.add_argument(
+            "--revoke",
+            metavar="ID",
+            help="Sign out one device for good (its id from --devices; `all` for every one), and exit. "
+            "A running `quark web` cuts it off at once.",
+        )
+        sub.add_argument(
+            "--pair",
+            action="store_true",
+            help="Print a pairing link from the `quark web` running on --port (what the QR of \"Open on your "
+            "phone\" carries: works once, for 5 minutes), and exit. For a script that shows it as a QR.",
+        )
+        sub.add_argument(
+            "--notify",
+            metavar="new|URL|off",
+            help="Push notices to your phone through ntfy when a task finishes or needs your OK and no "
+            "screen shows it: `new` makes a secret topic on ntfy.sh, a URL uses that topic (your own "
+            'server too), `off` stops them. Saved as "web_notify" in ~/.quark/config.json; then exits.',
         )
 
     subparsers.add_parser(
