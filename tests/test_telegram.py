@@ -1011,3 +1011,39 @@ def test_always_in_this_chat_from_telegram(tmp_path, monkeypatch):
     run_until(bridge, api, lambda: any("both" in e for e in api.edits()))
     assert len(api.keyboards()) == 1  # the second didn't ask
     assert all(m.content.startswith("did it") for m in agent.session.messages if m.role == "tool")
+
+
+def test_always_in_this_project_from_telegram_saves_a_rule(tmp_path, monkeypatch):
+    from quark.permissions import Rules
+    from quark.tools.base import Tool
+
+    class Shellish(Tool):
+        name = "run_shell"
+        approval_question = "Run shell command?"
+
+        def __init__(self):
+            self.confirm = lambda detail: False
+
+        def permission_subject(self, arguments):
+            return arguments.get("command", "")
+
+        def run(self, command):
+            return f"ran {command}" if self.ask(command) else "Error: rejected"
+
+    project = tmp_path / "project"
+    project.mkdir()
+    registry = ToolRegistry([Shellish()])
+    registry.rules = Rules(project)
+    shell = lambda i, c: CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="run_shell", arguments={"command": c})])
+    responses = [shell(1, "pytest -x"), shell(2, "pytest -q"), CompletionResult(content="both")]
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, responses, tools=registry)
+    api.push_text("test it")
+    run_until(bridge, api, lambda: api.keyboards())
+    third_row = api.keyboards()[0]["inline_keyboard"][2]
+    assert third_row == [{"text": "📁 Always in this project: run_shell(pytest *)", "callback_data": "ap:a1:p"}]
+    api.push_button("ap:a1:p")
+    run_until(bridge, api, lambda: any("both" in e for e in api.edits()))
+    assert len(api.keyboards()) == 1  # the second didn't ask
+    assert [m.content for m in agent.session.messages if m.role == "tool"] == ["ran pytest -x", "ran pytest -q"]
+    assert any(e.endswith("from now on in this project: run_shell(pytest *)") for e in api.edits())
+    assert Rules(project).current()["user"]["allow"] == ["run_shell(pytest *)"]

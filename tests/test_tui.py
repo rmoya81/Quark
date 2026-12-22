@@ -840,3 +840,42 @@ async def test_tui_refuses_an_unanswered_permission_after_the_set_time(tmp_path,
         assert await _wait_for(pilot, lambda: bool(results), tries=100)
         worker.join(5)
     assert "Nobody answered" in results[0]
+
+
+@pytest.mark.asyncio
+async def test_tui_always_in_this_project_saves_a_rule(tmp_path, monkeypatch):
+    import threading
+
+    from quark.permissions import Rules
+    from quark.tools import default_registry
+    from quark.tui import ApprovalScreen, QuarkTUI
+
+    project = tmp_path / "project"
+    project.mkdir()
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=project, allow_shell=True),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    results = []
+    async with app.run_test() as pilot:
+        worker = threading.Thread(target=lambda: results.append(agent.tools.execute("run_shell", {"command": "echo hi there"})))
+        worker.start()
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ApprovalScreen))
+        assert app.screen.rule == "run_shell(echo *)"
+        await pilot.press("p")
+        await pilot.pause()
+        for _ in range(2):  # edit it: "echo *)" -> "echo h*)"
+            await pilot.press("left")
+        await pilot.press("h")
+        await pilot.press("y")  # a letter in the box, not "Allow"
+        assert isinstance(app.screen, ApprovalScreen)
+        await pilot.press("backspace")
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: bool(results))
+        worker.join(5)
+        assert results[0].startswith("hi there")
+        # Next time it isn't asked.
+        assert agent.tools.execute("run_shell", {"command": "echo hello"}).startswith("hello")
+    assert Rules(project).current()["user"]["allow"] == ["run_shell(echo h*)"]

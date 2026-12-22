@@ -164,6 +164,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "approve": "✅ Approve",
         "deny": "❌ Deny",
         "always": "♾️ Always in this chat",
+        "remember": "📁 Always in this project: {rule}",
+        "remembered": "✅ Approved · from now on in this project: {rule}",
         "tell": "✍️ Tell it what to do",
         "tell_ask": "✍️ Write what it should do instead: your next message goes with the refusal. /cancel to answer with the buttons.",
         "told": "❌ Denied · told it: {note}",
@@ -283,6 +285,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "approve": "✅ Aprobar",
         "deny": "❌ Rechazar",
         "always": "♾️ Siempre en esta conversación",
+        "remember": "📁 Siempre en este proyecto: {rule}",
+        "remembered": "✅ Aprobado · a partir de ahora en este proyecto: {rule}",
         "tell": "✍️ Dile qué hacer",
         "tell_ask": "✍️ Escribe qué debe hacer en su lugar: tu próximo mensaje va con el rechazo. /cancel para contestar con los botones.",
         "told": "❌ Rechazado · le has dicho: {note}",
@@ -595,6 +599,7 @@ class TelegramBridge(ProfilesFlow, Server):
         self.turns: dict[str, Turn] = {}
         self.approvals: dict[str, tuple[int, int, str]] = {}  # approval id -> (chat, message id, text)
         self.pending_shell: dict[str, str] = {}
+        self._approval_rules: dict[str, str] = {}  # approval id -> rule its 📁 button saves
         self._telling: str | None = None  # approval waiting for its "tell it what to do" text
         self._events: list[tuple[str, dict]] = []
         self._events_cond = threading.Condition()
@@ -1104,9 +1109,16 @@ class TelegramBridge(ProfilesFlow, Server):
                 self._answer(query)
                 self.send((message.get("chat") or {}).get("id", sender), self.t("tell_ask"))
                 return
-            approved = verdict in ("1", "a")
+            approved = verdict in ("1", "a", "p")
+            extra = {}
+            if verdict == "p":
+                rule = self._approval_rules.get(approval_id)
+                if rule is None:
+                    self._answer(query, self.t("expired"))
+                    return
+                extra["rule"] = rule
             try:
-                self._agent_call("approve", id=approval_id, approved=approved, always=verdict == "a")
+                self._agent_call("approve", id=approval_id, approved=approved, always=verdict == "a", **extra)
             except RequestError:
                 self._answer(query, self.t("expired"))
                 return
@@ -1717,6 +1729,12 @@ class TelegramBridge(ProfilesFlow, Server):
                      {"text": self.t("deny"), "callback_data": f"ap:{approval_id}:0"}],
                     [{"text": self.t("always"), "callback_data": f"ap:{approval_id}:a"},
                      {"text": self.t("tell"), "callback_data": f"ap:{approval_id}:t"}]]
+        rule = data.get("rule")
+        if rule:
+            # A permission rule for this and requests like it (quark/permissions.py); the button
+            # shows it whole, so it's clear what else it will allow.
+            self._approval_rules[approval_id] = rule
+            keyboard.append([{"text": self.t("remember", rule=rule), "callback_data": f"ap:{approval_id}:p"}])
         message_id = self.send(chat, text, keyboard)
         if message_id is not None:
             self.approvals[approval_id] = (chat, message_id, text)
@@ -1733,6 +1751,7 @@ class TelegramBridge(ProfilesFlow, Server):
             pass  # already answered
 
     def _close_approval(self, data: dict) -> None:
+        self._approval_rules.pop(data["id"], None)
         where = self.approvals.pop(data["id"], None)
         if where is None:
             return
@@ -1741,6 +1760,8 @@ class TelegramBridge(ProfilesFlow, Server):
             self._telling = None  # answered elsewhere meanwhile
         if not data.get("approved") and data.get("note"):
             verdict = self.t("told", note=data["note"])
+        elif data.get("approved") and data.get("rule"):
+            verdict = self.t("remembered", rule=data["rule"])
         else:
             verdict = self.t("approved" if data.get("approved") else "denied")
         # Keep the question, replace the buttons with the outcome.

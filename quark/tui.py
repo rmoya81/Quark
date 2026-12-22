@@ -147,13 +147,17 @@ class ApprovalScreen(ModalScreen["bool | str"]):
     """
 
     BINDINGS = [
-        ("y", "approve", "Run"), ("a", "always", "Always"), ("t", "tell", "Tell it"), ("n,escape", "reject", "Reject"),
+        ("y", "approve", "Run"), ("a", "always", "Always"), ("p", "remember", "In this project"),
+        ("t", "tell", "Tell it"), ("n,escape", "reject", "Reject"),
     ]
 
-    def __init__(self, question: str, detail: str):
+    def __init__(self, question: str, detail: str, rule: str | None = None):
         super().__init__()
         self.question = question
         self.detail = detail
+        # A permission rule that would allow this and requests like it (quark/permissions.py):
+        # "Always in this project" shows it, editable, and saves it.
+        self.rule = rule
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
@@ -163,18 +167,41 @@ class ApprovalScreen(ModalScreen["bool | str"]):
             with Horizontal(id="buttons"):
                 yield Button("Allow (y)", id="approve", variant="warning")
                 yield Button("Always, until Quark closes (a)", id="always")
+                if self.rule:
+                    yield Button("Always in this project (p)", id="remember")
                 yield Button("Tell it what to do (t)", id="tell")
                 yield Button("Reject (n)", id="reject")
             yield Input(placeholder="What should it do instead? Enter refuses and tells it, Esc goes back", id="instead")
+            yield Static(
+                "Allow without asking, in this project, everything that matches (* matches anything; "
+                "Enter allows and saves, Esc goes back; `quark permissions` lists and removes them):",
+                id="rule-help", markup=False,
+            )
+            yield Input(value=self.rule or "", id="rule")
 
     def on_mount(self) -> None:
-        self.query_one("#instead", Input).display = False
+        for name in ("#instead", "#rule", "#rule-help"):
+            self.query_one(name).display = False
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "tell":
             self.action_tell()
             return
+        if event.button.id == "remember":
+            self.action_remember()
+            return
         self.dismiss({"approve": True, "always": "always"}.get(event.button.id, False))
+
+    def action_remember(self) -> None:
+        if not self.rule:
+            return
+        self.query_one("#instead", Input).display = False
+        self.query_one("#rule-help").display = True
+        box = self.query_one("#rule", Input)
+        box.display = True
+        box.focus()
+        # After the focus lands (it would put the cursor back at the start): ready to edit the end.
+        self.call_after_refresh(box.action_end)
 
     def action_tell(self) -> None:
         box = self.query_one("#instead", Input)
@@ -182,21 +209,31 @@ class ApprovalScreen(ModalScreen["bool | str"]):
         box.focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        note = event.value.strip()
-        if note:
-            self.dismiss(("tell", note))
+        text = event.value.strip()
+        if event.input.id == "rule":
+            from .permissions import parse_rule
+
+            if text and parse_rule(text) is not None:
+                self.dismiss(("rule", text))
+            else:
+                self.query_one("#rule-help", Static).update("Not a rule: write it as TOOL(PATTERN), e.g. run_shell(pytest *).")
+            return
+        if text:
+            self.dismiss(("tell", text))
 
     def on_key(self, event) -> None:
-        box = self.query_one("#instead", Input)
-        if box.has_focus and event.key == "escape":  # back to the buttons, not a refusal
-            event.stop()
-            event.prevent_default()
-            box.display = False
-            self.query_one("#approve", Button).focus()
+        for name in ("#instead", "#rule"):
+            box = self.query_one(name, Input)
+            if box.has_focus and event.key == "escape":  # back to the buttons, not a refusal
+                event.stop()
+                event.prevent_default()
+                box.display = False
+                self.query_one("#rule-help").display = False
+                self.query_one("#approve", Button).focus()
 
     def check_action(self, action: str, parameters) -> bool:
-        # While typing the note, y/a/t/n are letters, not answers.
-        return not self.query_one("#instead", Input).has_focus
+        # While typing the note or the rule, y/a/p/t/n are letters, not answers.
+        return not (self.query_one("#instead", Input).has_focus or self.query_one("#rule", Input).has_focus)
 
     def action_approve(self) -> None:
         self.dismiss(True)
@@ -513,16 +550,33 @@ class QuarkTUI(App):
         result: list[bool] = []
         notes: list[str] = []
 
+        rules = getattr(self.agent.tools, "rules", None)
+        rule = None
+        if rules is not None:
+            from .permissions import suggest
+            from .tools.base import active_call
+
+            call = active_call()
+            # Following quark web, the tool runs there and its request came with the offer.
+            rule = suggest(*call, workspace=rules.workspace) if call is not None else webclient.offered_rule()
+
         def on_answer(approved: "bool | str | tuple | None") -> None:
             if approved == "always":
                 self._always.add(question)
-            if isinstance(approved, tuple):  # ("tell", what to do instead): a refusal with it
+            if isinstance(approved, tuple) and approved[0] == "rule":  # allowed, and saved as a rule
+                try:
+                    rules.add("allow", approved[1])
+                    self.notify(f"Saved for this project: allow {approved[1]}")
+                except (OSError, ValueError) as exc:
+                    self.notify(f"The rule wasn't saved: {exc}", severity="error")
+                approved = True
+            elif isinstance(approved, tuple):  # ("tell", what to do instead): a refusal with it
                 notes.append(approved[1])
                 approved = False
             result.append(bool(approved))
             answered.set()
 
-        screen = ApprovalScreen(question, detail)
+        screen = ApprovalScreen(question, detail, rule)
         self.call_from_thread(self.push_screen, screen, on_answer)
         cancel = self._cancel
         deny_after = config.approval_deny_after()

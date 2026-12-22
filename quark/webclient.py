@@ -286,6 +286,15 @@ def owner_of(agent: Any, port: int | None = None) -> tuple[WebClient, str] | Non
     return (web, core) if core else None
 
 
+_offer = threading.local()
+
+
+def offered_rule() -> str | None:
+    """While run_turn asks a front end's confirm: the permission rule the web agent offered with
+    the request (the tool runs there, so the front end can't work it out itself)."""
+    return getattr(_offer, "rule", None)
+
+
 def run_turn(
     web: WebClient,
     core_id: str,
@@ -349,7 +358,11 @@ def run_turn(
                 on_notice(data.get("text", ""))
             elif event == "approval_request" and mine and data.get("id") not in asked:
                 asked.add(data.get("id"))
-                approved = confirm(data.get("question", "?"), data.get("detail", "")) if confirm else False
+                _offer.rule = data.get("rule")  # for the front end: "Always in this project"
+                try:
+                    approved = confirm(data.get("question", "?"), data.get("detail", "")) if confirm else False
+                finally:
+                    _offer.rule = None
                 note = _take_denial()  # "tell it what to do": the front end left it on this thread
                 answer: dict[str, Any] = {"id": data.get("id"), "approved": approved}
                 if note and not approved:
