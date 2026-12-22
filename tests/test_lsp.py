@@ -109,9 +109,12 @@ def test_find_definition_and_references(tmp_path, only_fake):
     assert definition == "m.py:1:5: def helper():"
     references = registry.execute("find_references", {"path": "m.py", "line": 1, "symbol": "helper"})
     assert references.splitlines() == ["m.py:1:5: def helper():", "m.py:4:1: helper()", "m.py:5:5: x = helper"]
-    missing = registry.execute("find_definition", {"path": "m.py", "line": 2, "symbol": "helper"})
-    assert missing.startswith("Error: 'helper' is not on line 2")
-    assert "works for .py files" in registry.get("find_definition").description
+    guessed = registry.execute("find_definition", {"path": "m.py", "line": 3, "symbol": "helper"})
+    assert guessed == "('helper' is not on line 3; used line 4)\nm.py:1:5: def helper():"
+    assert registry.execute("find_definition", {"path": "m.py", "symbol": "helper"}) == "m.py:1:5: def helper():"
+    missing = registry.execute("find_definition", {"path": "m.py", "line": 2, "symbol": "nothing"})
+    assert missing == "Error: 'nothing' does not appear in m.py"
+    assert registry.get("find_definition").description.endswith("(fake files).")
 
 
 def test_lookups_see_changes_made_on_disk_by_other_means(tmp_path, only_fake):

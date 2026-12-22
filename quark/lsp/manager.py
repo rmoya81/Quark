@@ -9,6 +9,17 @@ from pathlib import Path
 from .client import LspClient, LspError, char_column
 from .servers import ServerSpec, initialization_options
 
+LANGUAGE_NAMES = {
+    "python": "Python",
+    "typescript": "TypeScript/JavaScript",
+    "typescriptreact": "TypeScript/JavaScript",
+    "javascript": "TypeScript/JavaScript",
+    "javascriptreact": "TypeScript/JavaScript",
+    "rust": "Rust",
+    "go": "Go",
+    "c": "C/C++",
+    "cpp": "C/C++",
+}
 SEVERITY = {1: "error", 2: "warning", 3: "info", 4: "hint"}
 MAX_SHOWN = 20
 # The first answer includes the server's start-up and a first look at the project.
@@ -65,6 +76,16 @@ class LspManager:
 
     def extensions(self) -> list[str]:
         return sorted({ext for spec in self.available() for ext in spec.languages})
+
+    def language_names(self) -> list[str]:
+        """Short names of the languages covered, e.g. ["Python", "TypeScript/JavaScript"]."""
+        names: list[str] = []
+        for spec in self.available():
+            for language in spec.languages.values():
+                name = LANGUAGE_NAMES.get(language, language)
+                if name not in names:
+                    names.append(name)
+        return names
 
     def language_for(self, path: Path) -> str | None:
         for spec in self.candidates(path):
@@ -142,19 +163,20 @@ class LspManager:
         language = spec.languages[path.suffix.lower()]
         timeout = self.timeout if spec.name in self._answered else self.first_timeout
         started = time.monotonic()
-        try:
-            client.refresh_open(self.language_for)
-            marker = client.publish_marker()
-            version = client.sync(path, text, language)
-            first = spec.name not in self._answered
-            client.wait_ready(timeout, grace=1.0 if first else 0.0)
-            remaining = max(timeout - (time.monotonic() - started), 1.0)
-            if client.pulls_diagnostics:
-                diagnostics = client.pull_diagnostics(path, remaining)
-            else:
-                diagnostics = client.wait_diagnostics(path, version, marker, remaining)
-        except LspError as exc:
-            return f"[code check by {spec.name} failed: {exc}]"
+        with client.exchange:
+            try:
+                client.refresh_open(self.language_for)
+                marker = client.publish_marker()
+                version = client.sync(path, text, language)
+                first = spec.name not in self._answered
+                client.wait_ready(timeout, grace=1.0 if first else 0.0)
+                remaining = max(timeout - (time.monotonic() - started), 1.0)
+                if client.pulls_diagnostics:
+                    diagnostics = client.pull_diagnostics(path, remaining)
+                else:
+                    diagnostics = client.wait_diagnostics(path, version, marker, remaining)
+            except LspError as exc:
+                return f"[code check by {spec.name} failed: {exc}]"
         if diagnostics is None:
             return f"[{spec.name} gave no diagnostics for {label} within {time.monotonic() - started:.0f}s]"
         self._answered.add(spec.name)

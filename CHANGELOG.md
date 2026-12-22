@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Language servers: after every `write_file`/`edit_file`, the errors and warnings of the language
+  server you have installed (pyright, typescript-language-server or TypeScript 7's `tsc --lsp`,
+  rust-analyzer, gopls, clangd…) are added to the result as `line N, col M: error: …`, and the new
+  `find_definition` and `find_references` tools ask the server instead of searching text. `--lsp off`
+  turns it off; `"lsp_servers"` in `~/.quark/config.json` adds or changes servers.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.
