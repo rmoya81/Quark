@@ -17,6 +17,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import struct
@@ -122,12 +123,33 @@ def vapid_header(private, endpoint: str, now: float | None = None) -> str:
     return f"vapid t={token}, k={b64url(public)}"
 
 
+def public_host(host: str | None) -> bool:
+    """Whether a push endpoint's host can be a push service on the internet: not this computer
+    or the local network, which a signed-in client could otherwise make Quark send requests to.
+    (A name is taken as it is: what it resolves to isn't looked up.)"""
+    if not host:
+        return False
+    host = host.strip("[]").rstrip(".").lower()
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal", ".lan", ".home.arpa")):
+        return False
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return "." in host  # a bare name ("router") is a local one
+    return address.is_global
+
+
 def valid_subscription(sub) -> dict | None:
     """The parts of a PushSubscription (its toJSON()) that matter, or None if it isn't one."""
     if not isinstance(sub, dict):
         return None
     endpoint, keys = sub.get("endpoint"), sub.get("keys")
     if not isinstance(endpoint, str) or urlsplit(endpoint).scheme != "https" or not urlsplit(endpoint).netloc:
+        return None
+    try:
+        if not public_host(urlsplit(endpoint).hostname):
+            return None
+    except ValueError:
         return None
     if len(endpoint) > 2048 or not isinstance(keys, dict):
         return None

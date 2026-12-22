@@ -11,7 +11,9 @@ All notable changes to this project are documented here. Format loosely follows
   **Install** through the HTTPS of `tailscale serve`; the sidebar has an install button too.
 - **Web Push** notices for the installed app, beside ntfy: the bell in the sidebar turns them on
   for that browser. Encrypted for that browser only and signed with a key of the computer; needs
-  `pip install "quark-ai[push]"` (the `cryptography` package). A revoked device stops getting them.
+  `pip install "quark-ai[push]"` (the `cryptography` package). A revoked device stops getting them. A subscription pointing at this computer or the local
+  network (localhost, 192.168.*, 10.*, 169.254.*...) is refused, so a signed-in client can't make
+  Quark send requests there.
 - `quark web --max-answering N` (or `"web_max_answering"`): how many conversations may answer at
   once, 3 by default (each is a process of about 35-40 MB).
 

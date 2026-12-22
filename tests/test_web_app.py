@@ -322,3 +322,28 @@ def test_a_finished_task_is_pushed_when_nobody_looks(server, scripted, monkeypat
     assert notice["title"] == "Quark finished" and notice["urgent"] is False
     assert notice["url"].startswith("/?") and "session=s1" in notice["url"] and "sig=" in notice["url"]
     assert notice["tag"] == f"quark-{core.id}"
+
+
+@pytest.mark.parametrize(
+    "endpoint, ok",
+    [
+        ("https://fcm.googleapis.com/fcm/send/abc", True),
+        ("https://updates.push.services.mozilla.com/wpush/v2/x", True),
+        ("https://web.push.apple.com/QW", True),
+        ("https://ntfy.sh/up123", True),
+        ("https://127.0.0.1:8771/x", False),
+        ("https://localhost/x", False),
+        ("https://192.168.1.1/admin", False),
+        ("https://10.0.0.5/x", False),
+        ("https://169.254.169.254/latest/meta-data", False),
+        ("https://[::1]/x", False),
+        ("https://[fd00::1]/x", False),
+        ("https://router/x", False),
+        ("https://nas.local/x", False),
+        ("https://0.0.0.0/x", False),
+    ],
+)
+def test_push_endpoints_on_this_computer_or_the_local_network_are_refused(endpoint, ok):
+    key = webpush.b64url(b"\x04" + b"\x01" * 64)
+    sub = {"endpoint": endpoint, "keys": {"p256dh": key, "auth": "AAAAAAAAAAAAAAAAAAAAAA"}}
+    assert (webpush.valid_subscription(sub) is not None) is ok
