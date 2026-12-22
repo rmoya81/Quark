@@ -199,6 +199,7 @@ def pair_page(code: str) -> tuple[bytes, str, dict[str, str]]:
 
 API_VERSION = 2  # GET /api/state says it: what docs/remote-api.md describes
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
+REVOKE_CHECK = 1.0  # seconds: how often an open stream checks its device wasn't revoked
 ORPHAN_GRACE = 120.0  # an idle core nobody follows is stopped after this many seconds
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
 
@@ -1105,17 +1106,23 @@ class Handler(BaseHTTPRequestHandler):
         self.close_connection = True
         core.listening += 1
         core.streaming[client] = core.streaming.get(client, 0) + 1
+        quiet_since = time.monotonic()
         try:
+            # Wakes up every second at least, so a device revoked meanwhile (here or with
+            # `quark web --revoke`) is cut off within about a second.
             while self.server.cores.get(client) is core and self._still_authorized():
-                found, lost = core.entries(client, after, HEARTBEAT)
+                found, lost = core.entries(client, after, min(HEARTBEAT, REVOKE_CHECK))
                 if lost:
                     self.wfile.write(b"event: line\ndata: " + _event_line("resync").encode("utf-8") + b"\n\n")
                     if not found:
                         after = core.seq
                 if not found and not lost:
-                    self.wfile.write(b": keep-alive\n\n")
-                    self.wfile.flush()
+                    if time.monotonic() - quiet_since >= HEARTBEAT:
+                        self.wfile.write(b": keep-alive\n\n")
+                        self.wfile.flush()
+                        quiet_since = time.monotonic()
                     continue
+                quiet_since = time.monotonic()
                 ended = False
                 for seq, kind, data in found:
                     self.wfile.write(f"id: {seq}\nevent: {kind}\ndata: {data}\n\n".encode("utf-8"))
