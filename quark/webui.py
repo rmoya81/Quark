@@ -97,6 +97,20 @@ document.getElementById("go").onclick = () => {{
 </script></body></html>"""
 # Pages without the cookie must not be shown inside another site's frame (to be clicked unseen).
 NO_FRAMES = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancestors 'none'"}
+# The app page may load nothing from anywhere else. Above all images: a Markdown image the model
+# writes (perhaps told to by a file or web page it read) would otherwise reach any server, with
+# whatever the model put in its address. Same rules as the desktop app (tauri.conf.json).
+APP_CSP = (
+    "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+
+def app_csp(nonce: str) -> str:
+    return APP_CSP.format(nonce=nonce)
+
+
 LINK_LIFETIME = 7 * 86400  # seconds a signed link opens without a click (then it asks)
 _LINK_FIELDS = ("exp", "sig")
 
@@ -571,8 +585,11 @@ class Handler(BaseHTTPRequestHandler):
                 headers["Set-Cookie"] = self._cookie()
             boot = {"workspace": self.server.workspace, "version": __version__, "phone": self._phone_url() is not None}
             boot = json.dumps(boot)
-            script = f"<script>window.__QUARK_WEB__ = {boot.replace('<', chr(92) + 'u003c')};</script>"
+            nonce = secrets.token_urlsafe(16)
+            script = f'<script nonce="{nonce}">window.__QUARK_WEB__ = {boot.replace("<", chr(92) + "u003c")};</script>'
             body = body.replace(b"<head>", b"<head>" + script.encode("utf-8"), 1)
+            headers["Content-Security-Policy"] = app_csp(nonce)
+            headers["X-Frame-Options"] = "DENY"
         content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type in ("application/javascript", "image/svg+xml"):
             content_type += "; charset=utf-8"

@@ -148,6 +148,22 @@ def test_index_carries_the_boot_data(server):
     assert json.dumps(server.workspace)[1:-1] in body
 
 
+def test_the_app_page_loads_nothing_from_other_sites(server):
+    """A Markdown image the model writes must not reach another server (it could carry secrets)."""
+    import re
+
+    _, res = request(server, "GET", "/")
+    body = res.read().decode()
+    policy = res.getheader("Content-Security-Policy") or ""
+    assert "img-src 'self' data: blob:;" in policy and "connect-src 'self'" in policy
+    assert "frame-ancestors 'none'" in policy and res.getheader("X-Frame-Options") == "DENY"
+    nonce = re.search(r"'nonce-([^']+)'", policy).group(1)
+    assert f'<script nonce="{nonce}">window.__QUARK_WEB__' in body  # the boot script may still run
+    _, again = request(server, "GET", "/")
+    again.read()
+    assert nonce not in (again.getheader("Content-Security-Policy") or "")  # a new one each time
+
+
 def test_static_files_stay_inside_the_ui_folder(server):
     _, res = request(server, "GET", "/../webui.py")
     assert res.status == 404

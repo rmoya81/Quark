@@ -56,6 +56,14 @@ const marked = new Marked({
   gfm: true,
   breaks: false,
   renderer: {
+    // Images from the web are never loaded (the page's CSP blocks them too): fetching one would
+    // send its address, and anything the model put in it, to that server. They show as a link.
+    image({ href, text }) {
+      const url = href || "";
+      if (/^data:image\//i.test(url)) return `<img src="${escapeHtml(url)}" alt="${escapeHtml(text || "")}">`;
+      const label = escapeHtml(text || url);
+      return /^https?:/i.test(url) ? `<a href="${escapeHtml(url)}" class="image-link">🖼 ${label}</a>` : label;
+    },
     code({ text, lang }) {
       const language = (lang || "").trim().split(/\s+/)[0].toLowerCase();
       const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : "";
@@ -66,6 +74,14 @@ const marked = new Marked({
       );
     },
   },
+});
+
+// The same for <img> written as raw HTML in an answer: only pictures carried in the text itself.
+DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+  if (node.tagName === "IMG" && !/^data:image\//i.test(node.getAttribute("src") || "")) {
+    node.removeAttribute("src");
+    node.removeAttribute("srcset");
+  }
 });
 
 export function renderMarkdown(text) {

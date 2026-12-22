@@ -62,15 +62,22 @@
     const files = app.composer.files;
     if (!text.trim() && !images.length && !files.length) return;
     sending = true;
+    // Emptied now, not when the core answers: whatever is typed meanwhile is the next message.
+    app.composer.text = "";
+    app.composer.images = [];
+    app.composer.files = [];
+    menu = null;
     const ok = await send(text, images, files);
     sending = false;
     if (ok) {
       if (text.trim()) history = [text, ...history.filter((h) => h !== text)].slice(0, 100);
       historyPos = -1;
-      app.composer.text = "";
-      app.composer.images = [];
-      app.composer.files = [];
-      menu = null;
+    } else {
+      // Not sent: give it back, ahead of anything typed since.
+      const typed = app.composer.text;
+      app.composer.text = typed ? `${text}\n${typed}` : text;
+      app.composer.images = [...images, ...app.composer.images];
+      app.composer.files = [...files, ...app.composer.files];
     }
   }
 
