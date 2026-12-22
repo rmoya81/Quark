@@ -523,6 +523,37 @@ The command runs in the sandbox with no network of its own, and Quark runs a sma
 
 It's defense-in-depth on top of approval and the workspace-as-cwd default, not a replacement for either: a command you approve can still read broadly, and with the network on it can reach anything the network can. Without `--shell-network off`, if no sandbox is available (Windows, or Linux without `bwrap`), Quark warns once and runs commands unsandboxed, same as without the flag.
 
+### Language servers: errors after every edit
+
+If you have a language server installed, Quark uses it: after every `write_file` or `edit_file` on a file it handles, the server's errors and warnings for that file are added to the tool's result, so the model sees `line 12, col 5: error: "total" is not defined` right away instead of finding out with a `run_shell` round trip (or not at all). Two more tools ask the server instead of searching text: `find_definition` (where a function, class or variable is defined) and `find_references` (every place it's used). With `--progressive-tools` they sit behind a `code` topic.
+
+Quark installs no server; it uses the first one on your `PATH` for each kind of file:
+
+| Files | Servers, in order |
+|---|---|
+| `.py`, `.pyi` | `pyright-langserver` (`pip install pyright` or `npm i -g pyright`), `basedpyright-langserver`, `pylsp` |
+| `.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, `.mts`, `.cts` | `typescript-language-server` (with TypeScript in the project or installed globally), TypeScript 7's own `tsc --lsp` |
+| `.rs` | `rust-analyzer` (`rustup component add rust-analyzer`) |
+| `.go` | `gopls` |
+| `.c`, `.h`, `.cpp`, `.cc`, `.hpp`… | `clangd` |
+
+A server starts the first time it's needed and stays up for the session; `quark web` and Telegram share one per workspace across conversations. The first check waits for the server to load the project (a few seconds for pyright, around ten for rust-analyzer); later ones take under a second. If a server fails to start, the next one installed for that kind of file is tried. Only errors and warnings are shown (at most 20), not hints.
+
+`rust-analyzer` starts with build scripts, proc macros and `cargo check` turned off, because those run the project's own code. Language servers are only ever taken from your own configuration, never from the project's files, so opening a repository can't make Quark run a command it chose.
+
+`--lsp off` (also `QUARK_LSP=off`, or `"lsp": "off"` in `~/.quark/config.json`) never starts one. `"lsp_timeout"` sets how many seconds to wait for an answer (default 8; the first wait is at least 25). To add a server or change how one starts, use `"lsp_servers"`; an entry named like a built-in replaces it, and `false` turns a built-in off:
+
+```json
+{
+  "lsp_servers": {
+    "ruby-lsp": {"command": ["ruby-lsp"], "extensions": [".rb"], "language_id": "ruby"},
+    "rust-analyzer": {"command": ["rust-analyzer"], "extensions": {".rs": "rust"},
+                      "initialization_options": {"cargo": {"buildScripts": {"enable": true}}}},
+    "pylsp": false
+  }
+}
+```
+
 ### Hooks
 
 Hooks are your own commands that Quark runs at fixed points of a turn: block `rm -rf` before it runs, format a file right after the agent edits it, add the current branch to every message, or keep the agent going until the tests pass. The format is Claude Code's `hooks` setting, so a block can be copied across:
@@ -826,6 +857,7 @@ On the first turn (empty session), before the model generates anything, Quark se
 | `--progressive-tools`, after unlocking `files` and `web` | 9: same tools as default, `request_tools` now gone | ~942 | ~972 |
 | default + `--allow-shell` | + `run_shell` | ~1,030 | ~1,060 |
 | `--progressive-tools` + `--allow-shell`, before unlocking | 4 (index now also lists `shell`) | 514 | 544 |
+| any mode but minimal, with a language server installed | + `find_definition`/`find_references` (with `--progressive-tools`, one index line until `code` is unlocked) | +~300 | |
 
 `--minimal-tools` is cheapest but can never write/edit/delete. `--progressive-tools` costs a little more than minimal before unlocking anything (529 vs 414) but is capability-equivalent to the default the moment a topic is actually needed, and converges back to exactly the default's cost once every topic in use has been unlocked — it only pays for a topic's tools on turns that actually use that topic. `search_files` is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.
 
