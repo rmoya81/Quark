@@ -52,6 +52,7 @@ from . import config
 
 HOOK_PREFIX = "whk_"  # webhook secrets start with this
 MAX_HOOK_BODY = 256 * 1024  # bytes of a webhook request put in the conversation
+DELIVERIES_KEPT = 1000  # delivery ids remembered, to refuse a replayed webhook request
 HOOK_PENDING = 3  # deliveries of one hook waiting or running at once; more get 429
 RUN_TIMEOUT = 6 * 3600.0  # seconds a run is followed (a permission may wait for hours)
 RUNS_KEPT = 50  # recent runs remembered for `quark schedule log` and GET /api/schedules
@@ -614,6 +615,8 @@ class Scheduler:
         self._stop = threading.Event()
         # True while `quark web` replaces its files to update (webui sets it): nothing starts then.
         self.paused: Callable[[], bool] = lambda: False
+        self._deliveries: dict[tuple[str, str], None] = {}  # recent delivery ids, oldest first
+        self._deliveries_lock = threading.Lock()
 
     # -- the clock
 
@@ -685,8 +688,19 @@ class Scheduler:
             return 503, {"error": "Quark is updating and restarts in a moment; send it again."}
         if (headers.get("X-GitHub-Event") or "") == "ping":
             return 200, {"ok": True, "pong": True}
-        if self.runs.running("hook", hook["name"]) >= HOOK_PENDING:
-            return 429, {"error": "Too many deliveries of this webhook still running."}
+        # A signed request seen once is answered but not run again: someone who caught a delivery
+        # can't replay it (the signature doesn't change), nor can a sender's retry run it twice.
+        delivery = headers.get("X-GitHub-Delivery") or headers.get("X-Gitlab-Event-UUID")
+        key = (hook["id"], str(delivery)[:200]) if delivery else None
+        with self._deliveries_lock:
+            if key is not None and key in self._deliveries:
+                return 200, {"ok": True, "duplicate": True}
+            if self.runs.running("hook", hook["name"]) >= HOOK_PENDING:
+                return 429, {"error": "Too many deliveries of this webhook still running."}  # its retry may run
+            if key is not None:
+                self._deliveries[key] = None
+                while len(self._deliveries) > DELIVERIES_KEPT:
+                    self._deliveries.pop(next(iter(self._deliveries)))
         target = Target(hook["workspace"], hook["session"], hook.get("mode", "plan"))
         run = self.runner.start("hook", hook["name"], target, hook_message(hook, headers, body))
         return 202, {"accepted": True, "run": run["id"], "session": hook["session"]}

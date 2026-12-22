@@ -344,3 +344,15 @@ def test_a_webhook_is_read_only_unless_asked(home, tmp_path, capsys):
     assert main(["--workspace", str(tmp_path), "schedule", "hook", "add", "lee"]) == 0
     assert "Careful" not in capsys.readouterr().out
     assert {h["name"]: h["mode"] for h in schedule.Schedules().hooks} == {"ci": "plan", "deploy": "build", "lee": "plan"}
+
+
+def test_a_replayed_delivery_isnt_run_twice(server, home, tmp_path, turning):
+    hook, secret = server.scheduler.schedules.add_hook("ci", str(tmp_path))
+    headers = {"Authorization": f"Bearer {secret}", "X-GitHub-Delivery": "72d3162e-cc78-11e3-81ab-4c9367dc0958"}
+    status, answer = hook_post(server, hook["id"], b'{"a": 1}', headers)
+    assert status == 202
+    status, answer = hook_post(server, hook["id"], b'{"a": 1}', headers)
+    assert status == 200 and answer == {"ok": True, "duplicate": True}
+    status, _ = hook_post(server, hook["id"], b'{"a": 1}', {**headers, "X-GitHub-Delivery": "another"})
+    assert status == 202
+    wait_until(lambda: len([r for r in server.scheduler.runs.list() if r["kind"] == "hook"]) == 2)
