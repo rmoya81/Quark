@@ -211,6 +211,7 @@ def test_webhook_puts_the_event_in_its_conversation_and_tells_the_phone(ntfy, ho
     seen = requests_seen(turning)
     assert [r["method"] for r in seen] == ["open_session", "send"]
     assert seen[0]["params"] == {"name": "webhook-ci"}
+    assert seen[1]["params"]["mode"] == "plan"  # read-only unless added with --mode build
     assert '"status": "failed"' in seen[1]["params"]["text"] and "X-GitHub-Event: workflow_run" in seen[1]["params"]["text"]
     wait_until(lambda: len(FakeNtfy.got) >= 1)
     sent = FakeNtfy.got[-1]
@@ -290,6 +291,13 @@ def test_the_api_lists_and_runs_tasks_for_signed_in_clients_only(server, home, t
     assert res.status == 200 and json.loads(res.read())["job"]["workspace"] == server.workspace
     _, res = request(server, "POST", "/api/schedules/add", body=json.dumps({"name": "mala", "cron": "x", "prompt": "x"}))
     assert res.status == 400
+    # Not in another folder: a phone's key reaches only what quark web serves.
+    _, res = request(server, "POST", "/api/schedules/add", body=json.dumps(
+        {"name": "fuera", "cron": "0 3 * * *", "prompt": "x", "workspace": "/"}))
+    assert res.status == 403 and sched_names(server) == {"informe", "otra"}
+    _, res = request(server, "POST", "/api/schedules/add", body=json.dumps(
+        {"name": "aqui", "cron": "0 3 * * *", "prompt": "x", "workspace": server.workspace}))
+    assert res.status == 200
     _, res = request(server, "POST", "/api/schedules/remove", body=json.dumps({"name": "ci", "kind": "hook"}))
     assert res.status == 200 and secret not in res.read().decode()
 
@@ -305,3 +313,18 @@ def test_only_one_quark_web_runs_the_clock(home):
 def test_schedule_parser_is_registered():
     args = build_parser().parse_args(["schedule", "hook", "rotate", "ci"])
     assert args.command == "schedule" and args.schedule_command == "hook" and args.hook_command == "rotate"
+
+
+def sched_names(server):
+    return {j["name"] for j in server.scheduler.schedules.jobs}
+
+
+def test_a_webhook_is_read_only_unless_asked(home, tmp_path, capsys):
+    store = schedule.Schedules()
+    hook, _ = store.add_hook("ci", str(tmp_path))
+    assert hook["mode"] == "plan"
+    assert main(["--workspace", str(tmp_path), "schedule", "hook", "add", "deploy", "--mode", "build"]) == 0
+    assert "Careful: in build mode" in capsys.readouterr().out
+    assert main(["--workspace", str(tmp_path), "schedule", "hook", "add", "lee"]) == 0
+    assert "Careful" not in capsys.readouterr().out
+    assert {h["name"]: h["mode"] for h in schedule.Schedules().hooks} == {"ci": "plan", "deploy": "build", "lee": "plan"}

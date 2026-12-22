@@ -293,8 +293,10 @@ class Schedules:
             return job
 
     def add_hook(self, name: str, workspace: str, prompt: str = "", session: str | None = None,
-                 mode: str = "build") -> tuple[dict, str]:
-        """A new webhook, and its secret (shown once: keep it in the calling service)."""
+                 mode: str = "plan") -> tuple[dict, str]:
+        """A new webhook, and its secret (shown once: keep it in the calling service). Plan
+        (read-only) by default: whoever can write in the request (an issue's text, a commit
+        message) speaks to the model, and in build mode it could talk it into edits or commands."""
         check_name(name)
         if mode not in ("build", "plan"):
             raise ValueError("The mode is build or plan.")
@@ -679,7 +681,7 @@ class Scheduler:
             return 200, {"ok": True, "pong": True}
         if self.runs.running("hook", hook["name"]) >= HOOK_PENDING:
             return 429, {"error": "Too many deliveries of this webhook still running."}
-        target = Target(hook["workspace"], hook["session"], hook.get("mode", "build"))
+        target = Target(hook["workspace"], hook["session"], hook.get("mode", "plan"))
         run = self.runner.start("hook", hook["name"], target, hook_message(hook, headers, body))
         return 202, {"accepted": True, "run": run["id"], "session": hook["session"]}
 
@@ -714,7 +716,13 @@ class Scheduler:
                 kind = "hooks" if options.get("kind") == "hook" else "jobs"
                 return 200, {"item": _shown(kind, self.schedules.set_enabled(kind, name, options["enabled"]))}
             if path == "/api/schedules/add":
+                # From a phone, only in the folder `quark web` serves: a device key mustn't reach
+                # further than the pages it opens (`quark schedule add` on the computer can).
                 workspace = options.get("workspace")
+                served = str(Path(self.default_workspace).expanduser().resolve()) if self.default_workspace else ""
+                if workspace and str(Path(str(workspace)).expanduser().resolve()) != served:
+                    return 403, {"error": "From here, tasks run in the folder quark web serves. "
+                                          "For another one, use `quark schedule add` on the computer."}
                 job = self.schedules.add_job(
                     str(name or ""), str(options.get("cron") or ""), str(options.get("prompt") or ""),
                     str(workspace) if workspace else str(self.default_workspace),
@@ -771,7 +779,11 @@ def add_parser(subparsers) -> None:
     hook_add.add_argument("name")
     hook_add.add_argument("--prompt", default="", help="What to do with each request (it comes after, as data).")
     hook_add.add_argument("--session", help="The conversation it writes to (default: webhook-NAME).")
-    hook_add.add_argument("--mode", choices=("build", "plan"), default="build", help="plan: read-only, no edits.")
+    hook_add.add_argument(
+        "--mode", choices=("build", "plan"), default="plan",
+        help="plan (the default): read-only. build: it may edit files and run commands, so whoever "
+             "can write in a request (an issue's text, a commit message) could ask it to.",
+    )
     hook_sub.add_parser("list", help="The webhooks (without secrets).")
     for verb, text in (
         ("remove", "Remove a webhook."), ("enable", "Turn a webhook on."), ("disable", "Turn a webhook off."),
@@ -893,6 +905,12 @@ def run(args: argparse.Namespace) -> int:
             if verb == "add":
                 hook, secret = schedules.add_hook(args.name, workspace, args.prompt, args.session, args.mode)
                 print(_hook_help(hook, secret))
+                if hook["mode"] == "build":
+                    print(
+                        "Careful: in build mode the request's content reaches a model that can edit files "
+                        "and run commands (with --shell-mode auto, without asking). Anyone who can write "
+                        "in what the service sends (an issue, a comment) can try to steer it."
+                    )
                 return 0
             if verb == "rotate":
                 secret = schedules.rotate(args.name)
