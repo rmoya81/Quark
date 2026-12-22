@@ -51,8 +51,8 @@ PLAN_PROMPT = (
     "until the user switches to Build mode."
 )
 
-# `memory` writes only to ~/.quark/memory, never the workspace, so plan mode keeps it.
-READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files", "memory"})
+# remember/forget write only to ~/.quark/memory, never the workspace, so plan mode keeps them.
+READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files", "remember", "forget"})
 # Tools that never change files: no checkpoint is taken before a response that only uses these.
 NO_CHECKPOINT_TOOLS = READ_ONLY_TOOLS | {"web_search", "web_fetch", "request_tools", "load_skill"}
 MODES = ("build", "plan")

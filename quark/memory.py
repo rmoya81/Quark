@@ -8,7 +8,7 @@ Two Markdown files, one fact per line (`- fact`):
   (language, style, tools they like).
 
 Both live under ~/.quark, never in the workspace, so they don't end up in a commit. The agent
-adds, updates and removes facts with the `memory` tool; both files go into the system prompt
+adds and corrects facts with the `remember` tool and deletes them with `forget`; both files go into the system prompt
 of every request (see `MemoryStore.prompt_section()`), so a fact saved in one session, or in
 another conversation running at the same time, is there on the next request. The user sees
 and edits them with /memory, or opens the files themselves.
@@ -28,7 +28,9 @@ from typing import Any, Iterator
 from .secrets import redact_secrets
 from .tools.base import Tool
 
-MEMORY_TOOL = "memory"
+REMEMBER_TOOL = "remember"
+FORGET_TOOL = "forget"
+MEMORY_TOOLS = frozenset({REMEMBER_TOOL, FORGET_TOOL})
 SCOPES = ("project", "user")
 # Per file. Both files go into every request, so they have to stay small even for a local
 # model with an 8k window: past this, the agent is asked to merge or drop facts first.
@@ -38,14 +40,16 @@ _LOCK_STALE_SECONDS = 10.0
 _thread_lock = threading.Lock()
 
 PROMPT_GUIDE = (
-    "You have a memory that lasts between sessions, shown below. Use the memory tool to keep "
-    "it useful: save a fact when the user tells you a preference, corrects you, or you learn "
-    "something about this project that a later session would otherwise have to ask or "
-    "rediscover (how to build or test it, a decision, a convention). Save short, self-contained "
-    "facts; update a fact that changed instead of adding a second one, and remove one that is "
-    "wrong. Don't save secrets, passwords or keys, the details of the task in progress, or "
-    "anything already written in the project's files. Scope \"user\" is for the user's own "
-    "preferences in every project; \"project\" (the default) is for this project only."
+    "Memory: you keep facts between sessions with the remember and forget tools. Call remember "
+    "when the user states a preference, corrects you, or asks you to remember something, and "
+    "when you learn something about this project that a later session would otherwise have to "
+    "ask or rediscover (how to build or test it, a decision, a convention). One short fact per "
+    "call. To correct a saved fact, call remember with the old one in `replaces`; delete a "
+    "wrong one with forget. Never save passwords, keys or tokens, the steps of the task in "
+    "progress, or what the project's files already say. Scope \"user\" is for the user's own "
+    "preferences in every project; \"project\" (the default) is for this project only. "
+    "Saved facts can go out of date: when the files say otherwise, trust the files and correct "
+    "the memory."
 )
 
 
@@ -79,6 +83,8 @@ class MemoryStore:
         self.root = Path(root)
         self.project_path = self.root / "projects" / f"{project_key(self.workspace)}.md"
         self.user_path = self.root / "user.md"
+        # False with --minimal-tools: the memory is read, but there are no tools to change it.
+        self.writable = True
 
     # -- reading -------------------------------------------------------------------------------
 
@@ -109,16 +115,14 @@ class MemoryStore:
         """What goes into the system prompt: the guide plus both memories, or None when the
         store can't be read at all (it then never stops a turn)."""
         project, user = self.facts("project"), self.facts("user")
-        parts = [PROMPT_GUIDE]
+        parts = [PROMPT_GUIDE] if self.writable else []
         if user:
             parts.append("Memory, user (every project):\n" + "\n".join(f"- {f}" for f in user))
         if project:
             parts.append(
                 f"Memory, project ({self.workspace.name}):\n" + "\n".join(f"- {f}" for f in project)
             )
-        if not user and not project:
-            parts.append("Memory: empty so far.")
-        return "\n\n".join(parts)
+        return "\n\n".join(parts) or None
 
     # -- writing -------------------------------------------------------------------------------
 
@@ -166,7 +170,7 @@ class MemoryStore:
     def _checked(text: str) -> str:
         fact = _clean(text)
         if not fact:
-            raise MemoryRefused("the fact is empty")
+            raise MemoryRefused("the fact is empty: pass the fact to save in `fact`")
         if len(fact) > MAX_FACT_CHARS:
             raise MemoryRefused(f"keep each fact under {MAX_FACT_CHARS} characters; split or shorten it")
         if redact_secrets(fact) != fact:
@@ -177,7 +181,7 @@ class MemoryStore:
     def _find(facts: list[str], old: str) -> int:
         old = _clean(old)
         if not old:
-            raise MemoryRefused("say which fact: give old_text, part of it as it appears in memory")
+            raise MemoryRefused("say which saved fact, or part of it")
         exact = [i for i, fact in enumerate(facts) if fact == old]
         if exact:
             return exact[0]
@@ -203,7 +207,7 @@ class MemoryStore:
         with self._locked(path):
             facts = self.facts(scope)
             if any(f.lower() == fact.lower() for f in facts):
-                return f"Already in {scope} memory: {fact}"
+                return f"Saved to {scope} memory (it was there already): {fact}"
             facts.append(fact)
             self._fits(facts)
             self._write(scope, facts)
@@ -240,6 +244,17 @@ class MemoryStore:
             self._write(scope, facts)
         return f"Removed from {scope} memory: {removed}"
 
+    def move(self, number: int, scope: str) -> str:
+        """Moves fact `number` of `scope` to the other memory, e.g. a preference the model saved
+        for the project that the user wants in every project."""
+        other = "user" if scope == "project" else "project"
+        fact = self.facts(scope)[number - 1] if 1 <= number <= len(self.facts(scope)) else None
+        if fact is None:
+            raise MemoryRefused(f"there is no fact {number} in {scope} memory")
+        self.add(fact, other)
+        self.remove(fact, scope)
+        return f"Moved to {other} memory: {fact}"
+
     def clear(self, scope: str) -> str:
         path = self.path(scope)
         with self._locked(path):
@@ -247,43 +262,66 @@ class MemoryStore:
         return f"Cleared the {scope} memory."
 
 
-class MemoryTool(Tool):
-    name = MEMORY_TOOL
+class RememberTool(Tool):
+    name = REMEMBER_TOOL
     description = (
-        "Keeps facts between sessions. Your memory is already in the system prompt; use this to "
-        "change it. action=add saves `text`; action=update replaces the fact containing "
-        "`old_text` with `text`; action=remove deletes the fact containing `old_text`. "
-        "scope=project (default) is this project only; scope=user is the user's preferences "
-        "in every project."
+        "Saves one fact to your memory, which lasts between sessions. Call it once per fact, "
+        "then carry on: the fact is saved. To correct a saved fact, pass the old one in "
+        "`replaces`."
     )
     parameters: dict[str, Any] = {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["add", "update", "remove"]},
-            "text": {"type": "string", "description": "The fact to save, one short sentence (add, update)"},
-            "old_text": {
+            "fact": {"type": "string", "description": "The fact, one short sentence"},
+            "scope": {
                 "type": "string",
-                "description": "Part of the fact to change or delete, as it appears in memory (update, remove)",
+                "enum": list(SCOPES),
+                "description": (
+                    "user: about the user (language, tone, how they like to work), kept for every "
+                    "project. project (default): about this project only"
+                ),
             },
-            "scope": {"type": "string", "enum": list(SCOPES), "description": "Default: project"},
+            "replaces": {"type": "string", "description": "Optional: part of a saved fact this one replaces"},
         },
-        "required": ["action"],
+        "required": ["fact"],
     }
 
     def __init__(self, store: MemoryStore):
         self.store = store
 
-    def run(self, action: str = "", text: str = "", old_text: str = "", scope: str = "project", **_: Any) -> str:
+    def run(self, fact: str = "", scope: str = "project", replaces: str = "", **_: Any) -> str:
         scope = (scope or "project").strip().lower()
-        action = (action or "").strip().lower()
         try:
-            if action == "add":
-                return self.store.add(text, scope)
-            if action == "update":
-                return self.store.update(old_text, text, scope)
-            if action == "remove":
-                return self.store.remove(old_text or text, scope)
-            return "Error: action must be add, update or remove."
+            if (replaces or "").strip():
+                result = self.store.update(replaces, fact, scope)
+            else:
+                result = self.store.add(fact, scope)
+        except MemoryRefused as exc:
+            return f"Error: {exc}"
+        except OSError as exc:
+            return f"Error: couldn't write the memory file: {exc}"
+        return result
+
+
+class ForgetTool(Tool):
+    name = FORGET_TOOL
+    description = "Deletes a fact from your memory that is wrong or no longer true."
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "fact": {"type": "string", "description": "The saved fact, or a part of it that only it contains"},
+            "scope": {"type": "string", "enum": list(SCOPES), "description": "Default: project"},
+        },
+        "required": ["fact"],
+    }
+
+    def __init__(self, store: MemoryStore):
+        self.store = store
+
+    def run(self, fact: str = "", scope: str = "project", **_: Any) -> str:
+        scope = (scope or "project").strip().lower()
+        try:
+            return f"{self.store.remove(fact, scope)}. Done."
         except MemoryRefused as exc:
             return f"Error: {exc}"
         except OSError as exc:
@@ -303,14 +341,16 @@ def resolve_memory(override: bool | None = None) -> bool:
 
 
 def attach_memory(tools, workspace: Path, minimal: bool = False, root: Path | None = None) -> MemoryStore | None:
-    """Registers the memory tool on `tools` and returns the store, or None when memory is off.
+    """Registers the remember and forget tools on `tools` and returns the store, or None when memory is off.
     With --minimal-tools the memory is still read into the prompt, but the agent can't change
     it (that mode registers read-only tools only)."""
     if not resolve_memory():
         return None
     store = MemoryStore(workspace, root)
+    store.writable = not minimal
     if not minimal:
-        tools.register(MemoryTool(store))
+        tools.register(RememberTool(store))
+        tools.register(ForgetTool(store))
     return store
 
 
@@ -335,7 +375,7 @@ def combined_context(project_loader, store: MemoryStore | None):
 
 MEMORY_USAGE = (
     "Usage: /memory · /memory add [--user] TEXT · /memory forget P2 (or U1) · "
-    "/memory clear project|user"
+    "/memory move P2 (project ↔ user) · /memory clear project|user"
 )
 
 
@@ -354,12 +394,13 @@ def memory_command(agent, argument: str) -> str:
             if rest and rest[0] in ("--user", "user"):
                 scope, rest = "user", rest[1:]
             return store.add(" ".join(rest), scope)
-        if verb in ("forget", "remove", "rm") and len(words) == 2:
-            ref = words[1].upper()
-            match = re.fullmatch(r"([PU])(\d+)", ref)
+        if verb in ("forget", "remove", "rm", "move") and len(words) == 2:
+            match = re.fullmatch(r"([PU])(\d+)", words[1].upper())
             if not match:
                 return MEMORY_USAGE
             scope = "project" if match.group(1) == "P" else "user"
+            if verb == "move":
+                return store.move(int(match.group(2)), scope)
             return store.remove_at(int(match.group(2)), scope)
         if verb == "clear" and len(words) == 2 and words[1].lower() in SCOPES:
             return store.clear(words[1].lower())
@@ -371,14 +412,18 @@ def memory_command(agent, argument: str) -> str:
 
 
 def _show(store: MemoryStore) -> str:
-    lines = []
-    for scope, letter, label in (("project", "P", f"Project ({store.workspace.name})"), ("user", "U", "User (every project)")):
+    """Blank lines between blocks and a dash per fact, so the web and the desktop app (which
+    render Markdown) show the same lines as the terminal."""
+    blocks = []
+    for scope, letter, label in (
+        ("project", "P", f"Project memory ({store.workspace.name})"),
+        ("user", "U", "User memory (every project)"),
+    ):
         facts = store.facts(scope)
-        lines.append(f"{label}: {store.path(scope)}")
-        if facts:
-            lines.extend(f"  {letter}{i}. {fact}" for i, fact in enumerate(facts, 1))
-        else:
-            lines.append("  (empty)")
-    lines.append("")
-    lines.append(MEMORY_USAGE)
-    return "\n".join(lines)
+        lines = [f"{label}: {store.path(scope)}"]
+        lines.extend(f"- {letter}{i}. {fact}" for i, fact in enumerate(facts, 1))
+        if not facts:
+            lines.append("- (empty)")
+        blocks.append("\n".join(lines))
+    blocks.append(MEMORY_USAGE)
+    return "\n\n".join(blocks)

@@ -1011,3 +1011,16 @@ def test_always_in_this_chat_from_telegram(tmp_path, monkeypatch):
     run_until(bridge, api, lambda: any("both" in e for e in api.edits()))
     assert len(api.keyboards()) == 1  # the second didn't ask
     assert all(m.content.startswith("did it") for m in agent.session.messages if m.role == "tool")
+
+
+def test_memory_command(tmp_path, monkeypatch):
+    from quark.memory import MemoryStore
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    agent.memory = MemoryStore(tmp_path, root=tmp_path / "mem")
+    api.push_text("/memory add Sent from Telegram")
+    api.push_text("/memory")
+    bridge.poll_once(timeout=0)
+    saved, shown = api.sent()
+    assert saved == "Saved to project memory: Sent from Telegram"
+    assert "- P1. Sent from Telegram" in shown
