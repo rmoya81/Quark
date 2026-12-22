@@ -122,7 +122,7 @@ A minimal remote control needs only these:
 | To | Send |
 | --- | --- |
 | Ask something | `{"id": 1, "method": "send", "params": {"text": "…"}}`, then follow `delta` … `turn_end` |
-| Answer a permission | On `approval_request` `{"id": "a3", "question", "detail"}`: `{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}`. Add `"always": true` to also allow that kind of step for the rest of the conversation. |
+| Answer a permission | On `approval_request` `{"id": "a3", "question", "detail"}`: `{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}`. Add `"always": true` to also allow that kind of step for the rest of the conversation. To refuse and say what to do instead: `"approved": false, "note": "use pytest -x"` (the model gets the note with the refusal). `expires_in` (seconds, or null) says when it's refused by itself (`"approval_deny_after"`); `approval_done` carries `note` when there was one. |
 | Stop the answer | `{"id": 3, "method": "cancel"}` |
 | See the conversation | `{"id": 4, "method": "history"}` |
 

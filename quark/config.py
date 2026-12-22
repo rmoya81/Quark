@@ -292,6 +292,18 @@ def resolve_shell_mode(override: str | None = None, allow_shell: bool | None = N
 EDIT_MODES = ("ask", "auto")
 
 
+def approval_deny_after() -> float:
+    """Seconds after which an unanswered permission is refused ("approval_deny_after", in
+    minutes, in ~/.quark/config.json, or QUARK_APPROVAL_DENY_AFTER). 0, the default: it keeps
+    waiting (`quark web` pushes a reminder to the phone if that's set up)."""
+    raw = os.environ.get("QUARK_APPROVAL_DENY_AFTER", "").strip() or load_saved_config().get("approval_deny_after")
+    try:
+        minutes = float(raw or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, minutes) * 60
+
+
 def resolve_edit_mode(override: str | None = None) -> str:
     """`auto` (default) lets the agent change files in the workspace without asking (checkpoints
     let /undo take it back); `ask` approves each write, edit and delete, showing the change.

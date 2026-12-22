@@ -787,3 +787,56 @@ def test_angle_brackets_outside_code_are_kept_visible():
     assert escape_html("Usage: /rewind <messages-back>") == "Usage: /rewind &lt;messages-back>"
     assert escape_html("use `Vec<String>` here") == "use `Vec<String>` here"
     assert escape_html("```\nx = a<b\n```\n<b>") == "```\nx = a<b\n```\n&lt;b>"
+
+
+@pytest.mark.asyncio
+async def test_tui_tell_it_what_to_do_refuses_with_a_note(tmp_path, monkeypatch):
+    import threading
+
+    from quark.tools import default_registry
+    from quark.tui import ApprovalScreen, QuarkTUI
+
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=tmp_path, allow_shell=True),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    results = []
+    async with app.run_test() as pilot:
+        worker = threading.Thread(target=lambda: results.append(agent.tools.execute("run_shell", {"command": "rm -r build"})))
+        worker.start()
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ApprovalScreen))
+        await pilot.press("t")
+        await pilot.pause()
+        for key in "use make clean":  # letters, not y/a/n answers
+            await pilot.press("space" if key == " " else key)
+        assert isinstance(app.screen, ApprovalScreen)
+        await pilot.press("enter")
+        assert await _wait_for(pilot, lambda: bool(results))
+        worker.join(5)
+    assert results[0].startswith("Error: command rejected")
+    assert results[0].endswith("said what to do instead: use make clean")
+
+
+@pytest.mark.asyncio
+async def test_tui_refuses_an_unanswered_permission_after_the_set_time(tmp_path, monkeypatch):
+    import threading
+
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI
+
+    monkeypatch.setenv("QUARK_APPROVAL_DENY_AFTER", "0.005")
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=tmp_path, allow_shell=True),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    results = []
+    async with app.run_test() as pilot:
+        worker = threading.Thread(target=lambda: results.append(agent.tools.execute("run_shell", {"command": "echo x"})))
+        worker.start()
+        assert await _wait_for(pilot, lambda: bool(results), tries=100)
+        worker.join(5)
+    assert "Nobody answered" in results[0]

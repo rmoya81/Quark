@@ -1,11 +1,30 @@
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
 from .evidence import FileEvidence
 from .workspace import ReadRoots
+
+
+_denial = threading.local()
+
+
+def deny_with(note: str) -> None:
+    """Called on the thread running a tool, by a front end whose user refused a permission and
+    said what to do instead: the tool's result carries it to the model (see ToolRegistry.execute)."""
+    _denial.note = note.strip() or None
+
+
+def _take_denial() -> str | None:
+    note = getattr(_denial, "note", None)
+    _denial.note = None
+    return note
+
+
+DENIAL_NOTE = "\n\nThe user refused and said what to do instead: {note}"
 
 
 @dataclass
@@ -64,7 +83,10 @@ class ToolRegistry:
         tool = self.get(name)
         if tool is None:
             return f"Error: unknown tool '{name}'"
+        _take_denial()
         try:
-            return tool.run(**arguments)
+            result = tool.run(**arguments)
         except Exception as exc:  # noqa: BLE001 - surface tool failures to the model
-            return f"Error running tool '{name}': {exc}"
+            result = f"Error running tool '{name}': {exc}"
+        note = _take_denial()
+        return result + DENIAL_NOTE.format(note=note) if note else result

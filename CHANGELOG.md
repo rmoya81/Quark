@@ -13,6 +13,12 @@ All notable changes to this project are documented here. Format loosely follows
   Apps can pair with `"key": true` and send `Authorization: Bearer`.
 - `quark web --notify new|URL|off`: push notices to the phone through ntfy when a task needs your
   OK, finishes or fails and no screen shows it. They say what happened, never what was said.
+- Permissions everywhere (TUI, `quark web`, desktop app, Telegram, editors): **Tell it what to do**
+  denies and sends your instruction to the model with the refusal (TUI `t`, Telegram ✍️ and your
+  next message, web and desktop a box on the card); Telegram gains **Always in this chat**.
+  `"approval_deny_after"` (minutes) refuses an unanswered one by itself; by default it waits.
+  Telegram no longer denies after 10 minutes unless `"approval_timeout"` is set. A file change
+  asked with `--edit-mode ask` shows as a coloured diff on the web card.
 - `quark tui` and `quark telegram` follow `quark web`: on a conversation a page has open, they send
   their messages to that page's agent instead of running a second one, so the computer, the phone,
   the terminal and Telegram see the same conversation and no message is lost. `"web_follow": false`

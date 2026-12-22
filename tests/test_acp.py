@@ -426,3 +426,19 @@ def test_helpers():
     assert uri_to_path("https://example.com") is None
     assert title_from("  a\n b ") == "a b"
     assert len(title_from("x" * 200)) == 80
+
+
+def test_an_unanswered_permission_is_refused_after_the_set_time(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_APPROVAL_DENY_AFTER", "0.005")  # minutes: 0.3 s
+    responses = [
+        CompletionResult(content="", tool_calls=[ToolCall(id="c1", name="danger", arguments={})]),
+        CompletionResult(content="ok"),
+    ]
+    server, wire, _, agents = make(tmp_path, monkeypatch, responses, tools=lambda w: ToolRegistry([AskingTool()]))
+    session_id, _ = new_session(server, wire, tmp_path)
+    server.handle_line(
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "session/prompt", "params": {"sessionId": session_id, "prompt": [{"type": "text", "text": "go"}]}})
+    )
+    wire.wait(lambda m: m.get("method") == "session/request_permission")  # never answered
+    assert wire.reply(2)["result"]["stopReason"] == "end_turn"
+    assert [e["status"] for e in wire.updates("tool_call_update")] == ["failed"]

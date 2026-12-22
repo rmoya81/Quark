@@ -14,10 +14,10 @@ from textual.suggester import Suggester
 from textual.widget import Widget
 from textual.events import Key
 from textual.message import Message as TextualMessage
-from textual.widgets import Button, Footer, Header, Markdown, OptionList, Static, TextArea
+from textual.widgets import Button, Footer, Header, Input, Markdown, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
-from . import webclient
+from . import config, webclient
 from .agent import Agent
 from .attachments import index_workspace, rank_mentions
 from .commands import (
@@ -37,6 +37,7 @@ from .checkpoints import describe_rewind, rewind_command
 from .compact import compact_now, estimate_tokens, summarize_abandoned_branch
 from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
+from .tools.base import deny_with
 from .user_commands import render_command
 
 HEADER_ICON = "⚡"
@@ -145,7 +146,9 @@ class ApprovalScreen(ModalScreen["bool | str"]):
     }
     """
 
-    BINDINGS = [("y", "approve", "Run"), ("a", "always", "Always"), ("n,escape", "reject", "Reject")]
+    BINDINGS = [
+        ("y", "approve", "Run"), ("a", "always", "Always"), ("t", "tell", "Tell it"), ("n,escape", "reject", "Reject"),
+    ]
 
     def __init__(self, question: str, detail: str):
         super().__init__()
@@ -160,10 +163,40 @@ class ApprovalScreen(ModalScreen["bool | str"]):
             with Horizontal(id="buttons"):
                 yield Button("Allow (y)", id="approve", variant="warning")
                 yield Button("Always, until Quark closes (a)", id="always")
+                yield Button("Tell it what to do (t)", id="tell")
                 yield Button("Reject (n)", id="reject")
+            yield Input(placeholder="What should it do instead? Enter refuses and tells it, Esc goes back", id="instead")
+
+    def on_mount(self) -> None:
+        self.query_one("#instead", Input).display = False
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "tell":
+            self.action_tell()
+            return
         self.dismiss({"approve": True, "always": "always"}.get(event.button.id, False))
+
+    def action_tell(self) -> None:
+        box = self.query_one("#instead", Input)
+        box.display = True
+        box.focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        note = event.value.strip()
+        if note:
+            self.dismiss(("tell", note))
+
+    def on_key(self, event) -> None:
+        box = self.query_one("#instead", Input)
+        if box.has_focus and event.key == "escape":  # back to the buttons, not a refusal
+            event.stop()
+            event.prevent_default()
+            box.display = False
+            self.query_one("#approve", Button).focus()
+
+    def check_action(self, action: str, parameters) -> bool:
+        # While typing the note, y/a/t/n are letters, not answers.
+        return not self.query_one("#instead", Input).has_focus
 
     def action_approve(self) -> None:
         self.dismiss(True)
@@ -478,21 +511,34 @@ class QuarkTUI(App):
             return True
         answered = threading.Event()
         result: list[bool] = []
+        notes: list[str] = []
 
-        def on_answer(approved: "bool | str | None") -> None:
+        def on_answer(approved: "bool | str | tuple | None") -> None:
             if approved == "always":
                 self._always.add(question)
+            if isinstance(approved, tuple):  # ("tell", what to do instead): a refusal with it
+                notes.append(approved[1])
+                approved = False
             result.append(bool(approved))
             answered.set()
 
         screen = ApprovalScreen(question, detail)
         self.call_from_thread(self.push_screen, screen, on_answer)
         cancel = self._cancel
+        deny_after = config.approval_deny_after()
+        started = time.monotonic()
         while not answered.wait(0.2):
             if cancel is not None and cancel.is_set():  # Ctrl+C while the question is open
                 self.call_from_thread(screen.dismiss, False)
                 answered.wait(2)
                 return False
+            if deny_after and time.monotonic() - started >= deny_after:
+                self.call_from_thread(screen.dismiss, False)
+                answered.wait(2)
+                deny_with(f"Nobody answered within {deny_after / 60:g} minutes; it was refused. Don't retry it.")
+                return False
+        if notes:
+            deny_with(notes[0])  # this thread runs the tool: its result carries it to the model
         return result[0]
 
     def compose(self) -> ComposeResult:

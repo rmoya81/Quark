@@ -21,6 +21,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from . import webui
+from .tools.base import _take_denial
 
 API_NEEDED = 2
 
@@ -349,8 +350,12 @@ def run_turn(
             elif event == "approval_request" and mine and data.get("id") not in asked:
                 asked.add(data.get("id"))
                 approved = confirm(data.get("question", "?"), data.get("detail", "")) if confirm else False
+                note = _take_denial()  # "tell it what to do": the front end left it on this thread
+                answer: dict[str, Any] = {"id": data.get("id"), "approved": approved}
+                if note and not approved:
+                    answer["note"] = note
                 try:
-                    follower.request("approve", id=data.get("id"), approved=approved, timeout=10)
+                    follower.request("approve", timeout=10, **answer)
                 except WebError:
                     pass  # answered meanwhile on another screen
             elif event == "turn_end" and this == turn:
