@@ -72,8 +72,8 @@ All notable changes to this project are documented here. Format loosely follows
 - **Web Push** notices for the installed app, beside ntfy: the bell in the sidebar turns them on
   for that browser. Encrypted for that browser only and signed with a key of the computer; needs
   `pip install "quark-ai[push]"` (the `cryptography` package). A revoked device stops getting them. A subscription pointing at this computer or the local
-  network (localhost, 192.168.*, 10.*, 169.254.*...) is refused, so a signed-in client can't make
-  Quark send requests there.
+  network (localhost, 192.168.*, 10.*, 169.254.*...) is refused, and nothing is sent to a name that
+  resolves there, so a signed-in client can't make Quark send requests to it.
 - `quark web --max-answering N` (or `"web_max_answering"`): how many conversations may answer at
   once, 3 by default (each is a process of about 35-40 MB).
 
