@@ -251,8 +251,9 @@ def test_the_vapid_signature_checks_out():
 
 
 @needs_crypto
-def test_sending_reaches_live_devices_and_forgets_gone_ones(tmp_path):
+def test_sending_reaches_live_devices_and_forgets_gone_ones(tmp_path, monkeypatch):
     got = []
+    _resolve_to(monkeypatch, "142.250.184.10")  # a public address, like a real push service
 
     def post(req):
         got.append(req)
@@ -347,3 +348,25 @@ def test_push_endpoints_on_this_computer_or_the_local_network_are_refused(endpoi
     key = webpush.b64url(b"\x04" + b"\x01" * 64)
     sub = {"endpoint": endpoint, "keys": {"p256dh": key, "auth": "AAAAAAAAAAAAAAAAAAAAAA"}}
     assert (webpush.valid_subscription(sub) is not None) is ok
+
+
+def _resolve_to(monkeypatch, address):
+    import socket
+
+    monkeypatch.setattr(
+        webpush.socket, "getaddrinfo",
+        lambda host, port, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, port))],
+    )
+
+
+@needs_crypto
+def test_a_push_name_that_resolves_to_the_local_network_isnt_sent_to(tmp_path, monkeypatch):
+    got = []
+    push = webpush.WebPush(tmp_path / "web-push.json", post=lambda req: got.append(req) or 201)
+    _, p256dh, auth = _browser_keys()
+    push.subscribe({"endpoint": "https://push.attacker.example/x", "keys": {"p256dh": p256dh, "auth": auth}}, "d1")
+    _resolve_to(monkeypatch, "192.168.1.1")
+    assert push.send({"title": "t"}) == 0 and got == []
+    assert len(push.subscriptions()) == 1  # kept: it may have been a passing answer
+    _resolve_to(monkeypatch, "142.250.184.10")
+    assert push.send({"title": "t"}) == 1

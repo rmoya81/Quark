@@ -20,6 +20,7 @@ import hmac
 import ipaddress
 import json
 import os
+import socket
 import struct
 import sys
 import threading
@@ -257,6 +258,17 @@ class WebPush:
 
     # -- sending
 
+    @staticmethod
+    def _resolves_public(endpoint: str) -> bool:
+        """Whether every address the endpoint's name resolves to is on the internet."""
+        host = urlsplit(endpoint).hostname or ""
+        try:
+            found = socket.getaddrinfo(host, urlsplit(endpoint).port or 443, proto=socket.IPPROTO_TCP)
+        except (OSError, UnicodeError):
+            return False
+        addresses = {info[4][0].split("%")[0] for info in found}
+        return bool(addresses) and all(public_host(address) for address in addresses)
+
     def send(self, notice: dict, alive: Callable[[str], bool] = lambda device: True) -> int:
         """Sends `notice` (title, body, url, tag, urgent) to every subscription whose device is
         still signed in; forgets the ones the push service says are gone. Returns how many went."""
@@ -269,6 +281,10 @@ class WebPush:
         for sub in subs:
             if not alive(str(sub.get("device", ""))):
                 gone.append(sub["endpoint"])
+                continue
+            if not self._resolves_public(sub["endpoint"]):
+                # A name that now points at this computer or the local network: not sent there
+                # (the subscription stays, in case it was a passing DNS answer).
                 continue
             try:
                 body = encrypt(payload, sub["keys"]["p256dh"], sub["keys"]["auth"])
