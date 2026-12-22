@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from .evidence import FileEvidence
 from .workspace import ReadRoots
@@ -61,6 +61,9 @@ class ToolRegistry:
         # plugin's system_prompt() without importing/approving plugins again.
         self.plugins: list = []
         self._tools: dict[str, Tool] = {}
+        # Called after every tool run with (name, arguments, result); each returns the result
+        # to pass on, e.g. quark.lsp appends the language server's diagnostics to an edit.
+        self.after_run: list[Callable[[str, dict[str, Any], str], str]] = []
         for tool in tools or []:
             self.register(tool)
 
@@ -88,5 +91,11 @@ class ToolRegistry:
             result = tool.run(**arguments)
         except Exception as exc:  # noqa: BLE001 - surface tool failures to the model
             result = f"Error running tool '{name}': {exc}"
+        else:
+            for hook in self.after_run:
+                try:
+                    result = hook(name, arguments, result)
+                except Exception:  # noqa: BLE001 - a broken hook must not lose the tool's result
+                    pass
         note = _take_denial()
         return result + DENIAL_NOTE.format(note=note) if note else result
