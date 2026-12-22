@@ -56,7 +56,7 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 - **Tool cards**: every tool call shows inline with its arguments and result, and expands for
   the full output.
 - **Approvals inline**: in `ask` mode, `run_shell`, MCP tools and subagents ask before they run,
-  right in the conversation (**Enter** allows, **Esc** denies).
+  right in the conversation: click Allow or press **Ctrl/⌘+Enter**, **Esc** denies. The card never takes the keyboard focus, so a key typed into your next message can't answer it.
 - **Build and Plan modes**, a **provider menu** and a **model picker** (with one list for each of the two when the duo is on), and a live context gauge.
 - **Sessions and their tree** in the sidebar, one window per folder. Each one's "⋯" menu
   renames it (double-clicking its name does too), pins it to the top, archives it (kept, but folded
@@ -81,6 +81,7 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 | --- | --- |
 | Enter / Shift+Enter | send / new line |
 | Shift+Tab or Ctrl/⌘+. | switch Build ↔ Plan |
+| Ctrl/⌘+Enter / Esc | allow / deny the command waiting for approval |
 | Esc | stop the reply (and drop queued messages) |
 | Ctrl/⌘+K | command palette |
 | Ctrl/⌘+N | new chat |

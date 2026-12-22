@@ -1,27 +1,50 @@
 <script>
-  import { onMount } from "svelte";
-  import { approve } from "../lib/store.svelte.js";
+  import { app, approve, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
 
   let { block, inline = false } = $props();
-  let allowBtn = $state();
 
-  onMount(() => {
-    if (block.state === "pending") allowBtn?.focus();
-  });
+  // The card never takes the focus: someone typing their next message when it appears would
+  // otherwise allow the command with the next space or Enter. It's answered with a click (or a
+  // tap), Ctrl/⌘+Enter allows and Esc denies (denying is the safe way to get it wrong).
+  const isMac = navigator.userAgent.includes("Mac");
+  const modKey = isMac ? "⌘" : "Ctrl";
+  // Clicks this soon after the card appears are ignored: they were meant for whatever was there.
+  const SETTLE_MS = 600;
+  const shownAt = performance.now();
 
-  function onKeydown(e) {
+  function answer(approved, e) {
     if (block.state !== "pending") return;
-    if (e.key === "Escape") {
+    if (e && e.type === "click" && performance.now() - shownAt < SETTLE_MS) return;
+    approve(block.id, approved);
+    focusComposer();
+  }
+
+  // Only the oldest pending card answers the shortcut, so one key press answers one question.
+  function isFirstPending(node) {
+    return document.querySelector(".approval.pending") === node;
+  }
+
+  let card = $state();
+
+  function onWindowKeydown(e) {
+    if (block.state !== "pending" || !card || !isFirstPending(card)) return;
+    if (e.key === "Enter" && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing) {
       e.preventDefault();
       e.stopPropagation();
-      approve(block.id, false);
+      answer(true);
+    } else if (e.key === "Escape" && !app.palette && !app.modelPicker && !app.providerPicker && !app.phone) {
+      // Before the window's own Esc, which would stop the whole reply instead.
+      e.preventDefault();
+      e.stopPropagation();
+      answer(false);
     }
   }
 </script>
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="approval {block.state}" class:inline onkeydown={onKeydown}>
+<svelte:window onkeydowncapture={onWindowKeydown} />
+
+<div class="approval {block.state}" class:inline bind:this={card} role="group" aria-label={block.question}>
   <div class="head">
     <span class="shield"><Icon name="shield" size={15} /></span>
     <span class="q">{block.question}</span>
@@ -31,8 +54,10 @@
   <pre class="detail selectable">{block.detail}</pre>
   {#if block.state === "pending"}
     <div class="buttons">
-      <button class="btn" onclick={() => approve(block.id, false)}>Deny <kbd>Esc</kbd></button>
-      <button class="btn primary" bind:this={allowBtn} onclick={() => approve(block.id, true)}>Allow <kbd>↵</kbd></button>
+      <button class="btn" onclick={(e) => answer(false, e)}>Deny {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
+      <button class="btn primary" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
+        Allow {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
+      </button>
     </div>
   {/if}
 </div>

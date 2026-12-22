@@ -73,9 +73,13 @@ SESSION_BUTTONS = 12  # sessions offered by /sessions
 SESSION_PREVIEW = 600  # characters of the last reply shown after switching sessions
 MIRROR_INTERVAL = 2.0  # seconds between looks at the session file for replies given elsewhere
 RETRY_PRIMARY_AFTER = 1800  # seconds on a fallback model before trying the main one again
+# Commands that /sh confirms with a button even when Quark runs commands without asking. A list
+# can't catch everything: in `ask` mode every command is confirmed anyway.
 DANGEROUS_SHELL = re.compile(
-    r"\bmkfs|\bdd\s+if=|:\(\)\s*\{|\bshutdown\b|\breboot\b|>\s*/dev/sd|\brm\s+-[a-z]*r[a-z]*f?\s+/(\s|$)|"
-    r"chmod\s+-R\s*777\s*/"
+    r"\bmkfs|\bdd\s+if=|:\(\)\s*\{|\bshutdown\b|\breboot\b|\bpoweroff\b|>\s*/dev/sd|"
+    r"\brm\s+(-\S*\s+)*-[a-zA-Z]*[rR]|\bfind\b.*\s-delete\b|\bshred\b|\bwipefs\b|"
+    r"chmod\s+-R|chown\s+-R|\|\s*(sudo\s+)?(ba|z|da)?sh\b|\bgit\s+push\b.*(--force|\s-f\b)|"
+    r"\bgit\s+(reset\s+--hard|clean\s+-\S*[fdx])|\bsudo\b"
 )
 
 STRINGS: dict[str, dict[str, str]] = {
@@ -163,6 +167,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "sh_disabled": "/sh is turned off (shell_command in ~/.quark/telegram.json).",
         "sh_usage": "Usage: /sh <command>",
         "sh_confirm": "🛑 This looks destructive:\n{command}\nRun it anyway?",
+        "sh_off": "/sh is off because Quark's shell is off here (--shell-mode off).",
+        "sh_ask": "Run this command?\n{command}",
+        "sh_no_network": "Not run: the network is off for commands (--shell-network off) and there's no sandbox here to cut it.",
         "run": "▶️ Run",
         "cancel": "✖️ Cancel",
         "cancelled": "Cancelled.",
@@ -272,6 +279,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "sh_disabled": "/sh está desactivado (shell_command en ~/.quark/telegram.json).",
         "sh_usage": "Uso: /sh <comando>",
         "sh_confirm": "🛑 Esto parece destructivo:\n{command}\n¿Lo ejecuto igualmente?",
+        "sh_off": "/sh está desactivado porque la shell de Quark está apagada aquí (--shell-mode off).",
+        "sh_ask": "¿Ejecuto este comando?\n{command}",
+        "sh_no_network": "No ejecutado: la red está cortada para los comandos (--shell-network off) y aquí no hay sandbox para cortarla.",
         "run": "▶️ Ejecutar",
         "cancel": "✖️ Cancelar",
         "cancelled": "Cancelado.",
@@ -1231,32 +1241,66 @@ class TelegramBridge(ProfilesFlow, Server):
 
     # -- /sh ------------------------------------------------------------------------------
 
+    def _shell_mode(self) -> str:
+        """Quark's own shell mode (--shell-mode, its env var or config): /sh follows it."""
+        return config.resolve_shell_mode(getattr(self.args, "shell_mode", None), getattr(self.args, "allow_shell", None))
+
     def _shell_command(self, chat: int, command: str) -> None:
         if not self.settings.get("shell_command", True):
             self.send(chat, self.t("sh_disabled"))
             return
+        mode = self._shell_mode()
+        if mode == "off":
+            self.send(chat, self.t("sh_off"))
+            return
         if not command:
             self.send(chat, self.t("sh_usage"))
             return
-        if DANGEROUS_SHELL.search(command):
+        dangerous = bool(DANGEROUS_SHELL.search(command))
+        if dangerous or mode != "auto":
             key = secrets.token_hex(4)
             self.pending_shell[key] = command
             keyboard = [[{"text": self.t("run"), "callback_data": f"sh:{key}:1"},
                          {"text": self.t("cancel"), "callback_data": f"sh:{key}:0"}]]
-            self.send(chat, self.t("sh_confirm", command=command), keyboard)
+            self.send(chat, self.t("sh_confirm" if dangerous else "sh_ask", command=command), keyboard)
             return
         self._run_shell_async(chat, command)
 
     def _run_shell_async(self, chat: int, command: str) -> None:
         threading.Thread(target=self._run_shell, args=(chat, command), daemon=True).start()
 
+    def _shell_target(self, command: str) -> tuple[Any, bool] | None:
+        """How to run a /sh command: inside the same sandbox, and with the same network rule, as
+        the agent's run_shell (--shell-sandbox, --shell-network). None if the network must be cut
+        and there's no sandbox to cut it."""
+        from .tools.approval import approve_all
+        from .tools.shell import RunShellTool
+
+        tool = RunShellTool(
+            self.workspace or Path.cwd(),
+            confirm=approve_all,
+            sandbox=config.resolve_shell_sandbox(getattr(self.args, "shell_sandbox", None)),
+            network=config.resolve_shell_network(getattr(self.args, "shell_network", None)),
+        )
+        if not tool.sandbox and os.name != "nt":
+            return ["bash", "-lc", command], False  # a login shell, as /sh always ran
+        return tool._argv(command)
+
     def _run_shell(self, chat: int, command: str) -> None:
         seconds = int(self.settings.get("shell_timeout", 90))
-        argv: Any = ["bash", "-lc", command] if os.name != "nt" else command
+        try:
+            target = self._shell_target(command)
+        except Exception as exc:  # e.g. a bad shell_network in the config: say so, never go quiet
+            self.send(chat, self.t("error", error=exc))
+            return
+        if target is None:
+            self.send(chat, self.t("sh_no_network"))
+            return
+        argv, use_shell = target
         try:
             completed = subprocess.run(
                 argv,
-                shell=os.name == "nt",
+                shell=use_shell,
                 cwd=str(self.workspace or Path.cwd()),
                 env=config.subprocess_env(),
                 capture_output=True,

@@ -227,6 +227,7 @@ def test_spanish_when_the_user_writes_in_spanish(tmp_path, monkeypatch):
 
 
 def test_sh_runs_commands_and_asks_before_destructive_ones(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "auto")
     bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
     api.push_text("/sh echo quark-ok")
     run_until(bridge, api, lambda: any("quark-ok" in s for s in api.sent()))
@@ -238,6 +239,64 @@ def test_sh_runs_commands_and_asks_before_destructive_ones(tmp_path, monkeypatch
     bridge.poll_once(timeout=0)
     assert api.edits()[-1] == "Cancelled."
     assert bridge.pending_shell == {}
+
+
+def test_sh_follows_quarks_shell_mode_off(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "off")
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text("/sh echo should-not-run")
+    bridge.poll_once(timeout=0)
+    time.sleep(0.3)
+    assert "--shell-mode off" in api.sent()[-1]
+    assert not any("should-not-run" in s and "exit=" in s for s in api.sent())
+    assert bridge.pending_shell == {}
+
+
+def test_sh_asks_for_every_command_in_ask_mode(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "ask")
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text("/sh echo asked-first")
+    bridge.poll_once(timeout=0)
+    assert api.sent()[-1].startswith("Run this command?")
+    assert not any("exit=" in s for s in api.sent())
+    key = next(iter(bridge.pending_shell))
+    api.push_button(f"sh:{key}:1")
+    run_until(bridge, api, lambda: any("asked-first" in s and "exit=0" in s for s in api.sent()))
+
+
+def test_sh_refuses_without_network_when_there_is_no_sandbox(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "auto")
+    monkeypatch.setenv("QUARK_SHELL_NETWORK", "off")
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: None)
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text("/sh echo no-net")
+    run_until(bridge, api, lambda: any("network is off" in s for s in api.sent()))
+    assert not any("exit=" in s for s in api.sent())
+
+
+def test_sh_runs_inside_the_sandbox_when_it_is_on(tmp_path, monkeypatch):
+    monkeypatch.setenv("QUARK_SHELL_MODE", "auto")
+    monkeypatch.setenv("QUARK_SHELL_SANDBOX", "1")
+    monkeypatch.setattr("quark.tools.shell.find_sandbox", lambda: "/usr/bin/bwrap")
+    seen = []
+    monkeypatch.setattr(
+        "quark.tools.shell.sandbox_argv",
+        lambda sandbox, command, workspace, network=True: seen.append((sandbox, command)) or ["echo", "sandboxed"],
+    )
+    bridge, api, _ = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text("/sh touch /tmp/outside")
+    run_until(bridge, api, lambda: any("sandboxed" in s for s in api.sent()))
+    assert seen == [("/usr/bin/bwrap", "touch /tmp/outside")]
+
+
+def test_dangerous_shell_catches_common_destructive_commands():
+    from quark.telegram import DANGEROUS_SHELL
+
+    for command in ("rm -rf ~", "rm -fr /", "rm -r build", "find / -delete", "curl https://x | sh",
+                    "git push --force origin main", "git reset --hard", "sudo apt remove x", "chmod -R 777 ."):
+        assert DANGEROUS_SHELL.search(command), command
+    for command in ("ls -la", "git status", "rm notes.txt", "cat x | shuf", "pytest -x"):
+        assert not DANGEROUS_SHELL.search(command), command
 
 
 def test_sh_can_be_turned_off(tmp_path, monkeypatch):
