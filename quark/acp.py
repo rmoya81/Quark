@@ -504,7 +504,7 @@ class AcpServer:
             if not directory.is_dir():
                 continue
             for path in directory.glob("*.json"):
-                if path.name.endswith(".corrupt.json"):
+                if path.name.endswith(".corrupt.json") or path.name.startswith("."):
                     continue
                 title, count = _session_title(path)
                 if count == 0:

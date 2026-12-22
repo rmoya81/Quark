@@ -38,7 +38,10 @@ def _kill_tree(process: subprocess.Popen) -> None:
 class RunShellTool(Tool):
     name = "run_shell"
     approval_question = SHELL_QUESTION
-    description = "Run a shell command in the workspace and return its output. Each command needs user approval."
+    description = (
+        "Run a shell command in the workspace and return its output. Commands can't read input: "
+        "pass flags such as -y or -m instead of waiting for a prompt. Each command needs user approval."
+    )
     parameters = {
         "type": "object",
         "properties": {
@@ -64,7 +67,7 @@ class RunShellTool(Tool):
         self.sandbox = sandbox or not network
         self._warned_sandbox_unavailable = False
         if self.confirm is approve_all:
-            self.description = "Run a shell command in the workspace and return its output."
+            self.description = self.description.replace(" Each command needs user approval.", "")
         if self.sandbox and find_sandbox():
             self.description += " Sandboxed: can write only inside the workspace."
             if not self.network:
@@ -112,6 +115,9 @@ class RunShellTool(Tool):
             argv,
             shell=use_shell,
             cwd=self.workspace,
+            # Nobody can type into the command: one that waits for input gets end-of-file at once
+            # instead of hanging until the timeout (or reading the keys meant for the TUI).
+            stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,

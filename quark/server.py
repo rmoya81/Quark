@@ -912,17 +912,12 @@ class Server:
         return self._switch_session(session)
 
     def m_new_session(self, name: str | None = None) -> dict:
-        """Starts an empty conversation: under a new name if given, otherwise by clearing
-        the current one (like /new in the TUI)."""
+        """Starts an empty conversation under a new name: `name`, or a dated one when none is
+        given (like /new in the TUI). The current conversation is kept, never cleared."""
         self._require_idle()
         agent = self._require_agent()
         if not name:
-            agent.session.clear()
-            agent.tools.evidence.clear()
-            agent.invalidate_usage()
-            self.emit("session_changed", session=agent.session.name)
-            self._emit_status()
-            return self.m_history()
+            name = Session.unused_name(agent.session.directory)
         try:
             validate_name(name)
         except ValueError as exc:
