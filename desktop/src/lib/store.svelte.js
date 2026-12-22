@@ -372,9 +372,9 @@ core.on("tool_end", ({ turn, call, output, error }) => {
 
 // An approval belongs to the tool call that's waiting on it (tool_start comes first); if
 // there's none (e.g. an MCP server at start-up), it's shown on its own.
-core.on("approval_request", ({ id, question, detail, expires_in }) => {
+core.on("approval_request", ({ id, question, detail, expires_in, rule }) => {
   const expires = expires_in ? Date.now() + expires_in * 1000 : null;
-  const approval = { type: "approval", id, question, detail, state: "pending", expires, note: null };
+  const approval = { type: "approval", id, question, detail, state: "pending", expires, note: null, rule: rule || null };
   const item = app.timeline.findLast((i) => i.kind === "assistant" && !i.done);
   const tool = item?.blocks.findLast((b) => b.type === "tool" && b.running);
   if (tool) tool.approval = approval;
@@ -383,7 +383,7 @@ core.on("approval_request", ({ id, question, detail, expires_in }) => {
   if (isTauri) import("@tauri-apps/api/window").then(({ getCurrentWindow }) => getCurrentWindow().requestUserAttention?.(2)).catch(() => {});
 });
 
-core.on("approval_done", ({ id, approved, note }) => {
+core.on("approval_done", ({ id, approved, note, rule }) => {
   for (const item of app.timeline) {
     if (item.kind !== "assistant") continue;
     for (const b of item.blocks) {
@@ -391,6 +391,7 @@ core.on("approval_done", ({ id, approved, note }) => {
       if (approval?.id !== id) continue;
       approval.state = approved ? "approved" : "denied";
       approval.note = note || null;
+      approval.savedRule = rule || null;
     }
   }
 });
@@ -825,8 +826,28 @@ export async function cancel() {
 // always: allow this kind of request (every shell command, one MCP tool...) for the rest of this
 // conversation, until Quark restarts.
 // `note` with a refusal: what to do instead, which the model gets with it.
-export async function approve(id, approved, always = false, note = null) {
-  await attempt(core.request("approve", note ? { id, approved, always, note } : { id, approved, always }));
+export async function approve(id, approved, always = false, note = null, rule = null) {
+  const params = { id, approved, always };
+  if (note) params.note = note;
+  if (rule) params.rule = rule;
+  return await attempt(core.request("approve", params));
+}
+
+// Permission rules for this project (quark/permissions.py): Settings > Permission rules.
+export async function listPermissions() {
+  return await core.request("permissions");
+}
+
+export async function addPermission(kind, rule, everywhere = false) {
+  return await core.request("permissions.add", { kind, rule, everywhere });
+}
+
+export async function removePermission(rule) {
+  return await core.request("permissions.remove", { rule });
+}
+
+export async function trustPermissions(accept) {
+  return await core.request("permissions.trust", { accept });
 }
 
 export async function setMode(mode) {

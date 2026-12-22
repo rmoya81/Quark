@@ -122,7 +122,8 @@ A minimal remote control needs only these:
 | To | Send |
 | --- | --- |
 | Ask something | `{"id": 1, "method": "send", "params": {"text": "…"}}`, then follow `delta` … `turn_end` |
-| Answer a permission | On `approval_request` `{"id": "a3", "question", "detail"}`: `{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}`. Add `"always": true` to also allow that kind of step for the rest of the conversation. To refuse and say what to do instead: `"approved": false, "note": "use pytest -x"` (the model gets the note with the refusal). `expires_in` (seconds, or null) says when it's refused by itself (`"approval_deny_after"`); `approval_done` carries `note` when there was one. |
+| Answer a permission | On `approval_request` `{"id": "a3", "question", "detail"}`: `{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}`. Add `"always": true` to also allow that kind of step for the rest of the conversation. To refuse and say what to do instead: `"approved": false, "note": "use pytest -x"` (the model gets the note with the refusal). `expires_in` (seconds, or null) says when it's refused by itself (`"approval_deny_after"`); `approval_done` carries `note` when there was one. `rule`, when present, is a permission rule that would allow this and requests like it (`"run_shell(pytest *)"`): approving with `"rule": "..."` (that one or an edited one) also saves it for the project, and `approval_done` then carries `rule`. |
+| Permission rules | `permissions` → `{workspace, user: {allow, deny}, everywhere, project, project_file, project_trusted}`; `permissions.add` `{kind: "allow"\|"deny", rule, everywhere}`, `permissions.remove` `{rule}`, `permissions.trust` `{accept}` all answer the same. The project's own allow rules count only while `project_trusted`. |
 | Stop the answer | `{"id": 3, "method": "cancel"}` |
 | See the conversation | `{"id": 4, "method": "history"}` |
 

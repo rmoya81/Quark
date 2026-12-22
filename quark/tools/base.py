@@ -26,6 +26,27 @@ def _take_denial() -> str | None:
 
 DENIAL_NOTE = "\n\nThe user refused and said what to do instead: {note}"
 
+# Set by ToolRegistry.execute around one tool call: whether a permission rule already allows
+# it (so Tool.ask doesn't ask), and the registry's rules (a side agent's registry inherits them).
+_rules_state = threading.local()
+
+
+def active_rules():
+    """The permission rules of the tool call running on this thread, if any."""
+    return getattr(_rules_state, "rules", None)
+
+
+def active_call() -> tuple[str, str, str] | None:
+    """(tool, subject, kind) of the tool call running on this thread, for a front end that
+    offers to make a rule out of the permission it is asking."""
+    return getattr(_rules_state, "call", None)
+
+
+RULE_REFUSED = (
+    "Error: refused by the permission rule `{rule}` (deny). Don't retry it or work around it; "
+    "do something else or tell the user it is blocked."
+)
+
 
 @dataclass
 class ToolSpec:
@@ -46,6 +67,19 @@ class Tool(ABC):
     def spec(self) -> ToolSpec:
         return ToolSpec(name=self.name, description=self.description, parameters=self.parameters)
 
+    # Permission rules (quark/permissions.py) look at this: the command, path or name a rule's
+    # pattern is matched against, or None if rules don't apply to this tool.
+    permission_kind: str = ""
+
+    def permission_subject(self, arguments: dict[str, Any]) -> str | None:
+        return None
+
+    def ask(self, detail: str) -> bool:
+        """Asks permission through `self.confirm`, unless a permission rule already allows it."""
+        if getattr(_rules_state, "allowed", False):
+            return True
+        return bool(self.confirm(detail))
+
 
 class ToolRegistry:
     def __init__(
@@ -60,6 +94,8 @@ class ToolRegistry:
         # isn't "off", so a caller building the system prompt can read each loaded
         # plugin's system_prompt() without importing/approving plugins again.
         self.plugins: list = []
+        # quark.permissions.Rules for the project, set by default_registry(); None: no rules.
+        self.rules = None
         self._tools: dict[str, Tool] = {}
         for tool in tools or []:
             self.register(tool)
@@ -84,9 +120,42 @@ class ToolRegistry:
         if tool is None:
             return f"Error: unknown tool '{name}'"
         _take_denial()
+        decision = self._decide(tool, arguments)
+        if decision is not None and decision[0] == "deny":
+            return RULE_REFUSED.format(rule=decision[1])
+        previous = (
+            getattr(_rules_state, "allowed", False),
+            getattr(_rules_state, "rules", None),
+            getattr(_rules_state, "call", None),
+        )
+        _rules_state.allowed = decision is not None and decision[0] == "allow"
+        _rules_state.rules = self.rules
+        subject = self._subject(tool, arguments)
+        _rules_state.call = (tool.name, subject, tool.permission_kind) if subject is not None else None
         try:
             result = tool.run(**arguments)
         except Exception as exc:  # noqa: BLE001 - surface tool failures to the model
             result = f"Error running tool '{name}': {exc}"
+        finally:
+            _rules_state.allowed, _rules_state.rules, _rules_state.call = previous
         note = _take_denial()
         return result + DENIAL_NOTE.format(note=note) if note else result
+
+    @staticmethod
+    def _subject(tool: Tool, arguments: dict[str, Any]) -> str | None:
+        try:
+            subject = tool.permission_subject(arguments if isinstance(arguments, dict) else {})
+        except Exception:  # noqa: BLE001 - odd arguments: the tool reports them itself
+            return None
+        return None if subject is None else str(subject)
+
+    def _decide(self, tool: Tool, arguments: dict[str, Any]) -> tuple[str, str] | None:
+        if self.rules is None:
+            return None
+        subject = self._subject(tool, arguments)
+        if subject is None:
+            return None
+        try:
+            return self.rules.decide(tool.name, subject, tool.permission_kind)
+        except Exception:  # noqa: BLE001 - a broken rules file mustn't stop the agent; ask instead
+            return None

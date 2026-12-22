@@ -19,7 +19,7 @@ import httpx
 
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .base import Tool
+from .base import RULE_REFUSED, Tool, active_rules
 from .evidence import FileEvidence
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -274,9 +274,20 @@ class McpTool(Tool):
         self.confirm = confirm
         self.evidence = evidence
 
+    permission_kind = "mcp"
+
+    def permission_subject(self, arguments: dict[str, Any]) -> str:
+        return f"{self.server.name}.{self.remote_name}"
+
     def run(self, **arguments: Any) -> str:
         detail = f"{self.server.name}.{self.remote_name} {json.dumps(arguments)[:200]}"
-        if not self.confirm(detail):
+        # Called from run_mcp_code too, where the registry didn't look at this call: so the
+        # rules are checked here, for this exact call.
+        rules = active_rules()
+        decision = rules.decide(self.name, self.permission_subject(arguments), "mcp") if rules is not None else None
+        if decision is not None and decision[0] == "deny":
+            return RULE_REFUSED.format(rule=decision[1])
+        if not (decision is not None and decision[0] == "allow") and not self.confirm(detail):
             return f"Error: MCP call {self.server.name}.{self.remote_name} was rejected by the user"
         # An MCP server may change files, so nothing read before can be trusted.
         self.evidence.clear()
@@ -342,6 +353,11 @@ class McpCodeTool(Tool):
             setattr(root, server_key, server_ns)
             setattr(server_ns, _identifier(call.remote_name), call.run)
         return root
+
+    permission_kind = "mcp"
+
+    def permission_subject(self, arguments: dict[str, Any]) -> str:
+        return str(arguments.get("code") or "")
 
     def run(self, code: str) -> str:
         if len(code) > MAX_CODE_CHARS:

@@ -479,6 +479,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     checkpoints_restore.add_argument("id", help="Snapshot id (or a prefix of it), from 'quark checkpoints list'.")
 
+    permissions_parser = subparsers.add_parser(
+        "permissions",
+        help="Rules that allow or refuse what the agent asks, per project, without asking you.",
+        description=(
+            "Rules are TOOL(PATTERN): run_shell(pytest*), edit_file(src/*), files(docs/*), mcp(github.*). "
+            "Deny wins over allow. The project's own .quark/permissions.json: its deny rules always count, "
+            "its allow rules only after `quark permissions trust`. Without a subcommand: list them."
+        ),
+    )
+    permissions_sub = permissions_parser.add_subparsers(dest="permissions_command")
+    for kind, text in (("allow", "Allow it without asking."), ("deny", "Refuse it, even in auto mode.")):
+        kind_parser = permissions_sub.add_parser(kind, help=text)
+        kind_parser.add_argument("rule", help="TOOL(PATTERN), e.g. 'run_shell(pytest*)'. Quote it for the shell.")
+        kind_parser.add_argument("--everywhere", action="store_true", help="For every project, not only this one.")
+    permissions_remove = permissions_sub.add_parser("remove", help="Remove one of your rules.")
+    permissions_remove.add_argument("rule")
+    permissions_sub.add_parser(
+        "trust", help="Accept the allow rules in this project's .quark/permissions.json, as the file is now."
+    )
+    permissions_sub.add_parser("untrust", help="Stop accepting them.")
+    permissions_sub.add_parser("list", help="List the rules (the default).")
+
     usage_parser = subparsers.add_parser(
         "usage",
         help="Token usage and an estimated cost per session, from the provider's own reported counts.",
@@ -1070,6 +1092,45 @@ def run_init() -> int:
     return 0
 
 
+def run_permissions(args: argparse.Namespace) -> int:
+    from .permissions import Rules, describe, project_path
+
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    rules = Rules(workspace)
+    command = args.permissions_command or "list"
+    try:
+        if command in ("allow", "deny"):
+            rules.add(command, args.rule, everywhere=args.everywhere)
+            print(f"Saved: {command} {args.rule.strip()}" + (" (every project)" if args.everywhere else ""))
+            return 0
+        if command == "remove":
+            if not rules.remove(args.rule):
+                print(f"No rule of yours is {args.rule!r} (the project's own file is edited by hand).", file=sys.stderr)
+                return 1
+            print(f"Removed: {args.rule}")
+            return 0
+        if command == "trust":
+            found = rules.current()["project"]
+            if rules.current()["project_file"] is None:
+                print(f"This project has no {project_path(workspace)}.", file=sys.stderr)
+                return 1
+            print(f"Accepting the allow rules in {project_path(workspace)}:")
+            for rule in found["allow"] or ["(none)"]:
+                print(f"  allow  {rule}")
+            rules.trust(True)
+            print("If the file changes, they stop counting until you accept them again.")
+            return 0
+        if command == "untrust":
+            rules.trust(False)
+            print("The project's allow rules no longer count (its deny rules still do).")
+            return 0
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(describe(rules))
+    return 0
+
+
 def run_checkpoints(args: argparse.Namespace) -> int:
     from .checkpoints import CheckpointError, CheckpointStore
 
@@ -1378,6 +1439,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_checkpoints(args)
         if args.command == "usage":
             return run_usage(args)
+        if args.command == "permissions":
+            return run_permissions(args)
         if args.command == "plugin":
             return run_plugin(args)
         if args.command == "mcp":

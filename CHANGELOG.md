@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Permission rules** per project: `quark permissions allow 'run_shell(pytest *)'`,
+  `deny 'run_shell(rm *)'`, `files(docs/*)`, `read_file(*.env)`, `mcp(github.*)`. Deny wins, even
+  in auto mode; a compound shell command needs every part allowed. **Always in this project…** on
+  the web and desktop card saves one; *Settings › Permission rules* edits them. A project's own
+  `.quark/permissions.json` can refuse things, but its allow rules count only once you accept that
+  exact file (`quark permissions trust`), so a cloned repository can't give itself permissions.
 - `quark web`: each phone or browser signs in with a **key of its own**. The QR of "Open on your
   phone" no longer carries the access token: it works once, for 5 minutes. The same window lists
   the devices with **Sign out**, also `quark web --devices` and `--revoke ID`; a revoked device is

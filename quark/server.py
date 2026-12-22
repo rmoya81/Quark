@@ -44,6 +44,7 @@ from . import __version__, config
 from .agent import Agent
 from .documents import DocumentError, attach_files, split_attached_files
 from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
+from .permissions import user_path as permissions_file
 from .session import Session, validate_name
 from .tools.base import deny_with
 
@@ -220,6 +221,9 @@ class Server:
         # of request in that session is allowed without asking again, until this server stops.
         self._always_allowed: set[tuple[str, str]] = set()
         self._approval_questions: dict[str, str] = {}
+        # The rule offered with each pending approval ("allow it from now on in this project").
+        self._approval_rules: dict[str, str] = {}
+        self._approval_saved: dict[str, str] = {}
         self._approval_notes: dict[str, str] = {}  # refused permission id -> what to do instead
         self._models: dict[str | None, list[dict]] = {}  # profile -> the models its server lists
         self._picked: dict[str, dict] = {}  # profile -> the model chosen for it in this run
@@ -396,7 +400,13 @@ class Server:
         self._approvals[approval_id] = (answered, result)
         self._approval_questions[approval_id] = question
         deny_after = config.approval_deny_after()
-        self.emit("approval_request", id=approval_id, question=question, detail=detail, expires_in=deny_after or None)
+        rule = self._suggest_rule()
+        if rule:
+            self._approval_rules[approval_id] = rule
+        self.emit(
+            "approval_request", id=approval_id, question=question, detail=detail,
+            expires_in=deny_after or None, rule=rule,
+        )
         cancel = self._cancel
         started = time.monotonic()
         note = None
@@ -410,6 +420,7 @@ class Server:
                 break
         self._approvals.pop(approval_id, None)
         self._approval_questions.pop(approval_id, None)
+        self._approval_rules.pop(approval_id, None)
         note = self._approval_notes.pop(approval_id, None) or note
         approved = bool(result and result[0])
         if not approved and note:
@@ -417,6 +428,9 @@ class Server:
         done = {"id": approval_id, "approved": approved}
         if not approved and note:
             done["note"] = note
+        saved = self._approval_saved.pop(approval_id, None)
+        if approved and saved:
+            done["rule"] = saved
         self.emit("approval_done", **done)
         return approved
 
@@ -663,12 +677,23 @@ class Server:
         agent = self.agent
         return agent.session.name if agent is not None else ""
 
-    def m_approve(self, id: str, approved: bool, always: bool = False, note: str | None = None) -> dict:
+    def m_approve(
+        self, id: str, approved: bool, always: bool = False, note: str | None = None, rule: str | None = None
+    ) -> dict:
         """Answers a permission. `always`: also allow that kind for the rest of the conversation.
-        `note` with a refusal: what to do instead, which the model gets with the refusal."""
+        `note` with a refusal: what to do instead, which the model gets with the refusal.
+        `rule` with an approval: save that allow rule for this project (see quark/permissions.py),
+        normally the one the request offered, maybe edited."""
         pending = self._approvals.get(id)
         if pending is None:
             raise RequestError("That approval is no longer pending.")
+        if approved and isinstance(rule, str) and rule.strip():
+            rules = self._rules()
+            try:
+                rules.add("allow", rule.strip())
+            except ValueError as exc:
+                raise RequestError(str(exc)) from None
+            self._approval_saved[id] = rule.strip()
         if approved and always and id in self._approval_questions:
             self._always_allowed.add((self._session_name(), self._approval_questions[id]))
         if not approved and isinstance(note, str) and note.strip():
@@ -677,6 +702,59 @@ class Server:
         result.append(bool(approved))
         answered.set()
         return {}
+
+    # -- permission rules (quark/permissions.py)
+
+    def _rules(self):
+        agent = self._require_agent()
+        rules = getattr(agent.tools, "rules", None)
+        if rules is None:
+            from .permissions import Rules
+
+            rules = Rules(self.workspace or Path.cwd())
+        return rules
+
+    def _suggest_rule(self) -> str | None:
+        from .permissions import suggest
+        from .tools.base import active_call
+
+        call = active_call()
+        if call is None or self.agent is None or getattr(self.agent.tools, "rules", None) is None:
+            return None
+        try:
+            return suggest(*call, workspace=self.workspace)
+        except Exception:  # noqa: BLE001 - only an offer; never stop a permission for it
+            return None
+
+    def m_permissions(self) -> dict:
+        """The rules for this project: yours, yours everywhere and the project's own (whose allow
+        rules count only once accepted)."""
+        rules = self._rules()
+        now = rules.current()
+        return {
+            "workspace": str(rules.workspace),
+            "user": now["user"],
+            "everywhere": now["everywhere"],
+            "project": now["project"],
+            "project_file": now["project_file"],
+            "project_trusted": now["project_trusted"],
+            "user_file": str(permissions_file()),
+        }
+
+    def m_permissions_add(self, kind: str, rule: str, everywhere: bool = False) -> dict:
+        try:
+            self._rules().add(kind, rule, everywhere=bool(everywhere))
+        except ValueError as exc:
+            raise RequestError(str(exc)) from None
+        return self.m_permissions()
+
+    def m_permissions_remove(self, rule: str) -> dict:
+        self._rules().remove(rule)
+        return self.m_permissions()
+
+    def m_permissions_trust(self, accept: bool = True) -> dict:
+        self._rules().trust(bool(accept))
+        return self.m_permissions()
 
     def m_set_mode(self, mode: str) -> dict:
         agent = self._require_agent()
@@ -1223,6 +1301,10 @@ class Server:
         "set_model": m_set_model,
         "set_effort": m_set_effort,
         "builtin": m_builtin,
+        "permissions": m_permissions,
+        "permissions.add": m_permissions_add,
+        "permissions.remove": m_permissions_remove,
+        "permissions.trust": m_permissions_trust,
         "profiles": m_profiles,
         "profile.test": m_profile_test,
         "profile.save": m_profile_save,

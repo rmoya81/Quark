@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..permissions import Rules
 from .base import Tool, ToolRegistry, ToolSpec
 from .evidence import FileEvidence
 from .fs import DeleteDirectoryTool, DeleteFileTool, EditFileTool, ListDirTool, ReadFileTool, WriteFileTool
@@ -84,6 +85,7 @@ def default_registry(
         # unused skill/subagent/plugin is never even loaded, not just hidden.
         tools = _read_only_tools(workspace, evidence, roots)
         registry = ToolRegistry(tools, evidence, roots)
+        registry.rules = Rules(workspace)
         # cli.build_agent() always loads plugins eagerly now (a plugin can contribute a
         # provider, resolved before the registry even exists — see _register_extensions()'s
         # own note), so exposing them here costs nothing extra; only registering their
@@ -161,6 +163,7 @@ def default_registry(
     if allow_shell:
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network))
     registry = ToolRegistry(tools, evidence, roots)
+    registry.rules = Rules(workspace)
     _register_extensions(
         registry,
         workspace,
