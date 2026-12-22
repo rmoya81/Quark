@@ -305,3 +305,19 @@ def test_only_one_quark_web_runs_the_clock(home):
 def test_schedule_parser_is_registered():
     args = build_parser().parse_args(["schedule", "hook", "rotate", "ci"])
     assert args.command == "schedule" and args.schedule_command == "hook" and args.hook_command == "rotate"
+
+
+def test_nothing_starts_while_quark_web_updates(server, home, tmp_path):
+    """Update notices (updates.py) and scheduled tasks came from different branches: while
+    `quark web` replaces its files, a task due or a webhook doesn't start a turn."""
+    sched = server.scheduler
+    assert sched.paused() is False  # wired to server.updates.locked
+    sched.schedules.add_job("diario", "* * * * *", "hello", str(tmp_path))
+    hook, secret = sched.schedules.add_hook("ci", str(tmp_path), "Check the build")
+    server.updates.state = "installing"
+    assert sched.paused() is True
+    assert sched.tick(datetime(2026, 12, 22, 9, 0)) == []
+    status, answer = sched.webhook(hook["id"], {"Authorization": f"Bearer {secret}"}, b"{}")
+    assert status == 503
+    server.updates.state = "idle"
+    assert len(sched.tick(datetime(2026, 12, 22, 9, 0, 30))) == 1  # same minute, now it runs
