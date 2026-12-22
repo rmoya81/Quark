@@ -53,6 +53,7 @@ from urllib.request import Request, urlopen
 from . import __version__, config
 from . import webpush
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
+from .schedule import Scheduler
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
@@ -377,6 +378,9 @@ class Core:
         self._approvals: set[str] = set()
         self._asked: dict[tuple[str, str], str] = {}  # (client, request id) -> method
         self._text: tuple[str, str, list[str]] | None = None  # (event, turn, pieces) not logged yet
+        self.turn: str | None = None  # the last turn that started
+        self.labels: dict[str, str] = {}  # turn -> what started it (a scheduled task, a webhook)
+        self.pending_labels: list[tuple[str, str]] = []  # (text sent, label) until its turn starts
         threading.Thread(target=self._pump, daemon=True).start()
 
     # -- output
@@ -473,6 +477,14 @@ class Core:
     def _note(self, event: str | None, data: dict, seq: int) -> None:
         """Follows the tasks, permissions and conversation of this core from its events."""
         if event in ("turn_start", "job_start"):
+            if event == "turn_start":
+                self.turn = str(data.get("turn"))
+                shown = str(data.get("text") or "").strip()[:200]
+                for i, (text, label) in enumerate(self.pending_labels):
+                    if text[:200] == shown:
+                        self.labels[self.turn] = label
+                        del self.pending_labels[i]
+                        break
             if not self.busy:
                 self._turn_seq = seq
             self._working = True
@@ -779,7 +791,9 @@ class Notifier:
             self.last[(core.id, kind)] = now
         title, text, priority, tags = NOTICES[kind]
         place = Path(core.workspace).name
-        body = f"{text} ({place})" if place.isascii() and place else text
+        where = [core.labels.get(core.turn or ""), place if place.isascii() else ""]
+        where = ", ".join(w for w in where if w)
+        body = f"{text} ({where})" if where else text
         if self.url:
             headers = {"Title": title, "Priority": priority, "Tags": tags}
             link = self.link(core)
@@ -901,6 +915,8 @@ class WebServer(ThreadingHTTPServer):
         self.static = StaticFiles()
         self.max_answering = max_answering(getattr(args, "max_answering", None))
         self.push = webpush.WebPush() if token is not None and webpush.available() else None
+        self.scheduler = Scheduler(self.cores)  # started by serve_web
+        self.scheduler.default_workspace = workspace
         url, notify_token = notify_settings()
         if token is not None and (url or self.push is not None):
             self.cores.notifier = Notifier(
@@ -1074,7 +1090,8 @@ class Handler(BaseHTTPRequestHandler):
         if length < 0 or length > MAX_BODY:
             self.close_connection = True
             raise ValueError("Request too large.")
-        return self.rfile.read(length).decode("utf-8", errors="replace")
+        self._raw_body = self.rfile.read(length)
+        return self._raw_body.decode("utf-8", errors="replace")
 
     # -- verbs
 
@@ -1121,6 +1138,8 @@ class Handler(BaseHTTPRequestHandler):
             elif query.get("endpoint"):
                 answer["subscribed"] = push.has(query["endpoint"])
             return self._json(200, answer)
+        if url.path == "/api/schedules":
+            return self._json(200, self.server.scheduler.listing())
         if url.path == "/api/me":
             return self._json(200, {"device": self.device, "computer": self._is_computer})
         return self._static(url.path)
@@ -1147,6 +1166,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(403, b"Forbidden.")
         if urlsplit(self.path).path == "/api/pair":
             return self._pair(body)
+        if urlsplit(self.path).path.startswith("/api/hook/"):  # its own secret, not a sign-in
+            hook_id = urlsplit(self.path).path[len("/api/hook/"):]
+            return self._json(*self.server.scheduler.webhook(hook_id, self.headers, self._raw_body))
         if not self._authorized():
             return self._reply(
                 401,
@@ -1154,6 +1176,8 @@ class Handler(BaseHTTPRequestHandler):
                 b"Open the URL it printed in the terminal again.",
             )
         path = urlsplit(self.path).path
+        if path.startswith("/api/schedules/"):
+            return self._json(*self.server.scheduler.api(path, body))
         if path == "/api/phone":  # the QR of "Open on your phone"
             address = self._phone_url() if self._is_computer else None
             if address is None:
@@ -1498,6 +1522,7 @@ def serve_web(args: argparse.Namespace) -> int:
         print("New access token: browsers and phones signed in before need this URL (or the QR) again.", file=sys.stderr)
     if server.cores.notifier is not None and server.cores.notifier.url:
         print(f"Push notices: {server.cores.notifier.url}", file=sys.stderr)
+    server.scheduler.start()
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     idle = getattr(args, "idle_exit", None) or 0

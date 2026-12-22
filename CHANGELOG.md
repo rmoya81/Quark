@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Scheduled tasks** (`quark schedule add NAME --cron "0 8 * * 1-5" --prompt "..."`): `quark web`
+  sends the prompt to the task's own conversation at each time, follows it to the end and pushes
+  "Quark finished (scheduled task NAME)" to the phone, or "needs your OK" if it waits for a
+  permission. `list`, `log`, `run`, `enable`/`disable`, `remove`. See `docs/schedule.md`.
+- **Webhooks** (`quark schedule hook add NAME`): `POST /api/hook/<id>` with the hook's secret (Bearer,
+  GitHub's signature or GitLab's token) puts the request in the hook's conversation, marked as outside
+  data, and Quark acts on it. Without the secret: 401. `GET /api/schedules` and
+  `POST /api/schedules/{run,enable,add,remove}` for apps.
 - `quark web` installs as an **app on the phone** (PWA): manifest, icons, a service worker and a
   "can't reach the computer" page that tries again by itself. Chrome on Android offers
   **Install** through the HTTPS of `tailscale serve`; the sidebar has an install button too.

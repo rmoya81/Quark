@@ -90,6 +90,8 @@ fine. It ties together that client's requests, its event stream and the replies 
 
 Without signing in, only what installs the page as an app is served: `/manifest.webmanifest`,
 `/sw.js`, `/offline.html` and `/icons/`.
+| `GET /api/schedules`, `POST /api/schedules/…` | Scheduled tasks and webhooks: list, run now, turn on/off, add, remove. See [Scheduled tasks and webhooks](schedule.md). |
+| `POST /api/hook/<id>` | A webhook. It takes the hook's own secret instead of a credential. |
 
 ### The event stream
 
