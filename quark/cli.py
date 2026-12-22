@@ -22,7 +22,7 @@ from .commands import (
 from .compact import summarize_abandoned_branch
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
-from .session import Session, workspace_dir
+from .session import Session, validate_name, workspace_dir
 from .tools import default_registry
 from .user_commands import command_roots, discover_commands, render_command
 
@@ -747,6 +747,50 @@ class _ChatTurn:
         self.finish(reply)
 
 
+_CHAT_HELP = """Commands:
+  /plan, /build        switch mode (Plan only reads)
+  /model [NAME]        list or pick a model;  /provider, /duo, /context, /rename
+  /new [NAME]          start a new conversation (the current one is kept)
+  /resume [NAME]       list this folder's conversations, or open one
+  /compact [FOCUS]     summarize the history to free context
+  /fork, /clone        branch the conversation;  /tree shows the branches
+  /rewind N, /undo     go back N messages / the last turn, files included
+  /init                write QUARK.md;  /read-dir DIR  add a read-only folder
+  @file                attach a file;  exit or Ctrl+D  quit"""
+
+
+def _switch_chat_session(agent: Agent, text: str) -> str:
+    """/new [NAME] and /resume [NAME] in `quark chat`; the conversation left stays saved."""
+    from .commands import format_sessions
+
+    command, _, argument = text.partition(" ")
+    name = argument.strip().split()[0] if argument.strip() else ""
+    directory = agent.session.directory
+    if command.lower() == "/resume":
+        if not name:
+            return format_sessions(Session.tree(directory), current=agent.session.name) + "\nOpen one with /resume NAME."
+        if not (directory / f"{name}.json").is_file():
+            return f"No saved session '{name}'. /resume lists them."
+    else:
+        name = name or Session.unused_name(directory)
+        if (directory / f"{name}.json").is_file():
+            return f"Error: session '{name}' already exists (/resume {name} opens it)."
+    try:
+        name = validate_name(name)
+    except ValueError as exc:
+        return f"Error: {exc}"
+    previous = agent.session.name if agent.session.path.is_file() else None
+    session = Session.__new__(Session)
+    session.name, session.directory, session.path = name, directory, directory / f"{name}.json"
+    session.messages, session.usage, session.parent = [], {}, None
+    session.load()
+    agent.session = session
+    agent.tools.evidence.clear()
+    agent.invalidate_usage()
+    kept = f" '{previous}' is kept: /resume {previous} goes back." if previous else ""
+    return f"Now in '{name}' ({len(session.messages)} message(s)).{kept}"
+
+
 def run_chat(args: argparse.Namespace) -> int:
     agent = build_agent(args)
     stream = not args.no_stream
@@ -766,8 +810,8 @@ def run_chat(args: argparse.Namespace) -> int:
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
         f"(files included; /undo for just the last turn), "
-        f"/tree to see how sessions branch, /rename, /context, /provider and /duo, "
-        f"@file to attach a file{custom_hint}, "
+        f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /provider and /duo, "
+        f"@file to attach a file{custom_hint}, /help for the list, "
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
@@ -811,6 +855,27 @@ def run_chat(args: argparse.Namespace) -> int:
         if command == "/tree":
             nodes = Session.tree(agent.session.directory)
             print(format_tree(nodes, current=agent.session.name))
+            continue
+        if command in {"/help", "/?"}:
+            print(_CHAT_HELP)
+            continue
+        if command == "/new" or command.startswith("/new ") or command == "/resume" or command.startswith("/resume "):
+            print(_switch_chat_session(agent, user_input.strip()))
+            continue
+        if command == "/compact" or command.startswith("/compact "):
+            from .compact import compact_now, estimate_tokens
+
+            if not agent.session.messages:
+                print("Nothing to compact — the conversation is empty.")
+                continue
+            before = estimate_tokens(agent.session.messages)
+            try:
+                agent.session.messages = compact_now(agent.session.messages, agent.provider, user_input.strip()[len("/compact"):].strip())
+                agent.session.save()
+                agent.invalidate_usage()
+                print(f"Compacted: history ~{before:,} → ~{estimate_tokens(agent.session.messages):,} tokens.")
+            except Exception as exc:  # noqa: BLE001 - a failed summary shouldn't end the chat
+                print(f"Error compacting: {exc}", file=sys.stderr)
             continue
         builtin = run_builtin_command(agent, user_input.strip())
         if builtin is not None:

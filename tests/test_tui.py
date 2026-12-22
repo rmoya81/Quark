@@ -779,3 +779,11 @@ async def test_tui_resume_lists_and_opens_another_session(tmp_path, monkeypatch)
         await pilot.pause()
         assert app.agent.session.name == "viaje"
         assert [m.content for m in app.agent.session.messages] == ["planear el viaje"]
+
+
+def test_angle_brackets_outside_code_are_kept_visible():
+    from quark.tui import escape_html
+
+    assert escape_html("Usage: /rewind <messages-back>") == "Usage: /rewind &lt;messages-back>"
+    assert escape_html("use `Vec<String>` here") == "use `Vec<String>` here"
+    assert escape_html("```\nx = a<b\n```\n<b>") == "```\nx = a<b\n```\n&lt;b>"
