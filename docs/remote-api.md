@@ -84,6 +84,12 @@ fine. It ties together that client's requests, its event stream and the replies 
 | `POST /api/pair` | Uses a pairing code (above). No credential needed. |
 | `GET /api/devices` | `{"devices": [{"id", "name", "created", "last_used"}]}`. Computer only (access token). |
 | `POST /api/devices/revoke` | Body `{"id": "<id>"}` (or `"all"`): signs those devices out. Computer only. |
+| `GET /api/push` | `{"available", "key"}`: whether Web Push can be turned on, and the VAPID public key to subscribe with. Add `?endpoint=` to also get `"subscribed"`. |
+| `POST /api/push/subscribe` | Body `{"subscription": <PushSubscription.toJSON()>}`: Web Push notices go to this browser (tied to its device: revoking it stops them). |
+| `POST /api/push/unsubscribe` | Body `{"endpoint": "…"}`: they stop. |
+
+Without signing in, only what installs the page as an app is served: `/manifest.webmanifest`,
+`/sw.js`, `/offline.html` and `/icons/`.
 
 ### The event stream
 
@@ -108,6 +114,11 @@ data: {"id": 1, "result": {"turn": "t3"}}
   this by itself) or `?since=43`, and you get what you missed. Each core keeps its last 20,000
   lines. If what you missed is gone, you get `{"event": "resync"}`: ask for `history` again.
 - **Keep-alive.** A comment line (`: keep-alive`) arrives every 15 seconds while nothing else does.
+- **Streamed text is joined.** `delta` and `reasoning` pieces of the same turn that arrive within
+  60 ms come as one event, with their texts joined. Join them on your side as you would anyway.
+- **Compression.** Send `Accept-Encoding: gzip` and the stream comes gzip'd, flushed after each
+  batch (a long answer: about 10 times fewer bytes). The interface's files also come gzip'd, with
+  an `ETag` for `If-None-Match`.
 
 ### Requests and events
 
@@ -163,11 +174,18 @@ A notice says only what happened and the folder's name, never the conversation o
 On a public server anyone who knows the topic can read it. Tapping it opens the conversation
 through `"web_url"`, with a signed link.
 
-!!! note "Web Push"
-    Notices straight to the browser (Web Push, without the ntfy app) need VAPID keys and
-    the cryptography to encrypt each message. That would be a new dependency, and it isn't
-    there yet. ntfy covers Android today: it uses UnifiedPush, or Firebase in the Google Play
-    build.
+### Web Push
+
+The page installed as an app (below) can get notices without the ntfy app: the bell at the bottom
+of the sidebar turns them on for that browser. They're the same notices, under the same rules, and
+tapping one opens the conversation in the app. They travel through the browser's push service
+(Google's for Chrome), encrypted so that only that browser can read them (RFC 8291), and signed
+with a key of this computer (VAPID, RFC 8292, kept in `~/.quark/web-push.json`).
+
+It needs the `cryptography` package: `pip install "quark-ai[push]"`, or with pipx
+`pipx inject quark-ai cryptography`. Without it the bell isn't shown and ntfy still works. On
+Android, Chrome delivers them reliably once the app is installed and isn't battery-restricted;
+ntfy (UnifiedPush) needs no Google service at all.
 
 ## Example with `curl`
 

@@ -106,8 +106,10 @@ quark --provider openai --model gpt-5.2 web      # global options go before `web
 Open the printed URL. Each browser tab gets its own agent, started with the options you gave
 `quark web` (provider, model, tool mode...), in the folder you ran it from; **Open folder**
 in the command palette switches to another one. Opening another conversation, or a new one, while
-Quark is answering starts a second agent for it; the reply goes on in the background (up to two at
-once) and the sidebar shows when it ends or needs a permission. A reply goes on even if you close
+Quark is answering starts a second agent for it; the reply goes on in the background (up to three
+answering at once by default: `--max-answering N` or `"web_max_answering"` in
+`~/.quark/config.json` changes it; each is a process of about 35-40 MB, and over plain `http` a
+browser caps it at 4) and the sidebar shows when it ends or needs a permission. A reply goes on even if you close
 the page, reload it or lose the connection (a phone that went to sleep): coming back to that
 conversation shows it where it is, with whatever it said meanwhile. The same conversation open on
 two screens (the computer and the phone, say) is one agent that both show live: either can send,
@@ -165,6 +167,20 @@ second agent on it: they send their messages to the web's agent, so every screen
 no message is lost (see the README's Telegram section). Without `quark web` running, each runs
 its own agent, and turns on the same conversation wait for each other.
 
+### As an app on the phone
+
+Through the HTTPS of `tailscale serve` (or at `localhost`), the page can be installed as an app:
+in Chrome on Android, menu **⋮ → Add to Home screen → Install** (or the install button that
+appears at the bottom of the sidebar). It then opens full screen from its own icon, without the
+browser's bar, and the cookie it signed in with stays with it. When the computer can't be reached
+(asleep, `quark web` stopped, Tailscale off) it shows a page that says so and tries again every
+15 seconds, instead of the browser's error. On a phone the header is a single line: the
+conversation, **Build/Plan** as one switch, and the model, whose list starts with the provider.
+
+Photos are made smaller on the phone before they're sent (2,048 px on the long side): a 20 MB
+picture travels as 1-2 MB and is never refused for its size. The answer streams gzip'd and in
+batches, about ten times fewer bytes than before on a long reply.
+
 ### Notices on the phone
 
 `quark web --notify new` sets up push notices through [ntfy](https://ntfy.sh): install the ntfy
@@ -173,6 +189,10 @@ OK, finishes or stops with an error, but only when no screen is showing that con
 computer you're sitting at doesn't make your pocket buzz. A notice never carries the
 conversation, and tapping it opens that conversation. See [the remote API](remote-api.md#push-notices)
 for your own ntfy server, and for the HTTP API an app or a script can use.
+
+Installed as an app, the phone can get the same notices without ntfy: tap the bell at the bottom
+of the sidebar and allow notifications ([Web Push](remote-api.md#web-push); needs
+`pip install "quark-ai[push]"` on the computer).
 
 Updates, native notifications and drag-and-drop of files are desktop-only; pasting images works
 in both.

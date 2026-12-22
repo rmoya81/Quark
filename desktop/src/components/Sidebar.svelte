@@ -4,6 +4,7 @@
     loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
+  import { pwa, install, togglePush } from "../lib/pwa.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
 
@@ -288,6 +289,15 @@
       <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} />
     </button>
     <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /></button>
+    {#if pwa.push}
+      <button class="icon-btn" class:lit={pwa.subscribed} disabled={pwa.busy}
+        title={pwa.subscribed ? "Notices on this device: on (tap to turn off)" : "Notify this device when a task finishes or needs your OK"}
+        aria-label={pwa.subscribed ? "Turn off notices on this device" : "Turn on notices on this device"}
+        aria-pressed={pwa.subscribed} onclick={togglePush}><Icon name={pwa.subscribed ? "bell-on" : "bell"} /></button>
+    {/if}
+    {#if pwa.canInstall}
+      <button class="icon-btn" title="Install Quark as an app" aria-label="Install Quark as an app" onclick={install}><Icon name="install" /></button>
+    {/if}
     {#if webBoot?.phone}
       <button class="icon-btn" title="Open on your phone" aria-label="Open on your phone" onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
     {/if}
@@ -636,6 +646,9 @@
     color: var(--muted);
     font-size: 12.5px;
     padding: 4px 10px;
+  }
+  .bottom .lit {
+    color: var(--accent);
   }
   .bottom {
     display: flex;

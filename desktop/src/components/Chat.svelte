@@ -70,6 +70,15 @@
       <span class="ws" title={app.workspace}>{baseName(app.workspace)}</span>
     </div>
     <div class="spacer" data-tauri-drag-region></div>
+    {#if app.narrow}
+      <!-- A phone has room for one line: Build/Plan as one switch, and the provider inside the
+           model's list (its first line). -->
+      <button class="mode-switch" class:plan={app.status.mode === "plan"}
+        onclick={() => setMode(app.status.mode === "plan" ? "build" : "plan")}
+        aria-label="Mode: {app.status.mode === "plan" ? "Plan" : "Build"}. Tap to switch to {app.status.mode === "plan" ? "Build" : "Plan"}">
+        {app.status.mode === "plan" ? "Plan" : "Build"}
+      </button>
+    {:else}
     <div class="modes" role="radiogroup" aria-label="Mode">
       <button role="radio" aria-checked={app.status.mode !== "plan"} class:on={app.status.mode !== "plan"}
         onclick={() => setMode("build")} title="Build: Quark can change files (Shift+Tab switches)">Build</button>
@@ -80,6 +89,7 @@
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
       <Icon name="down" size={13} />
     </button>
+    {/if}
     <button class="model" onclick={() => (app.modelPicker = true)}
       title={app.status.duo ? `Duo: ${app.status.duo.worker_model} does the work, ${app.status.duo.expert_model} takes hard turns and reviews (/duo)` : "Switch model"}>
       {#if app.status.duo}

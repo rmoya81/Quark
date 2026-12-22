@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<!-- Tries again by itself: the address is the one that failed (the app shows this page in its place). -->
+<meta http-equiv="refresh" content="15">
+<title>Quark · not reachable</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fbfbfd; --text: #17171f; --muted: #5b5b6b; --accent: #7c4dff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0e0e13; --text: #ececf3; --muted: #a0a0b2; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: grid; place-items: center; background: var(--bg); color: var(--text);
+         font: 16px/1.5 system-ui, sans-serif; padding: env(safe-area-inset-top) 24px env(safe-area-inset-bottom); }
+  main { max-width: 26rem; text-align: center; }
+  img { width: 72px; height: 72px; }
+  h1 { font-size: 1.25rem; margin: 12px 0 8px; }
+  p, li { color: var(--muted); }
+  ul { text-align: left; padding-left: 1.2rem; }
+  a { display: inline-block; margin-top: 12px; padding: 12px 28px; border-radius: 12px;
+      background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icons/icon-192.png" alt="">
+  <h1>Quark isn't answering</h1>
+  <p>Your phone can't reach the computer that runs Quark. Check that:</p>
+  <ul>
+    <li>the computer is on and awake, with <code>quark web</code> running;</li>
+    <li>the phone is online (and on Tailscale, if that's how you reach it).</li>
+  </ul>
+  <p>This page tries again every 15 seconds.</p>
+  <a href="">Try again</a>
+</main>
+</body>
+</html>
