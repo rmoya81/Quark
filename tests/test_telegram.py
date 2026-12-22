@@ -1050,3 +1050,14 @@ def test_export_sends_the_conversation_as_a_file_and_diff_mcp_answer(tmp_path, m
     run_until(bridge, api, lambda: any("checkpoints are off" in t or "No turn" in t for t in api.sent()))
     api.push_text("/mcp")
     run_until(bridge, api, lambda: any("MCP" in t for t in api.sent()))
+
+
+def test_hooks_command_answers_in_telegram(tmp_path, monkeypatch):
+    from quark.hooks import Hooks
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    agent.hooks = Hooks(tmp_path)
+    api.push_text("/hooks")
+    bridge.poll_once(timeout=0)
+    assert any("No hooks" in t or "hooks" in t.lower() for t in api.sent())
+    assert not any("Unknown command" in t or "no conozco" in t.lower() for t in api.sent())

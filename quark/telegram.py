@@ -102,6 +102,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/rename <name> — rename the current session\n"
             "/context [tokens] — see or change the context window\n"
             "/memory — what Quark remembers between sessions (add, forget P1)\n"
+            "/hooks — the hooks that run; trust or untrust this project's own\n"
             "/provider [profile] — list the model profiles or switch to one\n"
             "/profiles — add, use and pair model profiles, with buttons\n"
             "/duo — local worker + cloud expert: status, on/off\n"
@@ -161,6 +162,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_rename": "Rename the current session",
         "cmd_context": "See or change the context window",
         "cmd_memory": "See or change what Quark remembers between sessions",
+        "cmd_hooks": "The hooks that run; trust this project's own",
         "cmd_provider": "Model profiles / switch",
         "cmd_duo": "Local worker + cloud expert",
         "cmd_expert": "Send a message to the expert model",
@@ -230,6 +232,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/rename <nombre> — renombrar la sesión actual\n"
             "/context [tokens] — ver o cambiar la ventana de contexto\n"
             "/memory — lo que Quark recuerda entre sesiones (add, forget P1)\n"
+            "/hooks — los hooks que se ejecutan; aprobar o retirar los de este proyecto\n"
             "/provider [perfil] — ver los perfiles de modelo o cambiar a uno\n"
             "/profiles — añadir, usar y emparejar perfiles de modelo, con botones\n"
             "/duo — currante local + experto en la nube: estado, on/off\n"
@@ -289,6 +292,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_rename": "Renombrar la sesión actual",
         "cmd_context": "Ver o cambiar la ventana de contexto",
         "cmd_memory": "Ver o cambiar lo que Quark recuerda entre sesiones",
+        "cmd_hooks": "Los hooks que se ejecutan; aprobar los del proyecto",
         "cmd_provider": "Perfiles de modelo / cambiar",
         "cmd_duo": "Currante local + experto en la nube",
         "cmd_expert": "Mandar un mensaje al modelo experto",
@@ -1010,7 +1014,7 @@ class TelegramBridge(ProfilesFlow, Server):
             self._send_to_agent(chat, f"/equipo {argument}")
         elif name == "export":
             self._send_export(chat, argument)
-        elif name in ("context", "rename", "provider", "duo", "equipo", "team", "memory", "diff", "mcp"):
+        elif name in ("context", "rename", "provider", "duo", "equipo", "team", "memory", "hooks", "diff", "mcp"):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
                 return
@@ -1842,7 +1846,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 raise
         commands = [
             "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "export", "plan", "build",
-            "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "mcp", "sh", "help",
+            "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "hooks", "mcp", "sh", "help",
         ]
         try:
             self.api.call(

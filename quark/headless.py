@@ -80,6 +80,11 @@ def _route_approvals(agent: Agent, emit: JsonEvents) -> None:
     registry = agent.tools
     for tool in registry.all():
         route(tool)
+    if getattr(agent, "hooks", None) is not None:
+        # A PreToolUse hook that answers "ask" must not wait on stdin: nobody types there.
+        from .hooks import HOOK_QUESTION
+
+        agent.hooks.approver = functools.partial(reject, HOOK_QUESTION)
     original_register = registry.register
 
     def register(tool):
