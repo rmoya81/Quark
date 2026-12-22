@@ -293,3 +293,29 @@ def test_side_agents_run_the_parents_tool_hooks(tmp_path, monkeypatch):
     finally:
         current_hooks.reset(token)
     assert [m.content for m in side.session.messages if m.role == "tool"] == ["Error: blocked by a hook: blocked"]
+
+
+def test_json_mode_rejects_a_hooks_ask_instead_of_reading_stdin(tmp_path, monkeypatch):
+    """`quark chat --json` (headless.py) and hooks came from different branches: a hook that
+    answers "ask" must be refused with an "approval" event, never a prompt on stdin."""
+    import io
+
+    from quark import headless
+    from quark.tools.approval import stdin_approver
+
+    hook = script(tmp_path, "ask", "print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'ask'}}))\n")
+    user_hooks({"PreToolUse": [{"matcher": "echo", "hooks": [{"type": "command", "command": hook}]}]})
+    agent = make_agent(
+        tmp_path, monkeypatch, [CompletionResult(content="", tool_calls=[call(text="hi")]), CompletionResult(content="ok")]
+    )
+    agent.hooks.approver = stdin_approver("A hook asks before running", "x")  # what cli.py sets
+    monkeypatch.setattr("builtins.input", lambda *a: (_ for _ in ()).throw(AssertionError("read stdin")))
+    out = io.StringIO()
+
+    headless.run_json_turn(agent, "go", provider_name="fake", out=out)
+
+    events = [json.loads(line) for line in out.getvalue().splitlines()]
+    approval = next(e for e in events if e["type"] == "approval")
+    assert approval["approved"] is False and approval["detail"].startswith("echo ")
+    tool = [m.content for m in agent.session.messages if m.role == "tool"]
+    assert tool[0].startswith("Error: a hook asked for the user's approval")
