@@ -1045,6 +1045,9 @@ export const BUILTIN_COMMANDS = [
   { name: "rewind", description: "Drop the last N messages and undo their file changes (kept as an abandoned branch)", hint: "N [--keep-files]" },
   { name: "undo", description: "Undo the last turn, file changes included", hint: "[--keep-files]" },
   { name: "compact", description: "Summarize older turns to free context", hint: "[focus]" },
+  { name: "diff", description: "What the last turn changed in the files" },
+  { name: "export", description: "Download this chat as Markdown or JSON (JSON imports again with quark sessions import)", hint: "[md|json]" },
+  { name: "mcp", description: "MCP servers and how they are doing" },
   { name: "model", description: "Switch the model" },
   { name: "plan", description: "Plan mode: read-only, Quark proposes changes" },
   { name: "build", description: "Build mode: Quark can change files" },
@@ -1059,6 +1062,25 @@ export const BUILTIN_COMMANDS = [
   { name: "worker", description: "Send this message to the worker model", hint: "MESSAGE" },
   { name: "equipo", description: "Team: arquitecto plans, senior codes, junior tests, reviewer reviews (no task: list roles)", hint: "[TASK | init]" },
 ];
+
+async function exportChat(format) {
+  if (!["md", "json"].includes(format)) {
+    toast("Usage: /export [md|json]", "error");
+    return false;
+  }
+  const result = await attempt(core.request("export", { format }));
+  if (!result) return false;
+  const url = URL.createObjectURL(new Blob([result.content], { type: result.mime }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = result.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  system(`Downloaded ${result.filename}.`);
+  return true;
+}
 
 async function builtin(name, argument) {
   const result = await attempt(core.request("builtin", { name, argument }));
@@ -1089,7 +1111,11 @@ export async function runSlash(text) {
     case "context":
     case "provider":
     case "duo":
+    case "diff":
+    case "mcp":
       return builtin(command, argument);
+    case "export":
+      return exportChat(argument.split(/\s+/)[0] || "md");
     case "expert":
     case "worker":
       if (!argument) {

@@ -726,6 +726,20 @@ class Server:
         self._emit_status()
         return {"status": self.status()}
 
+    def m_export(self, format: str = "md") -> dict:
+        """The current conversation as Markdown or JSON, for the front end to download."""
+        from .export import FORMATS, export_filename, export_text
+
+        agent = self._require_agent()
+        if format not in FORMATS:
+            raise RequestError(f"Unknown format {format!r}: use md or json")
+        mime = "text/markdown" if format == "md" else "application/json"
+        return {
+            "filename": export_filename(agent.session, format),
+            "mime": mime,
+            "content": export_text(agent.session, format),
+        }
+
     def m_builtin(self, name: str, argument: str = "") -> dict:
         """/context, /rename, /provider and /duo, the same as in the terminal: returns the
         text to show and the new status."""
@@ -1202,6 +1216,7 @@ class Server:
         "set_model": m_set_model,
         "set_effort": m_set_effort,
         "builtin": m_builtin,
+        "export": m_export,
         "profiles": m_profiles,
         "profile.test": m_profile_test,
         "profile.save": m_profile_save,

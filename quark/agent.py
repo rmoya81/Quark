@@ -131,6 +131,9 @@ class Agent:
         self.duo: "Duo | None" = None
         # Named providers (routing.Profiles) for /provider and the duo; built on first use.
         self.profiles = None
+        self.mcp = None  # the McpManager build_agent started, for /mcp
+        self.mcp_mode = "off"
+        self.workspace = None  # the project folder, set by build_agent (/export writes there)
         self._role: str | None = None
         self._on_reasoning: OnDelta | None = None
         self._turn_edits: list[tuple[str, dict]] = []

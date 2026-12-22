@@ -90,7 +90,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Write normally to talk to Quark (same session as `quark tui`).\n"
             "/stop — stop the current reply\n"
             "/status — model, session, context and cost\n"
-            "/new — clear the current session · /new <name> — start a new one\n"
+            "/new [name] — start a new conversation (the current one is kept)\n"
             "/sessions — list your sessions and switch to one (the web's too)\n"
             "/web — open the current session in the browser\n"
             "/weboff — turn the web off\n"
@@ -103,6 +103,9 @@ STRINGS: dict[str, dict[str, str]] = {
             "/expert <message> — send this message to the expert model\n"
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
+            "/diff — what the last turn changed in the files\n"
+            "/export [md|json] — get this conversation as a file\n"
+            "/mcp — MCP servers and how they are doing\n"
             "/plan · /build — switch mode\n"
             "/sh <command> — run a shell command directly\n"
             "/help — this message"
@@ -190,6 +193,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_status": "Model, session, context and cost",
         "cmd_new": "New conversation (the current one is kept), or /new <name>",
         "cmd_undo": "Undo the last turn",
+        "cmd_diff": "What the last turn changed in the files",
+        "cmd_export": "This conversation as a file (md or json)",
+        "cmd_mcp": "MCP servers and their state",
         "cmd_plan": "Plan mode (read-only)",
         "cmd_build": "Build mode",
         "cmd_sh": "Run a shell command",
@@ -202,7 +208,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "Escribe normal para hablar con Quark (misma sesión que `quark tui`).\n"
             "/stop — parar la respuesta en curso\n"
             "/status — modelo, sesión, contexto y coste\n"
-            "/new — vaciar la sesión actual · /new <nombre> — empezar una nueva\n"
+            "/new [nombre] — empezar una conversación nueva (la actual se guarda)\n"
             "/sessions — ver tus sesiones y pasar a otra (la de la web también)\n"
             "/web — abrir la sesión actual en el navegador\n"
             "/weboff — apagar la web\n"
@@ -215,6 +221,9 @@ STRINGS: dict[str, dict[str, str]] = {
             "/expert <mensaje> — mandar este mensaje al modelo experto\n"
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
+            "/diff — qué cambió el último turno en los ficheros\n"
+            "/export [md|json] — recibir esta conversación como archivo\n"
+            "/mcp — servidores MCP y cómo van\n"
             "/plan · /build — cambiar de modo\n"
             "/sh <comando> — ejecutar un comando de shell directamente\n"
             "/help — este mensaje"
@@ -302,6 +311,9 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_status": "Modelo, sesión, contexto y coste",
         "cmd_new": "Conversación nueva (la actual se guarda), o /new <nombre>",
         "cmd_undo": "Deshacer el último turno",
+        "cmd_diff": "Qué cambió el último turno en los ficheros",
+        "cmd_export": "Esta conversación como archivo (md o json)",
+        "cmd_mcp": "Servidores MCP y su estado",
         "cmd_plan": "Modo plan (solo lectura)",
         "cmd_build": "Modo build",
         "cmd_sh": "Ejecutar un comando de shell",
@@ -824,7 +836,9 @@ class TelegramBridge(ProfilesFlow, Server):
             self.send(chat, self.t("new", session=self.agent.session.name))
         elif name in ("equipo", "team") and self.agent is not None and team_task(f"/equipo {argument}") is not None:
             self._send_to_agent(chat, f"/equipo {argument}")
-        elif name in ("context", "rename", "provider", "duo", "equipo", "team"):
+        elif name == "export":
+            self._send_export(chat, argument)
+        elif name in ("context", "rename", "provider", "duo", "equipo", "team", "diff", "mcp"):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
                 return
@@ -1179,6 +1193,31 @@ class TelegramBridge(ProfilesFlow, Server):
             self.send(chat, self.t("web_stop_failed", error=problem) if problem else self.t("web_off"))
 
         self._web_job(stop)
+
+    def _send_export(self, chat: int, argument: str) -> None:
+        """/export [md|json]: the conversation as a file in the chat (Markdown by default)."""
+        import tempfile
+
+        from .export import FORMATS, export_filename, export_text
+
+        if self.agent is None:
+            self.send(chat, self.t("not_ready", error=self.build_error or "?"))
+            return
+        fmt = (argument.split() or ["md"])[0].lower().lstrip(".")
+        if fmt not in FORMATS:
+            self.send(chat, self.t("error", error="/export [md|json]"))
+            return
+        session = self.agent.session
+        if not session.messages:
+            self.send(chat, self.t("error", error="empty conversation"))
+            return
+        with tempfile.TemporaryDirectory(prefix="quark-export-") as folder:
+            target = Path(folder) / export_filename(session, fmt)
+            target.write_text(export_text(session, fmt), encoding="utf-8")
+            try:
+                self.api.call("sendDocument", chat_id=chat, document=target)
+            except TelegramError as exc:
+                self.send(chat, self.t("error", error=exc))
 
     def _new_named_session(self, chat: int, name: str) -> None:
         """/new <name> and the ➕ button: an empty session under that name, which the bot stays
@@ -1589,8 +1628,8 @@ class TelegramBridge(ProfilesFlow, Server):
             if exc.code == 401:
                 raise
         commands = [
-            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "plan", "build",
-            "expert", "equipo", "duo", "profiles", "provider", "context", "sh", "help",
+            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "export", "plan", "build",
+            "expert", "equipo", "duo", "profiles", "provider", "context", "mcp", "sh", "help",
         ]
         try:
             self.api.call(

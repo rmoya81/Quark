@@ -365,6 +365,10 @@ class McpManager:
         self.servers: list[McpServer] = []
         self.tools: list[McpTool] = []
         self.warnings: list[str] = []
+        self.mode = "off"
+        # For /mcp: each server's name -> how many of its tools are offered, or why it failed.
+        self.tool_counts: dict[str, int] = {}
+        self.failed: dict[str, str] = {}
 
     def instructions(self) -> str:
         blocks = [f"[{s.name}]\n{s.instructions.strip()}" for s in self.servers if s.instructions.strip()]
@@ -391,6 +395,7 @@ def load_mcp(
     `quark.plugins.mcp_servers_from_plugins`) fills in any name not already present
     in `config_path` — the user's own config always wins a name collision."""
     manager = McpManager()
+    manager.mode = mode
     if mode == "off":
         return manager
     servers: dict = {}
@@ -429,8 +434,10 @@ def load_mcp(
     for name, (server, definitions, error) in zip(servers, started):
         if error is not None:
             manager.warnings.append(f"MCP server {name} skipped: {error}")
+            manager.failed[name] = str(error) or type(error).__name__
             continue
         manager.servers.append(server)
+        manager.tool_counts[name] = 0
         for definition in definitions:
             if len(manager.tools) >= MAX_TOOLS:
                 manager.warnings.append(f"Only the first {MAX_TOOLS} MCP tools are offered.")
@@ -444,6 +451,7 @@ def load_mcp(
                 continue
             total_chars += size
             manager.tools.append(McpTool(server, definition, confirm, evidence))
+            manager.tool_counts[name] += 1
     if code_mode and manager.tools:
         manager.tools = [McpCodeTool(manager.tools)]
     return manager

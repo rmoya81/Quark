@@ -408,3 +408,45 @@ def describe_rewind(result: RewindResult, undo: bool = False) -> str:
         text = f"{what}, archived as '{result.abandoned.name}' (see /tree)."
     files = result.describe_files()
     return f"{text} {files}" if files else text
+
+
+MAX_DIFF_CHARS = 30_000
+
+
+def last_turn_diff(agent) -> str:
+    """/diff: what the most recent turn that changed files did to them, as a unified diff, from
+    the checkpoint taken before its first change to the one taken when it ended."""
+    store = getattr(agent, "checkpoints", None)
+    if store is None or not store.enabled:
+        return "File checkpoints are off, so there's no diff to show (they are on unless --no-checkpoints)."
+    messages = agent.session.messages
+    end = len(messages)
+    while end > 0:
+        start = end - 1
+        while start >= 0 and messages[start].role != "user":
+            start -= 1
+        if start < 0:
+            break
+        turn = messages[start:end]
+        before = next((m.checkpoint for m in turn if getattr(m, "checkpoint", None)), None)
+        if before is not None:
+            after = next((m.checkpoint_after for m in reversed(turn) if getattr(m, "checkpoint_after", None)), None)
+            try:
+                if after is None or not store.has(after):
+                    after = store.snapshot("diff")  # an unfinished turn: compare with the files now
+                if not store.has(before):
+                    return "That turn's checkpoint is gone, so its diff can't be shown."
+                diff = store.diff(before, after)
+            except CheckpointError as exc:
+                return f"Error: {exc}"
+            asked = " ".join(messages[start].content.split())[:60]
+            ago = "the last turn" if end == len(messages) else "an earlier turn (the last ones didn't change files)"
+            if not diff.strip():
+                return f"Files changed in {ago} ('{asked}') are back as they were: no difference left."
+            cut = ""
+            if len(diff) > MAX_DIFF_CHARS:
+                diff, cut = diff[:MAX_DIFF_CHARS], "\n[diff cut: it's longer]"
+            files = len(store.changed_files(before, after))
+            return f"Changes from {ago} ('{asked}'), {files} file(s):\n```diff\n{diff.rstrip()}{cut}\n```"
+        end = start
+    return "No turn in this conversation has changed files yet."
