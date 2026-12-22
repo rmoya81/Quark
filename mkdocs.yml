@@ -52,8 +52,13 @@ extra_css:
 nav:
   - Home: index.md
   - Use Quark:
+      - Start in five minutes: start.md
       - Getting started: getting-started.md
+      - Permissions and hooks: permissions.md
       - Desktop app: desktop.md
+      - From your phone: phone.md
+      - Telegram: telegram.md
+      - The team (/equipo): team.md
       - Editors (Zed, JetBrains, Neovim): editors.md
       - Remote API (phone, scripts): remote-api.md
       - Scheduled tasks and webhooks: schedule.md

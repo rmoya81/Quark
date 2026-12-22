@@ -84,7 +84,9 @@ conversation.
 
     It prints a private topic. Install the [ntfy](https://ntfy.sh) app, tap **+** and subscribe to
     that topic. On the public ntfy server, anyone who knows the topic can read the notices. That's
-    why they carry no content, only the conversation's name. You can also give your own server:
+    why they say only what happened, not which folder or task, and their link only opens the
+    conversation on a phone that is already signed in. With your own server, or if the names don't
+    worry you, `"web_notify_names": true` in `~/.quark/config.json` adds them. Your own server:
     `quark web --notify https://ntfy.example.com/my-topic`.
 
 ## Using it
