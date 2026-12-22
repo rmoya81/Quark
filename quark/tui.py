@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import re
 import threading
 import time
 
@@ -80,6 +81,45 @@ MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
 }
+
+
+_CODE_SPAN = re.compile(r"(`+)(.+?)\1")
+_FENCE = re.compile(r"^\s{0,3}(```|~~~)")
+
+
+def escape_html(text: str) -> str:
+    """Markdown treats `<word>` as an HTML tag and Textual shows nothing for it, so a reply that
+    says `Vec<String>` or a usage line such as `/rewind <messages-back>` lost those words.
+    Escapes `<` outside code spans and fenced code blocks, where Markdown already keeps it."""
+    if "<" not in text:
+        return text
+    out, fenced = [], False
+    for line in text.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+            out.append(line)
+            continue
+        if fenced:
+            out.append(line)
+            continue
+        parts, last = [], 0
+        for match in _CODE_SPAN.finditer(line):
+            parts.append(line[last : match.start()].replace("<", "&lt;"))
+            parts.append(match.group(0))
+            last = match.end()
+        parts.append(line[last:].replace("<", "&lt;"))
+        out.append("".join(parts))
+    return "\n".join(out)
+
+
+class SafeMarkdown(Markdown):
+    """Markdown that shows `<...>` as written (see escape_html)."""
+
+    def __init__(self, markdown: str | None = None, **kwargs):
+        super().__init__(escape_html(markdown) if markdown else markdown, **kwargs)
+
+    def update(self, markdown: str):
+        return super().update(escape_html(markdown))
 
 
 class ApprovalScreen(ModalScreen["bool | str"]):
@@ -779,10 +819,10 @@ class QuarkTUI(App):
         log.mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self._refresh_mode()
-        if kept is not None:
-            self._add_message("system", f"{summary}. The previous one, '{kept}', is kept: `quark --session {kept}` opens it again.")
+        if kept is not None and (branch.directory / f"{kept}.json").is_file():
+            self._add_message("system", f"{summary}. The previous one, '{kept}', is kept: `/resume {kept}` opens it again.")
         else:
-            self._add_message("system", f"{summary} — now continuing there. The original session is unchanged.")
+            self._add_message("system", f"{summary} — now continuing there." + ("" if kept else " The original session is unchanged."))
 
     def _cmd_resume(self, argument: str) -> None:
         """/resume lists this workspace's conversations; /resume NAME opens one (the current one
@@ -883,7 +923,7 @@ class QuarkTUI(App):
         if role == "user":
             content = Static(text, classes="content", markup=False)
         else:
-            content = Markdown(text, classes="content")
+            content = SafeMarkdown(text, classes="content")
         bubble.mount(content)
 
         log.scroll_end(animate=False)
@@ -956,7 +996,7 @@ class QuarkTUI(App):
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
             # Text streamed before a tool call stays in place, above the tool line, in order.
             if buffer:
-                kept = Markdown("".join(buffer), classes="content")
+                kept = SafeMarkdown("".join(buffer), classes="content")
                 self.call_from_thread(bubble.mount, kept, before=reply)
             buffer.clear()
             if thought and reasoning:
