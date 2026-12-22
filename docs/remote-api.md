@@ -84,6 +84,8 @@ fine. It ties together that client's requests, its event stream and the replies 
 | `POST /api/pair` | Uses a pairing code (above). No credential needed. |
 | `GET /api/devices` | `{"devices": [{"id", "name", "created", "last_used"}]}`. Computer only (access token). |
 | `POST /api/devices/revoke` | Body `{"id": "<id>"}` (or `"all"`): signs those devices out. Computer only. |
+| `GET /api/schedules`, `POST /api/schedules/…` | Scheduled tasks and webhooks: list, run now, turn on/off, add, remove. See [Scheduled tasks and webhooks](schedule.md). |
+| `POST /api/hook/<id>` | A webhook. It takes the hook's own secret instead of a credential. |
 
 ### The event stream
 

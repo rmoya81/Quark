@@ -410,6 +410,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     eval_parser.add_argument("--task", action="append", help="Run only this task (repeatable).")
 
+    from .schedule import add_parser as add_schedule_parser
+
+    add_schedule_parser(subparsers)
+
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
@@ -1254,6 +1258,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "checkpoints":
             return run_checkpoints(args)
+        if args.command == "schedule":
+            from .schedule import run as run_schedule
+
+            return run_schedule(args)
         if args.command == "usage":
             return run_usage(args)
         if args.command == "plugin":
