@@ -106,6 +106,7 @@ curl -X POST -H "Authorization: Bearer whk_…" -H "Content-Type: application/js
 | Answer | Means |
 | --- | --- |
 | **202** `{"accepted": true, "run", "session"}` | Taken; Quark is on it. |
+| **200** `{"duplicate": true}` | A GitHub or GitLab delivery already received (same `X-GitHub-Delivery` / `X-Gitlab-Event-UUID`): not run again, so a caught request can't be replayed. The last 1,000 are remembered while `quark web` runs. |
 | **401** | Missing or wrong secret (the same for a hook that doesn't exist). |
 | **403** | The hook is turned off. |
 | **429** | Three deliveries of this hook are still running. |
