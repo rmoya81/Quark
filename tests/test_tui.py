@@ -708,3 +708,74 @@ async def test_tui_undo_restores_files(tmp_path, monkeypatch):
         assert await _wait_for(
             pilot, lambda: any("Restored 1 file(s)" in c.source for c in app.query(".bubble.system .content"))
         ), [c.source for c in app.query(".bubble.system .content")]
+
+
+@pytest.mark.asyncio
+async def test_tui_always_allows_the_same_kind_of_request_until_it_closes(tmp_path, monkeypatch):
+    import threading
+
+    from quark.tools import default_registry
+    from quark.tui import ApprovalScreen, QuarkTUI
+
+    agent = Agent(
+        provider=FakeProvider([]),
+        tools=default_registry(workspace=tmp_path, allow_shell=True),
+        session=make_session(tmp_path, monkeypatch),
+    )
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    shell = agent.tools.get("run_shell")
+    results = []
+    async with app.run_test() as pilot:
+        worker = threading.Thread(target=lambda: results.append(shell.run(command="echo one")))
+        worker.start()
+        assert await _wait_for(pilot, lambda: isinstance(app.screen, ApprovalScreen))
+        await pilot.press("a")
+        assert await _wait_for(pilot, lambda: bool(results))
+        worker.join(5)
+        second = threading.Thread(target=lambda: results.append(shell.run(command="echo two")))
+        second.start()
+        assert await _wait_for(pilot, lambda: len(results) == 2)  # no second question
+        second.join(5)
+    assert "one" in results[0] and "two" in results[1]
+
+
+@pytest.mark.asyncio
+async def test_tui_ctrl_c_stops_a_reply_and_quits_only_when_pressed_twice(tmp_path, monkeypatch):
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        cancel = threading_event()
+        app._cancel, app._busy = cancel, True
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert cancel.is_set() and app.is_running
+        app._busy = False
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+        assert app.is_running  # one press with nothing running only warns
+        await pilot.press("ctrl+c")
+        await pilot.pause()
+    assert not app.is_running
+
+
+def threading_event():
+    import threading
+
+    return threading.Event()
+
+
+@pytest.mark.asyncio
+async def test_tui_resume_lists_and_opens_another_session(tmp_path, monkeypatch):
+    from quark.message import Message
+
+    app = make_app(tmp_path, monkeypatch)
+    other = Session("viaje")
+    other.append(Message(role="user", content="planear el viaje"))
+    other.save()
+    async with app.run_test() as pilot:
+        app._handle_command("/resume")
+        await pilot.pause()
+        assert any("viaje" in c.source and "planear el viaje" in c.source for c in app.query(".bubble.system .content"))
+        app._handle_command("/resume viaje")
+        await pilot.pause()
+        assert app.agent.session.name == "viaje"
+        assert [m.content for m in app.agent.session.messages] == ["planear el viaje"]

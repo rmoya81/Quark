@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
+from .approval import approve_all
 from .base import Tool
 from .evidence import FileEvidence
 from .workspace import ReadRoots, resolve_readable, resolve_within
@@ -20,7 +21,22 @@ MAX_LIST_DEPTH = 3
 MAX_FILE_BYTES = 10 * 1024 * 1024
 
 
+EDIT_QUESTION = "Change this file?"
+MAX_PREVIEW = 1200
+
+
+def _preview(text: str) -> str:
+    return text if len(text) <= MAX_PREVIEW else text[:MAX_PREVIEW] + f"\n… ({len(text) - MAX_PREVIEW:,} more characters)"
+
+
 class _FileTool(Tool):
+    # With --edit-mode ask, set on the tools that change files: called with what the change is
+    # (front ends replace it with their own dialog, as for run_shell), False refuses the change.
+    confirm: Callable[[str], bool] = staticmethod(approve_all)
+
+    def _approved(self, detail: str) -> bool:
+        return bool(self.confirm(detail))
+
     # Set by `quark acp` when the editor can write files (fs/write_text_file): called with the
     # target and its new content, it returns False when the editor refused, and the tool then
     # writes the file itself.
@@ -161,6 +177,7 @@ class ReadFileTool(_FileTool):
 
 
 class WriteFileTool(_FileTool):
+    approval_question = EDIT_QUESTION
     name = "write_file"
     description = "Create a file, or overwrite one you fully read. Use edit_file for small changes."
     parameters = {
@@ -184,6 +201,9 @@ class WriteFileTool(_FileTool):
             if error:
                 return error
 
+        verb = "overwrite" if target.exists() else "create"
+        if not self._approved(f"{verb} {path}:\n{_preview(content)}"):
+            return f"Error: the user rejected writing {path}"
         target.parent.mkdir(parents=True, exist_ok=True)
         self._write(target, content)
 
@@ -196,6 +216,7 @@ class WriteFileTool(_FileTool):
 
 
 class EditFileTool(_FileTool):
+    approval_question = EDIT_QUESTION
     name = "edit_file"
     description = (
         "Replace one or more exact, unique text matches in a file you have read. Pass "
@@ -242,6 +263,19 @@ class EditFileTool(_FileTool):
                 edits = json.loads(edits)
             except json.JSONDecodeError:
                 return "Error: edits must be a list of {old_text, new_text} objects"
+        if edits and old_text is not None and new_text is not None:
+            # Small models often send both, the same change twice: accept that, refuse only a
+            # real mix of two different requests.
+            same = isinstance(edits, list) and all(
+                isinstance(edit, dict) and (edit.get("old_text"), edit.get("new_text")) == (old_text, new_text)
+                for edit in edits
+            )
+            if not same:
+                return (
+                    "Error: give either old_text/new_text (one change) or edits (several), not both "
+                    "with different changes"
+                )
+            edits = None
         if edits:
             if old_text is not None or new_text is not None:
                 return "Error: give either old_text/new_text or edits, not both"
@@ -280,6 +314,12 @@ class EditFileTool(_FileTool):
                 return error
             text = text.replace(old, new, 1)
 
+        change = "\n".join(
+            "\n".join(["- " + line for line in old.splitlines()] + ["+ " + line for line in new.splitlines()])
+            for old, new in pairs
+        )
+        if not self._approved(f"edit {path}:\n{_preview(change)}"):
+            return f"Error: the user rejected the edit to {path}"
         self._write(target, text)
 
         data = _verify_written(target, text)
@@ -294,6 +334,7 @@ class EditFileTool(_FileTool):
 
 
 class DeleteFileTool(_FileTool):
+    approval_question = EDIT_QUESTION
     name = "delete_file"
     description = "Delete a file in the workspace."
     parameters = {
@@ -312,12 +353,15 @@ class DeleteFileTool(_FileTool):
         error = self.evidence.check_current(target, path, target.read_bytes())
         if error:
             return error
+        if not self._approved(f"delete {path}"):
+            return f"Error: the user rejected deleting {path}"
         target.unlink()
         self.evidence.forget(target)
         return f"Deleted {path}"
 
 
 class DeleteDirectoryTool(_FileTool):
+    approval_question = EDIT_QUESTION
     name = "delete_directory"
     description = (
         "Delete a directory in the workspace: empty ones directly; with recursive=true only "
@@ -352,6 +396,8 @@ class DeleteDirectoryTool(_FileTool):
         if not recursive:
             if any(target.iterdir()):
                 return f"Error: {path} is not empty; use recursive=true after reading its files"
+            if not self._approved(f"delete the empty directory {path}"):
+                return f"Error: the user rejected deleting {path}"
             target.rmdir()
             return f"Deleted directory {path}"
 
@@ -362,6 +408,8 @@ class DeleteDirectoryTool(_FileTool):
             error = self.evidence.check_current(file, str(file.relative_to(self.workspace.resolve())), file.read_bytes())
             if error:
                 return error
+        if not self._approved(f"delete the directory {path} and its {len(files)} file(s)"):
+            return f"Error: the user rejected deleting {path}"
         shutil.rmtree(target)
         for file in files:
             self.evidence.forget(file)

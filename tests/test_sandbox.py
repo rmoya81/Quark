@@ -95,7 +95,9 @@ def test_build_seatbelt_argv_shape(tmp_path):
     argv = build_seatbelt_argv("/usr/bin/sandbox-exec", "echo hi", tmp_path, network=False)
 
     assert argv[0] == "/usr/bin/sandbox-exec"
-    assert argv[argv.index("-p") + 1] == seatbelt_profile(network=False)
+    profile = argv[argv.index("-p") + 1]
+    assert profile.startswith(seatbelt_profile(network=False).rsplit("(deny network*)", 1)[0])
+    assert profile.rstrip().endswith("(deny network*)")
     assert f"WORKSPACE={Path(tmp_path).resolve()}" in argv
     assert any(arg.startswith("TMPDIR=") for arg in argv)
     assert argv[-3:] == ["sh", "-c", "echo hi"]
@@ -206,3 +208,30 @@ def test_real_sandbox_network(tmp_path, network):
         assert "CONNECTED" in output, output
     else:
         assert "NO-NETWORK" in output, output
+
+
+def test_sandbox_keeps_git_hooks_and_config_read_only(tmp_path):
+    workspace = tmp_path / "project"
+    (workspace / ".git" / "hooks").mkdir(parents=True)
+    (workspace / ".git" / "config").write_text("[core]\n")
+    argv = build_sandboxed_argv("/usr/bin/bwrap", "ls", workspace)
+    hooks = str(workspace / ".git" / "hooks")
+    assert argv[argv.index(hooks) - 1] == "--ro-bind"
+    assert argv.index(hooks) > argv.index("--bind")  # on top of the writable workspace
+    profile = seatbelt_profile(read_only=[workspace / ".git" / "hooks"])
+    assert "(deny file-write* (subpath" in profile and "hooks" in profile
+
+
+def test_sandbox_hides_credentials_but_never_the_workspace(tmp_path, monkeypatch):
+    from quark.tools import sandbox
+
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".quark" / "work").mkdir(parents=True)
+    (home / ".netrc").write_text("machine x password y\n")
+    monkeypatch.setattr(sandbox.Path, "home", classmethod(lambda cls: home))
+    argv = build_sandboxed_argv("/usr/bin/bwrap", "ls", tmp_path / "elsewhere")
+    assert str(home / ".ssh") in argv and str(home / ".quark") in argv
+    assert argv[argv.index(str(home / ".netrc")) - 1] == "/dev/null"
+    inside = build_sandboxed_argv("/usr/bin/bwrap", "ls", home / ".quark" / "work")
+    assert str(home / ".quark") not in inside  # hiding it would hide the workspace too

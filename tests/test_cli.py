@@ -73,7 +73,7 @@ def test_bare_invocation_launches_tui(monkeypatch):
     calls = []
     monkeypatch.setattr(cli, "run_tui", lambda args: calls.append("tui") or 0)
     monkeypatch.setattr(cli, "run_chat", lambda args: calls.append("chat") or 0)
-    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command: None)
+    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command, args=None: None)
 
     exit_code = cli.main([])
 
@@ -96,7 +96,7 @@ def test_bare_invocation_falls_back_to_chat_without_textual(monkeypatch):
     calls = []
     monkeypatch.setattr(cli, "run_tui", lambda args: calls.append("tui") or 0)
     monkeypatch.setattr(cli, "run_chat", lambda args: calls.append("chat") or 0)
-    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command: None)
+    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command, args=None: None)
 
     exit_code = cli.main([])
 
@@ -108,7 +108,7 @@ def test_chat_subcommand_still_uses_plain_chat_loop(monkeypatch):
     calls = []
     monkeypatch.setattr(cli, "run_tui", lambda args: calls.append("tui") or 0)
     monkeypatch.setattr(cli, "run_chat", lambda args: calls.append("chat") or 0)
-    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command: None)
+    monkeypatch.setattr(cli, "_maybe_run_onboarding", lambda command, args=None: None)
 
     exit_code = cli.main(["chat"])
 
