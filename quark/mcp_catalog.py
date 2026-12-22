@@ -109,6 +109,23 @@ def add_server(
     return True
 
 
+def remove_server(key: str, config_path: Path = MCP_CONFIG_PATH) -> bool:
+    """Removes `key` from the saved MCP config, keeping every other key of the file. Returns
+    False (no write) when it isn't there."""
+    if not config_path.is_file():
+        return False
+    try:
+        data = json.loads(config_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return False
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict) or key not in servers:
+        return False
+    del servers[key]
+    config_path.write_text(json.dumps(data, indent=2) + "\n")
+    return True
+
+
 # Other tools save their MCP server list under their own top-level key, but each
 # individual entry already has the same shape Quark understands: "command"/"args"
 # (+ optional "cwd"/"env") for a local process, or "url" (+ optional "headers") for

@@ -774,7 +774,11 @@ async def test_tui_resume_lists_and_opens_another_session(tmp_path, monkeypatch)
     async with app.run_test() as pilot:
         app._handle_command("/resume")
         await pilot.pause()
-        assert any("viaje" in c.source and "planear el viaje" in c.source for c in app.query(".bubble.system .content"))
+        from quark.tui import SessionPicker
+
+        assert isinstance(app.screen, SessionPicker)
+        app.screen.dismiss(None)
+        await pilot.pause()
         app._handle_command("/resume viaje")
         await pilot.pause()
         assert app.agent.session.name == "viaje"
@@ -840,3 +844,58 @@ async def test_tui_refuses_an_unanswered_permission_after_the_set_time(tmp_path,
         assert await _wait_for(pilot, lambda: bool(results), tries=100)
         worker.join(5)
     assert "Nobody answered" in results[0]
+
+
+async def test_tui_resume_picker_filters_and_opens_with_enter(tmp_path, monkeypatch):
+    from quark.message import Message
+    from quark.tui import SessionPicker
+
+    app = make_app(tmp_path, monkeypatch)
+    for name, text in (("viaje", "planear el viaje a Roma"), ("factura", "revisar la factura de luz")):
+        other = Session(name)
+        other.append(Message(role="user", content=text))
+        other.save()
+    async with app.run_test() as pilot:
+        app._handle_command("/resume")
+        await pilot.pause()
+        assert isinstance(app.screen, SessionPicker)
+        await pilot.press(*"luz")
+        await pilot.pause()
+        options = app.screen.query_one("#sessions")
+        assert options.option_count == 1
+        await pilot.press("enter")
+        await pilot.pause()
+        assert app.agent.session.name == "factura"
+
+
+async def test_tui_bang_command_output_goes_with_the_next_message(tmp_path, monkeypatch):
+    from quark.tui import PromptArea
+
+    app = make_app(tmp_path, monkeypatch)
+    app.agent.workspace = tmp_path
+    (tmp_path / "nota.txt").write_text("x")
+    seen = []
+    original = app.agent.provider.complete
+
+    def spy(messages, tools, system, on_delta=None):
+        seen.append(messages[-1].content)
+        return original(messages, tools, system, on_delta)
+
+    app.agent.provider.complete = spy
+    async with app.run_test() as pilot:
+        prompt = app.query_one("#prompt", PromptArea)
+        prompt.value = "!ls"
+        await pilot.press("enter")
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if not app._busy:
+                break
+        assert app._shell_context and "nota.txt" in app._shell_context[0]
+        prompt.value = "what files are there?"
+        await pilot.press("enter")
+        for _ in range(50):
+            await pilot.pause(0.05)
+            if seen:
+                break
+        assert "I ran `ls` myself" in seen[0] and "nota.txt" in seen[0] and seen[0].endswith("what files are there?")
+        assert not app._shell_context

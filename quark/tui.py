@@ -30,6 +30,8 @@ from .commands import (
     read_dir_command,
     resolve_model,
     run_builtin_command,
+    run_user_shell,
+    shell_context,
 )
 from .routing import MAIN_PROFILE
 from .session import Session, validate_name
@@ -46,7 +48,8 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
+    "!command runs a command here and gives its output to Quark with your next message. "
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /mcp, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -58,8 +61,11 @@ SLASH_COMMANDS = (
     "/clone",
     "/rewind",
     "/undo",
+    "/diff",
     "/tree",
     "/resume",
+    "/export",
+    "/mcp",
     "/plan",
     "/build",
     "/init",
@@ -80,7 +86,7 @@ MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/context", "/exit")
+BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
@@ -246,6 +252,93 @@ class ModelPicker(ModalScreen["str | None"]):
         if self.current in ids:
             picker.highlighted = ids.index(self.current)
         picker.focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        self.dismiss(event.option.id)
+
+    def action_close(self) -> None:
+        self.dismiss(None)
+
+
+class SessionPicker(ModalScreen["str | None"]):
+    """/resume: this folder's conversations, newest first. Type to filter by name or first
+    words, ↑/↓ to choose, Enter to open, Esc to close."""
+
+    CSS = """
+    SessionPicker {
+        align: center middle;
+    }
+    #picker {
+        width: 90%;
+        height: auto;
+        max-height: 85%;
+        border: round $primary;
+        background: $surface;
+        padding: 0 1;
+    }
+    #filter {
+        margin: 0 0 1 0;
+    }
+    #sessions {
+        height: auto;
+        max-height: 24;
+    }
+    """
+
+    BINDINGS = [("escape", "close", "Close")]
+
+    def __init__(self, nodes: list[dict], current: str):
+        super().__init__()
+        archived = lambda node: node.get("mark") == "archived"  # noqa: E731
+        pinned = lambda node: node.get("mark") == "pinned"  # noqa: E731
+        self.nodes = sorted(nodes, key=lambda n: (archived(n), not pinned(n), -(n.get("mtime") or 0)))
+        self.current = current
+
+    @staticmethod
+    def label(node: dict, current: str) -> str:
+        when = time.strftime("%d %b %H:%M", time.localtime(node["mtime"])) if node.get("mtime") else "?"
+        marks = {"pinned": " · pinned", "archived": " · archived"}.get(node.get("mark") or "", "")
+        here = "  ← open" if node["name"] == current else ""
+        title = node.get("title") or "(empty)"
+        return f"{node['name']}  ·  {when}  ·  {node.get('messages', 0)} msg{marks}\n   {title}{here}"
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="picker"):
+            yield Static("Open a conversation (Enter), filter by typing, Esc to close.", classes="label")
+            yield Input(placeholder="Filter…", id="filter")
+            yield OptionList(id="sessions")
+
+    def on_mount(self) -> None:
+        self._fill("")
+        self.query_one("#filter", Input).focus()
+
+    def _fill(self, query: str) -> None:
+        words = query.lower().split()
+        options = self.query_one("#sessions", OptionList)
+        options.clear_options()
+        for node in self.nodes:
+            haystack = f"{node['name']} {node.get('title') or ''}".lower()
+            if all(word in haystack for word in words):
+                options.add_option(Option(self.label(node, self.current), id=node["name"]))
+        if options.option_count:
+            options.highlighted = 0
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self._fill(event.value)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        options = self.query_one("#sessions", OptionList)
+        if options.highlighted is not None and options.option_count:
+            self.dismiss(options.get_option_at_index(options.highlighted).id)
+
+    def on_key(self, event: Key) -> None:
+        options = self.query_one("#sessions", OptionList)
+        if event.key in ("down", "up") and self.focused is self.query_one("#filter", Input):
+            if options.option_count:
+                current = options.highlighted or 0
+                step = 1 if event.key == "down" else -1
+                options.highlighted = max(0, min(options.option_count - 1, current + step))
+            event.stop()
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.dismiss(event.option.id)
@@ -474,6 +567,8 @@ class QuarkTUI(App):
         self._main_prefix = provider_label.split("/", 1)[0]
         self._cancel: threading.Event | None = None
         self._busy = False
+        # `!command` outputs waiting to go to Quark in front of the next message.
+        self._shell_context: list[str] = []
         self._queue: list[tuple[str, str]] = []  # (text, mode it was sent in)
         self._models: list[dict] = []
         self._running_mode: str | None = None
@@ -646,6 +741,8 @@ class QuarkTUI(App):
             parts.append(f"→ {prompt.mention.rsplit(' ', 1)[-1]}")
         if self._queue:
             parts.append(f"{len(self._queue)} message(s) queued (Esc drops them)")
+        if self._shell_context:
+            parts.append(f"{len(self._shell_context)} command output(s) go with your next message")
         self.query_one("#hint", Static).update("   ".join(parts))
 
     def on_prompt_area_submitted(self, event: PromptArea.Submitted) -> None:
@@ -655,6 +752,14 @@ class QuarkTUI(App):
         prompt = self.query_one("#prompt", PromptArea)
         prompt.remember(text)
         prompt.value = ""
+
+        if text.startswith("!") and len(text) > 1:
+            if self._busy:
+                self._add_message("system", "Wait for the current reply to finish (or press Esc) to run a command.")
+                return
+            self._busy = True
+            self._run_shell(text[1:].strip())
+            return
 
         if text.startswith("/") and not is_routed_message(text):
             if self._busy and text.split()[0].lower() not in BUSY_COMMANDS:
@@ -676,7 +781,11 @@ class QuarkTUI(App):
         if mode != self.agent.mode:
             bubble.query_one(".label", Static).update(f"You · {mode.capitalize()}")
         self._refresh_mode()
-        self._run_step(send_text if send_text is not None else text, mode)
+        send = send_text if send_text is not None else text
+        if self._shell_context:
+            send = "".join(self._shell_context) + send
+            self._shell_context.clear()
+        self._run_step(send, mode)
 
     QUIT_WINDOW = 2.0  # seconds within which a second Ctrl+C quits
 
@@ -741,7 +850,7 @@ class QuarkTUI(App):
                 self._refresh_mode()
 
             self.push_screen(ProfilesScreen(self.agent, report))
-        elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory"):
+        elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory", "/diff", "/export", "/mcp"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
         elif command == "/fork":
@@ -880,13 +989,19 @@ class QuarkTUI(App):
     def _cmd_resume(self, argument: str) -> None:
         """/resume lists this workspace's conversations; /resume NAME opens one (the current one
         stays as it is)."""
-        from .commands import format_sessions
-
         directory = self.agent.session.directory
         name = argument.split()[0] if argument.strip() else ""
         if not name:
-            listing = format_sessions(Session.tree(directory), current=self.agent.session.name)
-            self._add_message("system", f"```\n{listing}\n```\nOpen one with `/resume NAME`.")
+            nodes = [node for node in Session.tree(directory) if node.get("messages")]
+            if not nodes:
+                self._add_message("system", "No saved conversations in this folder yet.")
+                return
+
+            def on_pick(picked: str | None) -> None:
+                if picked:
+                    self._cmd_resume(picked)
+
+            self.push_screen(SessionPicker(nodes, self.agent.session.name), on_pick)
             return
         if name == self.agent.session.name:
             self._add_message("system", f"'{name}' is already open.")
@@ -1086,6 +1201,26 @@ class QuarkTUI(App):
                 self.call_from_thread(thought[0].update, "".join(reasoning))
             self._cancel = None
             self.agent.on_notice = None
+            self.call_from_thread(self._unlock_prompt)
+
+    @work(thread=True)
+    def _run_shell(self, command: str) -> None:
+        """`!command`: runs it here and keeps the output for Quark to see with the next message."""
+        _, content = self.call_from_thread(self._add_message, "system", f"`$ {command}` _running… (Esc stops it)_")
+        self._cancel = threading.Event()
+        try:
+            output = run_user_shell(self.agent, command, cancel=self._cancel)
+            shown = output if len(output) <= 4000 else output[:4000] + "\n[…]"
+            fence = "~~~~" if "```" in shown else "```"
+            self.call_from_thread(
+                content.update,
+                f"`$ {command}`\n{fence}\n{shown}\n{fence}\nQuark sees this with your next message.",
+            )
+            self._shell_context.append(shell_context(command, output))
+        except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
+            self.call_from_thread(content.update, f"`$ {command}`: Error: {exc}")
+        finally:
+            self._cancel = None
             self.call_from_thread(self._unlock_prompt)
 
     @work(thread=True)

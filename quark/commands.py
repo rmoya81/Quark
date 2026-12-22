@@ -536,6 +536,55 @@ def hooks_command(agent, argument: str) -> str:
     return run(agent, argument)
 
 
+def mcp_command(agent, argument: str = "") -> str:
+    """/mcp: each MCP server Quark knows about and how it is doing in this session."""
+    from . import config
+    from .mcp_catalog import load_configured
+
+    manager = getattr(agent, "mcp", None)
+    mode = getattr(agent, "mcp_mode", "off")
+    configured = load_configured(config.MCP_CONFIG_PATH)
+    names = list(configured)
+    if manager is not None:
+        names += [name for name in [*manager.tool_counts, *manager.failed] if name not in names]
+    manage = "Add one with `quark mcp add NAME -- COMMAND ARGS` (or `--url URL`), remove it with `quark mcp remove NAME`."
+    if not names:
+        return f"No MCP servers configured. {manage}"
+    if manager is None or mode == "off":
+        return (
+            f"MCP is off in this session, so these aren't running: {', '.join(names)}. "
+            "Start Quark with `--mcp-mode ask` (or `auto`) to use them."
+        )
+    lines = [f"MCP servers (mode {mode}):"]
+    for name in names:
+        if name in manager.tool_counts:
+            count = manager.tool_counts[name]
+            state = f"running, {count} tool{'s' if count != 1 else ''}"
+        elif name in manager.failed:
+            state = f"failed to start: {manager.failed[name][:200]}"
+        else:
+            state = "added after Quark started: restart Quark to use it"
+        if name not in configured:
+            state += " (from a plugin or the editor)" if name in manager.tool_counts or name in manager.failed else ""
+        lines.append(f"- {name}: {state}")
+    lines.append(manage)
+    return "\n".join(lines)
+
+
+def diff_command(agent, argument: str = "") -> str:
+    from .checkpoints import last_turn_diff
+
+    return last_turn_diff(agent)
+
+
+def export_command(agent, argument: str = "") -> str:
+    from pathlib import Path
+
+    from .export import export_command as write_export
+
+    return write_export(agent.session, argument, Path(getattr(agent, "workspace", None) or Path.cwd()))
+
+
 BUILTIN_COMMANDS = {
     "context": context_command,
     "hooks": hooks_command,
@@ -546,6 +595,9 @@ BUILTIN_COMMANDS = {
     "profiles": lambda agent, argument: provider_command(agent, ""),
     "duo": duo_command,
     "memory": memory_command,
+    "diff": diff_command,
+    "mcp": mcp_command,
+    "export": export_command,
 }
 
 
@@ -593,3 +645,35 @@ def start_duo(agent, duo) -> str:
     apply_context_window(agent, duo.smallest_window())
     _point_side_agents_at(agent, duo.worker)
     return duo.summary()
+
+
+USER_SHELL_TIMEOUT = 300
+MAX_SHELL_CONTEXT = 10_000  # characters of a `!command`'s output that go to the model
+
+
+def run_user_shell(agent, command: str, cancel=None) -> str:
+    """`!command`: runs what the user typed in the workspace, as they would in their own
+    terminal (no approval: they typed it; no sandbox). Returns its output and exit code."""
+    from pathlib import Path
+
+    from .tools.approval import approve_all
+    from .tools.cancel import current_cancel
+    from .tools.shell import RunShellTool
+
+    shell = RunShellTool(
+        Path(getattr(agent, "workspace", None) or Path.cwd()),
+        confirm=approve_all,
+        evidence=agent.tools.evidence,
+    )
+    token = current_cancel.set(cancel)
+    try:
+        return shell.run(command, timeout=USER_SHELL_TIMEOUT)
+    finally:
+        current_cancel.reset(token)
+
+
+def shell_context(command: str, output: str) -> str:
+    """How a `!command` and its output reach the model: in front of the user's next message."""
+    if len(output) > MAX_SHELL_CONTEXT:
+        output = output[:MAX_SHELL_CONTEXT] + "\n[output cut]"
+    return f"I ran `{command}` myself. Its output:\n```\n{output}\n```\n\n"
