@@ -51,12 +51,19 @@
     phone: "M7 3h10v18H7zM11 18h2",
     message: "M4 5h16v11H9l-5 4z",
     refresh: "M20 11a8 8 0 0 0-14.8-3.7L3 10M3 4v6h6M4 13a8 8 0 0 0 14.8 3.7L21 14M21 20v-6h-6",
+    // Momentum mode: a ball on the move, with speed lines (the ball is in `solid` below).
+    momentum: "M4 8h6M2 12h6.5M4 16h6",
+  };
+  // Parts drawn filled as well as stroked.
+  const solid = {
+    momentum: "M12 12a4.5 4.5 0 1 0 9 0 4.5 4.5 0 1 0-9 0z",
   };
 </script>
 
 <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width={stroke}
   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="icon">
   <path d={paths[name] ?? ""} />
+  {#if solid[name]}<path d={solid[name]} fill="currentColor" />{/if}
 </svg>
 
 <style>

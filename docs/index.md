@@ -67,7 +67,7 @@ pipx install quark-ai
 
     ---
 
-    Just run `quark`: streaming replies, a live status bar (tokens, context %, cost), `@file` fuzzy attachments, images, Build and Plan modes.
+    Just run `quark`: streaming replies, a live status bar (tokens, context %, cost), `@file` fuzzy attachments, images, Build, Plan and Momentum modes.
 
 -   :material-monitor:{ .lg .middle } **Desktop app**
 

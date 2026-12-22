@@ -23,6 +23,7 @@ from .commands import (
     read_dir_command,
 )
 from .compact import summarize_abandoned_branch
+from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, limits_from_args as momentum_limits, mode_line
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session, validate_name, workspace_dir
@@ -295,6 +296,33 @@ def build_parser() -> argparse.ArgumentParser:
             "Start in Plan mode: the model can only read, list and search files and "
             "proposes changes instead of making them. Switch with /plan and /build."
         ),
+    )
+    parser.add_argument(
+        "--momentum",
+        action="store_true",
+        help=(
+            "Start in Momentum mode: the model writes down checkable criteria and keeps working "
+            "until they hold and their check passes (Quark runs it), within the limits below. "
+            "Switch with /momentum, /build and /plan."
+        ),
+    )
+    parser.add_argument(
+        "--momentum-steps",
+        type=int,
+        default=None,
+        help='Momentum mode: most model requests in one turn (default 120; also "momentum": {"steps"} in ~/.quark/config.json).',
+    )
+    parser.add_argument(
+        "--momentum-minutes",
+        type=float,
+        default=None,
+        help="Momentum mode: most minutes one turn may run, 0 for no limit (default 60).",
+    )
+    parser.add_argument(
+        "--momentum-cost",
+        type=float,
+        default=None,
+        help="Momentum mode: most dollars one turn may spend, for models with a known price (default: no limit).",
     )
     parser.add_argument(
         "--no-stream",
@@ -844,7 +872,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         session=session,
         system_prompt=system_prompt,
         compact_threshold=compact_threshold,
-        mode="plan" if args.plan else "build",
+        mode="plan" if args.plan else (MOMENTUM_MODE if getattr(args, "momentum", False) else "build"),
         context_loader=combined_context(lambda: config.load_project_context(workspace), memory),
         user_commands={command.name.lower(): command for command in commands},
         checkpoints=checkpoints,
@@ -852,6 +880,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
     agent.memory = memory
     agent.context_window = context_window
     agent.profiles = profiles
+    agent.momentum_limits = momentum_limits(args)
     from .hooks import HOOK_QUESTION, Hooks
     from .tools.approval import stdin_approver
 
@@ -950,6 +979,7 @@ def turn_summary(before: dict, after: dict, seconds: float) -> str:
 
 _CHAT_HELP = """Commands:
   /plan, /build        switch mode (Plan only reads)
+  /momentum            Momentum mode: works until its criteria hold and the check passes
   /model [NAME]        list or pick a model;  /provider, /duo, /context, /rename
   /hooks [trust]       list hooks; approve this project's .quark/hooks.json
   /new [NAME]          start a new conversation (the current one is kept)
@@ -1025,7 +1055,7 @@ def run_chat(args: argparse.Namespace) -> int:
     custom_hint = f", {len(agent.user_commands)} custom command(s) (e.g. /{next(iter(agent.user_commands))})" if agent.user_commands else ""
     print(
         f"Quark chat — session '{args.session}' ({provider_name}). "
-        "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
+        "/plan, /build or /momentum to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
         f"(files included; /undo for just the last turn), "
         f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /memory, /provider and /duo, "
@@ -1037,7 +1067,7 @@ def run_chat(args: argparse.Namespace) -> int:
     pending_shell: list[str] = []  # `!command` outputs that go in front of the next message
     while True:
         try:
-            user_input = input("plan> " if agent.mode == "plan" else "> ")
+            user_input = input({"plan": "plan> ", MOMENTUM_MODE: f"{MOMENTUM_GLYPH} "}.get(agent.mode, "> "))
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
@@ -1046,9 +1076,9 @@ def run_chat(args: argparse.Namespace) -> int:
             return 0
         if not command:
             continue
-        if command in {"/plan", "/build"}:
+        if command in {"/plan", "/build", f"/{MOMENTUM_MODE}"}:
             agent.mode = command[1:]
-            print(f"{agent.mode.capitalize()} mode.")
+            print(mode_line(agent.mode))
             continue
         if command == "/read-dir" or command.startswith("/read-dir "):
             print(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))

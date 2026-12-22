@@ -194,6 +194,10 @@ quark --progressive-tools chat "fix the typo in README.md"
 # Plan mode: read, list and search only; the model proposes changes instead of making them
 quark --plan chat "how would you add a --verbose flag?"
 
+# Momentum mode: the model writes down checkable criteria and keeps working until they hold
+# and their check passes (Quark runs it), within limits you set
+quark --momentum --momentum-minutes 20 chat "fix the failing tests and add one for the bug"
+
 # Print the full reply at once instead of streaming it token by token
 quark --no-stream chat "what's in README.md?"
 
@@ -490,6 +494,19 @@ They live under `~/.quark`, never in the workspace, so they don't end up in a co
 Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.
 
 Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
+
+### Momentum mode
+
+**Momentum** is Build mode that doesn't stop halfway. Small models in particular tend to end a turn after a plan, after the first edit or after one failed command; in Momentum, Quark itself holds them to the task instead of relying on a long prompt (the mode adds about 200 tokens):
+
+- **Criteria first.** Before changing anything the model calls the `goal` tool with 2–6 checkable criteria and, if there is one, a `check`: one command that proves the work (`python -m pytest -q`, a build, running the script). The goal is kept in a file next to the session (`.NAME.goal.json`) and goes into every request, so compaction, a restart or switching from the terminal to the phone doesn't lose it.
+- **Not done until it's done.** If the model tries to stop with criteria still open, Quark sends it back to work and says which ones. When everything is marked met, **Quark runs the check itself**, through `run_shell` with the same approvals, permission rules and sandbox as any other command; if it fails, the output goes back to the model to fix. A question, an explanation or a review is just answered, with no criteria.
+- **Stuck is noticed.** Identical calls in a loop, or 8 steps with no file changed and no criterion met, get one nudge to rethink the approach; if nothing changes after that, the turn ends and says so. Stopping early three times in a row with no progress in between also ends it.
+- **A no stays a no.** A call refused by you, a deny rule or a hook is remembered for the rest of the task: if the model tries the same call again, Quark refuses it without asking you again. The model is told to report a refusal as a blocker (`goal` with `blocked`) instead of working around it.
+- **Limits you set:** steps (model requests, default 120), minutes (default 60) and, for models with a known price, dollars (no default). `--momentum-steps`, `--momentum-minutes`, `--momentum-cost`, or `"momentum": {"steps": 80, "minutes": 30, "cost": 2}` in `~/.quark/config.json`; `0` turns minutes or dollars off. **Esc** (terminal), **Stop** (web, desktop) or `/stop` (Telegram) ends a turn at once, as in any mode.
+- **An honest last line.** Under the final answer Quark adds what it knows for sure, not what the model claims: `— Momentum: 3/3 criteria met · check `python -m pytest -q` passed · 14 steps, 3m 12s`, plus the reason if a limit or a loop stopped it.
+
+Pick it with `--momentum`, `/momentum` (terminal, TUI, Telegram), **Tab** in the TUI (Build → Plan → Momentum), the mode switch or Shift+Tab in `quark web` and the desktop app, or the mode menu of an editor over ACP. A new message after a finished task starts a new goal; after a stop (a limit, Esc, a blocker you've now answered) the open goal carries on.
 
 ### Read-only directories
 

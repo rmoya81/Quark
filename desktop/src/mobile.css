@@ -276,3 +276,11 @@
   padding: 6px 12px;
   font-size: 14px;
 }
+[data-narrow] .chat .bar .mode-switch.momentum {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}

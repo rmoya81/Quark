@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import {
     app, newSession, fork, clone, compact, initGuide, setMode, pickWorkspace, newWindow, loadSetup,
-    setTheme, closeWorkspace, refreshHistory, focusComposer,
+    setTheme, closeWorkspace, refreshHistory, focusComposer, modeList, isMomentum,
   } from "../lib/store.svelte.js";
   import { checkForUpdates } from "../lib/updater.svelte.js";
   import { isTauri, manyCores, webBoot } from "../lib/core.js";
@@ -25,6 +25,9 @@
     { label: "Switch model…", icon: "bot", run: () => (app.modelPicker = true) },
     { label: "Build mode", icon: "edit", keys: `${M}.`, run: () => setMode("build") },
     { label: "Plan mode (read-only)", icon: "eye", keys: `${M}.`, run: () => setMode("plan") },
+    ...modeList()
+      .filter((m) => isMomentum(m.id))
+      .map((m) => ({ label: `${m.name} mode (works until done and checked)`, icon: "momentum", keys: `${M}.`, run: () => setMode(m.id) })),
     { label: "Open folder…", icon: "folder", keys: `${M}O`, run: pickWorkspace },
     { label: "New window", icon: "window", keys: `${M}⇧N`, run: newWindow },
     { label: "Toggle sidebar", icon: "sidebar", keys: `${M}B`, run: () => (app.sidebar = !app.sidebar) },

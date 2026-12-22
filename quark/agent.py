@@ -25,6 +25,7 @@ from .compact import (
 )
 from .attachments import expand_with_images
 from .hooks import MAX_STOP_CONTINUATIONS, Hooks, current_hooks
+from . import momentum
 from .message import Message
 from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
@@ -56,7 +57,7 @@ PLAN_PROMPT = (
 READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files", "remember", "forget"})
 # Tools that never change files: no checkpoint is taken before a response that only uses these.
 NO_CHECKPOINT_TOOLS = READ_ONLY_TOOLS | {"web_search", "web_fetch", "request_tools", "load_skill"}
-MODES = ("build", "plan")
+MODES = ("build", "plan", momentum.MODE)
 
 MAX_TOOL_ITERATIONS = 32
 MAX_TOOL_CALLS_PER_RESPONSE = 16
@@ -119,6 +120,11 @@ class Agent:
         self.checkpoints = checkpoints
         self._checkpoint_warned = False
         self.running_mode: str | None = None
+        # Momentum mode (momentum.py): its limits, resolved on first use unless a front end set
+        # them, the session's goal, and the bookkeeping of the turn running in it.
+        self.momentum_limits: "momentum.Limits | None" = None
+        self._goal_tool: "momentum.GoalTool | None" = None
+        self._momentum: "momentum.Run | None" = None
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
         self.notices: list[str] = []
         # Set by a front end to show a notice the moment it happens instead of after the turn.
@@ -147,7 +153,8 @@ class Agent:
         self._hook_stop: str | None = None
 
     def toggle_mode(self) -> str:
-        self.mode = "plan" if self.mode == "build" else "build"
+        """Build → Plan → Momentum → Build (Tab in the terminal, Shift+Tab in the web)."""
+        self.mode = MODES[(MODES.index(self.mode) + 1) % len(MODES)] if self.mode in MODES else "build"
         return self.mode
 
     def full_system_prompt(self) -> str:
@@ -503,6 +510,127 @@ class Agent:
         self.session.save()
         return text
 
+    # -- Momentum mode (see momentum.py) --------------------------------------------------
+
+    def _start_momentum(self, user_input: str) -> "momentum.Run":
+        tool = self.tools.get(momentum.TOOL)
+        if not isinstance(tool, momentum.GoalTool) or tool.store.session is not self.session:
+            tool = momentum.GoalTool(momentum.GoalStore(self.session))
+            self.tools.register(tool)
+        self._goal_tool = tool
+        goal = tool.store.load()
+        if goal is not None and goal.finished:
+            tool.store.save(None)  # that task is over: a new message starts a new goal
+        elif goal is not None and goal.blocked:
+            goal.blocked = ""  # the user answered: carry on with the same criteria
+            tool.store.save(goal)
+        tool.request = user_input[:500]
+        if self.momentum_limits is None:
+            try:
+                self.momentum_limits = momentum.Limits.resolve()
+            except (TypeError, ValueError) as exc:
+                self.momentum_limits = momentum.Limits()
+                self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
+        return momentum.Run(tool.store, self.momentum_limits, self.session_cost)
+
+    def _momentum_system(self, system: str) -> str:
+        """The mode's short instructions and, rebuilt for every request, the goal itself: it is
+        read from its own file, so compaction can't drop it."""
+        system = f"{system}\n\n{momentum.PROMPT}"
+        goal = self._goal_tool.store.load() if self._goal_tool else None
+        if goal is not None and goal.criteria:
+            system += f"\n\n{goal.summary()}"
+            if goal.request and not goal.finished:
+                system += f"\nThe request these criteria are for: {goal.request}"
+        return system
+
+    def _momentum_unfinished(self, run: "momentum.Run", on_tool, cancel) -> str | None:
+        """The model wants to end the turn. Returns what to tell it if the work isn't done
+        (open criteria, a failing check), or None to let the turn end."""
+        store = run.store
+        goal = store.load()
+        if goal is None or not goal.criteria:
+            if run.dirty and not run.nudged_for_criteria:
+                run.nudged_for_criteria = True
+                return (
+                    f"[{momentum.NAME}] You changed files but wrote no criteria. Call {momentum.TOOL} with the "
+                    "criteria (and check) for this request, make sure they hold, then finish."
+                )
+            return None
+        if goal.blocked:
+            return None
+        still_open = goal.open_criteria()
+        if still_open:
+            if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
+                run.stop_reason = f"criteria {', '.join(map(str, still_open))} still open"
+                return None
+            run.idle_nudges += 1
+            first = goal.criteria[still_open[0] - 1]
+            return (
+                f"[{momentum.NAME}] Not finished: criteria {', '.join(map(str, still_open))} are still open "
+                f"(next: {first}). Do the next step now. If one is already met, mark it with "
+                f"{momentum.TOOL} done=[n]; if only the user can unblock you, call {momentum.TOOL} with blocked."
+            )
+        if goal.check and (goal.check_result != "passed" or run.dirty) and not (cancel is not None and cancel.is_set()):
+            if run.checks >= momentum.MAX_CHECKS:
+                run.stop_reason = "the check still fails"
+                return None
+            run.checks += 1
+            output = self._momentum_check(goal.check, on_tool)
+            goal = store.load() or goal
+            if output is None or momentum.refused(output):
+                goal.check_result = "not run (no shell)" if output is None else "refused"
+                goal.finished = True
+                store.save(goal)
+                return None
+            passed = momentum.check_passed(output)
+            goal.check_result = "passed" if passed else "failed"
+            if passed:
+                run.dirty = False
+                goal.finished = True
+                store.save(goal)
+                return None
+            store.save(goal)
+            return (
+                f"[{momentum.NAME}] Every criterion is marked met, but Quark ran the check `{goal.check}` "
+                f"and it failed:\n{head_and_tail(output, momentum.CHECK_OUTPUT_CHARS)}\n"
+                "Find the cause and fix it (or correct the check if it is wrong), then finish."
+            )
+        goal.finished = True
+        store.save(goal)
+        return None
+
+    def _momentum_check(self, command: str, on_tool) -> str | None:
+        """Runs the goal's check through run_shell, so approvals, rules and the sandbox apply
+        exactly as to the model's own commands. None when there's no shell to run it."""
+        if self.tools.get("run_shell") is None:
+            return None
+        arguments = {"command": command}
+        if self._momentum is not None and self._momentum.already_refused(momentum.call_key("run_shell", arguments)):
+            return momentum.ALREADY_REFUSED
+        if on_tool:
+            on_tool("run_shell", arguments, None)
+        output = head_and_tail(self.tools.execute("run_shell", arguments), MAX_TOOL_OUTPUT_CHARS)
+        if on_tool:
+            on_tool("run_shell", arguments, redact_secrets(output))
+        if momentum.refused(output) and self._momentum is not None:
+            self._momentum.note_refusal(momentum.call_key("run_shell", arguments))
+        return output
+
+    def _momentum_report(self, result: str, on_delta: OnDelta | None = None) -> str:
+        """Adds what Quark knows for sure (criteria met, the check, steps, time) under the answer."""
+        run, self._momentum = self._momentum, None
+        if run is None:
+            return result
+        line = run.report(run.stop_reason)
+        last = self.session.messages[-1] if self.session.messages else None
+        if last is not None and last.role == "assistant" and not last.tool_calls:
+            last.content = f"{last.content.rstrip()}\n\n{line}".lstrip()
+            self.session.save()
+        if on_delta:
+            on_delta(f"\n\n{line}")
+        return f"{result.rstrip()}\n\n{line}".lstrip()
+
     def _checkpoint(self, calls: list) -> None:
         """Snapshots the workspace before a response's tool calls run, if any of them could
         change files, and records it on that response (the last message) for /rewind and /undo."""
@@ -703,10 +831,12 @@ class Agent:
             if route is not None:
                 self.duo.stats["expert_turns" if self._role == "expert" else "worker_turns"] += 1
                 result = self._review(user_input, result, on_delta, on_tool, cancel)
+            result = self._momentum_report(result, on_delta)
             self._checkpoint_after()
             fire_hook(self.tools.plugins, "on_turn_end", self.session, result)
             return result
         finally:
+            self._momentum = None
             current_cancel.reset(token)
             self.provider.on_reasoning = None
             self._on_reasoning = None
@@ -744,6 +874,7 @@ class Agent:
 
         # Captured once so switching modes mid-turn only affects the next message.
         plan = (self.running_mode or self.mode) == "plan"
+        run = self._momentum = self._start_momentum(user_input) if (self.running_mode or self.mode) == momentum.MODE else None
         system = self.full_system_prompt()
         if plan:
             system = f"{system}\n\n{PLAN_PROMPT}"
@@ -763,8 +894,14 @@ class Agent:
                 on_delta(text)
 
         iterations = 0
-        limit = self.max_tool_iterations
+        # In Momentum mode its own limits (steps, minutes, cost) end the turn instead.
+        limit = self.max_tool_iterations if run is None else float("inf")
         while True:
+            if run is not None:
+                reached = run.limit_reached()
+                if reached:
+                    run.stop_reason = reached
+                    return self._finish(f"Stopped at {reached} before the work was finished.")
             if iterations >= limit:
                 if not self._can_escalate():
                     return self._finish("Reached the maximum number of tool iterations without a final answer.")
@@ -792,12 +929,15 @@ class Agent:
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
+            if run is None:
+                specs = [spec for spec in specs if spec.name != momentum.TOOL]
+            partial.clear()
+            request_system = system if run is None else self._momentum_system(system)
             if not self._worker_active():
                 from .routing import ESCALATE_TOOL
 
                 specs = [spec for spec in specs if spec.name != ESCALATE_TOOL]
-            partial.clear()
-            request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, system)
+            request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, request_system)
             try:
                 result = self._complete(request, on_chunk, cancel)
             except Cancelled:
@@ -812,6 +952,9 @@ class Agent:
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
             self._check_server_context()
+            if run is not None:
+                run.steps += 1
+                run.idle_steps += 1
             usage = getattr(result, "usage", None)
             if usage:
                 self._reported_tokens = usage["input"] + usage["output"]
@@ -843,6 +986,12 @@ class Agent:
                         # A Stop hook wants more work (e.g. the tests still fail): go on with its reason.
                         stop_continuations += 1
                         self.session.append(Message(role="user", content=f"[Stop hook] {stopping.reason}"))
+                        self.session.save()
+                        continue
+                if run is not None:
+                    nudge = self._momentum_unfinished(run, on_tool, cancel)
+                    if nudge:
+                        self.session.append(Message(role="user", content=nudge))
                         self.session.save()
                         continue
                 return result.content
@@ -894,6 +1043,8 @@ class Agent:
                     )
                 elif plan and tool_call.name not in READ_ONLY_TOOLS:
                     output = f"Error: {tool_call.name} is not available in Plan mode"
+                elif run is not None and run.already_refused(momentum.call_key(tool_call.name, tool_call.arguments)):
+                    output = momentum.ALREADY_REFUSED
                 elif tool_call.id in parallel:
                     # Already run, alongside the other side agents of this response.
                     output = parallel[tool_call.id]
@@ -920,6 +1071,8 @@ class Agent:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, redacted)
                     fire_hook(self.tools.plugins, "on_tool_result", tool_call.name, tool_call.arguments, redacted)
+                    if run is not None:
+                        run.after_tool(tool_call.name, tool_call.arguments, output, self._goal_tool)
                     if tool_call.name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
                         # The workspace changed: repeating an earlier call now checks something new.
                         seen_results.clear()
@@ -950,5 +1103,17 @@ class Agent:
                 invalid_rounds = 0
                 seen_results.clear()
                 continue
+            if run is not None and not self._hook_stop and invalid_rounds <= MAX_INVALID_ROUNDS:
+                # A loop or a run of steps with nothing to show: one nudge to change approach, then stop.
+                stuck = run.stuck(repeating=stop_reason is not None)
+                if stuck == "nudge":
+                    seen_results.clear()
+                    stop_reason = None
+                    self.session.append(Message(role="user", content=momentum.REASSESS))
+                    self.session.save()
+                    continue
+                if stuck == "stop":
+                    run.stop_reason = "no progress after a change of approach"
+                    stop_reason = stop_reason or "Stopped: no progress in the last steps, even after changing approach."
             if stop_reason:
                 return self._finish(stop_reason)

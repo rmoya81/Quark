@@ -17,6 +17,7 @@ from textual.message import Message as TextualMessage
 from textual.widgets import Button, Footer, Header, Input, Markdown, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME, mode_line, mode_name
 from . import config, webclient
 from .agent import Agent
 from .attachments import index_workspace, rank_mentions
@@ -48,9 +49,9 @@ THINKING_TEXT = "_Quark is thinking…_"
 WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
-    "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
+    "Build/Plan/Momentum, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
     "!command runs a command here and gives its output to Quark with your next message. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /mcp, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /mcp, /plan, /build, /momentum, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -69,6 +70,7 @@ SLASH_COMMANDS = (
     "/mcp",
     "/plan",
     "/build",
+    f"/{MOMENTUM_MODE}",
     "/init",
     "/read-dir",
     "/context",
@@ -87,10 +89,11 @@ MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit")
+BUSY_COMMANDS = ("/plan", "/build", f"/{MOMENTUM_MODE}", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
-    "plan": "Plan › read-only, Quark proposes changes… (Tab: Build mode)",
+    "plan": f"Plan › read-only, Quark proposes changes… (Tab: {MOMENTUM_NAME} mode)",
+    MOMENTUM_MODE: f"{MOMENTUM_GLYPH} {MOMENTUM_NAME} › Quark works until it's done and checked… (Tab: Build mode)",
 }
 
 
@@ -596,7 +599,7 @@ class QuarkTUI(App):
     BINDINGS = [
         Binding("ctrl+c", "interrupt", "Stop/Quit", priority=True),
         ("escape", "cancel", "Stop"),
-        Binding("tab", "toggle_mode", "Build/Plan", priority=True),
+        Binding("tab", "toggle_mode", "Build/Plan/Momentum", priority=True),
     ]
 
     def __init__(self, agent: Agent, provider_label: str):
@@ -846,7 +849,7 @@ class QuarkTUI(App):
         self._running_mode = mode
         bubble, _ = self._add_message("user", text)
         if mode != self.agent.mode:
-            bubble.query_one(".label", Static).update(f"You · {mode.capitalize()}")
+            bubble.query_one(".label", Static).update(f"You · {mode_name(mode)}")
         self._refresh_mode()
         send = send_text if send_text is not None else text
         if self._shell_context:
@@ -890,9 +893,9 @@ class QuarkTUI(App):
     def _refresh_mode(self) -> None:
         running = ""
         if self._running_mode and self._running_mode != self.agent.mode:
-            running = f" (Running: {self._running_mode.capitalize()})"
+            running = f" (Running: {mode_name(self._running_mode)})"
         self.sub_title = (
-            f"{self.agent.mode.capitalize()}{running} · {self.provider_label} · {format_status(self.agent)}"
+            f"{mode_name(self.agent.mode)}{running} · {self.provider_label} · {format_status(self.agent)}"
         )
         self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
 
@@ -941,10 +944,10 @@ class QuarkTUI(App):
             else:
                 self._busy = True
                 self._cmd_init(argument)
-        elif command in ("/plan", "/build"):
+        elif command in ("/plan", "/build", f"/{MOMENTUM_MODE}"):
             self.agent.mode = command[1:]
             self._refresh_mode()
-            self._add_message("system", f"{self.agent.mode.capitalize()} mode.")
+            self._add_message("system", mode_line(self.agent.mode))
         else:
             custom = self.agent.user_commands.get(command[1:])
             if custom is not None:

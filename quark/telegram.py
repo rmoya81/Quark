@@ -52,6 +52,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode, urlsplit
 
+from .momentum import EMOJI as MOMENTUM_EMOJI, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME
 from . import config
 from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
@@ -114,6 +115,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/export [md|json] — get this conversation as a file\n"
             "/mcp — MCP servers and how they are doing\n"
             "/plan · /build — switch mode\n"
+            f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: works until the task is done and checked\n"
             "/sh <command> — run a shell command directly\n"
             "/help — this message"
         ),
@@ -217,6 +219,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_mcp": "MCP servers and their state",
         "cmd_plan": "Plan mode (read-only)",
         "cmd_build": "Build mode",
+        f"cmd_{MOMENTUM_MODE}": f"{MOMENTUM_NAME} mode (works until done and checked)",
+        "mode_momentum": f"{MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: Quark keeps working until its criteria hold and the check passes. /stop stops it.",
         "cmd_sh": "Run a shell command",
         "cmd_help": "Help",
     },
@@ -246,6 +250,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/export [md|json] — recibir esta conversación como archivo\n"
             "/mcp — servidores MCP y cómo van\n"
             "/plan · /build — cambiar de modo\n"
+            f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} modo {MOMENTUM_NAME}: trabaja hasta terminar y comprobar la tarea\n"
             "/sh <comando> — ejecutar un comando de shell directamente\n"
             "/help — este mensaje"
         ),
@@ -349,6 +354,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_mcp": "Servidores MCP y su estado",
         "cmd_plan": "Modo plan (solo lectura)",
         "cmd_build": "Modo build",
+        f"cmd_{MOMENTUM_MODE}": f"Modo {MOMENTUM_NAME} (trabaja hasta terminar y comprobar)",
+        "mode_momentum": f"{MOMENTUM_EMOJI} Modo {MOMENTUM_NAME}: Quark sigue trabajando hasta que se cumplen sus criterios y pasa la comprobación. /stop lo para.",
         "cmd_sh": "Ejecutar un comando de shell",
         "cmd_help": "Ayuda",
     },
@@ -1054,13 +1061,13 @@ class TelegramBridge(ProfilesFlow, Server):
             self._web_link(chat)
         elif name == "weboff":
             self._web_off(chat)
-        elif name in ("plan", "build"):
+        elif name in ("plan", "build", MOMENTUM_MODE):
             try:
                 self._agent_call("set_mode", mode=name)
             except RequestError as exc:
                 self.send(chat, self.t("error", error=exc))
                 return
-            self.send(chat, self.t("mode", mode=name))
+            self.send(chat, self.t("mode_momentum") if name == MOMENTUM_MODE else self.t("mode", mode=name))
         elif name in ("undo", "rewind"):
             self._rewind_command(chat, name, argument)
         elif name == "sh":
@@ -1866,7 +1873,7 @@ class TelegramBridge(ProfilesFlow, Server):
             if exc.code == 401:
                 raise
         commands = [
-            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "export", "plan", "build",
+            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "export", "plan", "build", MOMENTUM_MODE,
             "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "hooks", "mcp", "sh", "help",
         ]
         try:

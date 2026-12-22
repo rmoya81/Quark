@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 from urllib.parse import unquote, urlparse
 
+from . import momentum
 from . import __version__, config
 from .agent import TRUNCATED_TEXT, Agent
 from .server import _describe_error, _protocol_streams, describe_call, save_pasted_images
@@ -58,6 +59,11 @@ MAX_TITLE = 80
 MODES = [
     {"id": "build", "name": "Build", "description": "Reads, edits files and runs commands."},
     {"id": "plan", "name": "Plan", "description": "Read-only: explores and proposes a plan, changes nothing."},
+    {
+        "id": momentum.MODE,
+        "name": momentum.NAME,
+        "description": "Writes down checkable criteria and keeps working until they hold and the check passes.",
+    },
 ]
 MODE_IDS = {mode["id"] for mode in MODES}
 

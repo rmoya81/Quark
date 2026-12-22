@@ -452,6 +452,12 @@ async def test_tui_tab_toggles_plan_mode(tmp_path, monkeypatch):
 
         await pilot.press("tab")
         await pilot.pause()
+        assert app.agent.mode == "momentum"
+        assert app.sub_title.startswith("Momentum")
+        assert prompt.placeholder.startswith("» Momentum")
+
+        await pilot.press("tab")
+        await pilot.pause()
         assert app.agent.mode == "build"
 
 
