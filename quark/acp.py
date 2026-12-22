@@ -71,6 +71,11 @@ BUILTIN_COMMANDS = [
         "input": {"hint": "the task"},
     },
     {
+        "name": "memory",
+        "description": "What Quark remembers between sessions: list, add, forget or clear facts",
+        "input": {"hint": "add [--user] TEXT | forget P1 | clear project|user"},
+    },
+    {
         "name": "init",
         "description": "Write QUARK.md, a guide to this project that Quark reads in every session",
         "input": {"hint": "optional focus"},
@@ -653,6 +658,11 @@ class AcpServer:
                 return self._run_compact(session, argument.strip())
             if name == "init":
                 return self._run_init(session, argument.strip(), cancel)
+            if name == "memory":
+                from .memory import memory_command
+
+                self._say(session, memory_command(session.agent, argument.strip()))
+                return "end_turn"
             command = session.agent.user_commands.get(name)
             if command is not None:
                 from .user_commands import render_command
