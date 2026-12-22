@@ -15,6 +15,24 @@ class ToolSpec:
     parameters: dict[str, Any]
 
 
+class ToolOutput(str):
+    """A tool's text result plus any images it returned (e.g. an MCP screenshot).
+    Plain string handling keeps working; the agent reads `.images` to attach them
+    to the tool result for models that accept images."""
+
+    images: list[dict[str, str]]
+
+    def __new__(cls, text: str, images: list[dict[str, str]] | None = None) -> "ToolOutput":
+        obj = super().__new__(cls, text)
+        obj.images = list(images or [])
+        return obj
+
+
+def output_images(output: object) -> list[dict[str, str]]:
+    """Images carried by a tool's output, if any ({"media_type", "data" base64})."""
+    return list(getattr(output, "images", None) or [])
+
+
 class Tool(ABC):
     name: str = ""
     description: str = ""

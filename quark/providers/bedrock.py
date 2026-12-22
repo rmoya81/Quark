@@ -81,7 +81,14 @@ def _to_converse_messages(messages: list[Message]) -> list[dict]:
         if msg.role == "system":
             continue
         if msg.role == "tool":
-            result: dict = {"toolUseId": msg.tool_call_id, "content": [{"text": msg.content}]}
+            result: dict = {
+                "toolUseId": msg.tool_call_id,
+                "content": [{"text": msg.content}]
+                + [
+                    {"image": {"format": _image_format(i["media_type"]), "source": {"bytes": i["data"]}}}
+                    for i in msg.images
+                ],
+            }
             if msg.content.startswith("Error"):
                 result["status"] = "error"
             pending_tool_results.append({"toolResult": result})

@@ -35,7 +35,9 @@ def test_stdio_server_tools_are_discovered_and_called(stdio_manager):
     assert tools["mcp__local__echo"].description == "[MCP local] Echo text."
     assert tools["mcp__local__echo"].run(text="hi") == "echo: hi"
     assert tools["mcp__local__fail"].run() == "Error: it broke"
-    assert tools["mcp__local__picture"].run() == "[image omitted: image/png]"
+    picture = tools["mcp__local__picture"].run()
+    assert picture == "a red square\n[image 1 attached: image/png]"
+    assert picture.images[0]["media_type"] == "image/png" and picture.images[0]["data"].startswith("iVBOR")
     assert "Use echo for testing." in manager.instructions()
 
 
@@ -312,3 +314,38 @@ def test_cli_mcp_code_mode_registers_run_mcp_code(tmp_path, monkeypatch):
         if hasattr(tool, "calls"):
             for call in tool.calls:
                 call.server.close()
+
+
+def test_mcp_image_results_are_kept_within_limits():
+    from quark.tools.mcp import MAX_RESULT_IMAGES, _format_result
+
+    png = {"type": "image", "data": "iVBORw0KGgo=", "mimeType": "image/png"}
+    many = _format_result({"content": [png] * (MAX_RESULT_IMAGES + 1)})
+    assert len(many.images) == MAX_RESULT_IMAGES
+    assert many.endswith(f"[image omitted: at most {MAX_RESULT_IMAGES} images per tool result]")
+
+    svg = _format_result({"content": [{"type": "image", "data": "PHN2Zz4=", "mimeType": "image/svg+xml"}]})
+    assert svg.images == [] and "not a supported image type" in svg
+    empty = _format_result({"content": [{"type": "image", "data": "", "mimeType": "image/png"}]})
+    assert empty.images == [] and "without data" in empty
+    huge = _format_result({"content": [{"type": "image", "data": "A" * (8 * 1024 * 1024), "mimeType": "image/jpg"}]})
+    assert huge.images == [] and "larger than 5 MB" in huge
+    blob = _format_result(
+        {"content": [{"type": "resource", "resource": {"uri": "file:///a.png", "mimeType": "image/png", "blob": "iVBOR"}}]}
+    )
+    assert blob.images == [{"media_type": "image/png", "data": "iVBOR"}]
+    audio = _format_result({"content": [{"type": "audio", "data": "x", "mimeType": "audio/wav"}]})
+    assert audio == "[audio omitted: audio/wav]" and audio.images == []
+
+
+def test_code_mode_passes_on_images_from_its_calls(tmp_path):
+    path = write_config(tmp_path, {"local": {"command": sys.executable, "args": [FAKE_SERVER]}})
+    manager = load_mcp(path, "auto", FileEvidence(), code_mode=True)
+    try:
+        result = manager.tools[0].run(code="print(mcp.local.picture())")
+        assert "a red square" in result and "1 image(s) returned by the MCP calls are attached" in result
+        assert result.images[0]["media_type"] == "image/png"
+        plain = manager.tools[0].run(code="print(mcp.local.echo(text='x'))")
+        assert plain.images == []
+    finally:
+        manager.close()

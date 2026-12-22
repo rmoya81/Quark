@@ -30,7 +30,7 @@ from .pricing import session_usage_cost
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
-from .tools.base import ToolRegistry
+from .tools.base import ToolRegistry, output_images
 from .tools.cancel import Cancelled, current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
@@ -308,6 +308,14 @@ class Agent:
             # Each thread gets a copy of this one's context, so the turn's cancel flag reaches it.
             futures = [pool.submit(contextvars.copy_context().run, run, job) for job in jobs]
             return {job[0].id: future.result() for job, future in zip(jobs, futures)}
+
+    def _tool_images(self, output: str) -> tuple[list[dict], str]:
+        """Images a tool returned (MCP), to attach to its result, and a note for the
+        text when the current model can't take them."""
+        images = output_images(output)
+        if not images or getattr(self.provider, "supports_images", True) is not False:
+            return images, ""
+        return [], f"\n[{len(images)} image(s) not shown: {self.provider.model} doesn't accept images]"
 
     # -- worker / expert ------------------------------------------------------------------
 
@@ -750,6 +758,7 @@ class Agent:
             )
 
             for tool_call in calls:
+                images: list[dict] = []
                 if too_many:
                     output = (
                         f"Error: {len(calls)} tool calls in one response; at most "
@@ -778,9 +787,9 @@ class Agent:
                     if intercepted.get("block"):
                         output = f"Error: {intercepted['reason']}"
                     else:
-                        output = head_and_tail(
-                            self.tools.execute(tool_call.name, intercepted["arguments"]), MAX_TOOL_OUTPUT_CHARS
-                        )
+                        raw = self.tools.execute(tool_call.name, intercepted["arguments"])
+                        images, note = self._tool_images(raw)
+                        output = head_and_tail(raw + note, MAX_TOOL_OUTPUT_CHARS)
                     redacted = redact_secrets(output)
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, redacted)
@@ -795,7 +804,9 @@ class Agent:
                             output, reason = repeat
                             stop_reason = stop_reason or reason
                 self.session.append(
-                    Message(role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name)
+                    Message(
+                        role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name, images=images
+                    )
                 )
 
             # Saved every round, so a failure later in the turn doesn't lose the record of edits made.
