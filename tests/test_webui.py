@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from quark import config, devices, webui
+from quark import config, devices, webpush, webui
 from quark.cli import build_parser
 
 FAKE_CORE = textwrap.dedent(
@@ -35,6 +35,7 @@ def server(tmp_path, monkeypatch):
     # Device keys and push settings of this test, never the real ~/.quark ones.
     monkeypatch.setattr(devices, "devices_path", lambda: tmp_path / "web-devices.json")
     monkeypatch.setattr(webui, "notify_settings", lambda: (None, None))
+    monkeypatch.setattr(webpush, "push_path", lambda: tmp_path / "web-push.json")
     args = build_parser().parse_args(["--model", "m1", "web", "--port", "0"])
     srv = webui.WebServer(("127.0.0.1", 0), args, "secret-token", str(tmp_path))
     thread = threading.Thread(target=srv.serve_forever, daemon=True)

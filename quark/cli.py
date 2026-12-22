@@ -340,6 +340,14 @@ def build_parser() -> argparse.ArgumentParser:
             metavar="MINUTES",
             help="Stop the web server after this long without a page open (default: never).",
         )
+        sub.add_argument(
+            "--max-answering",
+            type=int,
+            metavar="N",
+            help="How many conversations a page may have answering at once (default 3, or "
+            '"web_max_answering" in ~/.quark/config.json). Each one is a Quark process of its own '
+            "(about 35-40 MB). Over plain http a browser keeps 6 connections per site, so there it's at most 4.",
+        )
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
         sub.add_argument(
             "--new-token",

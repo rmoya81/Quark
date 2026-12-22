@@ -482,8 +482,15 @@ async function notifyIfHidden(title, body) {
 // replays what it said meanwhile: the reply goes on, and can be stopped or given a permission.
 // When a parked one finishes, its core stops: the conversation is in its file, like any other.
 
-// Each core holds a connection, and browsers allow 6 per site over plain http (all tabs together).
-const MAX_PARKED = 2;
+// How many may answer at once: `quark web --max-answering` (3 by default). Each core holds a
+// connection, and browsers allow 6 per site over HTTP/1.1 (all tabs together), so there it's at
+// most 4; over HTTP/2 (`tailscale serve`'s https) there's no such limit.
+function maxAnswering() {
+  const wanted = Math.max(1, Number(webBoot?.maxAnswering) || 3);
+  const protocol = globalThis.performance?.getEntriesByType?.("navigation")?.[0]?.nextHopProtocol || "";
+  return /^(h2|h3)/.test(protocol) ? wanted : Math.min(wanted, 4);
+}
+const MAX_PARKED = maxAnswering() - 1;
 const parked = []; // {name, link, view, error, notices}
 const leftovers = new Map(); // name -> what a finished one has to say that isn't in its file
 

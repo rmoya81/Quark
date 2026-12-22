@@ -117,6 +117,14 @@
       <Icon name="search" size={16} />
       <input bind:this={input} bind:value={query} placeholder="Search a model, or type any name" spellcheck="false" autocapitalize="off" autocomplete="off" />
     </div>
+    {#if app.narrow}
+      <!-- On a phone the header has no provider button: it's here. -->
+      <button class="provider-row" onclick={() => { app.modelPicker = false; app.providerPicker = true; }}>
+        <span>Provider</span>
+        <b>{app.status.duo ? "Duo" : app.status.profile || "main"}</b>
+        <Icon name="down" size={13} />
+      </button>
+    {/if}
     <div class="items" bind:this={items}>
       {#each shown as list (list.role)}
         {#if list.profile}
@@ -150,6 +158,24 @@
 </div>
 
 <style>
+  .provider-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    background: none;
+    color: var(--text-2);
+    font: inherit;
+    text-align: left;
+  }
+  .provider-row b {
+    flex: 1;
+    color: var(--text);
+  }
   .overlay {
     position: fixed;
     inset: 0;

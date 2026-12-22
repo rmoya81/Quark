@@ -179,19 +179,21 @@
   // ------------------------------------------------------------------ images
 
   async function addFiles(files) {
-    for (const file of files) {
+    for (let file of files) {
       if (!IMAGE_TYPES.includes(file.type)) {
         if (isDocument(file)) await addDocument(file);
         else toast(`${file.name || "That file"}: Quark can attach images, PDFs and text or code files.`, "error");
         continue;
       }
-      if (file.size > MAX_IMAGE_BYTES) {
-        toast(`${file.name || "The image"} is over 5 MB.`, "error");
-        continue;
-      }
       if (app.composer.images.length >= MAX_IMAGES) {
         toast(`At most ${MAX_IMAGES} images per message.`, "error");
         break;
+      }
+      const original = file;
+      file = await shrinkImage(file);
+      if (file.size > MAX_IMAGE_BYTES) {
+        toast(`${original.name || "The image"} is over 5 MB.`, "error");
+        continue;
       }
       const data = await new Promise((resolve) => {
         const reader = new FileReader();
@@ -205,6 +207,41 @@
         preview: data,
       });
     }
+  }
+
+  // A phone's photo (4,000 px and 5-20 MB) is far more than a model looks at (they scale images
+  // down to about 1,500-2,000 px): it's made smaller here, before it travels, so it's never refused
+  // for its size and goes in a fraction of the time. Animated GIFs stay as they are.
+  const MAX_SIDE = 2048;
+  const SHRINK_OVER = 1.5 * 1024 * 1024;
+
+  async function shrinkImage(file) {
+    if (file.type === "image/gif" || typeof createImageBitmap === "undefined") return file;
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file); // turned as the photo's EXIF says
+    } catch {
+      return file;
+    }
+    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= SHRINK_OVER) {
+      bitmap.close();
+      return file;
+    }
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext("2d").drawImage(bitmap, 0, 0, width, height);
+    bitmap.close();
+    const encode = (type, quality) => new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+    // A screenshot stays sharp as PNG when that's small enough; a photo goes as JPEG.
+    let blob = file.type === "image/png" ? await encode("image/png") : null;
+    if (!blob || blob.size > SHRINK_OVER) blob = await encode("image/jpeg", 0.85);
+    if (!blob || blob.size >= file.size) return file;
+    const base = (file.name || "pasted").replace(/\.[^.]+$/, "");
+    return new File([blob], `${base}${blob.type === "image/png" ? ".png" : ".jpg"}`, { type: blob.type });
   }
 
   async function addDocument(file) {
