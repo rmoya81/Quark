@@ -13,6 +13,10 @@ All notable changes to this project are documented here. Format loosely follows
   Apps can pair with `"key": true` and send `Authorization: Bearer`.
 - `quark web --notify new|URL|off`: push notices to the phone through ntfy when a task needs your
   OK, finishes or fails and no screen shows it. They say what happened, never what was said.
+- `quark tui` and `quark telegram` follow `quark web`: on a conversation a page has open, they send
+  their messages to that page's agent instead of running a second one, so the computer, the phone,
+  the terminal and Telegram see the same conversation and no message is lost. `"web_follow": false`
+  turns it off.
 - `quark web`: a documented HTTP API for phone apps and scripts (`docs/remote-api.md`),
   with `GET /api/cores` and `"api": 2` in `/api/state`.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),

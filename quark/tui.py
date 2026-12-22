@@ -16,6 +16,7 @@ from textual.message import Message as TextualMessage
 from textual.widgets import Button, Footer, Header, Markdown, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from . import webclient
 from .agent import Agent
 from .attachments import index_workspace, rank_mentions
 from .commands import (
@@ -884,9 +885,18 @@ class QuarkTUI(App):
         self._cancel = threading.Event()
         self.agent.on_notice = lambda notice: self.call_from_thread(self._add_message, "system", notice)
         try:
-            answer = self.agent.step(
-                text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
-            )
+            # The conversation open in `quark web` (a page on the computer or the phone): the turn
+            # runs in that agent, so two agents never write the same session.
+            web = webclient.owner_of(self.agent)
+            if web is not None:
+                answer = webclient.run_turn(
+                    *web, text, mode=mode, on_delta=on_delta, on_reasoning=on_reasoning, on_tool=on_tool,
+                    confirm=self._confirm, cancel=self._cancel, on_notice=self.agent.on_notice,
+                )
+            else:
+                answer = self.agent.step(
+                    text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
+                )
             self.call_from_thread(reply.update, answer)
             for notice in self.agent.pop_notices():
                 self.call_from_thread(self._add_message, "system", notice)

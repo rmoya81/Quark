@@ -158,6 +158,13 @@ Sign it out there; the others stay signed in. Pages opened through the proxy don
 button and are refused the code. `quark web --pair` prints the same one-time link, for a script
 that shows it as a QR.
 
+### The terminal and Telegram on the same conversation
+
+`quark tui` and `quark telegram` on a conversation that a page of `quark web` has open don't run a
+second agent on it: they send their messages to the web's agent, so every screen sees them and
+no message is lost (see the README's Telegram section). Without `quark web` running, each runs
+its own agent, and turns on the same conversation wait for each other.
+
 ### Notices on the phone
 
 `quark web --notify new` sets up push notices through [ntfy](https://ntfy.sh): install the ntfy
