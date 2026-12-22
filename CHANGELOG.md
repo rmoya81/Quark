@@ -8,8 +8,8 @@ All notable changes to this project are documented here. Format loosely follows
 ### Added
 - **Permission rules** per project: `quark permissions allow 'run_shell(pytest *)'`,
   `deny 'run_shell(rm *)'`, `files(docs/*)`, `read_file(*.env)`, `mcp(github.*)`. Deny wins, even
-  in auto mode; a compound shell command needs every part allowed. **Always in this project…** on
-  the web and desktop card saves one; *Settings › Permission rules* edits them. A project's own
+  in auto mode; a compound shell command needs every part allowed. **Always in this project** saves
+  one from the question (web and desktop card, TUI `p`, Telegram 📁); *Settings › Permission rules* edits them. A project's own
   `.quark/permissions.json` can refuse things, but its allow rules count only once you accept that
   exact file (`quark permissions trust`), so a cloned repository can't give itself permissions.
 - Language servers: after every `write_file`/`edit_file`, the errors and warnings of the language

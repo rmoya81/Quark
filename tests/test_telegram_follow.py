@@ -32,7 +32,7 @@ for line in sys.stdin:
         out({"id": msg["id"], "result": {"turn": t}})
         if "ask" in p.get("text", ""):
             pending = t
-            out({"event": "approval_request", "data": {"id": "a1", "question": "Run?", "detail": "ls"}})
+            out({"event": "approval_request", "data": {"id": "a1", "question": "Run?", "detail": "ls", "rule": "run_shell(ls)"}})
             continue
         out({"event": "delta", "data": {"turn": t, "text": "echo: " + p["text"]}})
         out({"event": "turn_end", "data": {"turn": t, "text": "echo: " + p["text"]}})
@@ -176,8 +176,9 @@ def test_a_turn_from_the_terminal_runs_in_the_web_core(web, tmp_path, monkeypatc
     deltas, asked = [], []
     answer = webclient.run_turn(*found, "hello", on_delta=deltas.append)
     assert answer == "echo: hello" and deltas == ["echo: hello"]
-    answer = webclient.run_turn(*found, "ask me", confirm=lambda q, d: asked.append((q, d)) or False)
-    assert asked == [("Run?", "ls")] and answer == "denied"
+    answer = webclient.run_turn(*found, "ask me", confirm=lambda q, d: asked.append((q, d, webclient.offered_rule())) or False)
+    assert asked == [("Run?", "ls", "run_shell(ls)")] and answer == "denied"  # with the rule the core offered
+    assert webclient.offered_rule() is None
     assert core.clients == {"page"}  # the terminal let go after each turn
     agent.session.name = "another"
     assert webclient.owner_of(agent) is None
