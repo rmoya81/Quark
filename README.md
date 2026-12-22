@@ -290,7 +290,7 @@ How it stays private:
 
 - It uses long polling, so there's no web server, no open port and nothing to expose; it works behind NAT.
 - Only private chats with the paired users are served. Anyone else gets "This is a private bot" and nothing else; a button pressed by someone else does nothing. Group chats are ignored.
-- Approvals follow `--shell-mode` / `--mcp-mode` as in the TUI. In `ask` mode each request arrives with ✅/❌ buttons, and an unanswered one is denied after 10 minutes (`approval_timeout`).
+- Approvals follow `--shell-mode` / `--mcp-mode` as in the TUI. In `ask` mode each request arrives with ✅ Approve, ❌ Deny, ♾️ Always in this chat and ✍️ Tell it what to do (your next message goes to the model with the refusal). An unanswered one waits, unless `"approval_deny_after"` is set in `~/.quark/config.json` or `"approval_timeout"` (seconds) here.
 - Messages that arrived while the bot was off and are more than 10 minutes old are skipped, so an old instruction doesn't run when it starts.
 - Telegram does **not** encrypt chats with bots end to end, and the bot token is a password: anyone with it can read what the bot receives. Don't send anything you wouldn't put in a cloud service.
 
@@ -299,7 +299,7 @@ Optional settings in `~/.quark/telegram.json`:
 ```json
 {
   "language": "es",
-  "approval_timeout": 600,
+  "approval_timeout": 0,
   "shell_command": true,
   "shell_timeout": 90,
   "notify_start": true,
@@ -445,6 +445,12 @@ Also `QUARK_READ_DIRS` (separated like `PATH`) or `"read_dirs": [...]` in `~/.qu
 | `auto` | Commands run without asking. Only for prompts and providers you trust. |
 
 `--allow-shell`, `QUARK_ALLOW_SHELL=1`, and allowing the shell in `quark init` all mean `ask`.
+
+#### Answering a permission
+
+Wherever it asks (the TUI, `quark web`, the desktop app, Telegram, an editor), a permission can be **allowed**, allowed **always** for the rest of the conversation, **denied**, or denied with **Tell it what to do**: you write what it should do instead ("use `pytest -x`"), and the model gets that with the refusal, so its next step follows it. In the TUI that's the `t` key; in Telegram, the ✍️ button and then your next message; editors (ACP) only offer allow, always and reject, so write the instruction in the chat after rejecting.
+
+By default an unanswered permission waits as long as it takes (`quark web` can push a reminder to your phone: see [the remote API](https://rmoya81.github.io/Quark/remote-api/#push-notices)). `"approval_deny_after": 15` in `~/.quark/config.json` (minutes, also `QUARK_APPROVAL_DENY_AFTER`) refuses it by itself after that long, telling the model nobody answered; the card shows the time left.
 
 #### Sandboxing `run_shell`
 

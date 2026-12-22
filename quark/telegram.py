@@ -15,7 +15,8 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "token": "123456:ABC...",          # or QUARK_TELEGRAM_TOKEN
       "allowed_users": [111111111],       # numeric Telegram user ids
       "language": "es",                   # optional; default: the user's Telegram language
-      "approval_timeout": 600,            # seconds before an unanswered approval is denied
+      "approval_timeout": 0,              # optional: seconds before an unanswered approval is
+                                          # denied (default: it waits; see also approval_deny_after)
       "shell_command": true,              # allow /sh <command>
       "shell_timeout": 90,
       "notify_start": true,               # say hello when the bot comes online
@@ -162,6 +163,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "nothing_running": "Nothing is running.",
         "approve": "✅ Approve",
         "deny": "❌ Deny",
+        "always": "♾️ Always in this chat",
+        "tell": "✍️ Tell it what to do",
+        "tell_ask": "✍️ Write what it should do instead: your next message goes with the refusal. /cancel to answer with the buttons.",
+        "told": "❌ Denied · told it: {note}",
         "approved": "✅ Approved",
         "denied": "❌ Denied",
         "expired": "That request is no longer pending.",
@@ -277,6 +282,10 @@ STRINGS: dict[str, dict[str, str]] = {
         "nothing_running": "No hay nada en marcha.",
         "approve": "✅ Aprobar",
         "deny": "❌ Rechazar",
+        "always": "♾️ Siempre en esta conversación",
+        "tell": "✍️ Dile qué hacer",
+        "tell_ask": "✍️ Escribe qué debe hacer en su lugar: tu próximo mensaje va con el rechazo. /cancel para contestar con los botones.",
+        "told": "❌ Rechazado · le has dicho: {note}",
         "approved": "✅ Aprobado",
         "denied": "❌ Rechazado",
         "expired": "Esa petición ya no está pendiente.",
@@ -586,6 +595,7 @@ class TelegramBridge(ProfilesFlow, Server):
         self.turns: dict[str, Turn] = {}
         self.approvals: dict[str, tuple[int, int, str]] = {}  # approval id -> (chat, message id, text)
         self.pending_shell: dict[str, str] = {}
+        self._telling: str | None = None  # approval waiting for its "tell it what to do" text
         self._events: list[tuple[str, dict]] = []
         self._events_cond = threading.Condition()
         self._send_lock = threading.RLock()
@@ -857,10 +867,23 @@ class TelegramBridge(ProfilesFlow, Server):
             if any(key in message for key in ("sticker", "location", "contact", "poll", "venue", "dice")):
                 self.send(chat["id"], self.t("unsupported"))
             return
-        if text.startswith("/"):
+        if self._telling is not None and text.startswith("/cancel"):
+            self._telling = None
+            self.send(chat["id"], self.t("cancelled"))
+        elif text.startswith("/"):
             self._handle_command(chat["id"], text)
+        elif self._telling is not None:
+            self._tell_instead(chat["id"], text)
         elif not self._wizard_text(chat["id"], text):
             self._send_to_agent(chat["id"], text)
+
+    def _tell_instead(self, chat: int, note: str) -> None:
+        """The answer to "Tell it what to do": refuses the permission with this note."""
+        approval_id, self._telling = self._telling, None
+        try:
+            self._agent_call("approve", id=approval_id, approved=False, note=note)
+        except RequestError:
+            self.send(chat, self.t("expired"))
 
     # -- files from the user --------------------------------------------------------------
 
@@ -1073,12 +1096,21 @@ class TelegramBridge(ProfilesFlow, Server):
         kind, _, rest = data.partition(":")
         if kind == "ap":
             approval_id, _, verdict = rest.partition(":")
+            if verdict == "t":  # "Tell it what to do": the next message is the note
+                if approval_id not in self.approvals:
+                    self._answer(query, self.t("expired"))
+                    return
+                self._telling = approval_id
+                self._answer(query)
+                self.send((message.get("chat") or {}).get("id", sender), self.t("tell_ask"))
+                return
+            approved = verdict in ("1", "a")
             try:
-                self._agent_call("approve", id=approval_id, approved=verdict == "1")
+                self._agent_call("approve", id=approval_id, approved=approved, always=verdict == "a")
             except RequestError:
                 self._answer(query, self.t("expired"))
                 return
-            self._answer(query, self.t("approved" if verdict == "1" else "denied"))
+            self._answer(query, self.t("approved" if approved else "denied"))
         elif kind == "sh":
             key, _, verdict = rest.partition(":")
             command = self.pending_shell.pop(key, None)
@@ -1682,11 +1714,13 @@ class TelegramBridge(ProfilesFlow, Server):
         if len(text) > MAX_MESSAGE:
             text = text[: MAX_MESSAGE - 1] + "…"
         keyboard = [[{"text": self.t("approve"), "callback_data": f"ap:{approval_id}:1"},
-                     {"text": self.t("deny"), "callback_data": f"ap:{approval_id}:0"}]]
+                     {"text": self.t("deny"), "callback_data": f"ap:{approval_id}:0"}],
+                    [{"text": self.t("always"), "callback_data": f"ap:{approval_id}:a"},
+                     {"text": self.t("tell"), "callback_data": f"ap:{approval_id}:t"}]]
         message_id = self.send(chat, text, keyboard)
         if message_id is not None:
             self.approvals[approval_id] = (chat, message_id, text)
-        timeout = float(self.settings.get("approval_timeout", 600))
+        timeout = float(self.settings.get("approval_timeout") or 0)
         if timeout > 0:
             timer = threading.Timer(timeout, self._expire_approval, args=(approval_id,))
             timer.daemon = True
@@ -1703,7 +1737,12 @@ class TelegramBridge(ProfilesFlow, Server):
         if where is None:
             return
         chat, message_id, text = where
-        verdict = self.t("approved" if data.get("approved") else "denied")
+        if self._telling == data["id"]:
+            self._telling = None  # answered elsewhere meanwhile
+        if not data.get("approved") and data.get("note"):
+            verdict = self.t("told", note=data["note"])
+        else:
+            verdict = self.t("approved" if data.get("approved") else "denied")
         # Keep the question, replace the buttons with the outcome.
         self.edit(chat, message_id, f"{text}\n\n{verdict}")
 

@@ -83,10 +83,18 @@
   {/if}
   {#if block.approval?.state === "pending"}
     <div class="ask"><Approval block={block.approval} inline /></div>
+  {:else if block.approval?.state === "denied" && block.approval.note}
+    <p class="told">Told it: {block.approval.note}</p>
   {/if}
 </div>
 
 <style>
+  .told {
+    margin: 4px 0 2px 30px;
+    font-size: 12.5px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
   .tool {
     border: 1px solid var(--border);
     border-radius: var(--radius);

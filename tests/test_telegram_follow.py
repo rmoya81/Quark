@@ -39,7 +39,7 @@ for line in sys.stdin:
     elif m == "approve":
         out({"id": msg["id"], "result": {}})
         out({"event": "approval_done", "data": {"id": p["id"], "approved": p["approved"]}})
-        out({"event": "turn_end", "data": {"turn": pending, "text": "approved" if p["approved"] else "denied"}})
+        out({"event": "turn_end", "data": {"turn": pending, "text": "approved" if p["approved"] else "denied" + (": " + p["note"] if p.get("note") else "")}})
     else:
         out({"id": msg["id"], "result": {"method": m}})
 """
@@ -199,3 +199,17 @@ def test_a_turn_from_the_terminal_fails_cleanly_if_the_core_stops(web, tmp_path)
 
     with pytest.raises(webclient.WebError):
         webclient.run_turn(client, core.id, "ask me", confirm=kill)
+
+
+def test_tell_it_what_to_do_from_the_terminal_reaches_the_web_core(web, tmp_path):
+    from quark import webclient
+    from quark.tools.base import deny_with
+
+    core = open_page(web, "page", tmp_path)
+    client = webclient.WebClient(web.server_address[1])
+
+    def tell(question, detail):
+        deny_with("use make clean")  # what the terminal's dialog does with the typed text
+        return False
+
+    assert webclient.run_turn(client, core.id, "ask me", confirm=tell) == "denied: use make clean"

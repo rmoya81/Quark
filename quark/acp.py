@@ -33,9 +33,10 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 from urllib.parse import unquote, urlparse
 
-from . import __version__
+from . import __version__, config
 from .agent import TRUNCATED_TEXT, Agent
 from .server import _describe_error, _protocol_streams, describe_call, save_pasted_images
+from .tools.base import deny_with
 from .session import validate_name, workspace_dir
 
 PROTOCOL_VERSION = 1
@@ -93,6 +94,16 @@ TOOL_KINDS = {
 DIFF_TOOLS = {"write_file", "edit_file"}
 PATH_TOOLS = {"read_file", "list_dir", "write_file", "edit_file", "delete_file", "delete_directory", "search_files"}
 
+
+
+class _Either:
+    """Set when either event is (what `request` checks to stop waiting)."""
+
+    def __init__(self, *events: threading.Event | None):
+        self.events = [e for e in events if e is not None]
+
+    def is_set(self) -> bool:
+        return any(e.is_set() for e in self.events)
 
 class AcpError(Exception):
     def __init__(self, code: int, message: str, data: Any = None):
@@ -836,10 +847,25 @@ class AcpServer:
                 {"optionId": "reject", "name": "Reject", "kind": "reject_once"},
             ],
         }
+        # Refused by itself after "approval_deny_after" minutes, when that's set (the editor's
+        # dialog may stay open: answering it then does nothing).
+        deny_after = config.approval_deny_after()
+        expired = threading.Event()
+        timer = threading.Timer(deny_after, expired.set) if deny_after else None
+        if timer is not None:
+            timer.daemon = True
+            timer.start()
+        either = _Either(session.cancel, expired)
         try:
-            result = self.request("session/request_permission", params, cancel=session.cancel)
+            result = self.request("session/request_permission", params, cancel=either)
         except AcpError as exc:
             print(f"Permission request failed: {exc}", file=sys.stderr)
+            return False
+        finally:
+            if timer is not None:
+                timer.cancel()
+        if expired.is_set() and result is None:
+            deny_with(f"Nobody answered within {deny_after / 60:g} minutes; it was refused. Don't retry it.")
             return False
         outcome = (result or {}).get("outcome") or {}
         if outcome.get("outcome") != "selected":

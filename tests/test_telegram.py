@@ -978,3 +978,36 @@ def test_web_does_not_block_the_bot_while_the_check_waits(tmp_path, monkeypatch)
     release.set()
     bridge._web_thread.join(5)
     assert api.keyboards()
+
+
+def test_tell_it_what_to_do_refuses_with_the_next_message(tmp_path, monkeypatch):
+    registry = ToolRegistry([AskingTool()])
+    responses = [
+        CompletionResult(content="", tool_calls=[ToolCall(id="c1", name="danger", arguments={})]),
+        CompletionResult(content="fine, I'll do that"),
+    ]
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, responses, tools=registry)
+    api.push_text("do it")
+    run_until(bridge, api, lambda: api.keyboards())
+    second_row = api.keyboards()[0]["inline_keyboard"][1]
+    assert [b["callback_data"] for b in second_row] == ["ap:a1:a", "ap:a1:t"]
+    api.push_button("ap:a1:t")
+    run_until(bridge, api, lambda: any("Write what it should do" in t for t in api.sent()))
+    api.push_text("use pytest -x")
+    run_until(bridge, api, lambda: any("fine, I'll do that" in e for e in api.edits()))
+    tool_output = [m.content for m in agent.session.messages if m.role == "tool"]
+    assert tool_output == ["Error: rejected\n\nThe user refused and said what to do instead: use pytest -x"]
+    assert any(e.endswith("told it: use pytest -x") for e in api.edits())
+    assert [m.content for m in agent.session.messages if m.role == "user"] == ["do it"]  # not a new message
+
+
+def test_always_in_this_chat_from_telegram(tmp_path, monkeypatch):
+    registry = ToolRegistry([AskingTool()])
+    danger = lambda i: CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="danger", arguments={})])
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [danger(1), danger(2), CompletionResult(content="both")], tools=registry)
+    api.push_text("twice")
+    run_until(bridge, api, lambda: api.keyboards())
+    api.push_button("ap:a1:a")
+    run_until(bridge, api, lambda: any("both" in e for e in api.edits()))
+    assert len(api.keyboards()) == 1  # the second didn't ask
+    assert all(m.content.startswith("did it") for m in agent.session.messages if m.role == "tool")

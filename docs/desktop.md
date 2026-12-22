@@ -56,7 +56,7 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 - **Tool cards**: every tool call shows inline with its arguments and result, and expands for
   the full output.
 - **Approvals inline**: in `ask` mode, `run_shell`, MCP tools and subagents ask before they run,
-  right in the conversation: click Allow or press **Ctrl/⌘+Enter**, **Esc** denies. The card never takes the keyboard focus, so a key typed into your next message can't answer it. **Always in this chat** allows that kind of request (every shell command, one MCP tool...) without asking again in this conversation, until Quark restarts.
+  right in the conversation: click Allow or press **Ctrl/⌘+Enter**, **Esc** denies. The card never takes the keyboard focus, so a key typed into your next message can't answer it. **Always in this chat** allows that kind of request (every shell command, one MCP tool...) without asking again in this conversation, until Quark restarts. **Tell it what to do…** denies it and lets you write what to do instead, which the model gets with the refusal. A file change (with `--edit-mode ask`) shows its lines in red and green, like a diff.
 - **Build and Plan modes**, a **provider menu** and a **model picker** (with one list for each of the two when the duo is on), and a live context gauge.
 - **Sessions and their tree** in the sidebar, one window per folder. A conversation whose name
   Quark made up (`chat-202612221844`, `default`) shows the start of its first message instead. Each one's "⋯" menu
