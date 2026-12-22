@@ -790,7 +790,13 @@ class AcpServer:
             return f"{fence}\n{output}\n{fence}"
         return output
 
-    def _read_for_diff(self, path: Path) -> str | None:
+    def _read_for_diff(self, path: Path, session: AcpSession | None = None) -> str | None:
+        """The file's text for a diff: the editor's buffer when the client can give it (the
+        edit builds on that, unsaved changes included), else the disk."""
+        if session is not None and (self.client_capabilities.get("fs") or {}).get("readTextFile"):
+            text = self._client_read(session, path)
+            if text is not None and len(text.encode("utf-8")) <= MAX_DIFF_BYTES:
+                return text
         try:
             if not path.is_file() or path.stat().st_size > MAX_DIFF_BYTES:
                 return None
@@ -811,7 +817,7 @@ class AcpServer:
                 if name in DIFF_TOOLS and isinstance(path, str):
                     target = self._abs(session, path)
                     current["target"] = target
-                    current["old"] = self._read_for_diff(target)
+                    current["old"] = self._read_for_diff(target, session)
                 self.update(session.id, self._tool_call_start(session, call_id, name, arguments))
                 return
             call_id = current.get("id") or f"call-{next(session.calls)}"
