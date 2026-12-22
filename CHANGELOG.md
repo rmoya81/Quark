@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Voice notes: a voice note sent to the Telegram bot, or recorded with the new 🎤 button in
+  `quark web`, is transcribed on your computer with whisper.cpp and treated as a typed message
+  (Telegram shows what it understood; the web puts it in the box to check first). Optional:
+  `pip install "quark-ai[voice]"`, then `quark voice setup`. Or any OpenAI-compatible
+  transcription endpoint (`"voice"` in `~/.quark/config.json`). `quark voice status` and
+  `quark voice transcribe <file>` show what it uses and how long it takes.
 - **Scheduled tasks** (`quark schedule add NAME --cron "0 8 * * 1-5" --prompt "..."`): `quark web`
   sends the prompt to the task's own conversation at each time, follows it to the end and pushes
   "Quark finished (scheduled task NAME)" to the phone, or "needs your OK" if it waits for a

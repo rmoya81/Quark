@@ -1,8 +1,9 @@
 <script>
   import { onMount, tick } from "svelte";
   import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast } from "../lib/store.svelte.js";
-  import { isTauri } from "../lib/core.js";
+  import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
+  import Mic from "./Mic.svelte";
 
   const MAX_IMAGES = 4;
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -381,6 +382,7 @@
       <button class="icon-btn" title="Attach images, PDFs or text files" onclick={() => attach.click()}><Icon name="paperclip" /></button>
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
+      {#if webBoot?.voice}<Mic />{/if}
       {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
