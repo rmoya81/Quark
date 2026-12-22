@@ -16,6 +16,10 @@ again by itself only for the bare address or a link Quark signed (`sign_link`: t
 Telegram's /web), and otherwise shows the folder and session the link picks and waits for a click,
 so no other site can open Quark signed in where it likes. Requests whose Host header isn't the address we serve on are refused (DNS rebinding);
 --allow-host / "web_allow_hosts" add exact names for a trusted proxy such as `tailscale serve`.
+Other devices (a phone) sign in with a key of their own instead (quark/devices.py): the QR carries a
+pairing code that works once, and each device can be signed out alone (--devices, --revoke).
+Push notices go to the phone through ntfy ("web_notify", see Notifier). The HTTP API is in
+docs/remote-api.md.
 
 Standard library only.
 """
@@ -42,8 +46,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 
 from . import __version__, config
+from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
@@ -51,7 +58,10 @@ COOKIE = "quark_web_token"
 # Kept this long after the last visit. Without it the cookie ends with the browser, which a phone
 # closes by itself, and the next visit needed the URL with the token again.
 COOKIE_DAYS = 30
-NO_ACCESS = "Open the URL that `quark web` printed in the terminal (it carries the access token)."
+NO_ACCESS = (
+    "Open the URL that `quark web` printed in the terminal (it carries the access token), "
+    "or scan the QR of \"Open on your phone\" again."
+)
 # A page opened from another app (a QR code, a chat) arrives without the Strict cookie even when the
 # browser has it. Asking again from a page of our own sends it; without one, this says what to do.
 # Only for the bare address or a link Quark signed: see CONFIRM_PAGE for any other.
@@ -161,6 +171,33 @@ def confirm_page(params: dict[str, str]) -> bytes:
     return page.encode("utf-8", "replace")
 
 
+PAIR_USED = "This pairing code has already been used or has expired. Make a new QR on the computer (Open on your phone)."
+_PAIR_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body style="{style}"><p id="m">Signing this device in…</p>
+<script nonce="{nonce}">
+const code = new URLSearchParams(location.search).get("pair");
+fetch("/api/pair", {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify({{ code }}) }})
+  .then(async (res) => {{
+    if (res.ok) return location.replace("/");
+    document.getElementById("m").textContent = res.status === 403 ? {used} : "Couldn't sign in (" + res.status + ").";
+  }})
+  .catch(() => {{ document.getElementById("m").textContent = "Couldn't reach Quark."; }});
+</script></body></html>"""
+
+
+def pair_page(code: str) -> tuple[bytes, str, dict[str, str]]:
+    """The page a scanned QR opens: it hands the pairing code to /api/pair from a script, so a
+    link preview that only fetches the address can't use the code up, and the cookie is then
+    set by a request of our own page (a SameSite=Strict cookie set on a link from the camera app
+    wouldn't be sent on the next step)."""
+    nonce = secrets.token_urlsafe(16)
+    page = _PAIR_TEMPLATE.format(style=_PAGE_STYLE, nonce=nonce, used=json.dumps(PAIR_USED))
+    policy = f"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"
+    return page.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": policy, "X-Frame-Options": "DENY"}
+
+
+API_VERSION = 2  # GET /api/state says it: what docs/remote-api.md describes
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
 ORPHAN_GRACE = 120.0  # an idle core nobody follows is stopped after this many seconds
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
@@ -197,7 +234,7 @@ def core_command() -> list[str]:
 
 def _forwarded_args(args: argparse.Namespace, workspace: str) -> str:
     options = {k: v for k, v in vars(args).items() if _jsonable(v)}
-    for key in ("host", "port", "open", "web", "idle_exit"):
+    for key in ("host", "port", "open", "web", "idle_exit", "new_token", "devices", "revoke", "notify", "pair"):
         options.pop(key, None)
     options["command"] = "serve"
     options["workspace"] = workspace
@@ -256,6 +293,9 @@ class Core:
         self.clients: set[str] = set()
         self.last_seen = time.monotonic()
         self.listening = 0
+        self.streaming: dict[str, int] = {}  # client -> its open event streams
+        self.started = time.monotonic()
+        self.on_event: Callable[[Core, str, dict], None] | None = None  # set by Cores
         self.session: str | None = None
         self.on_session: Callable[[Core], None] | None = None  # set by Cores
         self.owner_of: Callable[[Core, str], Core | None] | None = None  # set by Cores
@@ -327,6 +367,8 @@ class Core:
             self._approvals.add(str(data.get("id")))
         elif event == "approval_done":
             self._approvals.discard(str(data.get("id")))
+        if self.on_event and event in ("approval_request", "turn_end", "job_end"):
+            self.on_event(self, event, data)
         if event in ("ready", "session_changed", "status"):
             session = data.get("session")
             if isinstance(session, str) and session and session != self.session:
@@ -418,8 +460,53 @@ class Cores:
         self.args = args
         self.cores: dict[str, Core] = {}  # core id -> core
         self.attached: dict[str, str] = {}  # client id -> core id
+        self.visible: dict[str, bool] = {}  # client id -> whether its page is on screen
+        self.notifier: Notifier | None = None  # set by WebServer
         self.lock = threading.RLock()
         threading.Thread(target=self._reap, daemon=True).start()
+
+    def watched(self, core: Core) -> bool:
+        """Someone is looking at this core right now: a page of it that's on screen (or hasn't
+        said otherwise) with its event stream open. Then a push to the phone would only repeat it."""
+        with self.lock:
+            return any(self.visible.get(client, True) for client, open_ in core.streaming.items() if open_)
+
+    def left(self, core: Core) -> None:
+        """A page of this core went off screen or lost its stream. If a permission is still
+        waiting and nobody is back shortly after (a reload is), the phone is told."""
+        if self.notifier is None or not core._approvals:
+            return
+
+        def check() -> None:
+            if core._approvals and not self.watched(core) and core.process.poll() is None:
+                self.notifier.tell(core, "approval")
+
+        timer = threading.Timer(LEFT_GRACE, check)
+        timer.daemon = True
+        timer.start()
+
+    def _event(self, core: Core, event: str, data: dict) -> None:
+        if self.notifier is None or self.watched(core):
+            return
+        if event == "approval_request":
+            self.notifier.tell(core, "approval")
+        elif data.get("error"):
+            self.notifier.tell(core, "error")
+        elif event == "turn_end" and not data.get("cancelled"):
+            self.notifier.tell(core, "done")
+
+    def describe(self) -> list[dict]:
+        """The running cores, for GET /api/cores (an app's list of what's going on)."""
+        with self.lock:
+            cores = list(self.cores.values())
+        return [
+            {
+                "core": core.id, "workspace": core.workspace, "session": core.session, "busy": core.busy,
+                "approvals": len(core._approvals), "pages": len(core.clients),
+                "running": core.process.poll() is None,
+            }
+            for core in cores
+        ]
 
     def start(self, client: str, workspace: str) -> Core:
         path = Path(workspace).expanduser()
@@ -427,6 +514,7 @@ class Cores:
             raise ValueError(f"Not a folder: {workspace}")
         core = Core(self.args, str(path.resolve()))
         core.on_session = self._claimed
+        core.on_event = self._event
         core.owner_of = lambda asking, session: self.owner(asking.workspace, session, besides=asking)
         with self.lock:
             self.detach(client)
@@ -482,6 +570,7 @@ class Cores:
         stops it once it's done."""
         with self.lock:
             core_id = self.attached.pop(client, None)
+            self.visible.pop(client, None)
             core = self.cores.get(core_id) if core_id else None
             if core is None:
                 return
@@ -527,6 +616,97 @@ class Cores:
                 self._drop(core)
 
 
+# ---------------------------------------------------------------------------- push
+
+
+NOTICES = {  # kind -> (title, text, ntfy priority, ntfy tags). No content of the conversation.
+    "approval": ("Quark needs your OK", "A step is waiting for your permission.", "high", "warning"),
+    "done": ("Quark finished", "The task is done.", "default", "white_check_mark"),
+    "error": ("Quark stopped", "The task ended with an error.", "default", "x"),
+}
+NOTIFY_GAP = 15.0  # seconds: at most one push of each kind per core in this time
+LEFT_GRACE = 10.0  # seconds after a page leaves with a permission waiting before the phone is told
+
+
+class Notifier:
+    """Pushes to the phone through ntfy (https://ntfy.sh or a server of your own): "web_notify"
+    in ~/.quark/config.json is the topic's URL, "web_notify_token" an optional access token for
+    it. Only when nobody is looking at that conversation (see Cores.watched), and saying no more
+    than what happened: on a public ntfy server anyone who knows the topic reads it. Tapping it
+    opens the conversation, through the web address ("web_url") when there is one."""
+
+    def __init__(self, url: str, token: str | None, link: Callable[[Core], str | None]):
+        self.url = url
+        self.token = token
+        self.link = link
+        self.last: dict[tuple[str, str], float] = {}
+        self.lock = threading.Lock()
+        self.failed = False
+
+    def tell(self, core: Core, kind: str) -> None:
+        now = time.monotonic()
+        with self.lock:
+            if now - self.last.get((core.id, kind), -NOTIFY_GAP) < NOTIFY_GAP:
+                return
+            self.last[(core.id, kind)] = now
+        title, text, priority, tags = NOTICES[kind]
+        place = Path(core.workspace).name
+        headers = {"Title": title, "Priority": priority, "Tags": tags}
+        link = self.link(core)
+        if link:
+            headers["Click"] = link
+        if self.token:
+            headers["Authorization"] = f"Bearer {self.token}"
+        body = f"{text} ({place})" if place.isascii() and place else text
+        threading.Thread(target=self._post, args=(body, headers), daemon=True).start()
+
+    def _post(self, body: str, headers: dict[str, str]) -> None:
+        try:
+            with urlopen(Request(self.url, data=body.encode("utf-8"), headers=headers, method="POST"), timeout=10):
+                pass
+        except (OSError, ValueError) as exc:
+            if not self.failed:  # once: a phone without signal shouldn't fill the terminal
+                print(f"Couldn't send the push notice to {self.url}: {exc}", file=sys.stderr)
+            self.failed = True
+
+
+def notify_settings() -> tuple[str | None, str | None]:
+    saved = config.load_saved_config()
+    url = saved.get("web_notify") if isinstance(saved, dict) else None
+    token = saved.get("web_notify_token") if isinstance(saved, dict) else None
+    if not isinstance(url, str) or urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).netloc:
+        return None, None
+    return url, token if isinstance(token, str) and token else None
+
+
+def set_notify(value: str) -> str:
+    """`quark web --notify new|URL|off`: saves where push notices go and says how to get them."""
+    saved = config.load_saved_config()
+    if value == "off":
+        saved.pop("web_notify", None)
+        saved.pop("web_notify_token", None)
+        config.save_config(saved)
+        return "Push notices are off."
+    if value == "new":
+        value = f"https://ntfy.sh/quark-{secrets.token_urlsafe(18).replace('_', 'x').replace('-', 'y')}"
+    parts = urlsplit(value)
+    if parts.scheme not in ("http", "https") or not parts.netloc or len(parts.path.strip("/")) < 1:
+        raise ValueError("Give `new`, `off` or an ntfy topic URL such as https://ntfy.example.com/my-topic.")
+    saved["web_notify"] = value
+    config.save_config(saved)
+    host = f"{parts.scheme}://{parts.netloc}"
+    topic = parts.path.strip("/")
+    return (
+        f"Push notices go to {value}\n"
+        f"On the phone: install the ntfy app (F-Droid or Google Play), tap +, and subscribe to the topic\n"
+        f"  {topic}\n"
+        + (f"with \"Use another server\" set to {host}.\n" if host != "https://ntfy.sh" else "")
+        + "Keep the topic secret: anyone who knows it can read the notices (they never carry the "
+        "conversation, only \"needs your OK\", \"finished\" or \"stopped\").\n"
+        "Restart `quark web` for it to take effect."
+    )
+
+
 # ---------------------------------------------------------------------------- HTTP
 
 
@@ -567,9 +747,24 @@ class WebServer(ThreadingHTTPServer):
         self.token = token
         self.workspace = workspace
         self.cores = Cores(args)
+        self.devices = Devices()
+        self.pairing = Pairing()
+        url, notify_token = notify_settings()
+        if url and token is not None:
+            self.cores.notifier = Notifier(url, notify_token, self.conversation_link)
         host, port = self.server_address[:2]
         names = {"localhost", "127.0.0.1", "[::1]", str(host), getattr(args, "host", None) or ""}
         self.allowed_hosts = {f"{n}:{port}" for n in names if n} | {n for n in names if n}
+
+    def conversation_link(self, core: Core) -> str | None:
+        """The address that opens this core's conversation on the phone, signed (see sign_link)."""
+        root = phone_url(self.proxy_hosts)
+        if root is None or self.token is None:
+            return None
+        params = {"workspace": core.workspace}
+        if core.session:
+            params["session"] = core.session
+        return f"{root}?{urlencode(sign_link(self.token, params))}"
 
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], ConnectionError):
@@ -627,20 +822,51 @@ class Handler(BaseHTTPRequestHandler):
         port = (self.headers.get("Host") or "").rpartition(":")[2]
         return f"{COOKIE}_{port}" if port.isascii() and port.isdigit() else COOKIE
 
-    def _cookie(self) -> str:
+    def _cookie(self, key: str | None = None) -> str:
+        """The cookie that keeps this browser signed in: the computer's token, or a device key."""
         age = COOKIE_DAYS * 86400
         # Through an HTTPS proxy (tailscale serve) the browser never needs it over plain HTTP.
         secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
-        return f"{self._cookie_name()}={self.server.token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+        value = key or self.server.token
+        return f"{self._cookie_name()}={value}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+
+    def _given_key(self) -> tuple[str, bool]:
+        """The key this request carries, and whether it came as `Authorization: Bearer` (an app)
+        rather than the cookie (a browser)."""
+        auth = self.headers.get("Authorization") or ""
+        if auth[:7].lower() == "bearer ":
+            return auth[7:].strip(), True
+        jar = cookies.SimpleCookie(self.headers.get("Cookie") or "")
+        name = self._cookie_name()
+        return (jar[name].value if name in jar else ""), False
 
     def _authorized(self) -> bool:
+        """Whether the request carries the computer's token or the key of a device not revoked.
+        Notes which (self.device: None for the computer's token) and the key (self.key)."""
+        self.device: dict | None = None
+        self.key: str | None = None
+        self.bearer = False
         token = self.server.token
         if token is None:
             return True
-        jar = cookies.SimpleCookie(self.headers.get("Cookie") or "")
-        name = self._cookie_name()
-        given = jar[name].value if name in jar else ""
-        return _same_token(given, token)
+        given, self.bearer = self._given_key()
+        if _same_token(given, token):
+            self.key = given
+            return True
+        device = self.server.devices.match(given) if given else None
+        if device is not None:
+            self.device, self.key = device, given
+            return True
+        return False
+
+    def _still_authorized(self) -> bool:
+        """For a long stream: the device it was opened with hasn't been revoked since."""
+        return self.device is None or self.server.devices.match(self.key or "") is not None
+
+    @property
+    def _is_computer(self) -> bool:
+        """Signed in with the computer's own token (not a device key): may manage devices."""
+        return self.server.token is not None and self.key is not None and self.device is None
 
     def _on_this_computer(self) -> bool:
         """The page was opened here, at localhost, not through a proxy (which also connects from
@@ -654,7 +880,7 @@ class Handler(BaseHTTPRequestHandler):
     def _phone_url(self) -> str | None:
         """Where to send a phone, or None. Never for a page that isn't on this computer: the link
         made with it carries the access token."""
-        if self.server.token is None or not self._on_this_computer():
+        if self.server.token is None or not self._on_this_computer() or self.device is not None:
             return None
         return phone_url(self.server.proxy_hosts)
 
@@ -698,6 +924,8 @@ class Handler(BaseHTTPRequestHandler):
                 rest = sign_link(self.server.token, rest)
             location = url.path + ("?" + urlencode(rest) if rest else "")
             return self._reply(303, b"", headers={"Set-Cookie": self._cookie(), "Location": location or "/"})
+        if url.path == "/" and "pair" in query and self.server.token is not None:
+            return self._reply(200, *pair_page(query["pair"]))
         if not self._authorized():
             if url.path == "/":
                 if not query or link_is_signed(self.server.token, query):
@@ -707,9 +935,20 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/events":
             return self._events(query.get("client", ""))
         if url.path == "/api/state":  # asked by Telegram's /weboff before turning this off
-            body = json.dumps(self.server.cores.state()).encode("utf-8")
-            return self._reply(200, body, "application/json; charset=utf-8")
+            state = {**self.server.cores.state(), "api": API_VERSION, "version": __version__}
+            return self._json(200, state)
+        if url.path == "/api/cores":
+            return self._json(200, {"cores": self.server.cores.describe()})
+        if url.path == "/api/devices":
+            if not self._is_computer:
+                return self._reply(403, b"Only from a browser signed in with the computer's own token.")
+            return self._json(200, {"devices": self.server.devices.list()})
+        if url.path == "/api/me":
+            return self._json(200, {"device": self.device, "computer": self._is_computer})
         return self._static(url.path)
+
+    def _json(self, status: int, data) -> None:
+        self._reply(status, json.dumps(data).encode("utf-8"), "application/json; charset=utf-8")
 
     def do_OPTIONS(self):
         if self.server.token is not None:
@@ -728,6 +967,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(413, str(exc).encode("utf-8"))
         if not self._host_ok() or not self._same_origin():
             return self._reply(403, b"Forbidden.")
+        if urlsplit(self.path).path == "/api/pair":
+            return self._pair(body)
         if not self._authorized():
             return self._reply(
                 401,
@@ -736,11 +977,22 @@ class Handler(BaseHTTPRequestHandler):
             )
         path = urlsplit(self.path).path
         if path == "/api/phone":  # the QR of "Open on your phone"
-            address = self._phone_url()
+            address = self._phone_url() if self._is_computer else None
             if address is None:
                 return self._reply(403, b"Only from this computer, and with the web's address set.")
-            link = {"url": f"{address}?{urlencode({'token': self.server.token})}", "days": COOKIE_DAYS}
-            return self._reply(200, json.dumps(link).encode("utf-8"), "application/json; charset=utf-8")
+            code = self.server.pairing.new()
+            link = {"url": f"{address}?{urlencode({'pair': code})}", "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
+            return self._json(200, link)
+        if path == "/api/devices/revoke":
+            if not self._is_computer:
+                return self._reply(403, b"Only from a browser signed in with the computer's own token.")
+            try:
+                wanted = json.loads(body or "{}").get("id")
+            except (ValueError, AttributeError):
+                wanted = None
+            if not isinstance(wanted, str) or not wanted:
+                return self._reply(400, b"The request body must be an object with the device's id.")
+            return self._json(200, {"revoked": self.server.devices.revoke(wanted)})
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
@@ -768,6 +1020,15 @@ class Handler(BaseHTTPRequestHandler):
                 core.send(client, body)
             elif path == "/api/stop":
                 self.server.cores.detach(client, force=self._query().get("force") == "1")
+            elif path == "/api/visible":  # the page is on screen or not: push notices only when not
+                options = json.loads(body or "{}")
+                if not isinstance(options, dict) or not isinstance(options.get("visible"), bool):
+                    raise ValueError("The request body must be an object with visible: true or false.")
+                with self.server.cores.lock:
+                    self.server.cores.visible[client] = options["visible"]
+                core = self.server.cores.get(client)
+                if core is not None and not options["visible"]:
+                    self.server.cores.left(core)
             else:
                 return self._reply(404, b"Not found.")
         except (ValueError, OSError) as exc:
@@ -775,6 +1036,27 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(204)
 
     # -- endpoints
+
+    def _pair(self, body: str) -> None:
+        """A pairing code (from the QR) for a device key of its own. A browser gets it as its
+        cookie (the page never sees it); an app asks for it with "key": true and keeps it."""
+        if self.server.token is None:
+            return self._reply(404, b"Not found.")
+        try:
+            options = json.loads(body or "{}")
+        except ValueError:
+            options = None
+        if not isinstance(options, dict) or not isinstance(options.get("code"), str):
+            return self._reply(400, b"The request body must be an object with the pairing code.")
+        if not self.server.pairing.use(options["code"]):
+            return self._reply(403, PAIR_USED.encode("utf-8"))
+        name = options.get("name") if isinstance(options.get("name"), str) and options.get("name").strip() else None
+        device, key = self.server.devices.add(name.strip() if name else device_name(self.headers.get("User-Agent") or ""))
+        answer = {"device": device}
+        if options.get("key") is True:
+            answer["key"] = key
+        body = json.dumps(answer).encode("utf-8")
+        self._reply(200, body, "application/json; charset=utf-8", {"Set-Cookie": self._cookie(key)})
 
     def _static(self, path: str) -> None:
         if path in ("", "/"):
@@ -788,8 +1070,8 @@ class Handler(BaseHTTPRequestHandler):
         body = target.read_bytes()
         headers = {}
         if target.name == "index.html":
-            if self.server.token is not None:  # each visit starts the cookie's days again
-                headers["Set-Cookie"] = self._cookie()
+            if self.server.token is not None and not self.bearer:  # each visit starts the cookie's days again
+                headers["Set-Cookie"] = self._cookie(self.key)
             boot = {"workspace": self.server.workspace, "version": __version__, "phone": self._phone_url() is not None}
             boot = json.dumps(boot)
             nonce = secrets.token_urlsafe(16)
@@ -822,8 +1104,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.close_connection = True
         core.listening += 1
+        core.streaming[client] = core.streaming.get(client, 0) + 1
         try:
-            while self.server.cores.get(client) is core:
+            while self.server.cores.get(client) is core and self._still_authorized():
                 found, lost = core.entries(client, after, HEARTBEAT)
                 if lost:
                     self.wfile.write(b"event: line\ndata: " + _event_line("resync").encode("utf-8") + b"\n\n")
@@ -845,7 +1128,11 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the page went away; what it missed stays in the log for when it comes back
         finally:
             core.listening -= 1
+            core.streaming[client] = core.streaming.get(client, 1) - 1
+            if core.streaming[client] <= 0:
+                core.streaming.pop(client, None)
             core.last_seen = time.monotonic()
+            self.server.cores.left(core)
 
 
 # ---------------------------------------------------------------------------- entry point
@@ -888,7 +1175,53 @@ def _exit_when_idle(server: WebServer, minutes: float, check_every: float = 5.0)
             return
 
 
+def print_pairing_link(port: int) -> int:
+    """`quark web --pair`: asks the `quark web` running here for a pairing link (what the QR of
+    "Open on your phone" carries) and prints it, for a script that shows it as a QR."""
+    token = read_token()
+    if token is None:
+        print("Error: `quark web` hasn't made its access token yet: start it first.", file=sys.stderr)
+        return 1
+    request = Request(
+        f"http://127.0.0.1:{port}/api/phone?client=cli", data=b"", method="POST",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urlopen(request, timeout=5) as res:
+            link = json.loads(res.read())
+    except HTTPError as exc:
+        print(f"Error: {exc.read().decode('utf-8', 'replace') or exc}", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as exc:
+        print(f"Error: no `quark web` answering on port {port} ({exc}).", file=sys.stderr)
+        return 1
+    print(link["url"])
+    print(f"Works once, for {link['minutes']} minutes.", file=sys.stderr)
+    return 0
+
+
 def serve_web(args: argparse.Namespace) -> int:
+    if getattr(args, "devices", False) or getattr(args, "revoke", None):
+        devices = Devices()
+        if args.revoke:
+            gone = devices.revoke(args.revoke)
+            if not gone:
+                print(f"No device with id {args.revoke}.", file=sys.stderr)
+                print(describe(devices.list()))
+                return 1
+            print("Revoked: " + ", ".join(f"{d['id']} ({d['name']})" for d in gone) + ". It's signed out at once.")
+            return 0
+        print(describe(devices.list()))
+        return 0
+    if getattr(args, "pair", False):
+        return print_pairing_link(getattr(args, "port", None) or 8765)
+    if getattr(args, "notify", None):
+        try:
+            print(set_notify(args.notify))
+        except ValueError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 2
+        return 0
     if not (STATIC_DIR / "index.html").is_file():
         print("Error: the web UI isn't built (quark/web_ui/index.html is missing).", file=sys.stderr)
         return 1
@@ -910,7 +1243,10 @@ def serve_web(args: argparse.Namespace) -> int:
     print("Press Ctrl+C to stop.", file=sys.stderr)
     sys.stderr.flush()
     if getattr(args, "new_token", False):
+        Devices().revoke("all")
         print("New access token: browsers and phones signed in before need this URL (or the QR) again.", file=sys.stderr)
+    if server.cores.notifier is not None:
+        print(f"Push notices: {server.cores.notifier.url}", file=sys.stderr)
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     idle = getattr(args, "idle_exit", None) or 0

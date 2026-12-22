@@ -12,7 +12,7 @@ import time
 
 import pytest
 
-from quark import config, webui
+from quark import config, devices, webui
 from quark.cli import build_parser
 
 FAKE_CORE = textwrap.dedent(
@@ -32,6 +32,9 @@ def server(tmp_path, monkeypatch):
     script.write_text(FAKE_CORE)
     # The fake core ignores the trailing "serve" argument.
     monkeypatch.setenv("QUARK_CORE_COMMAND", f"{sys.executable} {script}")
+    # Device keys and push settings of this test, never the real ~/.quark ones.
+    monkeypatch.setattr(devices, "devices_path", lambda: tmp_path / "web-devices.json")
+    monkeypatch.setattr(webui, "notify_settings", lambda: (None, None))
     args = build_parser().parse_args(["--model", "m1", "web", "--port", "0"])
     srv = webui.WebServer(("127.0.0.1", 0), args, "secret-token", str(tmp_path))
     thread = threading.Thread(target=srv.serve_forever, daemon=True)
@@ -209,7 +212,8 @@ def test_the_phone_link_is_only_for_the_computer_itself(proxied, tmp_path, monke
     (home / "telegram.json").write_text(json.dumps({"web_url": f"https://{PROXY}:8444"}))
     for host in (f"localhost:{port}", f"127.0.0.1:{port}"):
         status, body = ask(headers={"Host": host})
-        assert status == 200 and json.loads(body)["url"] == f"https://{PROXY}:8444/?token=secret-token"
+        url = json.loads(body)["url"]
+        assert status == 200 and url.startswith(f"https://{PROXY}:8444/?pair=") and "secret-token" not in url
         assert boot(host)
     assert not boot(f"{PROXY}:8444")
     for kwargs in (
@@ -410,7 +414,9 @@ def test_state_says_whether_a_page_is_working(server, tmp_path, monkeypatch):
     def state():
         _, res = request(server, "GET", "/api/state")
         assert res.status == 200
-        return json.loads(res.read())
+        found = json.loads(res.read())
+        assert found.pop("api") == webui.API_VERSION and found.pop("version")
+        return found
 
     def wait_for(busy):
         deadline = time.monotonic() + 5

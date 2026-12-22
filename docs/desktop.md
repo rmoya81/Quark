@@ -120,7 +120,7 @@ Windows browser reaches it at `localhost` as usual. The URL carries a random acc
 which the page swaps for a cookie on the first visit (kept for 30 days after the last one); requests without it, or from other web
 sites, are refused. The token is kept in `~/.quark/web-token`, so an open tab keeps working
 after you restart `quark web`. `quark web --new-token` makes a new one, which signs out every
-browser and phone that had the old one (do it if you lose a phone that was signed in). `--host 0.0.0.0` makes it reachable from other machines: only do that on
+browser and phone that had the old one, and every paired device. `--host 0.0.0.0` makes it reachable from other machines: only do that on
 a network you trust, since anyone with the URL can run the agent on your computer.
 
 ### From your phone, through a private proxy
@@ -151,8 +151,21 @@ Funnel). Behind an HTTPS proxy that says so (`X-Forwarded-Proto: https`), the co
 To sign a phone in without typing that, set `"web_url": "https://my-pc.example.ts.net:8444"` in
 `~/.quark/config.json` (the one in `telegram.json` is used otherwise). The page opened at
 `localhost` on the computer then has an **Open on your phone** button with a QR code. The code
-carries the token, so don't share it; pages opened through the proxy don't have the button and
-are refused the code.
+doesn't carry the token: it works **once, for 5 minutes**, and gives the phone a **key of its
+own**. The same window lists the signed-in devices, each with **Sign out**, which cuts it off at
+once (also from the terminal: `quark web --devices`, `quark web --revoke ID`). Lost a phone?
+Sign it out there; the others stay signed in. Pages opened through the proxy don't have the
+button and are refused the code. `quark web --pair` prints the same one-time link, for a script
+that shows it as a QR.
+
+### Notices on the phone
+
+`quark web --notify new` sets up push notices through [ntfy](https://ntfy.sh): install the ntfy
+app on the phone and subscribe to the topic it prints. The phone then hears when a task needs your
+OK, finishes or stops with an error, but only when no screen is showing that conversation, so the
+computer you're sitting at doesn't make your pocket buzz. A notice never carries the
+conversation, and tapping it opens that conversation. See [the remote API](remote-api.md#push-notices)
+for your own ntfy server, and for the HTTP API an app or a script can use.
 
 Updates, native notifications and drag-and-drop of files are desktop-only; pasting images works
 in both.
