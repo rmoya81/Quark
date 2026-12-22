@@ -444,6 +444,19 @@ If a `QUARK.md` or `AGENTS.md` file exists at the workspace root, its contents (
 
 `/init [focus]` (in `quark tui` and the `quark chat` REPL) writes that guide for you. The model investigates the workspace with `read_file`, `list_dir`, and `search_files` only (each call is shown), then Quark saves its answer to the existing `QUARK.md`, else the existing `AGENTS.md`, else a new `QUARK.md`. Nothing is saved if the model read no files, produced nothing usable, was stopped with Esc, or the guide changed on disk meanwhile. An empty workspace gets a minimal guide. `/init` isn't available in Plan mode, since it writes a file. (`quark init`, the command, is the setup wizard, unrelated.)
 
+### Memory between sessions
+
+Quark keeps short facts from one session to the next, so you don't have to repeat them: how to run this project's tests, a decision you took, that you want answers in Spanish. The agent saves, updates and removes them itself with the `memory` tool when you tell it a preference, correct it, or it learns something a later session would have to ask again; you can also just say "remember that…". Every session, in the terminal, the TUI, `quark web`, the desktop app, Telegram or an editor over ACP, starts with them in its system prompt, and a fact saved in one conversation reaches the others on their next message.
+
+There are two memories, both plain Markdown with one fact per line:
+
+- **Project**: `~/.quark/memory/projects/<folder>-<hash>.md`, one per workspace (two folders with the same name don't share one).
+- **User**: `~/.quark/memory/user.md`, preferences that hold in every project.
+
+They live under `~/.quark`, never in the workspace, so they don't end up in a commit. Each file holds up to 6,000 characters (they go into every request, so they stay small enough for a local model); when one is full the agent is asked to merge or drop facts first. Facts that look like a password, key or token are refused. The tool also works in Plan mode, since it doesn't touch the workspace.
+
+`/memory` (terminal, TUI, `quark web`, desktop app, Telegram and editors over ACP) lists both with their paths, numbered `P1, P2…` and `U1, U2…`; `/memory add TEXT` saves a project fact, `/memory add --user TEXT` a user one, `/memory forget P2` removes one, and `/memory clear project` or `/memory clear user` empties one. You can also edit the files by hand. Turn it off with `--no-memory`, `QUARK_MEMORY=0` or `"memory": false` in `~/.quark/config.json`. With `--minimal-tools` the memory is read but the agent can't change it.
+
 ### Build and Plan modes
 
 Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from .memory import memory_command
 from .tools.workspace import ReadRoots
 
 
@@ -536,11 +537,12 @@ BUILTIN_COMMANDS = {
     "provider": provider_command,
     "profiles": lambda agent, argument: provider_command(agent, ""),
     "duo": duo_command,
+    "memory": memory_command,
 }
 
 
 def run_builtin_command(agent, text: str) -> str | None:
-    """Runs /context, /rename, /provider, /duo or /equipo (shared by every front end); None when
+    """Runs /context, /rename, /provider, /duo, /memory or /equipo (shared by every front end); None when
     `text` is something else, including `/equipo TASK`."""
     if not text.startswith("/"):
         return None

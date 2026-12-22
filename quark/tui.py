@@ -46,7 +46,7 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -65,6 +65,7 @@ SLASH_COMMANDS = (
     "/init",
     "/read-dir",
     "/context",
+    "/memory",
     "/rename",
     "/provider",
     "/profiles",
@@ -735,7 +736,7 @@ class QuarkTUI(App):
                 self._refresh_mode()
 
             self.push_screen(ProfilesScreen(self.agent, report))
-        elif command in ("/context", "/rename", "/provider", "/duo", "/equipo", "/team"):
+        elif command in ("/context", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
         elif command == "/fork":
