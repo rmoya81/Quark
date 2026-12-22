@@ -213,4 +213,18 @@ def test_bang_command_runs_in_the_workspace_and_is_framed_for_the_model(tmp_path
     output = run_user_shell(agent, "ls")
     assert "hola.txt" in output and "[exit code 0]" in output
     framed = shell_context("ls", "a" * 20_000)
-    assert framed.startswith("I ran `ls` myself") and "[output cut]" in framed and len(framed) < 10_200
+    assert framed.startswith('<command_output ran_by="user" command="ls">') and "[output cut]" in framed and len(framed) < 10_200
+    from quark.session import first_words
+
+    assert first_words([{"role": "user", "content": shell_context("ls", "a.txt") + "what is here?"}]) == "what is here?"
+
+
+def test_command_output_is_shown_readably_again():
+    from quark.commands import readable_command_output, shell_context
+    from quark.server import message_to_wire
+
+    content = shell_context('grep "x" a.py', "a.py:1: x = 1\n[exit code 0]") + "why is x 1?"
+    shown = readable_command_output(content)
+    assert shown == '```\n$ grep "x" a.py\na.py:1: x = 1\n[exit code 0]\n```\n\nwhy is x 1?'
+    assert message_to_wire(Message(role="user", content=content))["content"] == shown
+    assert readable_command_output("plain") == "plain"

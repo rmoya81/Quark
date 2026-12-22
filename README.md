@@ -192,6 +192,11 @@ quark init
 quark sessions list
 quark sessions clear project-a
 
+# Export a conversation to read (Markdown) or to move it to another machine (JSON), and import it there
+quark sessions export project-a -o project-a.md
+quark sessions export project-a --format json -o project-a.json
+quark sessions import project-a.json            # --name to save it under another name
+
 # Branch a session: 'branch' starts as a copy of 'project-a', independent from here on
 quark sessions fork project-a branch
 quark sessions fork project-a branch --at 5   # only the first 5 messages
@@ -231,7 +236,11 @@ It's a thin view on top of the same `Agent` used everywhere else — no separate
 - **Attaching files:** type `@` and part of a file name to open a dropdown of fuzzy matches, ranked by how well each workspace path fits what you typed (**↑/↓** to pick one, **Enter** or **→** to accept, **Esc** to dismiss). On sending, each `@path` that names a workspace file gets its contents attached, up to 8 files, through `read_file` (so the same limits apply and the file counts as read for later edits). This also works in the `quark chat` REPL, which completes to the single best match instead of listing them. The file index for suggestions is built locally on first use, capped at 10,000 entries, and never sent to the model.
 - **Images:** `@shot.png`, or an image path written as is (also an absolute path outside the workspace, e.g. dragged into the terminal), is sent as an image to models that accept them: png, jpg, gif, webp, up to 5 MB, 4 per message. For a text-only model, use `--no-images` (or `QUARK_IMAGES=0`, or `"images": false` in the config); it then says so instead of attaching it. Only images can come from outside the workspace this way; the model still can't read outside text files. Images cost about 1,500 tokens each in the estimate.
 - **Models:** `/model` opens a selector with what the provider's `/models` endpoint offers (↑/↓ and Enter to switch, Esc to close); in the `quark chat` REPL it prints a numbered list. `/model NUMBER` or `/model NAME` switches directly. When the catalog reports a context window or image support (Anthropic, OpenRouter-style endpoints), compaction and image handling adapt; otherwise the configured values stay and it says so. Switching to a text-only model is refused while the conversation has images (`/new` first).
-- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new`, `/fork <name> [messages-back]`, `/clone <name>`, `/rewind <messages-back> [--keep-files]`, `/undo [--keep-files]`, `/tree`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
+- **Commands:** `/model [number|name]`, `/compact [focus]`, `/new [name]`, `/resume [name]`, `/fork <name> [messages-back]`, `/clone <name>`, `/rewind <messages-back> [--keep-files]`, `/undo [--keep-files]`, `/diff`, `/tree`, `/export [md|json] [path]`, `/mcp`, `/plan`, `/build`, `/init [focus]`, `/read-dir [add|remove PATH]`, `/exit`.
+- **Your own commands:** `!command` (for example `!git status` or `!pytest -x`) runs it in the workspace as you would in your terminal, without asking and outside the sandbox, shows the output, and gives it to Quark with your next message. Also in the `quark chat` REPL.
+- **Going back to a conversation:** `/resume` opens a list of this folder's conversations, newest first; type to filter by name or first words and Enter opens one. The one you leave stays saved.
+- **What changed:** `/diff` shows, as a unified diff, what the last turn that changed files did to them (from the file checkpoints). `/export` writes the conversation to `<name>.md` in the workspace (`/export json` for a file `quark sessions import` takes back exactly as it was). In `quark web` `/export` downloads the file, and in Telegram it arrives as a document.
+- **MCP:** `/mcp` lists each MCP server with its state: running and how many tools it offers, failed to start and why, or added after Quark started.
 - **Shell approval:** in `ask` mode each `run_shell` command opens a dialog (`y` runs it, `n`/Esc rejects it).
 
 `quark sessions list`/`clear` has no TUI equivalent; use the regular CLI for those. `/fork` and `/clone` (also in the `quark chat` REPL) do: `/fork <name>` saves the conversation so far into a new session called `<name>` and switches to it, so you can keep going in a different direction without losing the original; `/fork <name> 2` does the same but first drops the last 2 messages, for going back to an earlier point before branching. `/clone <name>` is the same but always copies the whole active branch, for a snapshot you want to diverge from. Either way the session you branched *from* is left exactly as it was. `/tree` shows every saved session in the workspace indented under the one it was forked, cloned or rewound from, with the current session marked — the full picture `/fork`/`/clone`/`/rewind` build up one branch at a time.
@@ -689,6 +698,8 @@ PLUGIN = AcmeProvider()
 ### Standard MCP servers from a built-in catalog
 
 Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.
+
+Any other local server goes after `--`, with its own options: `quark mcp add time -- uvx mcp-server-time --local-timezone Europe/Madrid` (`--env KEY=VALUE` for its environment, repeatable; `--header NAME=VALUE` for a remote one added with `--url`). `quark mcp remove <name>` takes one out. Inside a conversation, `/mcp` shows how each one is doing.
 
 #### OCR for scanned PDFs (optional)
 

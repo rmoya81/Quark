@@ -7,6 +7,7 @@ import json
 import time
 from pathlib import Path
 
+from .commands import readable_command_output
 from .message import Message
 from .session import Session, first_words, validate_name
 
@@ -64,7 +65,7 @@ def export_markdown(session: Session) -> str:
         if message.role == "system":
             continue
         if message.role == "user":
-            lines += ["## You", "", message.content.strip()]
+            lines += ["## You", "", readable_command_output(message.content).strip()]
             if message.images:
                 lines += ["", f"_({len(message.images)} image(s) attached)_"]
             lines.append("")
