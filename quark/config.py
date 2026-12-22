@@ -430,6 +430,23 @@ def resolve_shell_network(override: str | None = None) -> bool:
     return mode == "on"
 
 
+def resolve_shell_allow_domains(override: list[str] | None = None) -> list[str]:
+    """The only domains run_shell commands may reach (--shell-allow-domain, repeatable;
+    QUARK_SHELL_ALLOW_DOMAINS, comma separated; or shell_allow_domains in the saved
+    config, a list or a comma-separated string). Presets such as @python or @dev expand
+    to their domains. Empty (the default) leaves the network as --shell-network says.
+    Raises ValueError for an entry that isn't a domain or a known preset."""
+    from .tools.netfilter import normalize_domains
+
+    if override:
+        return normalize_domains(override)
+    env_value = os.environ.get("QUARK_SHELL_ALLOW_DOMAINS", "").strip()
+    if env_value:
+        return normalize_domains(env_value)
+    saved = load_saved_config().get("shell_allow_domains") or []
+    return normalize_domains(saved)
+
+
 def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
     separated), else read_dirs in the saved config."""

@@ -198,6 +198,20 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--shell-allow-domain",
+        action="append",
+        default=None,
+        metavar="DOMAIN",
+        help=(
+            "Let run_shell commands reach only these domains (and their subdomains), through a "
+            "filtering proxy; everything else is refused. Repeat it or separate with commas. "
+            "Presets: @python, @node, @github, @gitlab, @rust, @go, @dev (all of them). Implies "
+            "--shell-sandbox; if no sandbox is available, commands are refused. --shell-network "
+            "off still cuts everything. Also QUARK_SHELL_ALLOW_DOMAINS, or shell_allow_domains "
+            "in the saved config."
+        ),
+    )
+    parser.add_argument(
         "--subagents-mode",
         default=None,
         choices=list(config.SHELL_MODES),
@@ -658,6 +672,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         plugins_mode=plugins_mode,
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
         shell_network=config.resolve_shell_network(getattr(args, "shell_network", None)),
+        shell_allow_domains=config.resolve_shell_allow_domains(getattr(args, "shell_allow_domain", None)),
         plugins=plugins,
         edit_mode=config.resolve_edit_mode(getattr(args, "edit_mode", None)),
     )

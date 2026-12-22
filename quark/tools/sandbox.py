@@ -28,6 +28,10 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from .netfilter import DomainProxy
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
@@ -100,10 +104,14 @@ def _git_protected(workspace: Path) -> list[Path]:
     return [git / name for name in GIT_PROTECTED if (git / name).exists()]
 
 
-def build_sandboxed_argv(bwrap: str, command: str, workspace: Path, network: bool = True) -> list[str]:
+def build_sandboxed_argv(
+    bwrap: str, command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+) -> list[str]:
     """The argv to run `command` (via `sh -c`) inside a bubblewrap sandbox rooted
     at the real filesystem, read-only, with `workspace` the one writable path.
-    With network=False the command also gets its own empty network namespace."""
+    With network=False the command also gets its own empty network namespace.
+    With a domain proxy (and the network on) it gets an empty namespace too, whose
+    only way out is that proxy (see netfilter.py)."""
     root = str(workspace)
     argv = [
         bwrap,
@@ -124,13 +132,27 @@ def build_sandboxed_argv(bwrap: str, command: str, workspace: Path, network: boo
         "--chdir", root,
         "--unshare-pid",
     ]
+    inner = ["sh", "-c", command]
     if not network:
         argv.append("--unshare-net")
-    argv += ["--die-with-parent", "sh", "-c", command]
+    elif proxy is not None:
+        from .netfilter import bwrap_filter_args
+
+        filtered = bwrap_filter_args(proxy, command)
+        if filtered is None:
+            raise RuntimeError("no Python interpreter to run the network filter's bridge")
+        options, inner = filtered
+        argv += options
+    argv += ["--die-with-parent", *inner]
     return argv
 
 
-def seatbelt_profile(network: bool = True, hidden: list[Path] | None = None, read_only: list[Path] | None = None) -> str:
+def seatbelt_profile(
+    network: bool = True,
+    hidden: list[Path] | None = None,
+    read_only: list[Path] | None = None,
+    proxy: "DomainProxy | None" = None,
+) -> str:
     """The Seatbelt (SBPL) profile: everything allowed except file writes outside
     the WORKSPACE/TMPDIR parameters, temp dirs and /dev, and optionally network. `hidden`
     paths can't be read either; `read_only` ones (inside the workspace) can't be written."""
@@ -158,25 +180,43 @@ def seatbelt_profile(network: bool = True, hidden: list[Path] | None = None, rea
         lines.append(f"(deny file-read* file-write* (subpath {quoted(path)}))")
     if not network:
         lines.append("(deny network*)")
+    elif proxy is not None:
+        from .netfilter import seatbelt_filter_rules
+
+        lines += seatbelt_filter_rules(proxy)
     return "\n".join(lines) + "\n"
 
 
-def build_seatbelt_argv(sandbox_exec: str, command: str, workspace: Path, network: bool = True) -> list[str]:
+def build_seatbelt_argv(
+    sandbox_exec: str, command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+) -> list[str]:
     """The argv to run `command` (via `sh -c`) under sandbox-exec with
     seatbelt_profile(). Seatbelt matches real paths (/var is /private/var), so
     the workspace and temp dir are passed resolved."""
     dirs, files = _secret_paths(workspace)
+    filtered = network and proxy is not None
+    if filtered:
+        from .netfilter import seatbelt_env_prefix
+
+        env_prefix = seatbelt_env_prefix(proxy)
+    else:
+        env_prefix = []
     return [
         sandbox_exec,
-        "-p", seatbelt_profile(network, hidden=[*dirs, *files], read_only=_git_protected(workspace)),
+        "-p", seatbelt_profile(
+            network, hidden=[*dirs, *files], read_only=_git_protected(workspace), proxy=proxy if filtered else None
+        ),
         "-D", f"WORKSPACE={os.path.realpath(workspace)}",
         "-D", f"TMPDIR={os.path.realpath(tempfile.gettempdir())}",
+        *env_prefix,
         "sh", "-c", command,
     ]
 
 
-def sandbox_argv(sandbox: tuple[str, str], command: str, workspace: Path, network: bool = True) -> list[str]:
+def sandbox_argv(
+    sandbox: tuple[str, str], command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+) -> list[str]:
     kind, executable = sandbox
     if kind == "seatbelt":
-        return build_seatbelt_argv(executable, command, workspace, network)
-    return build_sandboxed_argv(executable, command, workspace, network)
+        return build_seatbelt_argv(executable, command, workspace, network, proxy=proxy)
+    return build_sandboxed_argv(executable, command, workspace, network, proxy=proxy)
