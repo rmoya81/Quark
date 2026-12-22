@@ -57,6 +57,31 @@ def _copy_workspace(workspace: Path, destination: Path) -> None:
     shutil.copytree(workspace, destination, ignore=ignore, symlinks=False, dirs_exist_ok=True)
 
 
+# Outside git a side agent works on two full copies of the workspace: past these, refuse
+# rather than spend minutes (and gigabytes) copying, say, a home folder.
+MAX_COPY_FILES = 20_000
+MAX_COPY_BYTES = 500 * 1024 * 1024
+
+
+def _too_big_to_copy(workspace: Path) -> str | None:
+    files = size = 0
+    for directory, dirnames, filenames in os.walk(workspace):
+        dirnames[:] = [name for name in dirnames if not _is_skipped_dir(name)]
+        for filename in filenames:
+            files += 1
+            try:
+                size += (Path(directory) / filename).lstat().st_size
+            except OSError:
+                pass
+            if files > MAX_COPY_FILES or size > MAX_COPY_BYTES:
+                return (
+                    f"the workspace is too big to copy for it (over {MAX_COPY_FILES:,} files or "
+                    f"{MAX_COPY_BYTES // 1024 // 1024} MB); make it a git repository, whose side agents "
+                    "work in a worktree instead, or point Quark at a smaller folder"
+                )
+    return None
+
+
 def _tree_files(root: Path) -> dict[str, Path]:
     """Every regular file under `root`, by its '/'-separated relative path, skipping the
     same directories `_copy_workspace` does."""
@@ -275,6 +300,10 @@ class SpawnAgentTool(Tool):
     def _run_without_git(self, isolated: Path, task: str, definition: AgentDefinition | None = None) -> str:
         """Outside a git repository: the same merge back, with a second copy of the
         workspace taken at spawn time as the common ancestor instead of a commit."""
+        too_big = _too_big_to_copy(self.workspace)
+        if too_big:
+            shutil.rmtree(isolated, ignore_errors=True)
+            return f"Error: side agent not started: {too_big}"
         base = Path(tempfile.mkdtemp(prefix="quark-agent-base-"))
         try:
             with self._workspace_lock:

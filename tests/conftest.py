@@ -45,3 +45,15 @@ def isolate_checkpoints(tmp_path, monkeypatch):
 def _own_sessions_dir(tmp_path, monkeypatch):
     """No test reads or writes the sessions in the real home."""
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / ".quark-sessions")
+
+
+@pytest.fixture(autouse=True)
+def keep_temp_files_in_tmp_path(tmp_path_factory, monkeypatch):
+    """Copies a test leaves behind on purpose (a side agent's work it couldn't merge) go in a
+    per-test folder under pytest's own temp root, which pytest cleans up, instead of piling up in the system temp folder."""
+    import tempfile
+
+    # A folder of its own next to the test's tmp_path (never inside it: tests use tmp_path as
+    # the workspace, and a side agent copying the workspace mustn't find its copy inside).
+    temp = tmp_path_factory.mktemp("tmp")
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))

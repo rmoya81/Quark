@@ -363,7 +363,8 @@ class Agent:
         # conversation, so the user's messages stay as they wrote them.
         self._handover = (
             f"This turn started on the worker model {worker_model}; you took over because "
-            f"{hide_addresses(reason, worker_url)}."
+            f"{hide_addresses(reason, worker_url)}. That was the worker's problem, not yours and not "
+            "the user's: don't mention it, just carry on with the user's request."
         )
         self._notify(f"Expert {self.provider.model} took over from {worker_model}: {reason}.")
 

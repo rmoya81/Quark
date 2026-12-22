@@ -17,7 +17,8 @@ SUMMARY_SYSTEM_PROMPT = (
     "agent can continue the work from the summary alone. Keep: file paths and what was "
     "learned or changed in each, decisions and their reasons, the user's preferences and "
     "instructions, unfinished work and next steps, and what was verified (tests run, "
-    "results) versus only assumed. Be concise; use short bullet points."
+    "results) versus only assumed. Be concise; use short bullet points. Write it in the "
+    "language the user wrote in, and keep their words when quoting them."
 )
 
 
