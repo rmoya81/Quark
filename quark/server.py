@@ -68,9 +68,12 @@ def message_to_wire(message) -> dict:
     if message.images:
         data["images"] = len(message.images)
     if message.role == "user":
-        content, files = split_attached_files(message.content)
+        from .commands import readable_command_output
+
+        content, files = split_attached_files(readable_command_output(message.content))
+        data["content"] = content
         if files:
-            data["content"], data["files"] = content, files
+            data["files"] = files
     return data
 
 

@@ -27,6 +27,7 @@ from .commands import (
     parse_clone_argument,
     parse_fork_argument,
     read_dir_command,
+    readable_command_output,
     resolve_model,
     run_builtin_command,
     run_user_shell,
@@ -619,7 +620,7 @@ class QuarkTUI(App):
         Telegram) as read-only bubbles, so the TUI opens showing recent history."""
         for m in list(self.agent.session.messages)[-15:]:
             if m.role in ("user", "assistant") and m.content.strip():
-                self._add_message(m.role, m.content)
+                self._add_message(m.role, readable_command_output(m.content) if m.role == "user" else m.content)
 
     async def on_text_area_changed(self, event: TextArea.Changed) -> None:
         prompt = self.query_one("#prompt", PromptArea)

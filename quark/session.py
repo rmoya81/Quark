@@ -44,6 +44,12 @@ def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
         if not isinstance(content, str):
             continue
         text = re.sub(r"<attached_file[^>]*>.*?</attached_file>", " ", content, flags=re.S)
+        text = re.sub(
+            r"<command_output[^>]*>.*?</command_output>\s*(\(I ran that command myself; its output is above\.\))?",
+            " ",
+            text,
+            flags=re.S,
+        )
         text = " ".join(text.split())
         if not text:
             continue

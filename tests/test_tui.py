@@ -844,5 +844,5 @@ async def test_tui_bang_command_output_goes_with_the_next_message(tmp_path, monk
             await pilot.pause(0.05)
             if seen:
                 break
-        assert "I ran `ls` myself" in seen[0] and "nota.txt" in seen[0] and seen[0].endswith("what files are there?")
+        assert 'command="ls"' in seen[0] and "nota.txt" in seen[0] and seen[0].endswith("what files are there?")
         assert not app._shell_context

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from .tools.workspace import ReadRoots
 
 
@@ -559,7 +561,7 @@ def mcp_command(agent, argument: str = "") -> str:
         if name not in configured:
             state += " (from a plugin or the editor)" if name in manager.tool_counts or name in manager.failed else ""
         lines.append(f"- {name}: {state}")
-    lines.append(manage)
+    lines += ["", manage]
     return "\n".join(lines)
 
 
@@ -662,8 +664,33 @@ def run_user_shell(agent, command: str, cancel=None) -> str:
         current_cancel.reset(token)
 
 
+_COMMAND_OUTPUT = re.compile(
+    r'<command_output ran_by="user" command="([^"]*)">\n(.*?)\n</command_output>\n'
+    r"\(I ran that command myself; its output is above\.\)\n*",
+    re.S,
+)
+
+
+def readable_command_output(content: str) -> str:
+    """A user message as a person should see it again: each `!command` block (see
+    shell_context) shown as the command and its output in a code block, without the tags."""
+    import html
+
+    def show(match: re.Match) -> str:
+        output = match.group(2)
+        fence = "~~~~" if "```" in output else "```"
+        return f"{fence}\n$ {html.unescape(match.group(1))}\n{output}\n{fence}\n\n"
+
+    return _COMMAND_OUTPUT.sub(show, content)
+
+
 def shell_context(command: str, output: str) -> str:
-    """How a `!command` and its output reach the model: in front of the user's next message."""
+    """How a `!command` and its output reach the model: in front of the user's next message,
+    tagged so lists of conversations still show the user's own words as the title."""
     if len(output) > MAX_SHELL_CONTEXT:
         output = output[:MAX_SHELL_CONTEXT] + "\n[output cut]"
-    return f"I ran `{command}` myself. Its output:\n```\n{output}\n```\n\n"
+    quoted = command.replace("&", "&amp;").replace('"', "&quot;")
+    return (
+        f'<command_output ran_by="user" command="{quoted}">\n{output}\n</command_output>\n'
+        "(I ran that command myself; its output is above.)\n\n"
+    )
