@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Update notices: once a day, in the background, Quark checks PyPI (or GitHub releases for
+  `quark.exe`) for a newer version and says so in `quark chat`, `quark tui` and `quark web`.
+  `quark update` installs it the way Quark was installed (pipx, uv, pip, Homebrew, `quark.exe`
+  checked against its SHA-256, a clean git checkout on its default branch) and prints the
+  command when it can't. In `quark web`, **Update and restart** waits for running tasks,
+  updates the Quark on the computer and restarts it; the pages reload by themselves.
+  `"update_check": false` or `QUARK_UPDATE_CHECK=0` turns the check off.
 - `quark web`: each phone or browser signs in with a **key of its own**. The QR of "Open on your
   phone" no longer carries the access token: it works once, for 5 minutes. The same window lists
   the devices with **Sign out**, also `quark web --devices` and `--revoke ID`; a revoked device is

@@ -57,3 +57,9 @@ def keep_temp_files_in_tmp_path(tmp_path_factory, monkeypatch):
     # the workspace, and a side agent copying the workspace mustn't find its copy inside).
     temp = tmp_path_factory.mktemp("tmp")
     monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+
+@pytest.fixture(autouse=True)
+def no_update_checks(monkeypatch):
+    """The background check for a newer Quark (quark/updates.py) never reaches PyPI from tests."""
+    monkeypatch.setenv("QUARK_UPDATE_CHECK", "0")

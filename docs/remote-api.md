@@ -84,6 +84,8 @@ fine. It ties together that client's requests, its event stream and the replies 
 | `POST /api/pair` | Uses a pairing code (above). No credential needed. |
 | `GET /api/devices` | `{"devices": [{"id", "name", "created", "last_used"}]}`. Computer only (access token). |
 | `POST /api/devices/revoke` | Body `{"id": "<id>"}` (or `"all"`): signs those devices out. Computer only. |
+| `GET /api/update` | `{"current", "latest", "available", "notes", "method", "command", "automatic", "note", "state", "error", "checked_at", "enabled"}`: whether a newer Quark is out (from the last daily check; `?check=1` asks now) and how far an update has got. `state` is `idle`, `waiting` (for running tasks to finish), `installing`, `restarting` or `failed`. |
+| `POST /api/update` | Body `{"action": "install"}`: update the Quark on the computer the way it was installed, once no task is running, then restart `quark web` (same options and token: pages reconnect when `GET /api/update` answers with the new `current`). **409** when there is nothing newer or it can't update itself (`automatic: false`: show `command` and `note`). `{"action": "cancel"}` while `waiting`. While `installing`, `/api/start` and `/api/send` answer **503**. |
 
 ### The event stream
 

@@ -91,6 +91,19 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+### Updating
+
+Quark checks once a day, in the background, whether a newer version is out, and says so: a line when `quark chat` starts, a notice in the corner of `quark tui`, and a card in `quark web` (on the computer and on the phone). The check never delays the start and stays silent without a network.
+
+```bash
+quark update          # check now and update, the way Quark was installed (asks first)
+quark update --check  # only say whether there is a newer version, and how to update
+```
+
+`quark update` follows how you installed Quark: `pipx upgrade quark-ai`, `uv tool upgrade quark-ai`, `pip install --upgrade quark-ai` in the same environment, `brew upgrade quark`, or, for the Windows `quark.exe`, downloading the new one from the GitHub release and checking its SHA-256 before replacing it. A git checkout (an editable install) is updated with `git pull --ff-only` only when it is on its default branch with no changes of yours; otherwise, and for winget, it prints the command to run instead.
+
+In `quark web`, **Update and restart** on that card updates the Quark running on the computer: it waits until no conversation is in the middle of a task, installs the new version, restarts `quark web` with the same options and the pages reload by themselves. New tasks are refused only during the few seconds of the install. Restart `quark telegram` (or its service) afterwards so the bot uses the new version too. To turn the daily check off, set `"update_check": false` in `~/.quark/config.json` or `QUARK_UPDATE_CHECK=0`; `quark update` still checks when you run it.
+
 ## Configure
 
 ### Interactive setup (recommended)
@@ -805,7 +818,7 @@ Release binaries for Windows (`quark-windows-x64.exe` and the desktop installers
 - Committers and reviewers: [rmoya81](https://github.com/rmoya81). Changes from anyone else (pull requests) are reviewed by a committer before they are merged.
 - Approvers: [rmoya81](https://github.com/rmoya81). Every signing request is approved by hand.
 
-**Privacy policy**: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Quark has no telemetry and no update checks. It sends your prompts, and the files and command output the model asks for, only to the model provider you configure (or to your own machine, for local models), and it contacts other services only for features you use: the `web_search` tool (it queries DuckDuckGo when the model searches the web), the `web_fetch` tool (it downloads the pages the model asks for), MCP servers you add, plugins you install and the Telegram bridge. Those services' own privacy policies apply to what you send them.
+**Privacy policy**: this program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. Quark has no telemetry. Once a day, in the background, it asks whether there is a newer version: a plain request to PyPI (`https://pypi.org/pypi/quark-ai/json`), or to GitHub's latest-release page when it runs as the Windows `quark.exe`, carrying only `quark/<version>` as its User-Agent (see [Updating](#updating)); `"update_check": false` in `~/.quark/config.json` or `QUARK_UPDATE_CHECK=0` turns it off. The desktop app checks GitHub for a signed update in the same way (see [the desktop app guide](https://rmoya81.github.io/Quark/desktop/#updates)). It sends your prompts, and the files and command output the model asks for, only to the model provider you configure (or to your own machine, for local models), and it contacts other services only for features you use: the `web_search` tool (it queries DuckDuckGo when the model searches the web), the `web_fetch` tool (it downloads the pages the model asks for), MCP servers you add, plugins you install and the Telegram bridge. Those services' own privacy policies apply to what you send them.
 
 **Uninstall**: `pipx uninstall quark-ai` or `pip uninstall quark-ai`; for `quark.exe`, delete `%LOCALAPPDATA%\Programs\Quark` and remove it from your user `PATH`; the desktop app uninstalls from the system's app settings. Settings and sessions are in `~/.quark/`, which you can delete.
 

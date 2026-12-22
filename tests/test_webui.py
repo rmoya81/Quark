@@ -479,3 +479,21 @@ def test_new_token_replaces_the_saved_one(tmp_path, monkeypatch):
     assert webui._saved_token() == first
     second = webui._saved_token(new=True)
     assert second != first and webui._saved_token() == second == webui.read_token()
+
+
+def test_the_update_endpoint_says_what_is_known_and_refuses_new_tasks_while_updating(server, monkeypatch):
+    from quark import updates
+
+    monkeypatch.setattr(updates, "fetch_latest", lambda source, timeout: "99.0.0")
+    conn, res = request(server, "GET", "/api/update?check=1")
+    status = json.loads(res.read())
+    assert res.status == 200 and status["available"] and status["latest"] == "99.0.0"
+    assert status["state"] == "idle" and "method" in status and "automatic" in status
+    _, res = request(server, "POST", "/api/update", body="{}")
+    assert res.status == 400
+    server.updates.state = "installing"
+    _, res = request(server, "POST", "/api/send?client=c1", body="{}")
+    assert res.status == 503
+    server.updates.state = "idle"
+    _, res = request(server, "GET", "/api/update", cookie=False)
+    assert res.status == 401

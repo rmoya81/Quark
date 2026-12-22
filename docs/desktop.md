@@ -49,6 +49,12 @@ built with. How it installs follows how you installed it: the Windows installer 
 small progress window, the macOS app is replaced in place, an AppImage replaces its own file,
 and a `.deb` or `.rpm` asks for your password to install the new package.
 
+In `quark web` the same card is about the Quark running on the computer: **Update and restart**
+updates it the way it was installed (pipx, pip, uv, Homebrew, `quark.exe`, a git checkout),
+after the running tasks finish, and `quark web` restarts and the page reloads by itself. When it
+can't update itself (a git checkout on another branch, winget), the card shows the command to
+run. See the README's [Updating](https://github.com/rmoya81/Quark#updating).
+
 ## What it does
 
 - **Streaming chat** with rendered Markdown, code blocks and tables, and the model's reasoning

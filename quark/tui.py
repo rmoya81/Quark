@@ -559,6 +559,18 @@ class QuarkTUI(App):
         self.query_one("#log", VerticalScroll).mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self.query_one("#prompt", PromptArea).focus()
+        self._check_for_updates()
+
+    def _check_for_updates(self) -> None:
+        """A newer Quark is out: a notice in the corner, without delaying the start (see quark/updates.py)."""
+        from .updates import check_in_background, notice
+
+        def found(result) -> None:
+            text = notice(result)
+            if text:
+                self.call_from_thread(self.notify, text, title="Update available", timeout=15)
+
+        check_in_background(found)
 
     def _welcome_text(self) -> str:
         if not self.agent.user_commands:

@@ -51,6 +51,7 @@ from urllib.request import Request, urlopen
 
 from . import __version__, config
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
+from .updates import WebUpdates, check_in_background as check_for_updates, restart as restart_after_update
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
@@ -750,6 +751,7 @@ class WebServer(ThreadingHTTPServer):
         self.cores = Cores(args)
         self.devices = Devices()
         self.pairing = Pairing()
+        self.updates = WebUpdates(busy=lambda: self.cores.state()["busy"], shutdown=self.shutdown)
         url, notify_token = notify_settings()
         if url and token is not None:
             self.cores.notifier = Notifier(url, notify_token, self.conversation_link)
@@ -946,6 +948,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"devices": self.server.devices.list()})
         if url.path == "/api/me":
             return self._json(200, {"device": self.device, "computer": self._is_computer})
+        if url.path == "/api/update":  # is a newer Quark out, and how far an update has got
+            return self._json(200, self.server.updates.status(force=query.get("check") == "1"))
         return self._static(url.path)
 
     def _json(self, status: int, data) -> None:
@@ -977,6 +981,10 @@ class Handler(BaseHTTPRequestHandler):
                 b"Open the URL it printed in the terminal again.",
             )
         path = urlsplit(self.path).path
+        if path == "/api/update":
+            return self._update(body)
+        if self.server.updates.locked and path in ("/api/start", "/api/send"):
+            return self._reply(503, b"Quark is updating and restarts in a moment.")
         if path == "/api/phone":  # the QR of "Open on your phone"
             address = self._phone_url() if self._is_computer else None
             if address is None:
@@ -1037,6 +1045,21 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(204)
 
     # -- endpoints
+
+    def _update(self, body: str) -> None:
+        """{"action": "install"}: update when no task is running, then restart; "cancel" while waiting."""
+        try:
+            action = json.loads(body or "{}").get("action")
+        except (ValueError, AttributeError):
+            action = None
+        try:
+            if action == "install":
+                return self._json(200, self.server.updates.start())
+            if action == "cancel":
+                return self._json(200, self.server.updates.cancel())
+        except ValueError as exc:
+            return self._reply(409, str(exc).encode("utf-8"))
+        self._reply(400, b'The request body must be {"action": "install"} or {"action": "cancel"}.')
 
     def _pair(self, body: str) -> None:
         """A pairing code (from the QR) for a device key of its own. A browser gets it as its
@@ -1259,6 +1282,7 @@ def serve_web(args: argparse.Namespace) -> int:
     idle = getattr(args, "idle_exit", None) or 0
     if idle > 0:
         threading.Thread(target=_exit_when_idle, args=(server, idle), daemon=True).start()
+    check_for_updates()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1266,4 +1290,6 @@ def serve_web(args: argparse.Namespace) -> int:
     finally:
         server.cores.stop_all()
         server.server_close()
+    if server.updates.restart:
+        restart_after_update()
     return 0
