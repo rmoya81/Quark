@@ -1,3 +1,4 @@
+import json
 import argparse
 import itertools
 import os
@@ -1024,3 +1025,28 @@ def test_memory_command(tmp_path, monkeypatch):
     saved, shown = api.sent()
     assert saved == "Saved to project memory: Sent from Telegram"
     assert "- P1. Sent from Telegram" in shown
+
+
+def test_export_sends_the_conversation_as_a_file_and_diff_mcp_answer(tmp_path, monkeypatch):
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [CompletionResult(content="hello from quark")])
+    api.push_text("hi")
+    run_until(bridge, api, lambda: "hello from quark" in api.edits())
+    received = {}
+    original = api.call
+
+    def capture(method, **params):
+        if method == "sendDocument":
+            received[params["document"].name] = params["document"].read_text()
+        return original(method, **params)
+
+    api.call = capture
+    api.push_text("/export json")
+    run_until(bridge, api, lambda: "default.json" in received)
+    assert json.loads(received["default.json"])["messages"][1]["content"] == "hello from quark"
+    api.push_text("/export")
+    run_until(bridge, api, lambda: "default.md" in received)
+    assert "## Quark" in received["default.md"]
+    api.push_text("/diff")
+    run_until(bridge, api, lambda: any("checkpoints are off" in t or "No turn" in t for t in api.sent()))
+    api.push_text("/mcp")
+    run_until(bridge, api, lambda: any("MCP" in t for t in api.sent()))
