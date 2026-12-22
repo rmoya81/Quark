@@ -22,7 +22,9 @@ Every request needs one of two credentials:
 A device key can be taken back at any moment without affecting the others. To do that, use
 **Open on your phone → Sign out** on the computer, or `quark web --revoke ID`. A revoked device is
 cut off at once, even in the middle of an event stream. `quark web --new-token` replaces the access
-token and signs out every device.
+token and signs out every device. A key that goes unused for 90 days stops working by itself (a
+phone forgotten in a drawer): `"web_device_days"` in `~/.quark/config.json` changes the days, 0
+keeps keys until they're revoked. The app then has to pair again.
 
 The keys are stored as SHA-256 hashes in `~/.quark/web-devices.json` (mode 0600). `quark web
 --devices` lists them.
