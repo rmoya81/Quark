@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from ..config import subprocess_env
@@ -12,6 +13,7 @@ from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
+from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
 from .sandbox import NETWORK_UNAVAILABLE_ERROR, SANDBOX_UNAVAILABLE_WARNING, find_sandbox, sandbox_argv
 from .winshell import WindowsShell, find_windows_shell
 
@@ -59,12 +61,15 @@ class RunShellTool(Tool):
         sandbox: bool = False,
         windows_shell: WindowsShell | None = None,
         network: bool = True,
+        allow_domains: list[str] | None = None,
     ):
         self.workspace = workspace
         self.confirm = confirm if confirm is not None else stdin_approver(SHELL_QUESTION, "--shell-mode auto")
-        # Cutting the network needs the sandbox to enforce it.
+        # Cutting the network, or limiting it to some domains, needs the sandbox to enforce it.
+        # A cut network wins over a domain list.
         self.network = network
-        self.sandbox = sandbox or not network
+        self.allow_domains = normalize_domains(allow_domains or []) if network else []
+        self.sandbox = sandbox or not network or bool(self.allow_domains)
         self._warned_sandbox_unavailable = False
         if self.confirm is approve_all:
             self.description = self.description.replace(" Each command needs user approval.", "")
@@ -72,6 +77,8 @@ class RunShellTool(Tool):
             self.description += " Sandboxed: can write only inside the workspace."
             if not self.network:
                 self.description += " No network access."
+            elif self.allow_domains:
+                self.description += describe_domains(self.allow_domains)
         self.windows_shell = windows_shell
         if self.windows_shell is None and os.name == "nt":
             self.windows_shell = find_windows_shell()
@@ -79,13 +86,29 @@ class RunShellTool(Tool):
             self.description += self.windows_shell.description
         self.evidence = evidence if evidence is not None else FileEvidence()
 
-    def _argv(self, command: str) -> tuple[list[str] | str, bool] | None:
+    @property
+    def unavailable_error(self) -> str:
+        """What to say when _argv returns None: the network rule can't be enforced here."""
+        return NETWORK_UNAVAILABLE_ERROR if not self.network else DOMAINS_UNAVAILABLE_ERROR
+
+    def network_filter(self):
+        """A context that runs the domain proxy for one command (see netfilter.py), giving
+        the proxy, or None when the network isn't limited to some domains."""
+        if not self.allow_domains or not is_supported(find_sandbox()):
+            return nullcontext(None)
+        return DomainProxy(self.allow_domains)
+
+    def _argv(self, command: str, proxy: DomainProxy | None = None) -> tuple[list[str] | str, bool] | None:
         """The Popen target for `command`, and whether it needs shell=True. None
-        when the network must be cut but there's no sandbox to cut it."""
+        when the network must be cut, or limited to some domains, but there's no
+        sandbox to enforce it (or, for a domain list, no running proxy)."""
         if self.sandbox:
             sandbox = find_sandbox()
+            if self.allow_domains and (proxy is None or not is_supported(sandbox)):
+                return None
             if sandbox is not None:
-                return sandbox_argv(sandbox, command, self.workspace, network=self.network), False
+                extra = {"proxy": proxy} if proxy is not None else {}
+                return sandbox_argv(sandbox, command, self.workspace, network=self.network, **extra), False
             if not self.network:
                 return None
             if not self._warned_sandbox_unavailable:
@@ -104,9 +127,13 @@ class RunShellTool(Tool):
         if is_cancelled():
             return "Error: command not run: stopped by the user"
 
-        target = self._argv(command)
+        with self.network_filter() as proxy:
+            return self._run(command, timeout, proxy)
+
+    def _run(self, command: str, timeout: int, proxy: DomainProxy | None) -> str:
+        target = self._argv(command, proxy)
         if target is None:
-            return NETWORK_UNAVAILABLE_ERROR
+            return self.unavailable_error
         argv, use_shell = target
 
         # A command can change any file, so nothing read before it can be trusted.
@@ -147,6 +174,9 @@ class RunShellTool(Tool):
         output = stdout or ""
         if stderr:
             output += ("\n" if output else "") + stderr
+        note = proxy.blocked_note() if proxy is not None else ""
+        if note:
+            output += ("\n" if output else "") + note
         if failure:
             return f"Error: command {failure}" + (f"\n{output.strip()}" if output.strip() else "")
         output += f"\n[exit code {process.returncode}]"

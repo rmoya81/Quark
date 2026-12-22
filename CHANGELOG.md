@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `--shell-allow-domain` (also `QUARK_SHELL_ALLOW_DOMAINS`, or `shell_allow_domains` in the saved
+  config): `run_shell` and Telegram's `/sh` reach only the listed domains and their subdomains,
+  through a filtering proxy that Quark runs for each command; other hosts get `403` and the output
+  says what was blocked. Presets `@python`, `@node`, `@github`, `@gitlab`, `@rust`, `@go` and `@dev`.
+  It runs inside the sandbox (bubblewrap on Linux, Seatbelt on macOS), follows Quark's own
+  `HTTPS_PROXY` if there is one, and refuses commands when no sandbox is available.
 - **Memory between sessions.** Quark keeps short facts per project (`~/.quark/memory/projects/`) and
   your own preferences for every project (`~/.quark/memory/user.md`), and reads them at the start of
   every session in every front end. The agent changes them with the new `remember` and `forget` tools; `/memory`

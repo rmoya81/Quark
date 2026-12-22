@@ -45,7 +45,7 @@ pipx install quark-ai
 
     ---
 
-    File tools confined to the workspace (symlink escapes included). `run_shell` is off unless you opt in, and `--shell-sandbox` confines its writes too (bubblewrap on Linux, Seatbelt on macOS), with `--shell-network off` to cut its network.
+    File tools confined to the workspace (symlink escapes included). `run_shell` is off unless you opt in, and `--shell-sandbox` confines its writes too (bubblewrap on Linux, Seatbelt on macOS), with `--shell-network off` to cut its network or `--shell-allow-domain` to limit it to some domains.
 
 -   :material-swap-horizontal:{ .lg .middle } **19 providers**
 
