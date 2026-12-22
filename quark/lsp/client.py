@@ -72,6 +72,9 @@ class LspClient:
         self.capabilities: dict = {}
         self._process: subprocess.Popen | None = None
         self._write_lock = threading.Lock()
+        # Held by a caller for a whole sync-then-ask exchange, so two conversations sharing
+        # this server (quark web) don't interleave versions of the same document.
+        self.exchange = threading.RLock()
         self._next_id = 0
         self._pending: dict[int, dict] = {}
         self._state = threading.Condition()

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Language servers: after every `write_file`/`edit_file`, the errors and warnings of the language
+  server you have installed (pyright, typescript-language-server or TypeScript 7's `tsc --lsp`,
+  rust-analyzer, gopls, clangd…) are added to the result as `line N, col M: error: …`, and the new
+  `find_definition` and `find_references` tools ask the server instead of searching text. `--lsp off`
+  turns it off; `"lsp_servers"` in `~/.quark/config.json` adds or changes servers.
 - `quark chat --json "..."` runs one turn for a script or CI and prints every step (reply as it
   streams, tool calls and their results, rejected approvals, notices, tokens, cost and time) as one
   JSON object per line. Text piped on stdin is added to the message, `--plan` makes the turn
