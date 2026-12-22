@@ -504,6 +504,32 @@ Wherever it asks (the TUI, `quark web`, the desktop app, Telegram, an editor), a
 
 By default an unanswered permission waits as long as it takes (`quark web` can push a reminder to your phone: see [the remote API](https://rmoya81.github.io/Quark/remote-api/#push-notices)). `"approval_deny_after": 15` in `~/.quark/config.json` (minutes, also `QUARK_APPROVAL_DENY_AFTER`) refuses it by itself after that long, telling the model nobody answered; the card shows the time left.
 
+#### Permission rules
+
+Rules let the agent do some things in a project without asking, and refuse others outright, even with `--shell-mode auto` or `--edit-mode auto`. A rule is `TOOL(PATTERN)`, where `*` matches anything:
+
+| Rule | Matches |
+| --- | --- |
+| `run_shell(pytest *)` | `pytest`, `pytest -x tests/` |
+| `run_shell(git push*)` | any `git push` |
+| `files(docs/*)` | writing, editing or deleting anything under `docs/` (`write_file(...)`, `edit_file(...)`, `delete_file(...)` for one kind) |
+| `read_file(*.env)` | reading `.env` files (a deny rule here keeps secrets out of the conversation) |
+| `mcp(github.*)` | any tool of the `github` MCP server (`mcp(github.delete_*)` for some) |
+| `load_skill(NAME)`, `spawn_agent(NAME)` | that skill, that subagent |
+
+Deny wins over allow. A shell command with several parts (`a && b`, `a | b`, `$(...)`, backticks) is allowed only if every part is, and refused if any part is. A change to a `permissions.json` file is always asked, whatever the rules say.
+
+```bash
+quark permissions                                # list them
+quark permissions allow 'run_shell(pytest *)'    # this project
+quark permissions deny 'run_shell(rm *)' --everywhere
+quark permissions remove 'run_shell(pytest *)'
+```
+
+In `quark web` and the desktop app, **Always in this project…** on a permission card allows it and saves a rule (shown first, and editable), and *Settings › Permission rules* lists, adds and removes them. Yours are kept in `~/.quark/permissions.json`.
+
+A project can bring its own in `.quark/permissions.json` (`{"allow": [...], "deny": [...]}`). Its **deny** rules always count. Its **allow** rules don't count until you accept them (`quark permissions trust`, or *Accept its allow rules* in Settings), so a repository you clone can't give itself permissions. Acceptance is for that exact file: if it changes, it stops counting until you accept it again.
+
 #### Sandboxing `run_shell`
 
 `--shell-sandbox` (also `QUARK_SHELL_SANDBOX=1`, or `shell_sandbox` in `~/.quark/config.json`) confines what `run_shell` commands can write. The command can still read anything it could before (so `pip`, `git`, `curl` etc. keep working), but a write anywhere outside the workspace fails instead of landing on `$HOME`, `/etc`, or another project:

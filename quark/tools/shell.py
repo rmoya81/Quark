@@ -40,6 +40,9 @@ def _kill_tree(process: subprocess.Popen) -> None:
 class RunShellTool(Tool):
     name = "run_shell"
     approval_question = SHELL_QUESTION
+
+    def permission_subject(self, arguments):
+        return str(arguments.get("command") or "")
     description = (
         "Run a shell command in the workspace and return its output. Commands can't read input: "
         "pass flags such as -y or -m instead of waiting for a prompt. Each command needs user approval."
@@ -121,7 +124,7 @@ class RunShellTool(Tool):
 
     def run(self, command: str, timeout: int | None = None) -> str:
         timeout = int(timeout or DEFAULT_TIMEOUT)
-        if not self.confirm(command):
+        if not self.ask(command):
             return f"Error: command rejected by user: {command}"
 
         if is_cancelled():

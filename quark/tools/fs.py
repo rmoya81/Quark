@@ -35,7 +35,11 @@ class _FileTool(Tool):
     confirm: Callable[[str], bool] = staticmethod(approve_all)
 
     def _approved(self, detail: str) -> bool:
-        return bool(self.confirm(detail))
+        return self.ask(detail)
+
+    def permission_subject(self, arguments):
+        path = arguments.get("path")
+        return str(path) if path is not None else None
 
     # Set by `quark acp` when the editor can write files (fs/write_text_file): called with the
     # target and its new content, it returns False when the editor refused, and the tool then

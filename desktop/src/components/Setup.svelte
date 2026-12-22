@@ -3,6 +3,7 @@
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
+  import Permissions from "./Permissions.svelte";
 
   const setup = app.setup ?? { providers: [] };
   const firstRun = !setup.configured;
@@ -175,6 +176,7 @@
   </form>
   {#if app.info?.ready}
     <Profiles />
+    <Permissions />
   {/if}
 </div>
 

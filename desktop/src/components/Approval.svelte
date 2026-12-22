@@ -61,6 +61,43 @@
     }
   }
 
+  // "Always in this project": allows it and saves a permission rule, shown (and editable)
+  // first, so it's clear what else it will allow from now on.
+  let remembering = $state(false);
+  let rule = $state(block.rule || "");
+  let ruleBox = $state();
+  let ruleError = $state(null);
+
+  function startRemembering(e) {
+    if (e && performance.now() - shownAt < SETTLE_MS) return;
+    rule = block.rule || "";
+    ruleError = null;
+    remembering = true;
+    queueMicrotask(() => ruleBox?.focus());
+  }
+
+  async function saveRule(e) {
+    e?.preventDefault();
+    const text = rule.trim();
+    if (!text || block.state !== "pending") return;
+    const done = await approve(block.id, true, false, null, text);
+    if (done === null) {
+      ruleError = "It wasn't saved: check the rule (TOOL(PATTERN)).";
+      return;
+    }
+    remembering = false;
+    focusComposer();
+  }
+
+  function onRuleKeydown(e) {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      remembering = false;
+      focusComposer();
+    }
+  }
+
   // An answer that's refused by itself after a while ("approval_deny_after"): how long is left.
   let now = $state(Date.now());
   $effect(() => {
@@ -78,7 +115,7 @@
   let card = $state();
 
   function onWindowKeydown(e) {
-    if (block.state !== "pending" || !card || !isFirstPending(card) || telling) return;
+    if (block.state !== "pending" || !card || !isFirstPending(card) || telling || remembering) return;
     if (e.key === "Enter" && (isMac ? e.metaKey : e.ctrlKey) && !e.shiftKey && !e.altKey && !e.isComposing) {
       e.preventDefault();
       e.stopPropagation();
@@ -109,7 +146,22 @@
   {#if block.state === "denied" && block.note}
     <p class="note"><Icon name="message" size={13} /> {block.note}</p>
   {/if}
-  {#if block.state === "pending" && telling}
+  {#if block.savedRule}
+    <p class="note"><Icon name="shield" size={13} /> Saved for this project: <code>{block.savedRule}</code></p>
+  {/if}
+  {#if block.state === "pending" && remembering}
+    <form class="instead" onsubmit={saveRule}>
+      <label class="rule-label" for="rule-{block.id}">Allow without asking, in this project, everything that matches:</label>
+      <input id="rule-{block.id}" class="rule" bind:this={ruleBox} bind:value={rule} onkeydown={onRuleKeydown}
+        spellcheck="false" autocomplete="off" />
+      <p class="rule-help">* matches anything. You can change or remove it in Settings › Permission rules.</p>
+      {#if ruleError}<p class="rule-error">{ruleError}</p>{/if}
+      <div class="buttons">
+        <button type="button" class="btn" onclick={() => ((remembering = false), focusComposer())}>Back</button>
+        <button type="submit" class="btn primary" disabled={!rule.trim()}>Allow and save</button>
+      </div>
+    </form>
+  {:else if block.state === "pending" && telling}
     <form class="instead" onsubmit={sendInstead}>
       <textarea bind:this={insteadBox} bind:value={instead} onkeydown={onInsteadKeydown} rows="2"
         placeholder="What should it do instead? (e.g. use pytest -x)" aria-label="What should it do instead"></textarea>
@@ -127,6 +179,9 @@
       <button class="btn" onclick={startTelling} title="Deny, and tell the model what to do instead">Tell it what to do…</button>
       <button class="btn" onclick={(e) => answer(true, e, true)}
         title="Allow this and every request like it ({block.question.replace(/\?$/, "").toLowerCase()}) until the end of this conversation">Always in this chat</button>
+      {#if block.rule}
+        <button class="btn" onclick={startRemembering} title="Allow it, and save a rule so requests like it aren't asked again in this project">Always in this project…</button>
+      {/if}
       <button class="btn primary" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
         Allow {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
       </button>
@@ -135,6 +190,31 @@
 </div>
 
 <style>
+  .rule-label {
+    display: block;
+    font-size: 13px;
+    color: var(--text-2);
+    margin-bottom: 6px;
+  }
+  .rule {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+  }
+  .rule-help,
+  .rule-error {
+    margin: 6px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .rule-error {
+    color: var(--danger, #c0392b);
+  }
   .approval {
     border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
     background: color-mix(in srgb, var(--warn) 7%, var(--surface));

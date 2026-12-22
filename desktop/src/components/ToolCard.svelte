@@ -85,6 +85,8 @@
     <div class="ask"><Approval block={block.approval} inline /></div>
   {:else if block.approval?.state === "denied" && block.approval.note}
     <p class="told">Told it: {block.approval.note}</p>
+  {:else if block.approval?.savedRule}
+    <p class="told">Allowed from now on in this project: <code>{block.approval.savedRule}</code></p>
   {/if}
 </div>
 
