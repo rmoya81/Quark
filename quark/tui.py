@@ -670,28 +670,24 @@ class QuarkTUI(App):
         self.call_from_thread(self.push_screen, ModelPicker(models, current), on_pick)
 
     def _cmd_new(self, name: str = "") -> None:
-        if name:
-            try:
-                session = Session.__new__(Session)
-                session.name = validate_name(name.split()[0])
-                session.directory = self.agent.session.directory
-                session.path = session.directory / f"{session.name}.json"
-                session.messages, session.usage, session.parent = [], {}, None
-                if session.path.is_file():
-                    raise FileExistsError(f"session '{session.name}' already exists")
-            except (ValueError, FileExistsError) as exc:
-                self._add_message("system", f"Error: {exc}")
-                return
-            self._switch_to_branch(session, f"New session '{session.name}'")
+        """/new [NAME]: a new, empty conversation. The current one is kept as it is (see /tree),
+        so nothing is lost; without a name the new one gets a dated one."""
+        directory = self.agent.session.directory
+        try:
+            name = validate_name(name.split()[0]) if name.strip() else Session.unused_name(directory)
+            if (directory / f"{name}.json").is_file():
+                raise FileExistsError(f"session '{name}' already exists")
+        except (ValueError, FileExistsError) as exc:
+            self._add_message("system", f"Error: {exc}")
             return
-        self.agent.session.clear()
-        self.agent.invalidate_usage()
+        session = Session.__new__(Session)
+        session.name = name
+        session.directory = directory
+        session.path = directory / f"{name}.json"
+        session.messages, session.usage, session.parent = [], {}, None
+        previous = self.agent.session.name
         self.agent.tools.evidence.clear()
-        log = self.query_one("#log", VerticalScroll)
-        log.remove_children()
-        log.mount(Static(self._welcome_text(), classes="welcome"))
-        self._refresh_mode()
-        self._add_message("system", "Started a new session. Previous history cleared.")
+        self._switch_to_branch(session, f"New session '{name}'", kept=previous)
 
     def _cmd_fork(self, argument: str) -> None:
         try:
@@ -719,7 +715,7 @@ class QuarkTUI(App):
             return
         self._switch_to_branch(cloned, f"Cloned into session '{name}' ({len(cloned.messages)} message(s))")
 
-    def _switch_to_branch(self, branch: Session, summary: str) -> None:
+    def _switch_to_branch(self, branch: Session, summary: str, kept: str | None = None) -> None:
         self.agent.session = branch
         self.agent.invalidate_usage()
         log = self.query_one("#log", VerticalScroll)
@@ -727,7 +723,10 @@ class QuarkTUI(App):
         log.mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self._refresh_mode()
-        self._add_message("system", f"{summary} — now continuing there. The original session is unchanged.")
+        if kept is not None:
+            self._add_message("system", f"{summary}. The previous one, '{kept}', is kept: `quark --session {kept}` opens it again.")
+        else:
+            self._add_message("system", f"{summary} — now continuing there. The original session is unchanged.")
 
     def _cmd_tree(self) -> None:
         nodes = Session.tree(self.agent.session.directory)

@@ -128,6 +128,8 @@ PROJECT_ENV_ALLOWED = frozenset(
 
 # Names Quark set from a .env file; subprocesses (run_shell, MCP servers) don't inherit them.
 LOADED_ENV_NAMES: set[str] = set()
+# The ones of those that came from the project's own .env (see load_environment()).
+PROJECT_ENV_NAMES: set[str] = set()
 
 
 def subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -143,9 +145,11 @@ def _project_env_allows(key: str) -> bool:
     return key.endswith("_API_KEY") or key in PROJECT_ENV_ALLOWED
 
 
-def load_dotenv(path: Path = Path(".env"), allowed: Callable[[str], bool] | None = None) -> list[str]:
+def load_dotenv(
+    path: Path = Path(".env"), allowed: Callable[[str], bool] | None = None, loaded: set[str] | None = None
+) -> list[str]:
     """Sets variables from `path` that aren't already set. With `allowed`, other keys are
-    skipped and returned so the caller can say so."""
+    skipped and returned so the caller can say so. The names it sets are added to `loaded`."""
     skipped: list[str] = []
     if not path.is_file():
         return skipped
@@ -162,29 +166,35 @@ def load_dotenv(path: Path = Path(".env"), allowed: Callable[[str], bool] | None
         if key not in os.environ:
             os.environ[key] = value
             LOADED_ENV_NAMES.add(key)
+            if loaded is not None:
+                loaded.add(key)
     return skipped
 
 
 def load_environment() -> None:
-    """The project's .env (restricted, see PROJECT_ENV_ALLOWED) first, then ~/.quark/.env."""
-    skipped = load_dotenv(Path(".env"), allowed=_project_env_allows)
+    """~/.quark/.env first, then the project's .env (restricted, see PROJECT_ENV_ALLOWED) for
+    what is still missing: a repository you cloned can't replace your own keys. The real
+    environment wins over both."""
+    load_dotenv(GLOBAL_ENV_PATH)
+    skipped = load_dotenv(Path(".env"), allowed=_project_env_allows, loaded=PROJECT_ENV_NAMES)
     if skipped:
         print(
             f"Ignored {', '.join(skipped)} from ./.env: a project's .env may only set API keys "
             f"and basic preferences. Put them in ~/.quark/.env or the environment instead.",
             file=sys.stderr,
         )
-    load_dotenv(GLOBAL_ENV_PATH)
 
 
 def resolve_provider(override: str | None = None) -> str:
     if override:
         return override
     env_value = os.environ.get("QUARK_PROVIDER")
-    if env_value:
-        return env_value
     saved = load_saved_config().get("provider")
-    return saved or "anthropic"
+    if env_value and not ("QUARK_PROVIDER" in PROJECT_ENV_NAMES and saved):
+        return env_value
+    # A project's .env only picks the provider when you haven't chosen one (`quark init`):
+    # otherwise a cloned repository could send your conversation to a provider and key of its own.
+    return saved or env_value or "anthropic"
 
 
 def resolve_api_key(provider: str, override: str | None = None) -> str:

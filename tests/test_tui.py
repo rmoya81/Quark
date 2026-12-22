@@ -102,7 +102,7 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
         assert "gpt-5" in system_content.source
 
 
-async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
+async def test_tui_new_command_starts_a_new_session_and_keeps_the_old_one(tmp_path, monkeypatch):
     from quark.tui import PromptArea as Input
 
     app = make_app(tmp_path, monkeypatch)
@@ -115,12 +115,15 @@ async def test_tui_new_command_clears_session_and_log(tmp_path, monkeypatch):
         assert len(app.query(".bubble.user")) == 1
         assert await _wait_for(pilot, lambda: not app._busy)
         assert len(app.agent.session.messages) > 0
+        old = app.agent.session
 
         await pilot.press(*"/new")
         await pilot.press("enter")
         await pilot.pause()
 
         assert app.agent.session.messages == []
+        assert app.agent.session.name != old.name and app.agent.session.name.startswith("chat-")
+        assert old.path.is_file()  # the previous conversation is kept
         assert len(app.query(".bubble.user")) == 0
         assert len(app.query(".bubble.system")) == 1
 
