@@ -78,6 +78,10 @@ All notable changes to this project are documented here. Format loosely follows
   once, 3 by default (each is a process of about 35-40 MB).
 
 ### Changed
+- ntfy notices no longer name the folder or the task, and their link is an opaque one that only a
+  signed-in device turns into the conversation: on a public ntfy server anyone who knows the topic
+  reads them. `"web_notify_names": true` in `~/.quark/config.json` brings the names back. Web Push
+  notices, encrypted for your own browser, still name them.
 - `quark web` uses far less data on a phone: streamed text goes in batches of 60 ms, the event
   stream and the interface's files go gzip'd, and the files are asked again with an ETag (304)
   instead of downloaded on every visit. A long answer: 76 KB before, about 4-7 KB now.

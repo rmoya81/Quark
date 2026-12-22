@@ -177,15 +177,18 @@ quark web --notify off
 This saves `"web_notify"` in `~/.quark/config.json`. Add `"web_notify_token"` for a server that
 needs an access token. Restart `quark web` after changing it.
 
-A notice says only what happened and the folder's name, never the conversation or the command.
-On a public server anyone who knows the topic can read it. Tapping it opens the conversation
-through `"web_url"`, with a signed link.
+On a public server anyone who knows the topic can read it, so by default an ntfy notice says only
+what happened: no folder, conversation, task or command. Tapping it opens the conversation through
+`"web_url"`, with an opaque link (`/?n=...`) that leads anywhere only on a device that is signed
+in, and only for 7 days. Set `"web_notify_names": true` in `~/.quark/config.json` to have it name
+the folder and the scheduled task or webhook, and carry the full signed link instead.
 
 ### Web Push
 
 The page installed as an app (below) can get notices without the ntfy app: the bell at the bottom
 of the sidebar turns them on for that browser. They're the same notices, under the same rules, and
-tapping one opens the conversation in the app. They travel through the browser's push service
+tapping one opens the conversation in the app. Since only your browser can read them, they
+always name the folder and the task. They travel through the browser's push service
 (Google's for Chrome), encrypted so that only that browser can read them (RFC 8291), and signed
 with a key of this computer (VAPID, RFC 8292, kept in `~/.quark/web-push.json`).
 

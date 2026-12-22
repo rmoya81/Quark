@@ -798,7 +798,10 @@ class Notifier:
         place = Path(core.workspace).name
         where = [core.labels.get(core.turn or ""), place if place.isascii() else ""]
         where = ", ".join(w for w in where if w)
-        body = f"{text} ({where})" if where else text
+        named = f"{text} ({where})" if where else text
+        # ntfy: no names unless asked ("web_notify_names"), since on a public server anyone who
+        # knows the topic reads it. Web Push is encrypted for your own browser: names always.
+        body = named if notify_names() else text
         if self.url:
             headers = {"Title": title, "Priority": priority, "Tags": tags}
             link = self.link(core)
@@ -810,7 +813,7 @@ class Notifier:
         if self.push is not None:
             notice = {
                 "title": title,
-                "body": body,
+                "body": named,
                 "tag": f"quark-{core.id}",  # one notice per conversation: the newest replaces the last
                 "url": self.page_link(core) if self.page_link else "/",
                 "urgent": kind == "approval",
@@ -836,6 +839,15 @@ def max_answering(given: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         return MAX_ANSWERING
     return max(1, min(MAX_ANSWERING_TOP, value))
+
+
+NOTICE_LINKS = 500  # opaque ntfy links remembered (see WebServer.notice_link)
+
+
+def notify_names() -> bool:
+    """Whether ntfy notices name the folder and the task ("web_notify_names": true)."""
+    saved = config.load_saved_config()
+    return isinstance(saved, dict) and saved.get("web_notify_names") is True
 
 
 def notify_settings() -> tuple[str | None, str | None]:
@@ -917,6 +929,8 @@ class WebServer(ThreadingHTTPServer):
         self.cores = Cores(args)
         self.devices = Devices()
         self.pairing = Pairing()
+        self._notice_links: dict[str, tuple[dict, float]] = {}  # ntfy's opaque links (notice_link)
+        self._notice_lock = threading.Lock()
         self.static = StaticFiles()
         self.max_answering = max_answering(getattr(args, "max_answering", None))
         self.push = webpush.WebPush() if token is not None and webpush.available() else None
@@ -927,11 +941,39 @@ class WebServer(ThreadingHTTPServer):
         url, notify_token = notify_settings()
         if token is not None and (url or self.push is not None):
             self.cores.notifier = Notifier(
-                url, notify_token, self.conversation_link, self.push, self.page_link, self.device_alive
+                url, notify_token, self.notice_link, self.push, self.page_link, self.device_alive
             )
         host, port = self.server_address[:2]
         names = {"localhost", "127.0.0.1", "[::1]", str(host), getattr(args, "host", None) or ""}
         self.allowed_hosts = {f"{n}:{port}" for n in names if n} | {n for n in names if n}
+
+    def notice_link(self, core: Core) -> str | None:
+        """What an ntfy notice opens. On a public ntfy server anyone who knows the topic reads it,
+        so by default it's an opaque address (`/?n=...`) that only a signed-in device turns into the
+        conversation; with "web_notify_names" it's the full one, folder and conversation in sight."""
+        if notify_names():
+            return self.conversation_link(core)
+        root = phone_url(self.proxy_hosts)
+        if root is None or self.token is None:
+            return None
+        params = {"workspace": core.workspace}
+        if core.session:
+            params["session"] = core.session
+        handle = secrets.token_urlsafe(12)
+        now = time.time()
+        with self._notice_lock:
+            self._notice_links = {k: v for k, v in self._notice_links.items() if v[1] > now}
+            while len(self._notice_links) >= NOTICE_LINKS:
+                self._notice_links.pop(next(iter(self._notice_links)))
+            self._notice_links[handle] = (params, now + LINK_LIFETIME)
+        return f"{root}?{urlencode({'n': handle})}"
+
+    def open_notice(self, handle: str) -> dict | None:
+        with self._notice_lock:
+            found = self._notice_links.get(handle)
+        if found is None or found[1] < time.time():
+            return None
+        return found[0]
 
     def conversation_link(self, core: Core) -> str | None:
         """The address that opens this core's conversation on the phone, signed (see sign_link)."""
@@ -1123,10 +1165,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._static(url.path)
         if not self._authorized():
             if url.path == "/":
-                if not query or link_is_signed(self.server.token, query):
+                if not query or "n" in query or link_is_signed(self.server.token, query):
                     return self._reply(401, RETRY_PAGE, "text/html; charset=utf-8", NO_FRAMES)
                 return self._reply(401, confirm_page(query), "text/html; charset=utf-8", NO_FRAMES)
             return self._reply(401, NO_ACCESS.encode("utf-8"))
+        if url.path == "/" and "n" in query:  # tapped an ntfy notice: open its conversation
+            params = self.server.open_notice(query["n"])
+            location = "/?" + urlencode(sign_link(self.server.token, params)) if params and self.server.token else "/"
+            return self._reply(303, b"", headers={"Location": location})
         if url.path == "/api/events":
             return self._events(query.get("client", ""))
         if url.path == "/api/state":  # asked by Telegram's /weboff before turning this off
@@ -1287,7 +1333,7 @@ class Handler(BaseHTTPRequestHandler):
         push.subscribe(sub, self.device["id"] if self.device else "computer")
         if self.server.cores.notifier is None:  # the first one: notices start without a restart
             self.server.cores.notifier = Notifier(
-                None, None, self.server.conversation_link, push, self.server.page_link, self.server.device_alive
+                None, None, self.server.notice_link, push, self.server.page_link, self.server.device_alive
             )
         return self._json(200, {"subscribed": True})
 
