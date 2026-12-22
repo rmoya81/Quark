@@ -29,6 +29,7 @@ const api = (path, client) => `${BRIDGE}/api/${path}?client=${encodeURIComponent
 async function post(url, body) {
   const res = await fetch(url, { method: "POST", body, credentials: "same-origin" });
   if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+  return res;
 }
 
 // The link for "Open on your phone", with the access token; only `quark web` on this computer gives it.
@@ -48,6 +49,7 @@ async function tauriTransport(onLine, onExit) {
   ];
   return {
     start: (workspace) => invoke("core_start", { workspace }),
+    attach: () => Promise.reject(new Error("A window has a single core.")),
     send: (line) => invoke("core_send", { line }),
     stop: () => invoke("core_stop"),
     dispose: () => unlisten.forEach((u) => u()),
@@ -64,22 +66,38 @@ async function bridgeTransport(onLine, onExit) {
   // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
   const leave = () => navigator.sendBeacon?.(api("stop", client), "");
   if (typeof window !== "undefined") window.addEventListener("pagehide", leave);
+  // The core's output. EventSource reconnects by itself after a dropped connection (a phone
+  // that slept, a network change), sending the number of the last event it got, and the server
+  // sends what was missed (quark/webui.py).
+  const listen = (since = null) => {
+    const url = api("events", client) + (since == null ? "" : `&since=${since}`);
+    const current = (source = new EventSource(url));
+    current.addEventListener("line", (e) => onLine(e.data));
+    current.addEventListener("exit", (e) => {
+      current.close();
+      if (source === current) source = null;
+      onExit(JSON.parse(e.data));
+    });
+  };
   return {
     async start(workspace) {
       close();
       await post(api("start", client), JSON.stringify({ workspace }));
-      const current = (source = new EventSource(api("events", client)));
-      current.addEventListener("line", (e) => onLine(e.data));
-      current.addEventListener("exit", (e) => {
-        current.close();
-        if (source === current) source = null;
-        onExit(JSON.parse(e.data));
-      });
+      listen();
+    },
+    /** Follows another page's core (the one that has a conversation open). */
+    async attach(coreId) {
+      close();
+      const attached = await (await post(api("attach", client), JSON.stringify({ core: coreId }))).json();
+      listen(attached.since);
+      return attached;
     },
     send: (line) => post(api("send", client), line),
-    async stop() {
+    // Without `force` a core that's working goes on (and is stopped once it's done) if this was
+    // the last page on it; with it, it stops now (still not if another page follows it).
+    async stop(force = false) {
       close();
-      await post(api("stop", client), "");
+      await post(api("stop", client) + (force ? "&force=1" : ""), "");
     },
     dispose() {
       close();
@@ -122,7 +140,7 @@ class Link {
     const waiter = this.pending.get(msg.id);
     if (!waiter) return;
     this.pending.delete(msg.id);
-    if (msg.error) waiter.reject(new Error(msg.error.message));
+    if (msg.error) waiter.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code, core: msg.error.core }));
     else waiter.resolve(msg.result);
   }
 
@@ -207,6 +225,20 @@ export class Core {
     }
   }
 
+  /** Follows a core another page started (it has the conversation this page wants). Its events
+      are held, like a background core's, until `show` and `catchUp`. */
+  async attachAnother(coreId) {
+    const link = await this.#newLink();
+    link.peek = () => {};
+    try {
+      const attached = await link.transport.attach(coreId);
+      return { link, attached };
+    } catch (err) {
+      this.drop(link);
+      throw err;
+    }
+  }
+
   /** Puts `link` on screen. The one that was there goes to the background if `peek` is given (see
       Link), or stops. Follow it with `catchUp()` once the page shows that conversation. */
   show(link, peek = null) {
@@ -230,11 +262,12 @@ export class Core {
     this.link.peek = null;
   }
 
-  /** Stops a background core. What was asked to it and not answered stays so: nobody is waiting. */
-  drop(link) {
+  /** Lets go of a core. What was asked to it and not answered stays so: nobody is waiting.
+      `force`: stop its reply too (the user agreed to); otherwise a working core finishes first. */
+  drop(link, force = false) {
     link.peek = () => {};
     link.pending.clear();
-    link.transport.stop().catch(() => {}); // the server also stops it, once nobody listens to it
+    link.transport.stop(force).catch(() => {}); // the server also stops it, once nobody listens to it
     link.transport.dispose();
   }
 

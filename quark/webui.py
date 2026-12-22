@@ -30,16 +30,17 @@ import html
 import json
 import mimetypes
 import os
-import queue
 import secrets
 import subprocess
 import sys
 import threading
 import time
 import webbrowser
+from collections import deque
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import __version__, config
@@ -161,7 +162,7 @@ def confirm_page(params: dict[str, str]) -> bytes:
 
 
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
-ORPHAN_GRACE = 20.0  # a core whose page went away is stopped after this many seconds
+ORPHAN_GRACE = 120.0  # an idle core nobody follows is stopped after this many seconds
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
 
 
@@ -211,14 +212,32 @@ def _jsonable(value) -> bool:
         return False
 
 
-class Core:
-    """One `quark serve` process and the lines it has written that no page has read yet."""
+# Requests that would move a core to another conversation. While more than one page shows the
+# core's conversation they're refused (code "shared"): the page asking opens it in a core of its own.
+SWITCHING = frozenset({"open_session", "new_session", "fork", "clone", "fork_from"})
+# Requests that rewrite the conversation in place: the other pages are told to read it again.
+REWRITING = frozenset({"rewind", "undo", "edit_from"})
+LOG_LINES = 20_000  # lines each core keeps for pages that reconnect (`Last-Event-ID`, `?since=`)
+# Events worth parsing to follow a core's state; the rest (mostly streamed text) pass untouched.
+_WATCHED = ('"turn_', '"job_', '"approval_', '"ready"', '"session_changed"', '"status"')
 
-    def __init__(self, args: argparse.Namespace, workspace: str):
+
+def _event_line(event: str, **data) -> str:
+    return json.dumps({"event": event, "data": data})
+
+
+class Core:
+    """One `quark serve` process, the pages (clients) attached to it, and a numbered log of what
+    it has written, so a page that lost its connection picks up where it left off and several
+    pages can follow the same core. Replies go only to the page that asked."""
+
+    def __init__(self, args: argparse.Namespace, workspace: str, core_id: str = ""):
         env = dict(os.environ)
         env[CHILD_ENV] = _forwarded_args(args, workspace)
         env.setdefault("PYTHONIOENCODING", "utf-8")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        self.id = core_id or secrets.token_hex(8)
+        self.workspace = workspace
         self.process = subprocess.Popen(
             [*core_command(), "serve"],
             stdin=subprocess.PIPE,
@@ -230,38 +249,150 @@ class Core:
             bufsize=1,
             creationflags=flags,
         )
-        self.lines: queue.Queue[tuple[str, str]] = queue.Queue()
+        self.log: deque[tuple[int, str | None, str | None, str, str]] = deque(maxlen=LOG_LINES)
+        self.seq = 0
+        self.changed = threading.Condition()
         self.write_lock = threading.Lock()
+        self.clients: set[str] = set()
         self.last_seen = time.monotonic()
         self.listening = 0
+        self.session: str | None = None
+        self.on_session: Callable[[Core], None] | None = None  # set by Cores
+        self.owner_of: Callable[[Core, str], Core | None] | None = None  # set by Cores
         self._working = False
+        self._turn_seq = 0  # the log entry the task in progress started at
+        self._approvals: set[str] = set()
+        self._asked: dict[tuple[str, str], str] = {}  # (client, request id) -> method
         threading.Thread(target=self._pump, daemon=True).start()
+
+    # -- output
 
     def _pump(self) -> None:
         for line in self.process.stdout:
-            self._note_work(line)
-            self.lines.put(("line", line.rstrip("\n")))
+            self._receive(line.rstrip("\n"))
         self.process.wait()
-        self.lines.put(("exit", json.dumps({"code": self.process.returncode})))
+        self._working = False
+        self._approvals.clear()
+        self.append("exit", json.dumps({"code": self.process.returncode}))
 
-    def _note_work(self, line: str) -> None:
-        """Follows the turns (and /compact, /init) of this core from the events it prints."""
-        if '"turn_' not in line and '"job_' not in line:
-            return  # most lines are streamed text: don't parse them twice
+    def append(self, kind: str, data: str, to: str | None = None, besides: str | None = None) -> int:
+        """Adds an entry to the log: for every page, only for `to`, or for all but `besides`."""
+        with self.changed:
+            self.seq += 1
+            self.log.append((self.seq, to, besides, kind, data))
+            self.changed.notify_all()
+            return self.seq
+
+    def _receive(self, line: str) -> None:
+        if line.startswith('{"id"'):
+            return self._reply(line)
+        if not any(mark in line for mark in _WATCHED):
+            self.append("line", line)
+            return
         try:
-            event = json.loads(line).get("event")
+            message = json.loads(line)
+            event, data = message.get("event"), message.get("data") or {}
+        except (ValueError, AttributeError):
+            self.append("line", line)
+            return
+        seq = self.append("line", line)
+        self._note(event, data, seq)
+
+    def _reply(self, line: str) -> None:
+        """A reply: back to the page that asked, with the id it gave."""
+        try:
+            message = json.loads(line)
+            tagged = message.get("id")
         except (ValueError, AttributeError):
             return
+        if not (isinstance(tagged, list) and len(tagged) == 2 and isinstance(tagged[0], str)):
+            self.append("line", line)  # not one of ours (none should be)
+            return
+        client, message["id"] = tagged
+        method = self._asked.pop((client, json.dumps(message["id"])), None)
+        self.append("line", json.dumps(message), to=client)
+        if method in REWRITING and "error" not in message:
+            self.append("line", _event_line("session_updated"), besides=client)
+
+    def _note(self, event: str | None, data: dict, seq: int) -> None:
+        """Follows the tasks, permissions and conversation of this core from its events."""
         if event in ("turn_start", "job_start"):
+            if not self.busy:
+                self._turn_seq = seq
             self._working = True
         elif event in ("turn_end", "job_end"):
             self._working = False
+            self.last_seen = time.monotonic()  # the grace period starts when the work ends
+        elif event == "approval_request":
+            self._approvals.add(str(data.get("id")))
+        elif event == "approval_done":
+            self._approvals.discard(str(data.get("id")))
+        if event in ("ready", "session_changed", "status"):
+            session = data.get("session")
+            if isinstance(session, str) and session and session != self.session:
+                self.session = session
+                if self.on_session:
+                    self.on_session(self)
 
     @property
     def busy(self) -> bool:
-        return self._working and self.process.poll() is None
+        """In the middle of a task, or waiting for a permission."""
+        return (self._working or bool(self._approvals)) and self.process.poll() is None
 
-    def send(self, line: str) -> None:
+    @property
+    def resume_from(self) -> int:
+        """Where a page that attaches now should start reading: the start of the task in progress
+        (to show it as it happened), or the end."""
+        with self.changed:
+            return self._turn_seq - 1 if self.busy and self._turn_seq else self.seq
+
+    def entries(self, client: str, after: int, timeout: float) -> tuple[list[tuple[int, str, str]], bool]:
+        """The entries for `client` after `after`, waiting up to `timeout` for one, and whether
+        some it needed have already left the log."""
+        deadline = time.monotonic() + timeout
+        with self.changed:
+            while True:
+                lost = bool(self.log) and self.log[0][0] > after + 1
+                found = [
+                    (seq, kind, data)
+                    for seq, to, besides, kind, data in self.log
+                    if seq > after and (to is None or to == client) and besides != client
+                ]
+                if found or lost:
+                    return found, lost
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return [], False
+                self.changed.wait(remaining)
+
+    # -- input
+
+    def send(self, client: str, line: str) -> None:
+        """A request from a page. Its id is tagged with the page's, so the reply finds its way
+        back; one that would move a shared core to another conversation is refused here."""
+        try:
+            message = json.loads(line)
+        except ValueError:
+            message = None
+        if isinstance(message, dict) and "id" in message:
+            method = message.get("method")
+            refusal = None
+            if method in SWITCHING and len(self.clients) > 1:
+                refusal = {"message": "Another screen has this conversation open.", "code": "shared"}
+            elif method == "open_session" and self.owner_of:
+                name = (message.get("params") or {}).get("name") if isinstance(message.get("params"), dict) else None
+                other = self.owner_of(self, name) if isinstance(name, str) else None
+                if other is not None:  # open in another core: this page follows that one instead
+                    refusal = {"message": "That conversation is open on another screen.", "code": "owned", "core": other.id}
+            if refusal is not None:
+                self.append("line", json.dumps({"id": message["id"], "error": refusal}), to=client)
+                return
+            self._asked[(client, json.dumps(message["id"]))] = str(method)
+            message["id"] = [client, message["id"]]
+            line = json.dumps(message)
+        self._write(line)
+
+    def _write(self, line: str) -> None:
         with self.write_lock:
             if self.process.poll() is None:
                 self.process.stdin.write(line.replace("\n", " ").rstrip() + "\n")
@@ -280,58 +411,120 @@ class Core:
 
 
 class Cores:
-    """The cores of every open page, keyed by the client id each page picks for itself."""
+    """Every core of `quark web`, and which one each page (client id) is attached to. A core
+    outlives its pages while it's working; one conversation has at most one core."""
 
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        self.cores: dict[str, Core] = {}
-        self.lock = threading.Lock()
+        self.cores: dict[str, Core] = {}  # core id -> core
+        self.attached: dict[str, str] = {}  # client id -> core id
+        self.lock = threading.RLock()
         threading.Thread(target=self._reap, daemon=True).start()
 
-    def start(self, client: str, workspace: str) -> None:
+    def start(self, client: str, workspace: str) -> Core:
         path = Path(workspace).expanduser()
         if not path.is_dir():
             raise ValueError(f"Not a folder: {workspace}")
         core = Core(self.args, str(path.resolve()))
+        core.on_session = self._claimed
+        core.owner_of = lambda asking, session: self.owner(asking.workspace, session, besides=asking)
         with self.lock:
-            old, self.cores[client] = self.cores.get(client), core
-        if old:
-            old.stop()
+            self.detach(client)
+            self.cores[core.id] = core
+            self.attached[client] = core.id
+            core.clients.add(client)
+        return core
+
+    def attach(self, client: str, core_id: str) -> dict:
+        """Puts `client` on an existing core (another page's): it then sees what that page sees."""
+        with self.lock:
+            core = self.cores.get(core_id)
+            if core is None or core.process.poll() is not None:
+                raise LookupError("That conversation's core has stopped.")
+            if self.attached.get(client) != core_id:
+                self.detach(client)
+                self.attached[client] = core_id
+                core.clients.add(client)
+            core.last_seen = time.monotonic()
+            return {"core": core.id, "since": core.resume_from, "busy": core.busy, "session": core.session}
+
+    def owner(self, workspace: str, session: str, besides: Core | None = None) -> Core | None:
+        with self.lock:
+            for core in self.cores.values():
+                if (
+                    core is not besides and core.session == session and core.workspace == workspace
+                    and core.process.poll() is None
+                ):
+                    return core
+        return None
+
+    def _claimed(self, core: Core) -> None:
+        """`core` has just opened a conversation. If another core already had it open, its pages
+        are told to attach to that one instead (two cores would overwrite each other's file)."""
+        other = self.owner(core.workspace, core.session or "", besides=core)
+        if other is not None:
+            core.append("line", _event_line("session_shared", core=other.id, session=core.session))
 
     def get(self, client: str) -> Core | None:
         with self.lock:
-            return self.cores.get(client)
+            core_id = self.attached.get(client)
+            return self.cores.get(core_id) if core_id else None
 
     def state(self) -> dict:
-        """How many pages are open and whether any of them is in the middle of a task."""
+        """How many cores are running and whether any of them is in the middle of a task."""
         with self.lock:
             cores = list(self.cores.values())
         return {"pages": len(cores), "busy": any(core.busy for core in cores)}
 
-    def stop(self, client: str) -> None:
+    def detach(self, client: str, force: bool = False) -> None:
+        """Takes `client` off its core. The core stops if no page is left on it and it isn't
+        working (or `force`: the user chose to stop it); a working one goes on, and the reaper
+        stops it once it's done."""
         with self.lock:
-            core = self.cores.pop(client, None)
-        if core:
-            core.stop()
+            core_id = self.attached.pop(client, None)
+            core = self.cores.get(core_id) if core_id else None
+            if core is None:
+                return
+            core.clients.discard(client)
+            core.last_seen = time.monotonic()
+            if core.clients or (core.busy and not force):
+                return
+            del self.cores[core.id]
+        core.stop()
+
+    stop = detach
+
+    def _drop(self, core: Core) -> None:
+        with self.lock:
+            if self.cores.get(core.id) is not core:
+                return
+            del self.cores[core.id]
+            for client in list(core.clients):
+                if self.attached.get(client) == core.id:
+                    del self.attached[client]
+            core.clients.clear()
+        core.stop()
 
     def stop_all(self) -> None:
         with self.lock:
-            cores, self.cores = list(self.cores.values()), {}
+            cores, self.cores, self.attached = list(self.cores.values()), {}, {}
         for core in cores:
             core.stop()
 
     def _reap(self) -> None:
-        """Stops the cores of pages that were closed (no event stream for a while)."""
+        """Stops the cores nobody has followed for a while, once they aren't working: a page
+        that's closed, or a phone that went to sleep, doesn't stop a task halfway."""
         while True:
             time.sleep(5)
             now = time.monotonic()
             with self.lock:
                 gone = [
-                    c for c, core in self.cores.items()
-                    if core.listening == 0 and now - core.last_seen > ORPHAN_GRACE
+                    core for core in self.cores.values()
+                    if (core.process.poll() is not None and core.listening == 0)
+                    or (core.listening == 0 and not core.busy and now - core.last_seen > ORPHAN_GRACE)
                 ]
-            for client in gone:
-                self.stop(client)
+            for core in gone:
+                self._drop(core)
 
 
 # ---------------------------------------------------------------------------- HTTP
@@ -558,13 +751,23 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("The request body must be an object with a text workspace.")
                 workspace = (options.get("workspace") or "").strip() or self.server.workspace
                 self.server.cores.start(client, workspace)
+            elif path == "/api/attach":
+                options = json.loads(body or "{}")
+                core_id = options.get("core") if isinstance(options, dict) else None
+                if not isinstance(core_id, str) or not core_id:
+                    raise ValueError("The request body must be an object with the core to attach to.")
+                try:
+                    attached = self.server.cores.attach(client, core_id)
+                except LookupError as exc:
+                    return self._reply(410, str(exc).encode("utf-8"))
+                return self._reply(200, json.dumps(attached).encode("utf-8"), "application/json; charset=utf-8")
             elif path == "/api/send":
                 core = self.server.cores.get(client)
                 if core is None:
                     return self._reply(409, b"No core for this page; start one first.")
-                core.send(body)
+                core.send(client, body)
             elif path == "/api/stop":
-                self.server.cores.stop(client)
+                self.server.cores.detach(client, force=self._query().get("force") == "1")
             else:
                 return self._reply(404, b"Not found.")
         except (ValueError, OSError) as exc:
@@ -600,9 +803,17 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(200, body, content_type, headers)
 
     def _events(self, client: str) -> None:
+        """The page's core's output as Server-Sent Events, each with its number as `id`. A page
+        that reconnects (`Last-Event-ID`, which EventSource sends by itself, or `?since=`) gets
+        what it missed; if that's no longer kept, a `resync` event asks it to reload the history."""
         core = self.server.cores.get(client)
         if core is None:
             return self._reply(404, b"No core for this page.")
+        query = self._query()
+        try:
+            after = int(self.headers.get("Last-Event-ID") or query.get("since") or core.resume_from)
+        except ValueError:
+            after = core.resume_from
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -613,22 +824,25 @@ class Handler(BaseHTTPRequestHandler):
         core.listening += 1
         try:
             while self.server.cores.get(client) is core:
-                try:
-                    kind, data = core.lines.get(timeout=HEARTBEAT)
-                except queue.Empty:
+                found, lost = core.entries(client, after, HEARTBEAT)
+                if lost:
+                    self.wfile.write(b"event: line\ndata: " + _event_line("resync").encode("utf-8") + b"\n\n")
+                    if not found:
+                        after = core.seq
+                if not found and not lost:
                     self.wfile.write(b": keep-alive\n\n")
                     self.wfile.flush()
                     continue
-                try:
-                    self.wfile.write(f"event: {kind}\ndata: {data}\n\n".encode("utf-8"))
-                    self.wfile.flush()
-                except OSError:
-                    core.lines.put((kind, data))  # not delivered: the page's next stream gets it
-                    raise
-                if kind == "exit":
+                ended = False
+                for seq, kind, data in found:
+                    self.wfile.write(f"id: {seq}\nevent: {kind}\ndata: {data}\n\n".encode("utf-8"))
+                    after = seq
+                    ended = ended or kind == "exit"
+                self.wfile.flush()
+                if ended:
                     break
         except OSError:
-            pass
+            pass  # the page went away; what it missed stays in the log for when it comes back
         finally:
             core.listening -= 1
             core.last_seen = time.monotonic()

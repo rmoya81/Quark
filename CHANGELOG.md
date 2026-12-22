@@ -30,6 +30,9 @@ All notable changes to this project are documented here. Format loosely follows
   request for the rest of the conversation. Conversations whose name Quark made up show the start
   of their first message in the list and the header.
 - `quark web --new-token`: a new access token, which signs out every browser and phone.
+- `quark web`: a reply goes on when its page is closed, reloaded or loses the connection, and the
+  page picks it up again where it is (numbered events, `Last-Event-ID`). A conversation open on two
+  screens is one agent both follow live, instead of two that overwrote each other's messages.
 
 ### Fixed
 - Security: a permission card no longer takes the keyboard focus. A space or Enter typed into the

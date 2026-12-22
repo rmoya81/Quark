@@ -107,7 +107,12 @@ Open the printed URL. Each browser tab gets its own agent, started with the opti
 `quark web` (provider, model, tool mode...), in the folder you ran it from; **Open folder**
 in the command palette switches to another one. Opening another conversation, or a new one, while
 Quark is answering starts a second agent for it; the reply goes on in the background (up to two at
-once) and the sidebar shows when it ends or needs a permission. `--port` picks another port, `--open` opens
+once) and the sidebar shows when it ends or needs a permission. A reply goes on even if you close
+the page, reload it or lose the connection (a phone that went to sleep): coming back to that
+conversation shows it where it is, with whatever it said meanwhile. The same conversation open on
+two screens (the computer and the phone, say) is one agent that both show live: either can send,
+approve or stop, and no message is lost. An agent nobody looks at stops two minutes after its
+last reply. `--port` picks another port, `--open` opens
 the browser for you, and `quark serve --web` is the same command.
 
 It listens on `127.0.0.1` only, so nothing else on the network can reach it; from WSL 2 the
