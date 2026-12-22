@@ -202,6 +202,7 @@ def test_webhook_without_or_with_a_wrong_secret_is_401(server, home, tmp_path, t
 
 
 def test_webhook_puts_the_event_in_its_conversation_and_tells_the_phone(ntfy, home, tmp_path, turning, monkeypatch):
+    monkeypatch.setattr(webui, "notify_names", lambda: True)  # "web_notify_names": the notice says which
     monkeypatch.setattr(webui, "NOTIFY_GAP", 0.0)
     hook, secret = ntfy.scheduler.schedules.add_hook("ci", str(tmp_path), "Check the build")
     status, answer = hook_post(ntfy, hook["id"], b'{"status": "failed"}',
@@ -223,6 +224,7 @@ def test_webhook_puts_the_event_in_its_conversation_and_tells_the_phone(ntfy, ho
 
 
 def test_a_due_task_runs_in_its_conversation_and_a_failure_is_pushed(ntfy, home, tmp_path, turning, monkeypatch):
+    monkeypatch.setattr(webui, "notify_names", lambda: True)  # "web_notify_names": the notice says which
     monkeypatch.setattr(webui, "NOTIFY_GAP", 0.0)
     sched = ntfy.scheduler
     sched.schedules.add_job("cada-minuto", "* * * * *", "Write the time in hora.txt", str(tmp_path))

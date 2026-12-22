@@ -353,3 +353,43 @@ def test_a_device_unused_for_long_is_signed_out(tmp_path, monkeypatch):
     assert devices.configured_idle_days() == 30
     monkeypatch.setattr(config, "load_saved_config", lambda: {})
     assert devices.configured_idle_days() == devices.IDLE_DAYS
+
+
+def test_an_ntfy_notice_names_nothing_unless_asked(phone_ready, scripted, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    monkeypatch.setattr(webui, "NOTIFY_GAP", 0.0)
+    FakeNtfy.got = []
+    fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeNtfy)
+    threading.Thread(target=fake.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{fake.server_address[1]}/quark-topic"
+    phone_ready.cores.notifier = webui.Notifier(url, None, phone_ready.notice_link)
+    try:
+        core = start(phone_ready, "a")
+        emit(phone_ready, "a", ("ready", {"session": "secret-project-plan"}), ("approval_request", {"id": "x1"}))
+        wait_until(lambda: len(FakeNtfy.got) == 1)
+        sent = FakeNtfy.got[0]
+        folder = os.path.basename(core.workspace)
+        assert sent["body"] == "Quark is waiting for your OK." or folder not in sent["body"]
+        assert "secret-project-plan" not in json.dumps(sent) and folder not in sent["Click"]
+        click = urlsplit(sent["Click"])
+        assert set(parse_qs(click.query)) == {"n"}
+        path = f"/?{click.query}"
+        # Someone who only read the topic gets nothing from the link.
+        _, res = request(phone_ready, "GET", path, headers=phone_headers(phone_ready), cookie=False)
+        body = res.read().decode()
+        assert res.status == 401 and "secret-project-plan" not in body
+        # The signed-in phone is sent to the conversation.
+        key, _ = paired_key(phone_ready)
+        _, res = request(phone_ready, "GET", path, headers=phone_headers(phone_ready, key))
+        assert res.status == 303 and "session=secret-project-plan" in res.getheader("Location")
+        _, res = request(phone_ready, "GET", "/?n=made-up", headers=phone_headers(phone_ready, key))
+        assert res.status == 303 and res.getheader("Location") == "/"
+        # Asked for: names and the full link.
+        monkeypatch.setattr(webui, "notify_names", lambda: True)
+        emit(phone_ready, "a", ("turn_end", {"turn": "t", "text": "ok"}))
+        wait_until(lambda: len(FakeNtfy.got) == 2)
+        assert "session=secret-project-plan" in FakeNtfy.got[1]["Click"]
+    finally:
+        fake.shutdown()
+        fake.server_close()
