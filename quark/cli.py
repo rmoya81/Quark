@@ -4,6 +4,7 @@ import argparse
 import atexit
 import json
 import sys
+import time
 from pathlib import Path
 
 import httpx
@@ -14,6 +15,8 @@ from .commands import (
     format_tree,
     is_routed_message,
     run_builtin_command,
+    run_user_shell,
+    shell_context,
     model_command,
     parse_clone_argument,
     parse_fork_argument,
@@ -462,6 +465,16 @@ def build_parser() -> argparse.ArgumentParser:
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
+    export_parser = sessions_sub.add_parser(
+        "export", help="Write a conversation as Markdown (to read) or JSON (to import again elsewhere)."
+    )
+    export_parser.add_argument("name", help="The session's name (see `quark sessions list`).")
+    export_parser.add_argument("--format", choices=("md", "json"), default=None, help="Default: from -o's extension, else md.")
+    export_parser.add_argument("-o", "--output", default=None, help="File to write (default: print it).")
+    import_parser = sessions_sub.add_parser("import", help="Add a conversation exported as JSON to this folder's sessions.")
+    import_parser.add_argument("path", help="The exported .json file.")
+    import_parser.add_argument("--name", default=None, help="Save it under this name (default: its exported name).")
+    import_parser.add_argument("--force", action="store_true", help="Overwrite a conversation with the same name.")
     clear_parser = sessions_sub.add_parser("clear", help="Clear a saved session.")
     clear_parser.add_argument("name", nargs="?", default="default")
     fork_parser = sessions_sub.add_parser(
@@ -567,6 +580,26 @@ def build_parser() -> argparse.ArgumentParser:
         "--url", default=None, help="Add a remote (HTTP) MCP server at this URL instead of a catalog entry."
     )
     mcp_add_parser.add_argument("--force", action="store_true", help="Overwrite an already-configured entry.")
+    mcp_add_parser.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="An environment variable for a local server (repeatable).",
+    )
+    mcp_add_parser.add_argument(
+        "--header",
+        action="append",
+        default=[],
+        metavar="NAME=VALUE",
+        help="An HTTP header for a remote server, e.g. Authorization=Bearer... (repeatable).",
+    )
+    mcp_add_parser.epilog = (
+        "Any local server: quark mcp add NAME -- COMMAND [ARGS...], e.g. "
+        "quark mcp add time -- uvx mcp-server-time"
+    )
+    mcp_remove_parser = mcp_sub.add_parser("remove", help="Remove a server from ~/.quark/mcp.json.")
+    mcp_remove_parser.add_argument("name", help="The server's name in ~/.quark/mcp.json.")
     mcp_import_parser = mcp_sub.add_parser(
         "import",
         help="Import server entries from another tool's MCP config "
@@ -696,6 +729,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
     # MCP servers an editor passes over ACP (session/new). They load even when the user's own
     # mcp.json is off, with each call asked about unless MCP mode is auto.
     client_mcp = getattr(args, "extra_mcp_servers", None) or {}
+    mcp = None
     if (mcp_mode != "off" or client_mcp) and not minimal_tools:
         from .tools.mcp import load_mcp, print_warnings
 
@@ -767,6 +801,9 @@ def build_agent(args: argparse.Namespace) -> Agent:
     agent.hooks = Hooks(workspace)
     agent.hooks.notify = agent._notify
     agent.hooks.approver = stdin_approver(HOOK_QUESTION, "permissionDecision allow in the hook")
+    agent.mcp = mcp
+    agent.workspace = workspace
+    agent.mcp_mode = mcp_mode if not minimal_tools else "off"
     spawn = tools.get("spawn_agent")
     if spawn is not None and hasattr(spawn, "shell_template"):
         # Named subagents may use a profile (`profile:`) and, when they list Bash, the shell.
@@ -820,8 +857,36 @@ class _ChatTurn:
             print(("\n" if shown else "") + final)
 
     def run(self, agent: Agent, text: str) -> None:
+        before = {key: dict(entry) for key, entry in agent.session.usage.items()}
+        started = time.monotonic()
         reply = agent.step(text, on_delta=self.delta if self.stream else None, on_tool=self.tool)
         self.finish(reply)
+        summary = turn_summary(before, agent.session.usage, time.monotonic() - started)
+        print(f"  ↳ {summary}", file=sys.stderr, flush=True)
+
+
+def turn_summary(before: dict, after: dict, seconds: float) -> str:
+    """'1,234 in · 56 out · $0.0012 · 3.4 s': what one turn used, from the session's usage
+    before and after it (the cost only when the model's price is known)."""
+    from .pricing import estimate_cost
+
+    tokens_in = tokens_out = 0
+    cost, priced = 0.0, False
+    for key, entry in after.items():
+        old = before.get(key, {})
+        delta_in = int(entry.get("input", 0)) - int(old.get("input", 0))
+        delta_out = int(entry.get("output", 0)) - int(old.get("output", 0))
+        if delta_in <= 0 and delta_out <= 0:
+            continue
+        tokens_in, tokens_out = tokens_in + max(0, delta_in), tokens_out + max(0, delta_out)
+        price = estimate_cost(key.partition("/")[2], max(0, delta_in), max(0, delta_out))
+        if price is not None:
+            cost, priced = cost + price, True
+    parts = [f"{tokens_in:,} in · {tokens_out:,} out"] if tokens_in or tokens_out else ["tokens not reported"]
+    if priced:
+        parts.append(f"${cost:,.4f}")
+    parts.append(f"{seconds:.1f} s")
+    return " · ".join(parts)
 
 
 _CHAT_HELP = """Commands:
@@ -833,6 +898,9 @@ _CHAT_HELP = """Commands:
   /compact [FOCUS]     summarize the history to free context
   /fork, /clone        branch the conversation;  /tree shows the branches
   /rewind N, /undo     go back N messages / the last turn, files included
+  /diff                what the last turn changed in the files
+  /export [md|json]    write this conversation to a file;  /mcp  MCP servers
+  !COMMAND             run a command here; Quark sees its output with your next message
   /init                write QUARK.md;  /read-dir DIR  add a read-only folder
   @file                attach a file;  exit or Ctrl+D  quit"""
 
@@ -893,6 +961,7 @@ def run_chat(args: argparse.Namespace) -> int:
         "Ctrl+D or 'exit' to quit."
     )
     models: list[dict] = []
+    pending_shell: list[str] = []  # `!command` outputs that go in front of the next message
     while True:
         try:
             user_input = input("plan> " if agent.mode == "plan" else "> ")
@@ -934,6 +1003,17 @@ def run_chat(args: argparse.Namespace) -> int:
             nodes = Session.tree(agent.session.directory)
             print(format_tree(nodes, current=agent.session.name))
             continue
+        if user_input.strip().startswith("!") and len(user_input.strip()) > 1:
+            shell_command = user_input.strip()[1:].strip()
+            try:
+                output = run_user_shell(agent, shell_command)
+            except KeyboardInterrupt:
+                print("\n[interrupted]")
+                continue
+            print(output)
+            pending_shell.append(shell_context(shell_command, output))
+            print("(Quark sees this with your next message.)", file=sys.stderr)
+            continue
         if command in {"/help", "/?"}:
             print(_CHAT_HELP)
             continue
@@ -967,6 +1047,9 @@ def run_chat(args: argparse.Namespace) -> int:
             else:
                 print(f"Unknown command: /{custom_name}")
                 continue
+        if pending_shell:
+            user_input = "".join(pending_shell) + user_input
+            pending_shell.clear()
         try:
             _ChatTurn(stream).run(agent, user_input)
         except KeyboardInterrupt:
@@ -1165,6 +1248,33 @@ def run_sessions(args: argparse.Namespace) -> int:
 
         print(format_sessions(Session.tree(workspace_dir(workspace))))
         return 0
+    if args.sessions_command in ("export", "import"):
+        from .export import export_text, import_session
+
+        workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+        directory = workspace_dir(workspace)
+        if args.sessions_command == "import":
+            try:
+                text = Path(args.path).expanduser().read_text(encoding="utf-8")
+                session = import_session(text, directory, name=args.name, force=args.force)
+            except (OSError, ValueError, FileExistsError) as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                return 1
+            print(f"Imported '{session.name}' ({len(session.messages)} message(s)). Open it with --session {session.name} or /resume {session.name}.")
+            return 0
+        if not (directory / f"{args.name}.json").is_file():
+            print(f"Error: no saved session '{args.name}' here (see `quark sessions list`).", file=sys.stderr)
+            return 1
+        fmt = args.format or (Path(args.output).suffix.lstrip(".").lower() if args.output else "md")
+        if fmt not in ("md", "json"):
+            fmt = "md"
+        text = export_text(Session(args.name, workspace=workspace), fmt)
+        if args.output:
+            Path(args.output).expanduser().write_text(text, encoding="utf-8")
+            print(f"Wrote {args.output}.", file=sys.stderr)
+        else:
+            sys.stdout.write(text)
+        return 0
     if args.sessions_command == "clear":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         Session(args.name, workspace=workspace).clear()
@@ -1298,13 +1408,40 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
             mark = "configured" if server.name in configured else "not configured"
             print(f"{server.name} ({mark}): {server.description}")
         return 0
+    if args.mcp_command == "remove":
+        if not mcp_catalog.remove_server(args.name, config_path=mcp_catalog.MCP_CONFIG_PATH):
+            print(f"No MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
+            return 1
+        print(f"Removed '{args.name}' from {mcp_catalog.MCP_CONFIG_PATH}. It stops with the next Quark start.")
+        return 0
+    for item in getattr(args, "env", []) + getattr(args, "header", []):
+        if not item.partition("=")[0] or "=" not in item:
+            print(f"Error: '{item}' should be KEY=VALUE.", file=sys.stderr)
+            return 1
+    env = dict(item.partition("=")[::2] for item in getattr(args, "env", []))
+    headers = dict(item.partition("=")[::2] for item in getattr(args, "header", []))
+    if args.mcp_command == "add" and getattr(args, "server_command", None) is not None:
+        if args.url or args.path:
+            print("Error: give either a command after --, a --url or a catalog entry, not several.", file=sys.stderr)
+            return 1
+        if not args.server_command:
+            print("Error: nothing after --: give the command that starts the server.", file=sys.stderr)
+            return 1
+        entry = {"command": args.server_command[0], "args": args.server_command[1:]}
+        if env:
+            entry["env"] = env
+        if not mcp_catalog.add_server(args.name, entry, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force):
+            print(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            return 1
+        print(f"Added '{args.name}' ({' '.join(args.server_command)}) to {mcp_catalog.MCP_CONFIG_PATH}.")
+        print("It starts with the next Quark started with --mcp-mode ask (or auto); /mcp shows how it is doing.")
+        return 0
     if args.mcp_command == "add" and args.url:
         if not args.url.startswith(("https://", "http://")):
             print("Error: --url must be an http:// or https:// URL.", file=sys.stderr)
             return 1
-        if not mcp_catalog.add_server(
-            args.name, {"url": args.url}, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
-        ):
+        remote = {"url": args.url, **({"headers": headers} if headers else {})}
+        if not mcp_catalog.add_server(args.name, remote, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force):
             print(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
             return 1
         print(f"Added '{args.name}' ({args.url}) to {mcp_catalog.MCP_CONFIG_PATH}.")
@@ -1323,6 +1460,8 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
         except ValueError as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
+        if env:
+            entry["env"] = env
         added = mcp_catalog.add_server(
             server.name, entry, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
         )
@@ -1423,7 +1562,17 @@ def main(argv: list[str] | None = None) -> int:
         return serve(core_args)
 
     parser = build_parser()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    # `quark mcp add NAME -- COMMAND ARGS...`: everything after `--` is the server's command
+    # line, options included, so argparse never sees it.
+    server_command = None
+    if "--" in argv:
+        cut = argv.index("--")
+        head = argv[:cut]
+        if any(head[i : i + 2] == ["mcp", "add"] for i in range(len(head) - 1)):
+            server_command, argv = argv[cut + 1 :], head
     args = parser.parse_args(argv)
+    args.server_command = server_command
 
     try:
         if args.command == "sessions":
