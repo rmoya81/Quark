@@ -60,6 +60,9 @@ All notable changes to this project are documented here. Format loosely follows
   screens is one agent both follow live, instead of two that overwrote each other's messages.
 
 ### Fixed
+- `quark web` no longer reads a large request body before the request shows it's signed in: a
+  stranger who can reach the address (a pairing code, a webhook) gets 413 over 1 MB, instead of
+  making the server hold up to 64 MB each.
 - Security: a permission card no longer takes the keyboard focus. A space or Enter typed into the
   next message used to press Allow and run the command. Ctrl/⌘+Enter allows, Esc denies, and the
   focus goes back to the message box.

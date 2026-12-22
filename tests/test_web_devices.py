@@ -305,3 +305,30 @@ def test_quark_web_pair_prints_a_link_from_the_running_server(phone_ready, capsy
     assert pair(phone_ready, url.split("?pair=")[1]).status == 200
     monkeypatch.setattr(webui, "read_token", lambda: "wrong-token")
     assert webui.print_pairing_link(phone_ready.server_address[1]) == 1
+
+
+def _declared_body(srv, path, length, headers):
+    """A POST that only announces a body of `length` bytes: the answer must come without it."""
+    import http.client
+
+    conn = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=5)
+    conn.putrequest("POST", path, skip_host=True)
+    for name, value in {**headers, "Content-Length": str(length), "Content-Type": "application/json"}.items():
+        conn.putheader(name, value)
+    conn.endheaders()
+    return conn.getresponse()
+
+
+def test_a_stranger_cant_make_the_server_read_a_large_body(phone_ready):
+    big = webui.PUBLIC_BODY + 1
+    for path, headers in (
+        ("/api/pair", phone_headers(phone_ready)),  # not signed in
+        ("/api/start?client=a", {"Host": "evil.example"}),  # foreign Host
+        ("/api/start?client=a", {**local(phone_ready), "Cookie": f"{webui.COOKIE}=wrong"}),
+    ):
+        res = _declared_body(phone_ready, path, big, headers)  # never sent: answered at once
+        assert res.status == 413, path
+    # Signed in, a large body (pasted images) is still read.
+    cookie = f"{webui.COOKIE}_{phone_ready.server_address[1]}=secret-token"
+    with pytest.raises(TimeoutError):  # it waits for the body, which we never send
+        _declared_body(phone_ready, "/api/start?client=a", big, {**local(phone_ready), "Cookie": cookie})
