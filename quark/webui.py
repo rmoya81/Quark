@@ -271,6 +271,9 @@ ORPHAN_GRACE = 120.0  # an idle core nobody follows is stopped after this many s
 MAX_ANSWERING = 3  # conversations a page may have answering at once, unless set otherwise
 MAX_ANSWERING_TOP = 12  # each is a process of its own: more than this is a typo
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
+# Before a request shows it's signed in (the pairing code, a webhook), the server reads at most
+# this much of its body: a stranger who can reach the address mustn't make it hold 64 MB a request.
+PUBLIC_BODY = 1024 * 1024
 
 
 # ---------------------------------------------------------------------------- the child core
@@ -1083,15 +1086,16 @@ class Handler(BaseHTTPRequestHandler):
         # other port) is another site, and cookies alone wouldn't tell them apart.
         return self._is_proxy_host(netloc) and netloc == (self.headers.get("Host") or "").lower()
 
-    def _body(self) -> str:
+    def _body(self, limit: int = MAX_BODY) -> str:
         """Reads the whole request body. Every POST reads it before answering, even a refusal:
         a body left unread would be taken for the next request on the kept-alive connection
-        (which then fails with 501 "Unsupported method ('{...}POST')")."""
+        (which then fails with 501 "Unsupported method ('{...}POST')"). Over `limit`, nothing is
+        read and the connection is closed instead."""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
-        if length < 0 or length > MAX_BODY:
+        if length < 0 or length > limit:
             self.close_connection = True
             raise ValueError("Request too large.")
         self._raw_body = self.rfile.read(length)
@@ -1164,11 +1168,13 @@ class Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_POST(self):
+        # Only the headers decide how much is read: a large body only from a signed-in client.
+        allowed = self._host_ok() and self._same_origin()
         try:
-            body = self._body()
+            body = self._body(MAX_BODY if allowed and self._authorized() else PUBLIC_BODY)
         except ValueError as exc:
             return self._reply(413, str(exc).encode("utf-8"))
-        if not self._host_ok() or not self._same_origin():
+        if not allowed:
             return self._reply(403, b"Forbidden.")
         if urlsplit(self.path).path == "/api/pair":
             return self._pair(body)
