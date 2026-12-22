@@ -978,3 +978,16 @@ def test_web_does_not_block_the_bot_while_the_check_waits(tmp_path, monkeypatch)
     release.set()
     bridge._web_thread.join(5)
     assert api.keyboards()
+
+
+def test_memory_command(tmp_path, monkeypatch):
+    from quark.memory import MemoryStore
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    agent.memory = MemoryStore(tmp_path, root=tmp_path / "mem")
+    api.push_text("/memory add Sent from Telegram")
+    api.push_text("/memory")
+    bridge.poll_once(timeout=0)
+    saved, shown = api.sent()
+    assert saved == "Saved to project memory: Sent from Telegram"
+    assert "- P1. Sent from Telegram" in shown

@@ -1052,7 +1052,7 @@ export const BUILTIN_COMMANDS = [
   { name: "read-dir", description: "List, add or remove read-only folders", hint: "[add|remove PATH]" },
   { name: "rename", description: "Rename this session", hint: "NEW-NAME" },
   { name: "context", description: "See or change the context window", hint: "[TOKENS | compact TOKENS]" },
-  { name: "memory", description: "What Quark remembers between sessions", hint: "[add [--user] TEXT | forget P1 | clear project|user]" },
+  { name: "memory", description: "What Quark remembers between sessions", hint: "[add [--user] TEXT | forget P1 | move P1 | clear project|user]" },
   { name: "provider", description: "List model profiles or switch to one", hint: "[PROFILE | add | test | remove]" },
   { name: "profiles", description: "Add, test and remove model profiles; choose the worker and the expert" },
   { name: "duo", description: "Local worker + cloud expert: status, on/off, roles", hint: "[on|off|worker P|expert P|review on|off]" },

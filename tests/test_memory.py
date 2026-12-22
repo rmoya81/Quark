@@ -7,7 +7,7 @@ import pytest
 from quark import cli
 from quark.agent import Agent
 from quark.commands import run_builtin_command
-from quark.memory import MAX_FILE_CHARS, MemoryStore, MemoryTool, combined_context, project_key
+from quark.memory import MAX_FILE_CHARS, ForgetTool, MemoryStore, RememberTool, combined_context, project_key
 from quark.message import ToolCall
 from quark.providers.base import CompletionResult, Provider
 from quark.session import Session
@@ -32,7 +32,7 @@ class RecordingProvider(Provider):
 
 
 def make_agent(store, provider, name, mode="build"):
-    tools = ToolRegistry([MemoryTool(store)])
+    tools = ToolRegistry([RememberTool(store), ForgetTool(store)])
     agent = Agent(
         provider=provider,
         tools=tools,
@@ -47,7 +47,7 @@ def make_agent(store, provider, name, mode="build"):
 def test_add_update_remove_round_trip(tmp_path):
     store = MemoryStore(tmp_path / "proj", root=tmp_path / "mem")
     assert store.add("Tests run with `pytest -q`") == "Saved to project memory: Tests run with `pytest -q`"
-    assert "Already" in store.add("tests run with `pytest -q`")
+    assert "there already" in store.add("tests run with `pytest -q`")
     store.add("Rubén prefers Spanish in chat", scope="user")
     assert store.facts("project") == ["Tests run with `pytest -q`"]
     assert store.facts("user") == ["Rubén prefers Spanish in chat"]
@@ -68,26 +68,37 @@ def test_facts_are_one_clean_line(tmp_path):
 
 def test_refuses_secrets_empty_long_and_full(tmp_path):
     store = MemoryStore(tmp_path, root=tmp_path / "mem")
-    tool = MemoryTool(store)
-    assert "secrets" in tool.run(action="add", text="The key is sk-abcdefghijklmnop1234")
-    assert "secrets" in tool.run(action="add", text="API_KEY=hunter2hunter2")
-    assert "empty" in tool.run(action="add", text="   ")
-    assert "under" in tool.run(action="add", text="x" * 1000)
+    tool = RememberTool(store)
+    assert "secrets" in tool.run(fact="The key is sk-abcdefghijklmnop1234")
+    assert "secrets" in tool.run(fact="API_KEY=hunter2hunter2")
+    assert "empty" in tool.run(fact="   ")
+    assert "empty" in tool.run()
+    assert "under" in tool.run(fact="x" * 1000)
     for i in range(MAX_FILE_CHARS // 300 + 1):
-        result = tool.run(action="add", text=f"fact {i} " + "y" * 290)
+        result = tool.run(fact=f"fact {i} " + "y" * 290)
     assert "memory is full" in result
     assert store.facts("project")  # what fitted is still there
-    assert "action must be" in tool.run(action="view")
-    assert "scope must be" in tool.run(action="add", text="x", scope="team")
+    assert "scope must be" in tool.run(fact="x", scope="team")
 
 
-def test_update_and_remove_need_one_clear_match(tmp_path):
+def test_remember_says_it_is_done_and_replaces(tmp_path):
+    store = MemoryStore(tmp_path, root=tmp_path / "mem")
+    tool = RememberTool(store)
+    assert tool.run(fact="Tests: make test") == "Saved to project memory: Tests: make test"
+    assert "→" in tool.run(fact="Tests: make prueba", replaces="make test")
+    assert store.facts("project") == ["Tests: make prueba"]
+    assert "there already" in tool.run(fact="Tests: make prueba")
+    assert store.facts("project") == ["Tests: make prueba"]
+
+
+def test_forget_needs_one_clear_match(tmp_path):
     store = MemoryStore(tmp_path, root=tmp_path / "mem")
     store.add("Use ruff for linting")
     store.add("Use uv for installs")
-    assert "2 facts contain" in MemoryTool(store).run(action="remove", old_text="Use")
-    assert "no fact" in MemoryTool(store).run(action="remove", old_text="black")
-    assert "Removed" in MemoryTool(store).run(action="remove", old_text="ruff")
+    forget = ForgetTool(store)
+    assert "2 facts contain" in forget.run(fact="Use")
+    assert "no fact" in forget.run(fact="black")
+    assert "Removed" in forget.run(fact="ruff")
     assert store.facts("project") == ["Use uv for installs"]
 
 
@@ -148,13 +159,13 @@ def test_stale_lock_from_a_dead_process_is_cleared(tmp_path):
 def test_second_session_remembers_what_the_first_was_told(tmp_path):
     """The plan's check for front K: two sessions, the second knows a fact from the first."""
     store = MemoryStore(tmp_path / "proj", root=tmp_path / "mem")
-    save = ToolCall(id="c1", name="memory", arguments={"action": "add", "text": "The staging server is called ragnotti"})
+    save = ToolCall(id="c1", name="remember", arguments={"fact": "The staging server is called ragnotti"})
     first = RecordingProvider(
         [CompletionResult(content="", tool_calls=[save]), CompletionResult(content="Noted."), CompletionResult(content="ok")]
     )
     agent = make_agent(store, first, "one")
     agent.step("Remember: the staging server is called ragnotti")
-    assert "Memory: empty so far." in first.systems[0]
+    assert "ragnotti" not in first.systems[0]
     # The next turn of the same session already has it in the prompt.
     agent.step("thanks")
     assert "- The staging server is called ragnotti" in first.systems[2]
@@ -166,10 +177,10 @@ def test_second_session_remembers_what_the_first_was_told(tmp_path):
 
 def test_plan_mode_keeps_the_memory_tool(tmp_path):
     store = MemoryStore(tmp_path, root=tmp_path / "mem")
-    save = ToolCall(id="c1", name="memory", arguments={"action": "add", "text": "Prefers small commits", "scope": "user"})
+    save = ToolCall(id="c1", name="remember", arguments={"fact": "Prefers small commits", "scope": "user"})
     provider = RecordingProvider([CompletionResult(content="", tool_calls=[save]), CompletionResult(content="ok")])
     make_agent(store, provider, "plan", mode="plan").step("I like small commits")
-    assert "memory" in provider.tool_names[0]
+    assert {"remember", "forget"} <= set(provider.tool_names[0])
     assert store.facts("user") == ["Prefers small commits"]
 
 
@@ -183,6 +194,10 @@ def test_memory_slash_command(tmp_path):
     assert "P1. Deploys go through make release" in shown
     assert "U1. Answer in Spanish" in shown
     assert str(store.project_path) in shown
+    assert "Moved to user memory: Deploys" in run_builtin_command(agent, "/memory move P1")
+    assert store.facts("user") == ["Answer in Spanish", "Deploys go through make release"]
+    assert "Moved to project memory" in run_builtin_command(agent, "/memory move U2")
+    assert "no fact 9" in run_builtin_command(agent, "/memory move U9")
     assert "Removed" in run_builtin_command(agent, "/memory forget p1")
     assert "no fact 1" in run_builtin_command(agent, "/memory forget P1")
     assert "Usage" in run_builtin_command(agent, "/memory forget everything")
@@ -204,7 +219,7 @@ def _build(tmp_path, *extra):
 def test_build_agent_wires_memory_in(tmp_path, monkeypatch):
     monkeypatch.delenv("QUARK_MEMORY", raising=False)
     agent = _build(tmp_path)
-    assert agent.tools.get("memory") is not None
+    assert agent.tools.get("remember") is not None and agent.tools.get("forget") is not None
     agent.memory.add("Wired in")
     assert "- Wired in" in agent.full_system_prompt()
     # Under the (test-isolated) ~/.quark, not the workspace.
@@ -224,13 +239,35 @@ def test_memory_can_be_turned_off(tmp_path, monkeypatch, how):
         monkeypatch.delenv("QUARK_MEMORY", raising=False)
         config.save_config({"memory": False})
     agent = _build(tmp_path, *extra)
-    assert agent.tools.get("memory") is None
+    assert agent.tools.get("remember") is None
     assert agent.memory is None
-    assert "memory tool" not in agent.full_system_prompt()
+    assert "remember and forget tools" not in agent.full_system_prompt()
 
 
 def test_minimal_tools_reads_memory_but_cannot_change_it(tmp_path, monkeypatch):
     monkeypatch.delenv("QUARK_MEMORY", raising=False)
     agent = _build(tmp_path, "--minimal-tools")
-    assert agent.tools.get("memory") is None
+    assert agent.tools.get("remember") is None
     assert agent.memory is not None
+    assert "remember and forget tools" not in agent.full_system_prompt()
+    agent.memory.add("Still read")
+    assert "- Still read" in agent.full_system_prompt()
+
+
+async def test_tui_memory_command(tmp_path):
+    from quark.tui import QuarkTUI
+
+    store = MemoryStore(tmp_path / "proj", root=tmp_path / "mem")
+    store.add("Shown in the TUI")
+    app = QuarkTUI(agent=make_agent(store, RecordingProvider([]), "tui"), provider_label="fake/fake")
+    async with app.run_test() as pilot:
+        app.query_one("#prompt").value = "/memory add --user Typed in the TUI"
+        await pilot.press("enter")
+        await pilot.pause()
+        app.query_one("#prompt").value = "/memory"
+        await pilot.press("enter")
+        await pilot.pause()
+        shown = " ".join(w.source for w in app.query(".bubble.system .content"))
+    assert "Saved to user memory: Typed in the TUI" in shown
+    assert "P1. Shown in the TUI" in shown
+    assert "U1. Typed in the TUI" in shown

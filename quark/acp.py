@@ -73,7 +73,7 @@ BUILTIN_COMMANDS = [
     {
         "name": "memory",
         "description": "What Quark remembers between sessions: list, add, forget or clear facts",
-        "input": {"hint": "add [--user] TEXT | forget P1 | clear project|user"},
+        "input": {"hint": "add [--user] TEXT | forget P1 | move P1 | clear project|user"},
     },
     {
         "name": "init",
