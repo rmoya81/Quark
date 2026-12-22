@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Momentum mode**, next to Build and Plan: the model writes down checkable criteria and a check
+  command with the new `goal` tool, and Quark keeps it working until every criterion is met and
+  the check passes (Quark runs the check itself, with the usual approvals, rules and sandbox).
+  The goal survives compaction and restarts; loops and steps with no progress get one nudge, then
+  end the turn; a refused call is never retried in the same task; limits on steps, minutes and
+  dollars (`--momentum-steps/-minutes/-cost`, `"momentum"` in the config). `--momentum`,
+  `/momentum`, Tab in the TUI, the mode switch in `quark web` and the desktop app, Telegram and ACP.
 - **Quark for Android** (`android/`): a remote control for the `quark web` on your computer. Pair
   it with the QR of Open on your phone; its device key is kept in the Android Keystore. It shows
   the same interface as the browser and adds notices through UnifiedPush (ntfy, no Google),

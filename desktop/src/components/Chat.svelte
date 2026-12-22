@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, editFrom, forkFrom, baseName, currentSessionLabel } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, baseName, currentSessionLabel } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -73,17 +73,21 @@
     {#if app.narrow}
       <!-- A phone has room for one line: Build/Plan as one switch, and the provider inside the
            model's list (its first line). -->
-      <button class="mode-switch" class:plan={app.status.mode === "plan"}
-        onclick={() => setMode(app.status.mode === "plan" ? "build" : "plan")}
-        aria-label="Mode: {app.status.mode === "plan" ? "Plan" : "Build"}. Tap to switch to {app.status.mode === "plan" ? "Build" : "Plan"}">
-        {app.status.mode === "plan" ? "Plan" : "Build"}
+      {@const modes = modeList()}
+      {@const next = modes[(modes.findIndex((m) => m.id === app.status.mode) + 1) % modes.length]}
+      <button class="mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
+        onclick={toggleMode}
+        aria-label="Mode: {modeName(app.status.mode)}. Tap to switch to {next.name}">
+        {#if isMomentum(app.status.mode)}<Icon name="momentum" size={13} />{/if}{modeName(app.status.mode)}
       </button>
     {:else}
     <div class="modes" role="radiogroup" aria-label="Mode">
-      <button role="radio" aria-checked={app.status.mode !== "plan"} class:on={app.status.mode !== "plan"}
-        onclick={() => setMode("build")} title="Build: Quark can change files (Shift+Tab switches)">Build</button>
-      <button role="radio" aria-checked={app.status.mode === "plan"} class:on={app.status.mode === "plan"}
-        onclick={() => setMode("plan")} title="Plan: read-only, Quark proposes changes (Shift+Tab switches)">Plan</button>
+      {#each modeList() as m (m.id)}
+        <button role="radio" aria-checked={app.status.mode === m.id} class:on={app.status.mode === m.id}
+          class:plan={m.id === "plan"} class:momentum={isMomentum(m.id)}
+          onclick={() => setMode(m.id)} title="{modeHint(m.id)} (Shift+Tab switches)">
+          {#if isMomentum(m.id)}<Icon name={modeIcon(m.id)} size={13} />{/if}{m.name}</button>
+      {/each}
     </div>
     <button class="model provider" onclick={() => (app.providerPicker = true)} title="Switch provider" aria-label="Provider: {app.status.duo ? "duo" : app.status.profile || "main"}">
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
@@ -128,7 +132,7 @@
         {#if item.kind === "user"}
           <div class="user-row">
             <div class="user selectable">
-              {#if item.mode === "plan"}<span class="mode-tag">Plan</span>{/if}
+              {#if item.mode && item.mode !== "build"}<span class="mode-tag" class:momentum={isMomentum(item.mode)}>{modeName(item.mode)}</span>{/if}
               <div class="utext">{item.text}</div>
               {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {item.images} image{item.images > 1 ? "s" : ""}</div>{/if}
               {#if item.files?.length}
@@ -156,7 +160,7 @@
 
       {#each app.queued as q (q.turn)}
         <div class="user-row queued">
-          <div class="user"><span class="mode-tag">Queued{q.mode === "plan" ? " · Plan" : ""}</span>{q.text}{#if q.files?.length} · {q.files.join(", ")}{/if}</div>
+          <div class="user"><span class="mode-tag">Queued{q.mode && q.mode !== "build" ? ` · ${modeName(q.mode)}` : ""}</span>{q.text}{#if q.files?.length} · {q.files.join(", ")}{/if}</div>
         </div>
       {/each}
     </div>
@@ -251,8 +255,17 @@
     color: var(--text);
     box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
   }
-  .modes button.on:last-child {
+  .modes button {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .modes button.on.plan {
     color: var(--warn);
+  }
+  .modes button.on.momentum,
+  .mode-switch.momentum {
+    color: var(--accent);
   }
   .model {
     display: flex;
@@ -351,6 +364,9 @@
   .utext {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .mode-tag.momentum {
+    color: var(--accent);
   }
   .mode-tag {
     display: inline-block;

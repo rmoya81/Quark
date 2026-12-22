@@ -1,6 +1,6 @@
 <script>
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
-  import { app } from "../lib/store.svelte.js";
+  import { app, isMomentum, modeName } from "../lib/store.svelte.js";
   import ToolCard from "./ToolCard.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
@@ -27,7 +27,7 @@
   <div class="who">
     <span class="avatar" class:live={!item.done}></span>
     <span>Quark</span>
-    {#if item.mode === "plan"}<span class="plan">Plan</span>{/if}
+    {#if item.mode === "plan"}<span class="plan">Plan</span>{:else if isMomentum(item.mode)}<span class="plan momentum"><Icon name="momentum" size={11} />{modeName(item.mode)}</span>{/if}
     {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
   </div>
 
@@ -99,6 +99,12 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--warn);
+  }
+  .plan.momentum {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent);
   }
   .job {
     color: var(--accent);

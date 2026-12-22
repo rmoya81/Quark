@@ -41,7 +41,8 @@ from pathlib import Path
 from typing import Any, Callable, TextIO
 
 from . import __version__, config
-from .agent import Agent
+from .agent import MODES, Agent
+from .momentum import mode_name
 from .documents import DocumentError, attach_files, split_attached_files
 from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
 from .permissions import user_path as permissions_file
@@ -570,6 +571,8 @@ class Server:
             "version": __version__,
             "ready": agent is not None,
             "error": self.build_error,
+            # The modes in Tab / Shift+Tab order, with the names to show (Momentum's can change).
+            "modes": [{"id": mode, "name": mode_name(mode)} for mode in MODES],
         }
         if agent is None:
             return data
@@ -646,7 +649,7 @@ class Server:
         if not text:
             raise RequestError("Empty message.")
         mode = mode or agent.mode
-        if mode not in ("build", "plan"):
+        if mode not in MODES:
             raise RequestError(f"Unknown mode: {mode}")
         turn_id = f"t{next(self._turn_ids)}"
         with self._state_lock:
@@ -765,7 +768,7 @@ class Server:
 
     def m_set_mode(self, mode: str) -> dict:
         agent = self._require_agent()
-        if mode not in ("build", "plan"):
+        if mode not in MODES:
             raise RequestError(f"Unknown mode: {mode}")
         agent.mode = mode
         self._emit_status()

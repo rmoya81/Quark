@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast } from "../lib/store.svelte.js";
+  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName } from "../lib/store.svelte.js";
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
@@ -54,7 +54,11 @@
   }
 
   let placeholder = $derived(
-    app.status.mode === "plan" ? "Plan mode: Quark reads and proposes, changes nothing…" : "Ask Quark to build, fix or explain something…",
+    app.status.mode === "plan"
+      ? "Plan mode: Quark reads and proposes, changes nothing…"
+      : isMomentum(app.status.mode)
+        ? `${modeName(app.status.mode)}: describe the result you want; Quark works until it's done and checked…`
+        : "Ask Quark to build, fix or explain something…",
   );
 
   async function submit() {
@@ -329,6 +333,7 @@
   <div
     class="composer"
     class:plan={app.status.mode === "plan"}
+    class:momentum={isMomentum(app.status.mode)}
     class:dragging
     ondragover={(e) => { e.preventDefault(); dragging = true; }}
     ondragleave={() => (dragging = false)}
@@ -445,6 +450,10 @@
   .composer.plan:focus-within {
     border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent), 0 4px 18px rgba(0, 0, 0, 0.12);
+  }
+  .composer.momentum:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent), 0 4px 18px rgba(0, 0, 0, 0.12);
   }
   .composer.dragging {
     border-style: dashed;

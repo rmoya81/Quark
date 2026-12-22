@@ -149,7 +149,7 @@ def test_new_session_builds_an_agent_for_the_cwd(tmp_path, monkeypatch):
     assert built[0].workspace == str(tmp_path.resolve()) and built[0].session == session_id
     result = reply["result"]
     assert result["modes"]["currentModeId"] == "build"
-    assert {m["id"] for m in result["modes"]["availableModes"]} == {"build", "plan"}
+    assert {m["id"] for m in result["modes"]["availableModes"]} == {"build", "plan", "momentum"}
     assert {o["id"] for o in result["configOptions"]} == {"mode", "model"}
     commands = wire.wait(lambda m: m.get("params", {}).get("update", {}).get("sessionUpdate") == "available_commands_update")
     names = [c["name"] for c in commands["params"]["update"]["availableCommands"]]

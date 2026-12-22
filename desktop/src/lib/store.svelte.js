@@ -880,8 +880,25 @@ export function cycleEffort() {
   return setEffort(EFFORT_LEVELS[(index + 1) % EFFORT_LEVELS.length]);
 }
 
+// The modes in switching order, as the core names them (Momentum's name lives in momentum.py).
+// Older cores don't send them: Build and Plan.
+const DEFAULT_MODES = [{ id: "build", name: "Build" }, { id: "plan", name: "Plan" }];
+export const MODE_HINTS = {
+  build: "Build: Quark can change files",
+  plan: "Plan: read-only, Quark proposes changes",
+};
+export const modeList = () => app.info?.modes ?? DEFAULT_MODES;
+export const modeName = (id) => modeList().find((m) => m.id === id)?.name ?? id;
+// The third mode keeps working until its criteria hold and its check passes.
+export const isMomentum = (id) => !!id && id !== "build" && id !== "plan";
+export const modeIcon = (id) => (id === "plan" ? "eye" : isMomentum(id) ? "momentum" : "edit");
+export const modeHint = (id) =>
+  MODE_HINTS[id] ?? `${modeName(id)}: Quark writes down criteria and keeps working until they hold and the check passes`;
+
 export function toggleMode() {
-  return setMode(app.status.mode === "plan" ? "build" : "plan");
+  const modes = modeList();
+  const index = modes.findIndex((m) => m.id === app.status.mode);
+  return setMode(modes[(index + 1) % modes.length].id);
 }
 
 export const listProfiles = () => core.request("profiles");
