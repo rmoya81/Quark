@@ -214,6 +214,10 @@ class Server:
         self._turn_ids = itertools.count(1)
         self._approval_ids = itertools.count(1)
         self._approvals: dict[str, tuple[threading.Event, list[bool]]] = {}
+        # (session, question) pairs answered "always" (`approve` with always=true): the same kind
+        # of request in that session is allowed without asking again, until this server stops.
+        self._always_allowed: set[tuple[str, str]] = set()
+        self._approval_questions: dict[str, str] = {}
         self._models: dict[str | None, list[dict]] = {}  # profile -> the models its server lists
         self._picked: dict[str, dict] = {}  # profile -> the model chosen for it in this run
         self._main: tuple = ()  # what Quark was started with, before any change of model
@@ -381,10 +385,13 @@ class Server:
 
     def _ask_approval(self, question: str, detail: str) -> bool:
         """Runs on the worker thread; blocks it until the client answers `approve`."""
+        if (self._session_name(), question) in self._always_allowed:
+            return True
         approval_id = f"a{next(self._approval_ids)}"
         answered = threading.Event()
         result: list[bool] = []
         self._approvals[approval_id] = (answered, result)
+        self._approval_questions[approval_id] = question
         self.emit("approval_request", id=approval_id, question=question, detail=detail)
         cancel = self._cancel
         while not answered.wait(0.2):
@@ -392,6 +399,7 @@ class Server:
                 result.append(False)
                 break
         self._approvals.pop(approval_id, None)
+        self._approval_questions.pop(approval_id, None)
         self.emit("approval_done", id=approval_id, approved=bool(result and result[0]))
         return bool(result and result[0])
 
@@ -634,10 +642,16 @@ class Server:
         self._emit_status()
         return {"dropped": dropped}
 
-    def m_approve(self, id: str, approved: bool) -> dict:
+    def _session_name(self) -> str:
+        agent = self.agent
+        return agent.session.name if agent is not None else ""
+
+    def m_approve(self, id: str, approved: bool, always: bool = False) -> dict:
         pending = self._approvals.get(id)
         if pending is None:
             raise RequestError("That approval is no longer pending.")
+        if approved and always and id in self._approval_questions:
+            self._always_allowed.add((self._session_name(), self._approval_questions[id]))
         answered, result = pending
         result.append(bool(approved))
         answered.set()

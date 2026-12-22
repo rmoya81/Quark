@@ -51,3 +51,28 @@
   box-shadow: var(--md-shadow-z2);
   max-width: 100%;
 }
+
+/* Contrast (WCAG AA, 4.5:1), checked with axe on the built site. Material's defaults fall
+   just short for these. */
+.md-header .md-source__facts,
+.md-header .md-source__fact {
+  opacity: 1;
+  color: var(--md-primary-bg-color);
+}
+.md-footer-meta {
+  --md-footer-fg-color--lighter: #a3a3a3;
+}
+[data-md-color-scheme="default"] {
+  --md-code-hl-comment-color: #5f5f5f;
+  --md-code-hl-variable-color: #5f5f5f;
+}
+[data-md-color-scheme="slate"] {
+  --md-code-hl-number-color: #f08273;
+  --md-code-hl-constant-color: #a798ee;
+}
+[data-md-color-scheme="slate"] .md-typeset code {
+  --md-code-fg-color: #b896f0;
+}
+[data-md-color-scheme="slate"] .md-typeset a code {
+  color: #b896f0;
+}

@@ -56,9 +56,10 @@ and a `.deb` or `.rpm` asks for your password to install the new package.
 - **Tool cards**: every tool call shows inline with its arguments and result, and expands for
   the full output.
 - **Approvals inline**: in `ask` mode, `run_shell`, MCP tools and subagents ask before they run,
-  right in the conversation: click Allow or press **Ctrl/⌘+Enter**, **Esc** denies. The card never takes the keyboard focus, so a key typed into your next message can't answer it.
+  right in the conversation: click Allow or press **Ctrl/⌘+Enter**, **Esc** denies. The card never takes the keyboard focus, so a key typed into your next message can't answer it. **Always in this chat** allows that kind of request (every shell command, one MCP tool...) without asking again in this conversation, until Quark restarts.
 - **Build and Plan modes**, a **provider menu** and a **model picker** (with one list for each of the two when the duo is on), and a live context gauge.
-- **Sessions and their tree** in the sidebar, one window per folder. Each one's "⋯" menu
+- **Sessions and their tree** in the sidebar, one window per folder. A conversation whose name
+  Quark made up (`chat-202612221844`, `default`) shows the start of its first message instead. Each one's "⋯" menu
   renames it (double-clicking its name does too), pins it to the top, archives it (kept, but folded
   away at the bottom) or deletes it.
 - **Search** above the sessions finds them by name or by what you and the model wrote (not
@@ -113,8 +114,8 @@ It listens on `127.0.0.1` only, so nothing else on the network can reach it; fro
 Windows browser reaches it at `localhost` as usual. The URL carries a random access token,
 which the page swaps for a cookie on the first visit (kept for 30 days after the last one); requests without it, or from other web
 sites, are refused. The token is kept in `~/.quark/web-token`, so an open tab keeps working
-after you restart `quark web`; delete that file and
-restart it to get a new one, which also signs out every browser. `--host 0.0.0.0` makes it reachable from other machines: only do that on
+after you restart `quark web`. `quark web --new-token` makes a new one, which signs out every
+browser and phone that had the old one (do it if you lose a phone that was signed in). `--host 0.0.0.0` makes it reachable from other machines: only do that on
 a network you trust, since anyone with the URL can run the agent on your computer.
 
 ### From your phone, through a private proxy
@@ -139,7 +140,8 @@ Give the exact name, without `https://` or port; wildcards aren't accepted. The 
 original `Host` header on, as Tailscale does. The first visit from each device still needs the
 token: `https://my-pc.example.ts.net:8444/?token=...`, with the one in `~/.quark/web-token`. Whoever
 has both can run the agent on your computer, so don't publish it to the internet (no Tailscale
-Funnel).
+Funnel). Behind an HTTPS proxy that says so (`X-Forwarded-Proto: https`), the cookie is marked
+`Secure`.
 
 To sign a phone in without typing that, set `"web_url": "https://my-pc.example.ts.net:8444"` in
 `~/.quark/config.json` (the one in `telegram.json` is used otherwise). The page opened at

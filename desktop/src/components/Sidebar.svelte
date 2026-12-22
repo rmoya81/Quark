@@ -1,7 +1,7 @@
 <script>
   import {
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
-    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave,
+    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
@@ -154,9 +154,9 @@
     {:else}
       <button class="open" onclick={() => { closeDrawer(); openSession(row.name); }} disabled={!canLeave() && row.name !== app.sessionsCurrent}
         ondblclick={() => !answering && startRename(row.name)}
-        title={row.summary || row.name}>
+        title={row.summary || (sessionLabel(row.name, row.title) !== row.name ? `${row.title}\n(${row.name})` : row.name)}>
         {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
-        <span class="sname">{row.name}</span>
+        <span class="sname">{sessionLabel(row.name, row.title)}</span>
         {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
         {#if state}
           <span class="state {state}" role="img" title={STATE[state]} aria-label={STATE[state]}></span>
@@ -285,9 +285,9 @@
   <div class="bottom">
     <button class="icon-btn" title="Settings" onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /></button>
     <button class="icon-btn" title="Theme: {app.theme}" onclick={cycleTheme}>
-      <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "eye"} />
+      <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} />
     </button>
-    <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name="command" /></button>
+    <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /></button>
     {#if webBoot?.phone}
       <button class="icon-btn" title="Open on your phone" aria-label="Open on your phone" onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
     {/if}
@@ -624,6 +624,9 @@
     color: var(--text);
     font: inherit;
     outline: none;
+  }
+  .row.active .meta {
+    color: var(--muted);
   }
   .row:hover .meta,
   .row.opened .meta {

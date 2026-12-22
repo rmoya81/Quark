@@ -26,8 +26,25 @@ All notable changes to this project are documented here. Format loosely follows
   reply goes on in the background, up to two at once besides the one on screen; the sidebar marks
   which are answering, need a permission or have finished, and going back shows the reply live.
 - `quark web --idle-exit MINUTES`: stop the server after that long without a page open. Off by default.
+- `quark web` and desktop app: **Always in this chat** on a permission card allows that kind of
+  request for the rest of the conversation. Conversations whose name Quark made up show the start
+  of their first message in the list and the header.
+- `quark web --new-token`: a new access token, which signs out every browser and phone.
 
 ### Fixed
+- Security: a permission card no longer takes the keyboard focus. A space or Enter typed into the
+  next message used to press Allow and run the command. Ctrl/⌘+Enter allows, Esc denies, and the
+  focus goes back to the message box.
+- Security: `quark web` sends a Content-Security-Policy like the desktop app's. Images in an answer
+  that point to the web are shown as a link and never fetched (one could carry data to any server).
+- Security: Telegram `/sh` follows Quark's shell settings: refused with `--shell-mode off`, a Run
+  button for every command in `ask`, and run inside `--shell-sandbox` / `--shell-network off`.
+  Commands that always ask first now include `rm -r`, `sudo`, `find -delete`, `| sh`, `git push --force`.
+- `quark web` and desktop app: text typed right after sending a message is no longer lost.
+- Accessibility: stronger contrast for secondary text, keyboard-scrollable code blocks, the
+  conversation name is the page heading; the duplicate Build/Plan button in the message box is gone.
+- `quark web`: the cookie is `Secure` behind an HTTPS proxy; `HEAD` on the event stream is refused.
+- Docs: a broken link to the worker/expert section, and contrast of the site's colors.
 - On a phone, the session's name sat alone under the buttons and looked like a label of one of them.
   It's now at the top, beside the sidebar button, with the folder; the buttons go under it.
 - `quark web`: closing the browser (a phone does it by itself) lost the access and asked for the URL

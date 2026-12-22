@@ -212,6 +212,7 @@ def test_tree_reports_every_session_with_its_lineage_and_message_count(tmp_path,
     assert nodes["main"]["messages"] == 1
     assert nodes["branch"] == {
         "name": "branch",
+        "title": "hi",
         "parent": "main",
         "relation": "fork",
         "at": 1,
@@ -491,3 +492,16 @@ def test_search_finds_sessions_the_list_shows(tmp_path):
     (tmp_path / "weird name.json").write_text(json.dumps({"messages": [{"role": "user", "content": "needle"}]}), encoding="utf-8")
     assert [n["name"] for n in Session.tree(tmp_path)] == ["weird name"]
     assert [r["name"] for r in Session.search(tmp_path, "needle")] == ["weird name"]
+
+
+def test_first_words_makes_a_one_line_title_from_the_first_message():
+    from quark.session import first_words
+
+    assert first_words(None) is None and first_words([]) is None
+    messages = [
+        {"role": "system", "content": "x"},
+        {"role": "user", "content": '<attached_file name="a.txt">secret</attached_file>\n  Fix   the\nlogin  bug'},
+    ]
+    assert first_words(messages) == "Fix the login bug"
+    assert first_words([{"role": "user", "content": "word " * 40}]).endswith("…")
+    assert len(first_words([{"role": "user", "content": "word " * 40}])) <= 60

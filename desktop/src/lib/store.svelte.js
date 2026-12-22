@@ -111,6 +111,19 @@ export async function confirmAction(message, okLabel = "Delete") {
   return window.confirm(message);
 }
 
+// Names Quark makes up by itself (a new chat, the first one, an editor's): for those the list and
+// the header show the start of the first message instead, and the name only in the tooltip.
+const MADE_UP_NAME = /^(default|chat-\d{12}(-\d+)?|acp-\d{8}-\d{6}-[0-9a-f]+)$/;
+
+export function sessionLabel(name, title) {
+  return title && MADE_UP_NAME.test(name || "") ? title : name;
+}
+
+export function currentSessionLabel() {
+  const node = app.sessions.find((s) => s.name === app.sessionsCurrent);
+  return sessionLabel(app.sessionsCurrent, node?.title);
+}
+
 export function focusComposer() {
   app.composerFocus++;
 }
@@ -739,8 +752,10 @@ export async function cancel() {
   if (result?.dropped) app.queued = [];
 }
 
-export async function approve(id, approved) {
-  await attempt(core.request("approve", { id, approved }));
+// always: allow this kind of request (every shell command, one MCP tool...) for the rest of this
+// conversation, until Quark restarts.
+export async function approve(id, approved, always = false) {
+  await attempt(core.request("approve", { id, approved, always }));
 }
 
 export async function setMode(mode) {
