@@ -29,6 +29,7 @@ from . import config
 PAIR_MINUTES = 5  # a pairing code works once, for this long
 KEY_PREFIX = "qd_"  # device keys start with this, the computer's own token never does
 TOUCH_EVERY = 600.0  # seconds between writes of a device's "last used"
+IDLE_DAYS = 90  # a device key unused this long stops working ("web_device_days"; 0: never)
 _UNREAD = (-1, -1)  # a file stamp no real file has: read it again
 
 
@@ -59,8 +60,11 @@ class Devices:
     """The device list, read again from disk whenever the file changes (another process, such as
     `quark web --revoke`, may have written it)."""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, idle_days: float | None = None):
         self.path = path or devices_path()
+        # A phone lost or forgotten in a drawer: its key stops working after this many days
+        # unused, so a key that leaks later is worth nothing. 0: never.
+        self.idle_days = idle_days if idle_days is not None else configured_idle_days()
         self.lock = threading.Lock()
         self._stamp: tuple[int, int] | None = _UNREAD
         self._items: list[dict] = []
@@ -129,6 +133,9 @@ class Devices:
             if device is None:
                 return None
             now = time.time()
+            if self._expired(device, now):
+                self._drop_expired(now)
+                return None
             if now - float(device.get("last_used") or 0) > TOUCH_EVERY:
                 device["last_used"] = int(now)
                 try:
@@ -147,7 +154,28 @@ class Devices:
     def list(self) -> list[dict]:
         with self.lock:
             self._load()
+            self._drop_expired(time.time())
             return [public(d) for d in self._items]
+
+    def _expired(self, device: dict, now: float) -> bool:
+        if not self.idle_days or self.idle_days <= 0:
+            return False
+        last = float(device.get("last_used") or device.get("created") or 0)
+        return now - last > self.idle_days * 86400
+
+    def _drop_expired(self, now: float) -> None:
+        """Signs out, for good, the devices unused for longer than idle_days (lock held)."""
+        if not any(self._expired(d, now) for d in self._items):
+            return
+        try:
+            self._stamp = _UNREAD
+            self._load()
+            kept = [d for d in self._items if not self._expired(d, now)]
+            if len(kept) != len(self._items):
+                self._items = kept
+                self._save()
+        except OSError:
+            pass
 
     def revoke(self, device_id: str) -> list[dict]:
         """Takes back one device ("all": every one). Returns those it took back."""
@@ -159,6 +187,14 @@ class Devices:
                 self._items = [d for d in self._items if d not in gone]
                 self._save()
             return [public(d) for d in gone]
+
+
+def configured_idle_days() -> float:
+    value = config.load_saved_config().get("web_device_days", IDLE_DAYS)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float(IDLE_DAYS)
 
 
 def public(device: dict) -> dict:

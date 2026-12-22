@@ -81,7 +81,8 @@ All notable changes to this project are documented here. Format loosely follows
 - `quark web`: each phone or browser signs in with a **key of its own**. The QR of "Open on your
   phone" no longer carries the access token: it works once, for 5 minutes. The same window lists
   the devices with **Sign out**, also `quark web --devices` and `--revoke ID`; a revoked device is
-  cut off at once, even mid-stream. `quark web --pair` prints the one-time link for scripts.
+  cut off at once, even mid-stream, and a key unused for 90 days stops working by itself
+  (`"web_device_days"`, 0 for never). `quark web --pair` prints the one-time link for scripts.
   Apps can pair with `"key": true` and send `Authorization: Bearer`.
 - `quark web --notify new|URL|off`: push notices to the phone through ntfy when a task needs your
   OK, finishes or fails and no screen shows it. They say what happened, never what was said.
