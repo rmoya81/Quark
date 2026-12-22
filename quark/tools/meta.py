@@ -40,6 +40,10 @@ class RequestToolsTool(Tool):
         index = "\n".join(f"- {topic.name}: {topic.summary}" for topic in self._topics.values())
         self.description = f"Unlock a group of tools by topic, instead of loading them all upfront. Topics:\n{index}"
 
+    def add_topic(self, topic: ToolTopic) -> None:
+        self._topics[topic.name] = topic
+        self._refresh_description()
+
     def run(self, topic: str) -> str:
         found = self._topics.pop(topic, None)
         if found is None:

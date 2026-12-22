@@ -44,3 +44,10 @@ def isolate_checkpoints(tmp_path, monkeypatch):
 def _own_sessions_dir(tmp_path, monkeypatch):
     """No test reads or writes the sessions in the real home."""
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / ".quark-sessions")
+
+
+@pytest.fixture(autouse=True)
+def _no_language_servers(monkeypatch):
+    """Tests don't start whatever language servers the machine has (tests/test_lsp.py turns
+    them on itself, with a fake one)."""
+    monkeypatch.setenv("QUARK_LSP", "off")

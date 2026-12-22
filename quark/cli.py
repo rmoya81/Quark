@@ -188,6 +188,18 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--lsp",
+        choices=["auto", "off"],
+        default=None,
+        help=(
+            "Language servers (pyright, typescript-language-server, rust-analyzer, gopls, "
+            "clangd...) already installed on your PATH: auto (default) appends their errors to "
+            "every write_file/edit_file and adds find_definition/find_references; off never "
+            "starts one. Also QUARK_LSP, or lsp in the saved config; add servers under "
+            "lsp_servers."
+        ),
+    )
+    parser.add_argument(
         "--subagents-mode",
         default=None,
         choices=list(config.SHELL_MODES),
@@ -603,6 +615,14 @@ def build_agent(args: argparse.Namespace) -> Agent:
     )
 
     system_prompt = args.system or DEFAULT_SYSTEM_PROMPT
+    if not minimal_tools:
+        from .lsp import attach_lsp
+
+        if attach_lsp(tools, workspace, config.load_saved_config(), getattr(args, "lsp", None), progressive_tools):
+            system_prompt += (
+                "\n\nAfter write_file/edit_file on code, a language server's errors for that file "
+                "are appended to the result: fix them before moving on."
+            )
     if progressive_tools:
         system_prompt += (
             "\n\nTool topics unlock on request (request_tools). If you can already tell from "
