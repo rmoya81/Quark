@@ -759,6 +759,14 @@ def build_agent(args: argparse.Namespace) -> Agent:
     agent.memory = memory
     agent.context_window = context_window
     agent.profiles = profiles
+    from .hooks import HOOK_QUESTION, Hooks
+    from .tools.approval import stdin_approver
+
+    # Hooks from ~/.quark/config.json, and the project's .quark/hooks.json once approved.
+    # Each front end replaces the approver with its own way of asking.
+    agent.hooks = Hooks(workspace)
+    agent.hooks.notify = agent._notify
+    agent.hooks.approver = stdin_approver(HOOK_QUESTION, "permissionDecision allow in the hook")
     spawn = tools.get("spawn_agent")
     if spawn is not None and hasattr(spawn, "shell_template"):
         # Named subagents may use a profile (`profile:`) and, when they list Bash, the shell.
@@ -819,6 +827,7 @@ class _ChatTurn:
 _CHAT_HELP = """Commands:
   /plan, /build        switch mode (Plan only reads)
   /model [NAME]        list or pick a model;  /provider, /duo, /context, /rename
+  /hooks [trust]       list hooks; approve this project's .quark/hooks.json
   /new [NAME]          start a new conversation (the current one is kept)
   /resume [NAME]       list this folder's conversations, or open one
   /compact [FOCUS]     summarize the history to free context

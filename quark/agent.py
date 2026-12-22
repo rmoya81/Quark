@@ -24,6 +24,7 @@ from .compact import (
     trim_old_tool_outputs,
 )
 from .attachments import expand_with_images
+from .hooks import MAX_STOP_CONTINUATIONS, Hooks, current_hooks
 from .message import Message
 from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
@@ -137,6 +138,10 @@ class Agent:
         self._turn_edits: list[tuple[str, dict]] = []
         self._turn_first_checkpoint: str | None = None
         self._handover: str | None = None
+        # Commands from the hooks setting (see hooks.py); None: those of the agent that
+        # started this one, if any (a side agent runs its parent's hooks).
+        self.hooks: Hooks | None = None
+        self._hook_stop: str | None = None
 
     def toggle_mode(self) -> str:
         self.mode = "plan" if self.mode == "build" else "build"
@@ -295,7 +300,7 @@ class Agent:
         for tool_call in spawns:
             if on_tool:
                 on_tool(tool_call.name, tool_call.arguments, None)
-            intercepted = run_before_tool_call_hooks(self.tools.plugins, tool_call.name, tool_call.arguments)
+            intercepted = self._pre_tool(tool_call)
             fire_hook(self.tools.plugins, "on_tool_call", tool_call.name, tool_call.arguments)
             jobs.append((tool_call, intercepted))
 
@@ -303,7 +308,8 @@ class Agent:
             tool_call, intercepted = job
             if intercepted.get("block"):
                 return f"Error: {intercepted['reason']}"
-            return head_and_tail(self.tools.execute(tool_call.name, intercepted["arguments"]), MAX_TOOL_OUTPUT_CHARS)
+            output = head_and_tail(self._execute(tool_call.name, intercepted), MAX_TOOL_OUTPUT_CHARS)
+            return self._post_tool(tool_call, intercepted["arguments"], output)
 
         with ThreadPoolExecutor(max_workers=min(len(jobs), MAX_PARALLEL_SIDE_AGENTS)) as pool:
             # Each thread gets a copy of this one's context, so the turn's cancel flag reaches it.
@@ -514,6 +520,86 @@ class Agent:
         except Exception:  # noqa: BLE001 - without it, /undo just restores every changed file
             pass
 
+    # -- configured hooks (hooks.py) ---------------------------------------------------------
+
+    def active_hooks(self) -> Hooks | None:
+        return self.hooks if self.hooks is not None else current_hooks.get()
+
+    def _hook_cwd(self):
+        """Where this agent's tools work: a side agent's own copy of the workspace, so a hook
+        that formats `tool_input.path` formats the file the call just changed."""
+        return getattr(self.tools.get("read_file"), "workspace", None)
+
+    def _hook_notices(self, result) -> None:
+        for text in result.notices:
+            self._notify(text)
+
+    def _pre_tool(self, tool_call) -> dict:
+        """Plugins' before_tool_call, then the PreToolUse hooks. Returns {"arguments": dict,
+        "permission": None | "allow" | "ask"}, or {"block": True, "reason": str} and, when a
+        hook ends the turn, "stop": reason."""
+        intercepted = run_before_tool_call_hooks(self.tools.plugins, tool_call.name, tool_call.arguments)
+        hooks = self.active_hooks()
+        if intercepted.get("block") or hooks is None:
+            return intercepted
+        result = hooks.pre_tool_use(
+            tool_call.name, intercepted["arguments"], self.session, self.running_mode or self.mode, self._hook_cwd()
+        )
+        self._hook_notices(result)
+        if result.stop:
+            return {"block": True, "reason": f"stopped by a hook: {result.stop_reason}", "stop": result.stop_reason}
+        if result.block:
+            return {"block": True, "reason": f"blocked by a hook: {result.reason}"}
+        arguments = result.updated_input if result.updated_input is not None else intercepted["arguments"]
+        return {"arguments": arguments, "permission": result.permission, "reason": result.reason}
+
+    def _execute(self, name: str, intercepted: dict) -> str:
+        """Runs the call. A hook's "allow" skips the tool's own approval; its "ask" asks the
+        user even when the tool wouldn't."""
+        permission = intercepted.get("permission")
+        tool = self.tools.get(name)
+        if permission not in ("allow", "ask") or tool is None:
+            return self.tools.execute(name, intercepted["arguments"])
+        if permission == "ask":
+            hooks = self.active_hooks()
+            approver = hooks.approver if hooks is not None else None
+            reason = intercepted.get("reason") or ""
+            detail = f"{name} {json.dumps(intercepted['arguments'], ensure_ascii=False)[:2000]}" + (f"\n({reason})" if reason else "")
+            if approver is None or not approver(detail):
+                return "Error: a hook asked for the user's approval and it wasn't given, so this was not run"
+        if not hasattr(tool, "confirm"):
+            return self.tools.execute(name, intercepted["arguments"])
+        from .tools.approval import approve_all
+
+        had_own = "confirm" in vars(tool)
+        saved = tool.confirm
+        tool.confirm = approve_all
+        try:
+            return self.tools.execute(name, intercepted["arguments"])
+        finally:
+            if had_own:
+                tool.confirm = saved
+            else:
+                del tool.confirm
+
+    def _post_tool(self, tool_call, arguments: dict, output: str) -> str:
+        """PostToolUse hooks: what they say back is added to the result the model sees."""
+        hooks = self.active_hooks()
+        if hooks is None:
+            return output
+        result = hooks.post_tool_use(
+            tool_call.name, arguments, output, self.session, self.running_mode or self.mode, self._hook_cwd()
+        )
+        self._hook_notices(result)
+        extra = list(result.context)
+        if result.block and result.reason:
+            extra.insert(0, result.reason)
+        if result.stop:
+            self._hook_stop = result.stop_reason
+        if not extra:
+            return output
+        return output + "\n\n[hook] " + "\n[hook] ".join(extra)
+
     def step(
         self,
         user_input: str,
@@ -538,6 +624,24 @@ class Agent:
         # Reload messages added to the on-disk session by other Quark instances
         # (e.g. the Telegram bridge) so self.session.save() doesn't overwrite them.
         self.session.load()
+        hooks = self.active_hooks()
+        hooks_token = current_hooks.set(hooks)
+        try:
+            # UserPromptSubmit and Stop are about the user's own messages: a side agent's task
+            # (it inherits the hooks, self.hooks is None) only gets the tool hooks.
+            if self.hooks is not None:
+                submitted = hooks.user_prompt_submit(user_input, self.session, mode or self.mode)
+                self._hook_notices(submitted)
+                if submitted.block or submitted.stop:
+                    # The message isn't sent; the reason is for the user, not the model.
+                    return f"A hook stopped this message: {submitted.reason or submitted.stop_reason}"
+                if submitted.context:
+                    user_input = f"{user_input}\n\n" + "\n".join(f"<hook_context>\n{c}\n</hook_context>" for c in submitted.context)
+            return self._turn_with_hooks(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+        finally:
+            current_hooks.reset(hooks_token)
+
+    def _turn_with_hooks(self, user_input, on_delta, on_tool, cancel, on_reasoning, mode) -> str:
         from .team import run_team, team_task
 
         task = team_task(user_input)
@@ -633,6 +737,8 @@ class Agent:
         invalid_rounds = 0
         seen_results: dict[str, int] = {}
         partial: list[str] = []
+        stop_continuations = 0
+        self._hook_stop = None
         role_seen = self._role
 
         def on_chunk(text: str) -> None:
@@ -715,6 +821,16 @@ class Agent:
                     self.session.save()
                     return self.session.messages[-1].content
                 self.session.save()
+                hooks = self.hooks
+                if hooks is not None and stop_continuations < MAX_STOP_CONTINUATIONS:
+                    stopping = hooks.stop(stop_continuations > 0, result.content, self.session, self.running_mode or self.mode)
+                    self._hook_notices(stopping)
+                    if stopping.block and not stopping.stop:
+                        # A Stop hook wants more work (e.g. the tests still fail): go on with its reason.
+                        stop_continuations += 1
+                        self.session.append(Message(role="user", content=f"[Stop hook] {stopping.reason}"))
+                        self.session.save()
+                        continue
                 return result.content
 
             calls = result.tool_calls
@@ -774,14 +890,15 @@ class Agent:
                 else:
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, None)
-                    intercepted = run_before_tool_call_hooks(self.tools.plugins, tool_call.name, tool_call.arguments)
+                    intercepted = self._pre_tool(tool_call)
                     fire_hook(self.tools.plugins, "on_tool_call", tool_call.name, tool_call.arguments)
                     if intercepted.get("block"):
                         output = f"Error: {intercepted['reason']}"
+                        if intercepted.get("stop"):
+                            self._hook_stop = intercepted["stop"]
                     else:
-                        output = head_and_tail(
-                            self.tools.execute(tool_call.name, intercepted["arguments"]), MAX_TOOL_OUTPUT_CHARS
-                        )
+                        output = head_and_tail(self._execute(tool_call.name, intercepted), MAX_TOOL_OUTPUT_CHARS)
+                        output = self._post_tool(tool_call, intercepted["arguments"], output)
                     redacted = redact_secrets(output)
                     if on_tool:
                         on_tool(tool_call.name, tool_call.arguments, redacted)
@@ -801,6 +918,8 @@ class Agent:
 
             # Saved every round, so a failure later in the turn doesn't lose the record of edits made.
             self.session.save()
+            if self._hook_stop:
+                return self._finish(f"Stopped by a hook: {self._hook_stop}")
             if invalid_rounds > MAX_INVALID_ROUNDS:
                 stop_reason = "Stopped: the model kept sending invalid tool calls."
             asked = self._expert_requested()

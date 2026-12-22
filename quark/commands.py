@@ -529,8 +529,16 @@ def equipo_command(agent, argument: str) -> str | None:
     return team_command(agent, argument)
 
 
+def hooks_command(agent, argument: str) -> str:
+    """/hooks lists the configured hooks; /hooks trust approves the project's own."""
+    from .hooks import hooks_command as run
+
+    return run(agent, argument)
+
+
 BUILTIN_COMMANDS = {
     "context": context_command,
+    "hooks": hooks_command,
     "equipo": equipo_command,
     "team": equipo_command,
     "rename": rename_command,
@@ -542,7 +550,7 @@ BUILTIN_COMMANDS = {
 
 
 def run_builtin_command(agent, text: str) -> str | None:
-    """Runs /context, /rename, /provider, /duo, /memory or /equipo (shared by every front end); None when
+    """Runs /context, /hooks, /rename, /provider, /duo, /memory or /equipo (shared by every front end); None when
     `text` is something else, including `/equipo TASK`."""
     if not text.startswith("/"):
         return None
