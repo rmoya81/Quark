@@ -55,6 +55,7 @@ nav:
       - Getting started: getting-started.md
       - Desktop app: desktop.md
       - Editors (Zed, JetBrains, Neovim): editors.md
+      - Scripts and CI (JSON, GitHub Action): scripting.md
   - Reference:
       - Configuration & tools: reference.md
       - Community plugins: PLUGINS.md

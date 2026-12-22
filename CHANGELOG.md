@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark chat --json "..."` runs one turn for a script or CI and prints every step (reply as it
+  streams, tool calls and their results, rejected approvals, notices, tokens, cost and time) as one
+  JSON object per line. Text piped on stdin is added to the message, `--plan` makes the turn
+  read-only, and nothing but JSON ever reaches stdout. See "Scripts and CI" in the docs.
+- A GitHub Action (`uses: rmoya81/Quark@vX`) that runs one Quark turn in a workflow and gives the
+  reply, cost and exit code as outputs and in the job summary. Read-only by default.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.

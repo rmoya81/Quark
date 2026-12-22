@@ -306,6 +306,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     chat_parser = subparsers.add_parser("chat", help="Send a message or start an interactive chat.")
     chat_parser.add_argument("message", nargs="*", help="Message to send. Omit for interactive mode.")
+    chat_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Run one turn for a script or CI: every step (reply, tool calls, usage) as one JSON "
+        "object per line on stdout. Text piped on stdin is added to the message. Nothing can be "
+        "approved, so allow what it needs with --shell-mode auto, --edit-mode auto…",
+    )
+    # Also after `chat` (`quark chat --json --plan "..."`); SUPPRESS keeps the global --plan otherwise.
+    chat_parser.add_argument("--plan", action="store_true", default=argparse.SUPPRESS, help="Same as the global --plan.")
 
     subparsers.add_parser(
         "tui",
@@ -792,6 +801,10 @@ def _switch_chat_session(agent: Agent, text: str) -> str:
 
 
 def run_chat(args: argparse.Namespace) -> int:
+    if getattr(args, "json", False):
+        from .headless import run_json_chat
+
+        return run_json_chat(args, build_agent, config.resolve_provider(args.provider))
     agent = build_agent(args)
     stream = not args.no_stream
     provider_name = config.resolve_provider(args.provider)
@@ -1320,6 +1333,8 @@ def _maybe_run_onboarding(command: str | None, args: argparse.Namespace | None =
     blocks waiting on input that can't arrive."""
     if command not in (None, "chat", "tui"):
         return
+    if getattr(args, "json", False):
+        return  # a script reads stdout: never stop to ask
     if config.load_saved_config():
         return
     if args is not None and (getattr(args, "provider", None) or getattr(args, "profile", None)):
