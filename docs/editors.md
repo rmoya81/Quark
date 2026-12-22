@@ -125,8 +125,12 @@ In Zed that's `"args": ["--model", "claude-sonnet-5-5", "--shell-mode", "ask", "
   session*, or *Reject*. Stopping the reply also rejects a pending request.
 - **Writes through the editor.** When the editor offers it (Zed does), `write_file` and
   `edit_file` save through the editor, so the change lands in the open buffer and in the
-  editor's review of agent edits. If the editor refuses, Quark writes the file itself. Quark
-  still reads files from disk, so save a buffer before asking about unsaved changes.
+  editor's review of agent edits. If the editor refuses, Quark writes the file itself.
+- **Reads through the editor.** When the editor offers it, `read_file` asks the editor for the
+  file, so the model sees what you typed and haven't saved yet (it is told the text is an
+  unsaved buffer). Edits then build on that same text, so they never put the saved version
+  back over your changes; if you keep typing after the read, the edit is refused and the
+  model reads again. Files that aren't open, or match the disk, are read from disk as usual.
 - **Modes and models.** Build and Plan are the session's modes, and the model can be switched
   from the editor's model picker (filled from your provider's model list).
 - **Commands.** `/compact`, `/init` and your own custom commands (`.agents/commands/*.md`, see the README) appear in the
@@ -140,7 +144,7 @@ In Zed that's `"args": ["--model", "claude-sonnet-5-5", "--shell-mode", "ask", "
   where Quark compacts) and the session's estimated cost.
 
 Not yet: running shell commands in the editor's own terminal (they run in Quark's, as usual,
-including the sandbox), and reading unsaved buffers.
+including the sandbox). Search (`search_files`) still looks at the files on disk.
 
 ## Not set up yet?
 

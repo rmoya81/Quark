@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- MCP: images a tool returns (screenshots, charts) reach the model when it accepts images,
+  instead of `[image omitted]`; text-only models get a note. Also in `--mcp-code-mode`.
+- `/equipo` checks the result after the reviewer: changed Python files must compile and the
+  project's tests must pass (`team_test_command` in `~/.quark/config.json` to set the command,
+  `"off"` to skip). If the reviewer asked for changes or the check failed, the senior gets one
+  round of fixes and the closing line says how it ended, broken code included.
+- `quark acp`: reads go through the editor when it offers it, so the model sees unsaved changes
+  in open buffers and its edits build on them.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.
