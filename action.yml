@@ -1,0 +1,101 @@
+name: Quark agent
+description: Run one Quark turn in a workflow (review a PR, fix a failing test, answer an issue) and get the reply as outputs.
+author: Rubén Moya Morata
+branding:
+  icon: zap
+  color: purple
+
+inputs:
+  prompt:
+    description: What to ask Quark. Passed through an environment variable, never pasted into a shell.
+    required: true
+  provider:
+    description: Provider (anthropic, openai, gemini, openrouter, groq, deepseek, mistral, ollama, custom, …).
+    required: false
+    default: anthropic
+  model:
+    description: Model name. Empty uses the provider's default.
+    required: false
+    default: ""
+  api-key:
+    description: API key for the provider. Pass a secret, e.g. secrets.ANTHROPIC_API_KEY.
+    required: false
+    default: ""
+  base-url:
+    description: Base URL for OpenAI-compatible servers (provider custom or ollama).
+    required: false
+    default: ""
+  mode:
+    description: plan (read-only, the default) or build (may edit files).
+    required: false
+    default: plan
+  shell-mode:
+    description: off (default), ask (always rejected here, there is nobody to ask) or auto (run commands without asking).
+    required: false
+    default: "off"
+  extra-args:
+    description: More `quark` options, split on spaces (e.g. "--effort high --mcp-mode auto").
+    required: false
+    default: ""
+  working-directory:
+    description: Folder Quark works in.
+    required: false
+    default: "."
+  python-version:
+    description: Python used to install Quark.
+    required: false
+    default: "3.12"
+  quark-version:
+    description: >-
+      Version from PyPI (e.g. 0.11.0). Empty installs Quark from this action's own source,
+      so `uses: rmoya81/Quark@v0.11.0` runs exactly that release.
+    required: false
+    default: ""
+
+outputs:
+  result:
+    description: Quark's final reply.
+    value: ${{ steps.run.outputs.result }}
+  exit-code:
+    description: 0 when the turn finished, 1 when it failed, 2 when there was no prompt.
+    value: ${{ steps.run.outputs.exit-code }}
+  cost:
+    description: Estimated cost of the turn in dollars, empty when the model has no known price.
+    value: ${{ steps.run.outputs.cost }}
+  events:
+    description: Path of the JSON-lines file with every step of the turn (quark chat --json).
+    value: ${{ steps.run.outputs.events }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install Quark
+      shell: bash
+      env:
+        QUARK_VERSION: ${{ inputs.quark-version }}
+      run: |
+        if [ -n "$QUARK_VERSION" ]; then
+          python -m pip install --quiet "quark-ai==$QUARK_VERSION"
+        else
+          python -m pip install --quiet "$GITHUB_ACTION_PATH"
+        fi
+        quark --version
+
+    - name: Run Quark
+      id: run
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        QUARK_PROMPT: ${{ inputs.prompt }}
+        QUARK_ACTION_PROVIDER: ${{ inputs.provider }}
+        QUARK_ACTION_MODEL: ${{ inputs.model }}
+        QUARK_ACTION_KEY: ${{ inputs.api-key }}
+        QUARK_ACTION_BASE_URL: ${{ inputs.base-url }}
+        QUARK_ACTION_MODE: ${{ inputs.mode }}
+        QUARK_ACTION_SHELL: ${{ inputs.shell-mode }}
+        QUARK_ACTION_EXTRA: ${{ inputs.extra-args }}
+      run: python "$GITHUB_ACTION_PATH/scripts/github_action.py"
