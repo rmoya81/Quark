@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Hooks in Claude Code's format: commands that run before and after tool calls (`PreToolUse`,
+  `PostToolUse`), when you send a message (`UserPromptSubmit`) and when the agent is about to finish
+  (`Stop`). They can block a call, change its arguments, skip or force the approval, add context or
+  keep the agent going. Yours go in `~/.quark/config.json`; a project's `.quark/hooks.json` only runs
+  after `/hooks trust`, and stops running if the file changes. `/hooks` lists them, in the terminal,
+  the TUI and the web.
 - `--shell-allow-domain` (also `QUARK_SHELL_ALLOW_DOMAINS`, or `shell_allow_domains` in the saved
   config): `run_shell` and Telegram's `/sh` reach only the listed domains and their subdomains,
   through a filtering proxy that Quark runs for each command; other hosts get `403` and the output

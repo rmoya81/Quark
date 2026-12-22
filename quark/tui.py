@@ -46,7 +46,7 @@ WELCOME_TEXT = (
     "Ask Quark anything. @file attaches a file or image (↑/↓ pick a match, Enter or → "
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /tree, /resume, /plan, /build, /init, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -66,6 +66,7 @@ SLASH_COMMANDS = (
     "/read-dir",
     "/context",
     "/memory",
+    "/hooks",
     "/rename",
     "/provider",
     "/profiles",
@@ -480,6 +481,10 @@ class QuarkTUI(App):
         registry = agent.tools
         for tool in registry.all():
             self._route_approval(tool)
+        if getattr(agent, "hooks", None) is not None:
+            from .hooks import HOOK_QUESTION
+
+            agent.hooks.approver = functools.partial(self._confirm, HOOK_QUESTION)
         # Tools a progressive topic unlocks later are registered then; route theirs too.
         original_register = registry.register
 
@@ -736,7 +741,7 @@ class QuarkTUI(App):
                 self._refresh_mode()
 
             self.push_screen(ProfilesScreen(self.agent, report))
-        elif command in ("/context", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory"):
+        elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
         elif command == "/fork":
