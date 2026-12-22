@@ -6,6 +6,23 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `quark web` installs as an **app on the phone** (PWA): manifest, icons, a service worker and a
+  "can't reach the computer" page that tries again by itself. Chrome on Android offers
+  **Install** through the HTTPS of `tailscale serve`; the sidebar has an install button too.
+- **Web Push** notices for the installed app, beside ntfy: the bell in the sidebar turns them on
+  for that browser. Encrypted for that browser only and signed with a key of the computer; needs
+  `pip install "quark-ai[push]"` (the `cryptography` package). A revoked device stops getting them.
+- `quark web --max-answering N` (or `"web_max_answering"`): how many conversations may answer at
+  once, 3 by default (each is a process of about 35-40 MB).
+
+### Changed
+- `quark web` uses far less data on a phone: streamed text goes in batches of 60 ms, the event
+  stream and the interface's files go gzip'd, and the files are asked again with an ETag (304)
+  instead of downloaded on every visit. A long answer: 76 KB before, about 4-7 KB now.
+- Pictures bigger than 2,048 px or 1.5 MB are made smaller before they're sent (web and desktop):
+  a 20 MB phone photo goes as 1-2 MB instead of being refused for being over 5 MB.
+- On a phone the header is one line: Build/Plan is one switch, and the provider is the first line
+  of the model's list.
 - `quark web`: each phone or browser signs in with a **key of its own**. The QR of "Open on your
   phone" no longer carries the access token: it works once, for 5 minutes. The same window lists
   the devices with **Sign out**, also `quark web --devices` and `--revoke ID`; a revoked device is

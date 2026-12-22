@@ -40,6 +40,7 @@ import sys
 import threading
 import time
 import webbrowser
+import zlib
 from collections import deque
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,6 +51,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from . import __version__, config
+from . import webpush
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
@@ -120,6 +122,68 @@ APP_CSP = (
 
 def app_csp(nonce: str) -> str:
     return APP_CSP.format(nonce=nonce)
+
+
+# What the phone needs to install the page as an app, before it has signed in: the browser fetches
+# the manifest without cookies. Nothing in them is private (desktop/web/).
+PUBLIC_FILES = frozenset({"/manifest.webmanifest", "/sw.js", "/offline.html"})
+PUBLIC_DIRS = ("/icons/",)
+# Added to the app page's <head> as `quark web` serves it (the desktop app has no use for them).
+APP_HEAD = (
+    '<link rel="manifest" href="/manifest.webmanifest">'
+    '<link rel="icon" href="/icons/icon-192.png" sizes="192x192">'
+    '<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">'
+    '<meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">'
+    '<meta name="theme-color" content="#0e0e13" media="(prefers-color-scheme: dark)">'
+    '<meta name="mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-capable" content="yes">'
+    '<meta name="apple-mobile-web-app-status-bar-style" content="default">'
+)
+# Worth compressing on the way to a phone: text. Images are compressed already.
+COMPRESSIBLE = ("text/", "application/javascript", "application/json", "application/manifest+json", "image/svg+xml")
+MIN_COMPRESS = 1024  # bytes: below this gzip saves next to nothing
+
+
+def accepts_gzip(header: str | None) -> bool:
+    """Whether an Accept-Encoding header takes gzip (and doesn't refuse it with q=0)."""
+    for part in (header or "").split(","):
+        name, _, params = part.strip().partition(";")
+        if name.strip().lower() in ("gzip", "*"):
+            q = params.strip().lower()
+            return not (q.startswith("q=") and q[2:].strip() in ("0", "0.0", "0.00", "0.000"))
+    return False
+
+
+class StaticFiles:
+    """The built interface's files, read once per change on disk, with their ETag and gzip copy:
+    a phone that opens the app again asks "still this one?" and gets 304, not 380 KB again."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cache: dict[Path, tuple[float, int, bytes, str, bytes | None]] = {}
+
+    def get(self, target: Path) -> tuple[bytes, str, bytes | None]:
+        info = target.stat()
+        with self.lock:
+            hit = self.cache.get(target)
+            if hit and hit[0] == info.st_mtime and hit[1] == info.st_size:
+                return hit[2], hit[3], hit[4]
+        body = target.read_bytes()
+        etag = '"' + hashlib.sha256(body).hexdigest()[:20] + '"'
+        kind = mimetypes.guess_type(target.name)[0] or ""
+        packed = gzip_bytes(body) if len(body) >= MIN_COMPRESS and kind.startswith(COMPRESSIBLE) else None
+        with self.lock:
+            self.cache[target] = (info.st_mtime, info.st_size, body, etag, packed)
+        return body, etag, packed
+
+
+def gzip_bytes(body: bytes) -> bytes:
+    packer = zlib.compressobj(6, zlib.DEFLATED, 31)  # 31: gzip header
+    return packer.compress(body) + packer.flush()
+
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+mimetypes.add_type("application/javascript", ".js")  # some systems map .js to text/plain
 
 
 LINK_LIFETIME = 7 * 86400  # seconds a signed link opens without a click (then it asks)
@@ -201,6 +265,8 @@ API_VERSION = 2  # GET /api/state says it: what docs/remote-api.md describes
 HEARTBEAT = 15.0  # seconds between SSE keep-alive comments
 REVOKE_CHECK = 1.0  # seconds: how often an open stream checks its device wasn't revoked
 ORPHAN_GRACE = 120.0  # an idle core nobody follows is stopped after this many seconds
+MAX_ANSWERING = 3  # conversations a page may have answering at once, unless set otherwise
+MAX_ANSWERING_TOP = 12  # each is a process of its own: more than this is a typo
 MAX_BODY = 64 * 1024 * 1024  # pasted images travel inside `send` requests
 
 
@@ -235,7 +301,7 @@ def core_command() -> list[str]:
 
 def _forwarded_args(args: argparse.Namespace, workspace: str) -> str:
     options = {k: v for k, v in vars(args).items() if _jsonable(v)}
-    for key in ("host", "port", "open", "web", "idle_exit", "new_token", "devices", "revoke", "notify", "pair"):
+    for key in ("host", "port", "open", "web", "idle_exit", "new_token", "devices", "revoke", "notify", "pair", "max_answering"):
         options.pop(key, None)
     options["command"] = "serve"
     options["workspace"] = workspace
@@ -258,6 +324,12 @@ REWRITING = frozenset({"rewind", "undo", "edit_from"})
 LOG_LINES = 20_000  # lines each core keeps for pages that reconnect (`Last-Event-ID`, `?since=`)
 # Events worth parsing to follow a core's state; the rest (mostly streamed text) pass untouched.
 _WATCHED = ('"turn_', '"job_', '"approval_', '"ready"', '"session_changed"', '"status"')
+
+
+# Streamed text comes a few characters per event. Joined for this long (seconds) it goes to the
+# pages as one event: several times fewer bytes on a phone's connection, and still smooth.
+DELTA_WINDOW = 0.06
+_JOINED = ('{"event": "delta", ', '{"event": "reasoning", ')
 
 
 def _event_line(event: str, **data) -> str:
@@ -304,6 +376,7 @@ class Core:
         self._turn_seq = 0  # the log entry the task in progress started at
         self._approvals: set[str] = set()
         self._asked: dict[tuple[str, str], str] = {}  # (client, request id) -> method
+        self._text: tuple[str, str, list[str]] | None = None  # (event, turn, pieces) not logged yet
         threading.Thread(target=self._pump, daemon=True).start()
 
     # -- output
@@ -311,6 +384,7 @@ class Core:
     def _pump(self) -> None:
         for line in self.process.stdout:
             self._receive(line.rstrip("\n"))
+        self._flush_text()
         self.process.wait()
         self._working = False
         self._approvals.clear()
@@ -325,6 +399,9 @@ class Core:
             return self.seq
 
     def _receive(self, line: str) -> None:
+        if line.startswith(_JOINED) and self._join_text(line):
+            return
+        self._flush_text()  # what was streamed before this goes first
         if line.startswith('{"id"'):
             return self._reply(line)
         if not any(mark in line for mark in _WATCHED):
@@ -338,6 +415,44 @@ class Core:
             return
         seq = self.append("line", line)
         self._note(event, data, seq)
+
+    def _join_text(self, line: str) -> bool:
+        """Keeps a piece of streamed text (`delta`, `reasoning`) to send with the ones that follow
+        within DELTA_WINDOW, as one event. False for one it can't join (then it goes as it is)."""
+        try:
+            message = json.loads(line)
+            event, data = message["event"], message["data"]
+        except (ValueError, KeyError, TypeError):
+            return False
+        if not isinstance(data, dict) or set(data) != {"turn", "text"} or not isinstance(data["text"], str):
+            return False
+        start = False
+        with self.changed:
+            if self._text and self._text[:2] != (event, data["turn"]):
+                self._flush_locked()
+            if self._text is None:
+                self._text = (event, data["turn"], [])
+                start = True
+            self._text[2].append(data["text"])
+        if start:
+            timer = threading.Timer(DELTA_WINDOW, self._flush_text)
+            timer.daemon = True
+            timer.start()
+        return True
+
+    def _flush_text(self) -> None:
+        with self.changed:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        if self._text is None:
+            return
+        event, turn, pieces = self._text
+        self._text = None
+        line = json.dumps({"event": event, "data": {"turn": turn, "text": "".join(pieces)}}, ensure_ascii=False)
+        self.seq += 1
+        self.log.append((self.seq, None, None, "line", line))
+        self.changed.notify_all()
 
     def _reply(self, line: str) -> None:
         """A reply: back to the page that asked, with the id it gave."""
@@ -632,14 +747,26 @@ LEFT_GRACE = 10.0  # seconds after a page leaves with a permission waiting befor
 class Notifier:
     """Pushes to the phone through ntfy (https://ntfy.sh or a server of your own): "web_notify"
     in ~/.quark/config.json is the topic's URL, "web_notify_token" an optional access token for
-    it. Only when nobody is looking at that conversation (see Cores.watched), and saying no more
-    than what happened: on a public ntfy server anyone who knows the topic reads it. Tapping it
-    opens the conversation, through the web address ("web_url") when there is one."""
+    it. And through Web Push, to the browsers that turned notices on in the installed app (see
+    quark/webpush.py). Only when nobody is looking at that conversation (see Cores.watched), and
+    saying no more than what happened: on a public ntfy server anyone who knows the topic reads
+    it. Tapping it opens the conversation, through the web address ("web_url") when there is one."""
 
-    def __init__(self, url: str, token: str | None, link: Callable[[Core], str | None]):
+    def __init__(
+        self,
+        url: str | None,
+        token: str | None,
+        link: Callable[[Core], str | None],
+        push: "webpush.WebPush | None" = None,
+        page_link: Callable[[Core], str] | None = None,
+        alive: Callable[[str], bool] = lambda device: True,
+    ):
         self.url = url
         self.token = token
         self.link = link
+        self.push = push
+        self.page_link = page_link
+        self.alive = alive
         self.last: dict[tuple[str, str], float] = {}
         self.lock = threading.Lock()
         self.failed = False
@@ -652,14 +779,24 @@ class Notifier:
             self.last[(core.id, kind)] = now
         title, text, priority, tags = NOTICES[kind]
         place = Path(core.workspace).name
-        headers = {"Title": title, "Priority": priority, "Tags": tags}
-        link = self.link(core)
-        if link:
-            headers["Click"] = link
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
         body = f"{text} ({place})" if place.isascii() and place else text
-        threading.Thread(target=self._post, args=(body, headers), daemon=True).start()
+        if self.url:
+            headers = {"Title": title, "Priority": priority, "Tags": tags}
+            link = self.link(core)
+            if link:
+                headers["Click"] = link
+            if self.token:
+                headers["Authorization"] = f"Bearer {self.token}"
+            threading.Thread(target=self._post, args=(body, headers), daemon=True).start()
+        if self.push is not None:
+            notice = {
+                "title": title,
+                "body": body,
+                "tag": f"quark-{core.id}",  # one notice per conversation: the newest replaces the last
+                "url": self.page_link(core) if self.page_link else "/",
+                "urgent": kind == "approval",
+            }
+            threading.Thread(target=self.push.send, args=(notice, self.alive), daemon=True).start()
 
     def _post(self, body: str, headers: dict[str, str]) -> None:
         try:
@@ -669,6 +806,17 @@ class Notifier:
             if not self.failed:  # once: a phone without signal shouldn't fill the terminal
                 print(f"Couldn't send the push notice to {self.url}: {exc}", file=sys.stderr)
             self.failed = True
+
+
+def max_answering(given: int | None = None) -> int:
+    """`--max-answering`, else "web_max_answering" in ~/.quark/config.json, else 3; 1 to 12."""
+    value = given
+    if value is None:
+        saved = config.load_saved_config()
+        value = saved.get("web_max_answering") if isinstance(saved, dict) else None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return MAX_ANSWERING
+    return max(1, min(MAX_ANSWERING_TOP, value))
 
 
 def notify_settings() -> tuple[str | None, str | None]:
@@ -750,9 +898,14 @@ class WebServer(ThreadingHTTPServer):
         self.cores = Cores(args)
         self.devices = Devices()
         self.pairing = Pairing()
+        self.static = StaticFiles()
+        self.max_answering = max_answering(getattr(args, "max_answering", None))
+        self.push = webpush.WebPush() if token is not None and webpush.available() else None
         url, notify_token = notify_settings()
-        if url and token is not None:
-            self.cores.notifier = Notifier(url, notify_token, self.conversation_link)
+        if token is not None and (url or self.push is not None):
+            self.cores.notifier = Notifier(
+                url, notify_token, self.conversation_link, self.push, self.page_link, self.device_alive
+            )
         host, port = self.server_address[:2]
         names = {"localhost", "127.0.0.1", "[::1]", str(host), getattr(args, "host", None) or ""}
         self.allowed_hosts = {f"{n}:{port}" for n in names if n} | {n for n in names if n}
@@ -766,6 +919,19 @@ class WebServer(ThreadingHTTPServer):
         if core.session:
             params["session"] = core.session
         return f"{root}?{urlencode(sign_link(self.token, params))}"
+
+    def page_link(self, core: Core) -> str:
+        """The same, as a path on this server: what a Web Push notice opens in the installed app."""
+        if self.token is None:
+            return "/"
+        params = {"workspace": core.workspace}
+        if core.session:
+            params["session"] = core.session
+        return f"/?{urlencode(sign_link(self.token, params))}"
+
+    def device_alive(self, device: str) -> bool:
+        """Whether the device that subscribed to Web Push is still signed in ("computer": yes)."""
+        return device == "computer" or any(d.get("id") == device for d in self.devices.list())
 
     def handle_error(self, request, client_address):
         if isinstance(sys.exc_info()[1], ConnectionError):
@@ -786,7 +952,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
+        if "Cache-Control" not in (headers or {}):
+            self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         for name, value in (headers or {}).items():
@@ -927,6 +1094,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._reply(303, b"", headers={"Set-Cookie": self._cookie(), "Location": location or "/"})
         if url.path == "/" and "pair" in query and self.server.token is not None:
             return self._reply(200, *pair_page(query["pair"]))
+        if url.path in PUBLIC_FILES or (url.path.startswith(PUBLIC_DIRS) and ".." not in url.path and "\\" not in url.path):
+            return self._static(url.path)
         if not self._authorized():
             if url.path == "/":
                 if not query or link_is_signed(self.server.token, query):
@@ -944,6 +1113,14 @@ class Handler(BaseHTTPRequestHandler):
             if not self._is_computer:
                 return self._reply(403, b"Only from a browser signed in with the computer's own token.")
             return self._json(200, {"devices": self.server.devices.list()})
+        if url.path == "/api/push":  # Web Push: whether it can be turned on, and with what key
+            push = self.server.push
+            answer = {"available": push is not None, "key": push.public_key() if push else None}
+            if push is None:
+                answer["hint"] = webpush.INSTALL_HINT if self.server.token is not None and not webpush.available() else None
+            elif query.get("endpoint"):
+                answer["subscribed"] = push.has(query["endpoint"])
+            return self._json(200, answer)
         if url.path == "/api/me":
             return self._json(200, {"device": self.device, "computer": self._is_computer})
         return self._static(url.path)
@@ -984,6 +1161,8 @@ class Handler(BaseHTTPRequestHandler):
             code = self.server.pairing.new()
             link = {"url": f"{address}?{urlencode({'pair': code})}", "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
             return self._json(200, link)
+        if path in ("/api/push/subscribe", "/api/push/unsubscribe"):
+            return self._push(path, body)
         if path == "/api/devices/revoke":
             if not self._is_computer:
                 return self._reply(403, b"Only from a browser signed in with the computer's own token.")
@@ -1038,6 +1217,32 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- endpoints
 
+    def _push(self, path: str, body: str) -> None:
+        """Turns Web Push on (the page's PushSubscription) or off (its endpoint) for this browser."""
+        push = self.server.push
+        if push is None:
+            return self._reply(404, webpush.INSTALL_HINT.encode("utf-8"))
+        try:
+            options = json.loads(body or "{}")
+        except ValueError:
+            options = None
+        if not isinstance(options, dict):
+            return self._reply(400, b"The request body must be a JSON object.")
+        if path.endswith("/unsubscribe"):
+            endpoint = options.get("endpoint")
+            if not isinstance(endpoint, str):
+                return self._reply(400, b"The request body must have the subscription's endpoint.")
+            return self._json(200, {"removed": push.unsubscribe(endpoint)})
+        sub = webpush.valid_subscription(options.get("subscription"))
+        if sub is None:
+            return self._reply(400, b"Not a push subscription (endpoint and keys p256dh, auth).")
+        push.subscribe(sub, self.device["id"] if self.device else "computer")
+        if self.server.cores.notifier is None:  # the first one: notices start without a restart
+            self.server.cores.notifier = Notifier(
+                None, None, self.server.conversation_link, push, self.server.page_link, self.server.device_alive
+            )
+        return self._json(200, {"subscribed": True})
+
     def _pair(self, body: str) -> None:
         """A pairing code (from the QR) for a device key of its own. A browser gets it as its
         cookie (the page never sees it); an app asks for it with "key": true and keeps it."""
@@ -1068,21 +1273,46 @@ class Handler(BaseHTTPRequestHandler):
             if not (root / "index.html").is_file():
                 return self._reply(500, b"The web UI isn't built: run `npm run build:web` in desktop/.")
             return self._reply(404, b"Not found.")
-        body = target.read_bytes()
-        headers = {}
-        if target.name == "index.html":
-            if self.server.token is not None and not self.bearer:  # each visit starts the cookie's days again
-                headers["Set-Cookie"] = self._cookie(self.key)
-            boot = {"workspace": self.server.workspace, "version": __version__, "phone": self._phone_url() is not None}
-            boot = json.dumps(boot)
-            nonce = secrets.token_urlsafe(16)
-            script = f'<script nonce="{nonce}">window.__QUARK_WEB__ = {boot.replace("<", chr(92) + "u003c")};</script>'
-            body = body.replace(b"<head>", b"<head>" + script.encode("utf-8"), 1)
-            headers["Content-Security-Policy"] = app_csp(nonce)
-            headers["X-Frame-Options"] = "DENY"
         content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type in ("application/javascript", "image/svg+xml"):
             content_type += "; charset=utf-8"
+        if target.name == "index.html":
+            return self._app_page(target.read_bytes(), content_type)
+        body, etag, packed = self.server.static.get(target)
+        # Asked again each time (the files keep their names from one build to the next), answered
+        # with 304 while unchanged.
+        headers = {"Cache-Control": "no-cache", "ETag": etag, "Vary": "Accept-Encoding"}
+        if target.name == "sw.js":
+            headers["Service-Worker-Allowed"] = "/"
+        if etag in (self.headers.get("If-None-Match") or ""):
+            return self._reply(304, b"", content_type, headers)
+        if packed is not None and accepts_gzip(self.headers.get("Accept-Encoding")):
+            headers["Content-Encoding"] = "gzip"
+            body = packed
+        self._reply(200, body, content_type, headers)
+
+    def _app_page(self, body: bytes, content_type: str) -> None:
+        """index.html, with what this server adds: the boot data (in a script with a fresh nonce,
+        the only inline one the CSP lets run), the app's manifest and icons, and the cookie."""
+        headers = {}
+        if self.server.token is not None and not self.bearer:  # each visit starts the cookie's days again
+            headers["Set-Cookie"] = self._cookie(self.key)
+        boot = {
+            "workspace": self.server.workspace,
+            "version": __version__,
+            "phone": self._phone_url() is not None,
+            "maxAnswering": self.server.max_answering,
+        }
+        boot = json.dumps(boot)
+        nonce = secrets.token_urlsafe(16)
+        script = f'<script nonce="{nonce}">window.__QUARK_WEB__ = {boot.replace("<", chr(92) + "u003c")};</script>'
+        body = body.replace(b"<head>", b"<head>" + script.encode("utf-8") + APP_HEAD.encode("utf-8"), 1)
+        headers["Content-Security-Policy"] = app_csp(nonce)
+        headers["X-Frame-Options"] = "DENY"
+        if accepts_gzip(self.headers.get("Accept-Encoding")):
+            headers["Content-Encoding"] = "gzip"
+            headers["Vary"] = "Accept-Encoding"
+            body = gzip_bytes(body)
         self._reply(200, body, content_type, headers)
 
     def _events(self, client: str) -> None:
@@ -1101,9 +1331,23 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
+        # Compressed as it goes (each batch flushed whole): streamed text is mostly JSON around a
+        # few words, so a long answer takes several times fewer bytes.
+        packer = None
+        if accepts_gzip(self.headers.get("Accept-Encoding")):
+            packer = zlib.compressobj(6, zlib.DEFLATED, 31)
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
         self._cors()
         self.end_headers()
         self.close_connection = True
+
+        def send(chunk: bytes) -> None:
+            if packer is not None:
+                chunk = packer.compress(chunk) + packer.flush(zlib.Z_SYNC_FLUSH)
+            self.wfile.write(chunk)
+            self.wfile.flush()
+
         core.listening += 1
         core.streaming[client] = core.streaming.get(client, 0) + 1
         quiet_since = time.monotonic()
@@ -1112,23 +1356,23 @@ class Handler(BaseHTTPRequestHandler):
             # `quark web --revoke`) is cut off within about a second.
             while self.server.cores.get(client) is core and self._still_authorized():
                 found, lost = core.entries(client, after, min(HEARTBEAT, REVOKE_CHECK))
+                out = []
                 if lost:
-                    self.wfile.write(b"event: line\ndata: " + _event_line("resync").encode("utf-8") + b"\n\n")
+                    out.append(b"event: line\ndata: " + _event_line("resync").encode("utf-8") + b"\n\n")
                     if not found:
                         after = core.seq
                 if not found and not lost:
                     if time.monotonic() - quiet_since >= HEARTBEAT:
-                        self.wfile.write(b": keep-alive\n\n")
-                        self.wfile.flush()
+                        send(b": keep-alive\n\n")
                         quiet_since = time.monotonic()
                     continue
                 quiet_since = time.monotonic()
                 ended = False
                 for seq, kind, data in found:
-                    self.wfile.write(f"id: {seq}\nevent: {kind}\ndata: {data}\n\n".encode("utf-8"))
+                    out.append(f"id: {seq}\nevent: {kind}\ndata: {data}\n\n".encode("utf-8"))
                     after = seq
                     ended = ended or kind == "exit"
-                self.wfile.flush()
+                send(b"".join(out))
                 if ended:
                     break
         except OSError:
@@ -1252,7 +1496,7 @@ def serve_web(args: argparse.Namespace) -> int:
     if getattr(args, "new_token", False):
         Devices().revoke("all")
         print("New access token: browsers and phones signed in before need this URL (or the QR) again.", file=sys.stderr)
-    if server.cores.notifier is not None:
+    if server.cores.notifier is not None and server.cores.notifier.url:
         print(f"Push notices: {server.cores.notifier.url}", file=sys.stderr)
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

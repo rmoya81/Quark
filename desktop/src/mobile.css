@@ -42,67 +42,64 @@
   }
 }
 
-/* ---- header: the session's name beside the sidebar button, the controls on a second line (the
-   model name takes what's left). On its side a phone has no height to spare: all on one line. */
+/* ---- header: one line, portrait or landscape. The sidebar button, the session's name (what's
+   left), Build/Plan as one switch, the model (the provider is the first line of its list) and the
+   context meter. */
 
 [data-narrow] .chat .bar {
   height: auto;
   min-height: 52px;
   gap: 6px;
-  padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px
+  padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px
     calc(6px + env(safe-area-inset-left));
 }
 [data-narrow] .chat .bar .title {
   flex: 1;
+  min-width: 0;
   font-size: 16px;
 }
 [data-narrow] .chat .bar .title .session {
   flex: 0 1 auto;
 }
+[data-narrow] .chat .bar .title .sep,
 [data-narrow] .chat .bar .title .ws {
-  flex: 0 4 auto;
-  min-width: 2.5em; /* beside a long name, still more than the dot */
+  display: none; /* the folder is in the sidebar; the line is for the conversation */
 }
 [data-narrow] .chat .bar .spacer,
 [data-narrow] .chat .bar .cost {
   display: none;
 }
-[data-narrow] .chat .bar .model {
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-}
-[data-narrow] .chat .bar .model.provider {
+[data-narrow] .chat .bar .mode-switch {
   flex: none;
-  max-width: 110px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elev);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-narrow] .chat .bar .mode-switch.plan {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+[data-narrow] .chat .bar .model {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40vw;
 }
 [data-narrow] .chat .bar .mname {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-align: left;
 }
 [data-narrow] .chat .bar .meter {
-  padding: 0 4px;
-}
-@media (orientation: portrait) {
-  [data-narrow] .chat .bar {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-  /* Ends the first line. */
-  [data-narrow] .chat .bar .spacer {
-    display: block;
-    flex: none;
-    order: 1;
-    width: 100%;
-    height: 0;
-  }
-  [data-narrow] .chat .bar .modes,
-  [data-narrow] .chat .bar .model {
-    order: 2;
-  }
-  [data-narrow] .chat .bar .modes {
-    margin-left: 4px;
-  }
+  padding: 0 2px;
 }
 
 /* ---- conversation */
@@ -204,6 +201,7 @@
   min-height: 34px;
 }
 [data-touch] .bar .model,
+[data-touch] .bar .mode-switch,
 [data-touch] .composer .mode {
   height: 40px;
 }

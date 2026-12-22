@@ -8,6 +8,9 @@ export default defineConfig(({ mode }) => ({
   plugins: [svelte()],
   clearScreen: false,
   server: { port: 1420, strictPort: true },
+  // The web build also carries what makes `quark web` an installable app (desktop/web/: manifest,
+  // icons, service worker, the page shown when the computer can't be reached).
+  publicDir: mode === "web" ? "web" : false,
   build:
     mode === "web"
       ? {
