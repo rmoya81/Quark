@@ -305,7 +305,7 @@ def test_edit_file_edits_still_check_evidence_per_edit(tmp_path):
     assert target.read_text() == "x = 1\ny = 2\n"
 
 
-def test_edit_file_rejects_both_edits_and_a_single_pair_together(tmp_path):
+def test_edit_file_applies_a_pair_then_edits_and_writes_nothing_if_one_fails(tmp_path):
     target = tmp_path / "code.py"
     target.write_text("x = 1\n")
     evidence = FileEvidence()
@@ -315,7 +315,8 @@ def test_edit_file_rejects_both_edits_and_a_single_pair_together(tmp_path):
         path="code.py", old_text="x = 1", new_text="x = 2", edits=[{"old_text": "x = 1", "new_text": "x = 3"}]
     )
 
-    assert "not both" in result
+    # x = 1 -> x = 2 first, then "x = 1" is gone: the whole edit fails and nothing is written.
+    assert "not found" in result and "edit 2/2" in result
     assert target.read_text() == "x = 1\n"
 
 

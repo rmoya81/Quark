@@ -224,8 +224,34 @@ def test_edit_file_accepts_the_same_change_sent_twice(tmp_path):
     registry.execute("read_file", {"path": "calc.py"})
     same = {"old_text": "a - b", "new_text": "a + b"}
     assert registry.execute("edit_file", {"path": "calc.py", **same, "edits": [same]}) == "Edited calc.py"
-    other = {"old_text": "a + b", "new_text": "a * b"}
-    assert "not both" in registry.execute("edit_file", {"path": "calc.py", **same, "edits": [other]})
+
+
+def test_edit_file_reads_a_pair_plus_edits_as_this_one_and_then_these(tmp_path):
+    # Seen with Qwen2.5-3B: the pair is the first change and edits are more changes.
+    from quark.tools import default_registry
+
+    registry = default_registry(workspace=tmp_path)
+    (tmp_path / "shop.py").write_text(
+        "def subtotal(item: Item) -> float:\n    return item.price * item.quantity\n"
+    )
+    registry.execute("read_file", {"path": "shop.py"})
+    result = registry.execute(
+        "edit_file",
+        {
+            "path": "shop.py",
+            "old_text": "def subtotal(item: Item) -> float:",
+            "new_text": "def subtotal(item: Item, discount: float) -> float:",
+            "edits": [
+                {"old_text": "return item.price * item.quantity", "new_text": "return item.price * item.quantity * (1 - discount)"},
+                {"old_text": "def subtotal(item: Item) -> float:", "new_text": "def subtotal(item: Item, discount: float) -> float:"},
+            ],
+        },
+    )
+    assert result == "Edited shop.py (2 edits)" or result.startswith("Edited shop.py")
+    assert (tmp_path / "shop.py").read_text() == (
+        "def subtotal(item: Item, discount: float) -> float:\n"
+        "    return item.price * item.quantity * (1 - discount)\n"
+    )
 
 
 def test_web_search_tries_again_after_a_dropped_connection(monkeypatch):

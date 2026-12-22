@@ -263,19 +263,17 @@ class EditFileTool(_FileTool):
                 edits = json.loads(edits)
             except json.JSONDecodeError:
                 return "Error: edits must be a list of {old_text, new_text} objects"
-        if edits and old_text is not None and new_text is not None:
-            # Small models often send both, the same change twice: accept that, refuse only a
-            # real mix of two different requests.
-            same = isinstance(edits, list) and all(
-                isinstance(edit, dict) and (edit.get("old_text"), edit.get("new_text")) == (old_text, new_text)
+        if edits and old_text is not None and new_text is not None and isinstance(edits, list):
+            # Small models often send both: the same change twice, or "this one and also these".
+            # Read old_text/new_text as the first change and edits as the ones after it (a repeat
+            # of the first is dropped); everything is still checked before anything is written.
+            first = {"old_text": old_text, "new_text": new_text}
+            edits = [first] + [
+                edit
                 for edit in edits
-            )
-            if not same:
-                return (
-                    "Error: give either old_text/new_text (one change) or edits (several), not both "
-                    "with different changes"
-                )
-            edits = None
+                if not (isinstance(edit, dict) and (edit.get("old_text"), edit.get("new_text")) == (old_text, new_text))
+            ]
+            old_text = new_text = None
         if edits:
             if old_text is not None or new_text is not None:
                 return "Error: give either old_text/new_text or edits, not both"
