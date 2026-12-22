@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Memory between sessions.** Quark keeps short facts per project (`~/.quark/memory/projects/`) and
+  your own preferences for every project (`~/.quark/memory/user.md`), and reads them at the start of
+  every session in every front end. The agent changes them with the new `memory` tool; `/memory`
+  lists them and adds, forgets or clears facts. Secrets are refused, each file is capped at 6,000
+  characters, and `--no-memory`, `QUARK_MEMORY=0` or `"memory": false` turn it off.
 - Voice notes: a voice note sent to the Telegram bot, or recorded with the new 🎤 button in
   `quark web`, is transcribed on your computer with whisper.cpp and treated as a typed message
   (Telegram shows what it understood; the web puts it in the box to check first). Optional:

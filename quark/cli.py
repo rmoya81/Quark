@@ -231,6 +231,15 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--no-memory",
+        action="store_true",
+        default=None,
+        help=(
+            "Don't read or keep the memory between sessions (~/.quark/memory; also "
+            "QUARK_MEMORY=0, or \"memory\": false in ~/.quark/config.json)."
+        ),
+    )
+    parser.add_argument(
         "--no-checkpoints",
         action="store_true",
         default=None,
@@ -710,6 +719,10 @@ def build_agent(args: argparse.Namespace) -> Agent:
             context_window = duo.smallest_window()
     compact_threshold = config.resolve_compact_threshold(args.compact_threshold, context_window)
 
+    from .memory import attach_memory, combined_context
+
+    memory = None if getattr(args, "no_memory", None) else attach_memory(tools, workspace, minimal=minimal_tools)
+
     commands = discover_commands(command_roots(workspace, config.CONFIG_DIR))
     checkpoints = None
     if config.resolve_checkpoints(False if getattr(args, "no_checkpoints", None) else None):
@@ -724,10 +737,11 @@ def build_agent(args: argparse.Namespace) -> Agent:
         system_prompt=system_prompt,
         compact_threshold=compact_threshold,
         mode="plan" if args.plan else "build",
-        context_loader=lambda: config.load_project_context(workspace),
+        context_loader=combined_context(lambda: config.load_project_context(workspace), memory),
         user_commands={command.name.lower(): command for command in commands},
         checkpoints=checkpoints,
     )
+    agent.memory = memory
     agent.context_window = context_window
     agent.profiles = profiles
     spawn = tools.get("spawn_agent")
@@ -850,7 +864,7 @@ def run_chat(args: argparse.Namespace) -> int:
         "/plan or /build to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
         f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
         f"(files included; /undo for just the last turn), "
-        f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /provider and /duo, "
+        f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /memory, /provider and /duo, "
         f"@file to attach a file{custom_hint}, /help for the list, "
         "Ctrl+D or 'exit' to quit."
     )
