@@ -38,6 +38,8 @@ If you've used another terminal coding agent, most of what you know carries over
 <!-- --8<-- [start:getting-started] -->
 ## Install
 
+New to Quark? [Start in five minutes](https://rmoya81.github.io/Quark/start/) walks you from install to a first answer.
+
 Requires Python 3.10+ (or nothing at all on Windows, with the standalone `quark.exe` below). Tested on Linux, macOS and Windows; WSL2 works like Linux.
 
 From [PyPI](https://pypi.org/project/quark-ai/):
@@ -281,9 +283,13 @@ It's the same agent and the same sessions as `quark tui`: replies and reasoning 
 
 `quark web` serves the desktop app's interface on `http://localhost:8765`, for machines where the app can't be installed (or Quark runs in WSL or over SSH). Put the usual options before it, e.g. `quark --provider openai --model gpt-5.2 web`, and open the URL it prints: it carries an access token, and it only listens on this computer. To reach it from your phone through a private proxy such as `tailscale serve`, allow the proxy's name with `--allow-host NAME` (after `web`) or `"web_allow_hosts": ["NAME"]` in `~/.quark/config.json`. Phones sign in from a one-time QR with a key of their own that you can revoke, `quark web --notify new` pushes a notice when a task needs you, and apps can drive it all through the [remote API](https://rmoya81.github.io/Quark/remote-api/). While it runs it also runs [scheduled tasks and webhooks](https://rmoya81.github.io/Quark/schedule/): `quark schedule add NAME --cron "0 8 * * 1-5" --prompt "..."`, or `quark schedule hook add NAME` for other services. See [the desktop app guide](https://rmoya81.github.io/Quark/desktop/#in-a-browser-quark-web).
 
+Step by step from the phone, with pairing, the installed app and notices: [From your phone](https://rmoya81.github.io/Quark/phone/).
+
 ### Telegram
 
 `quark telegram` lets you talk to Quark from your phone while it runs on your computer: send it a task, watch the reply being written, see each tool call, and approve or deny commands with buttons. It's the same agent as `quark tui` in that workspace, on the same session, so a conversation started in one continues in the other.
+
+The [Telegram guide](https://rmoya81.github.io/Quark/telegram/) has the setup, commands and buttons on one page.
 
 ```bash
 quark telegram pair    # once: paste your bot token, then send the bot the code it shows
@@ -530,6 +536,8 @@ Rules let the agent do some things in a project without asking, and refuse other
 | `mcp(github.*)` | any tool of the `github` MCP server (`mcp(github.delete_*)` for some) |
 | `load_skill(NAME)`, `spawn_agent(NAME)` | that skill, that subagent |
 
+The [permissions and hooks guide](https://rmoya81.github.io/Quark/permissions/) puts modes, rules and hooks together on one page.
+
 Deny wins over allow. A shell command with several parts (`a && b`, `a | b`, `$(...)`, backticks) is allowed only if every part is, and refused if any part is. A change to a `permissions.json` file is always asked, whatever the rules say.
 
 ```bash
@@ -610,6 +618,8 @@ Hooks are your own commands that Quark runs at fixed points of a turn: block `rm
   }
 }
 ```
+
+See also the [permissions and hooks guide](https://rmoya81.github.io/Quark/permissions/), which says in what order hooks and rules decide.
 
 They go in `~/.quark/config.json` (yours: they always run) or in the project's `.quark/hooks.json`. **Project hooks don't run until you approve them**: a repository you clone could carry that file, so Quark tells you it's there and skips it until you look at it with `/hooks` and approve it with `/hooks trust` (in the terminal, the TUI or the web). The approval is for that exact content: if the file changes, by a `git pull` or by the agent itself, the hooks stop running until you approve it again. `/hooks untrust` withdraws it.
 
@@ -703,6 +713,8 @@ Quark ships seven role templates for a small development team: `arquitecto` (des
 - `/equipo TASK` (or `/team TASK`) runs **arquitecto → senior → junior → reviewer** on the task, one after another. Each works like a named subagent, in its own isolated copy, and its changes are merged back before the next starts, so the junior tests the senior's code and the reviewer reads both. Each role gets the task plus the earlier roles' reports and diffs. The chain stops if the architect or the senior fails, and the reply ends with the reviewer's verdict. It is one turn: `/undo` takes back every file the team changed. It doesn't need `--subagents-mode` (you asked for it), but it doesn't run in Plan mode, and without a shell (`--shell-mode off`) no role can run the tests.
 - `/equipo` lists the roles with the model and tools each one gets.
 - `/equipo init` copies the seven templates to `.agents/agents/` (existing files are left alone) so you can edit their instructions, `tools`, `model` or `profile`. On `--provider ollama` it writes the Ollama cloud models the roles were tuned for (`nemotron-3-super:cloud`, `deepseek-v4-pro:cloud` for the reviewer, `qwen3.5:cloud` for devops); elsewhere every role starts on the current model (`model: inherit`). A role defined in any subagent folder above replaces the bundled one, and with `--subagents-mode` on, `spawn_agent` can use all seven.
+
+More in [the team guide](https://rmoya81.github.io/Quark/team/).
 
 It works the same in the terminal, the TUI, `quark web`, the desktop app, Telegram and ACP editors.
 
