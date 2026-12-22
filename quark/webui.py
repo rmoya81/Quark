@@ -44,6 +44,7 @@ from typing import Callable
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from . import __version__, config
+from .voice import ready as voice_ready
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
@@ -741,6 +742,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(403, b"Only from this computer, and with the web's address set.")
             link = {"url": f"{address}?{urlencode({'token': self.server.token})}", "days": COOKIE_DAYS}
             return self._reply(200, json.dumps(link).encode("utf-8"), "application/json; charset=utf-8")
+        if path == "/api/transcribe":  # a voice note recorded on the page (see voice.py)
+            from . import voice
+
+            try:
+                heard = voice.transcribe_upload(body)
+            except voice.VoiceError as exc:
+                return self._reply(422, str(exc).encode("utf-8"))
+            return self._reply(200, json.dumps(heard).encode("utf-8"), "application/json; charset=utf-8")
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
@@ -791,6 +800,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.token is not None:  # each visit starts the cookie's days again
                 headers["Set-Cookie"] = self._cookie()
             boot = {"workspace": self.server.workspace, "version": __version__, "phone": self._phone_url() is not None}
+            boot["voice"] = voice_ready()
             boot = json.dumps(boot)
             nonce = secrets.token_urlsafe(16)
             script = f'<script nonce="{nonce}">window.__QUARK_WEB__ = {boot.replace("<", chr(92) + "u003c")};</script>'

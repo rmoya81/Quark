@@ -371,6 +371,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     telegram_pair.add_argument("--token", default=None, help="Bot token from @BotFather (otherwise asked).")
 
+    from .voice import add_parser as add_voice_parser
+
+    add_voice_parser(subparsers)
+
     subparsers.add_parser(
         "init",
         help="Interactive first-run setup (provider, model, workspace, tool mode). "
@@ -1256,6 +1260,10 @@ def main(argv: list[str] | None = None) -> int:
             from .acp import serve_acp
 
             return serve_acp(args)
+        if args.command == "voice":
+            from .voice import run as run_voice
+
+            return run_voice(args)
         if args.command == "telegram":
             from .telegram import run as run_telegram
 

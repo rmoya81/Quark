@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Voice notes: a voice note sent to the Telegram bot, or recorded with the new 🎤 button in
+  `quark web`, is transcribed on your computer with whisper.cpp and treated as a typed message
+  (Telegram shows what it understood; the web puts it in the box to check first). Optional:
+  `pip install "quark-ai[voice]"`, then `quark voice setup`. Or any OpenAI-compatible
+  transcription endpoint (`"voice"` in `~/.quark/config.json`). `quark voice status` and
+  `quark voice transcribe <file>` show what it uses and how long it takes.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.

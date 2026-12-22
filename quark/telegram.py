@@ -57,6 +57,8 @@ from .server import RequestError, Server
 from .session import validate_name
 from .team import team_task
 from .telegram_profiles import ProfilesFlow, merge_strings
+from .telegram_voice import VoiceNotes
+from .telegram_voice import merge_strings as merge_voice_strings
 from .tools.base import Tool
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
@@ -311,6 +313,7 @@ STRINGS: dict[str, dict[str, str]] = {
 
 
 merge_strings(STRINGS)
+merge_voice_strings(STRINGS)
 
 
 # -- configuration ------------------------------------------------------------------------
@@ -578,6 +581,7 @@ class TelegramBridge(ProfilesFlow, Server):
         self.turns: dict[str, Turn] = {}
         self.approvals: dict[str, tuple[int, int, str]] = {}  # approval id -> (chat, message id, text)
         self.pending_shell: dict[str, str] = {}
+        self.voice_notes = VoiceNotes(self)
         self._events: list[tuple[str, dict]] = []
         self._events_cond = threading.Condition()
         self._send_lock = threading.RLock()
@@ -721,6 +725,9 @@ class TelegramBridge(ProfilesFlow, Server):
             self.language = sender["language_code"]
         self.chat = chat["id"]
         text = (message.get("text") or message.get("caption") or "").strip()
+        if self.voice_notes.handles(message):  # transcribed in the background, then sent on
+            self.voice_notes.receive(chat["id"], message, text)
+            return
         attachment = self._incoming_file(message)
         if attachment is not None:
             saved = self._save_incoming(chat["id"], *attachment)
@@ -757,6 +764,23 @@ class TelegramBridge(ProfilesFlow, Server):
 
     def _save_incoming(self, chat: int, file_id: str, name: str, size: int, image: bool) -> str | None:
         """Downloads it into the workspace and returns how to mention it to the agent."""
+        target = self._download_incoming(chat, file_id, name, size)
+        if target is None:
+            return None
+        shown = self._shown_path(target)
+        self.send(chat, self.t("file_saved", path=shown))
+        # @path attaches an image for the model to see; other files it can open itself.
+        return f"@{shown}" if image else f"[File from Telegram: {shown}]"
+
+    def _shown_path(self, target: Path) -> str:
+        """How the agent sees a saved file: relative to the workspace when it is inside."""
+        try:
+            return target.relative_to((self.workspace or Path.cwd()).resolve()).as_posix()
+        except ValueError:
+            return str(target)
+
+    def _download_incoming(self, chat: int, file_id: str, name: str, size: int) -> Path | None:
+        """Saves a file from the chat into the workspace's uploads folder (None if it failed)."""
         if size and size > MAX_DOWNLOAD_BYTES:
             self.send(chat, self.t("file_too_big", name=name, size=size // (1024 * 1024)))
             return None
@@ -776,13 +800,7 @@ class TelegramBridge(ProfilesFlow, Server):
         except (TelegramError, OSError, KeyError, TypeError) as exc:
             self.send(chat, self.t("file_failed", name=name, error=exc))
             return None
-        try:
-            shown = target.relative_to(workspace.resolve()).as_posix()
-        except ValueError:
-            shown = str(target)
-        self.send(chat, self.t("file_saved", path=shown))
-        # @path attaches an image for the model to see; other files it can open itself.
-        return f"@{shown}" if image else f"[File from Telegram: {shown}]"
+        return target
 
     def _handle_command(self, chat: int, text: str) -> None:
         name, _, argument = text[1:].partition(" ")
