@@ -332,3 +332,24 @@ def test_a_stranger_cant_make_the_server_read_a_large_body(phone_ready):
     cookie = f"{webui.COOKIE}_{phone_ready.server_address[1]}=secret-token"
     with pytest.raises(TimeoutError):  # it waits for the body, which we never send
         _declared_body(phone_ready, "/api/start?client=a", big, {**local(phone_ready), "Cookie": cookie})
+
+
+def test_a_device_unused_for_long_is_signed_out(tmp_path, monkeypatch):
+    store = devices.Devices(tmp_path / "web-devices.json", idle_days=90)
+    old, old_key = store.add("Old phone")
+    new, new_key = store.add("New phone")
+    data = json.loads((tmp_path / "web-devices.json").read_text())
+    for item in data["devices"]:
+        if item["id"] == old["id"]:
+            item["last_used"] = int(time.time()) - 91 * 86400
+    (tmp_path / "web-devices.json").write_text(json.dumps(data))
+    assert store.match(old_key) is None  # expired: refused, and gone from the file
+    assert store.match(new_key)["id"] == new["id"]
+    assert [d["id"] for d in store.list()] == [new["id"]]
+    assert old["id"] not in (tmp_path / "web-devices.json").read_text()
+    # 0 keeps them forever; the default comes from "web_device_days".
+    assert devices.Devices(tmp_path / "x.json", idle_days=0)._expired({"last_used": 0}, time.time()) is False
+    monkeypatch.setattr(config, "load_saved_config", lambda: {"web_device_days": 30})
+    assert devices.configured_idle_days() == 30
+    monkeypatch.setattr(config, "load_saved_config", lambda: {})
+    assert devices.configured_idle_days() == devices.IDLE_DAYS
