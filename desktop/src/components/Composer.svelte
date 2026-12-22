@@ -344,9 +344,6 @@
       <button class="icon-btn" title="Attach images, PDFs or text files" onclick={() => attach.click()}><Icon name="paperclip" /></button>
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
-      <button class="mode" onclick={toggleMode} title="Switch mode (Shift+Tab)">
-        <span class="mode-dot"></span>{app.status.mode === "plan" ? "Plan" : "Build"}
-      </button>
       {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
@@ -483,15 +480,6 @@
   .rm-file:hover {
     background: var(--surface-3, var(--border));
     color: var(--text);
-  }
-  .mode-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-  .plan .mode-dot {
-    background: var(--warn);
   }
   .hint {
     flex: 1;

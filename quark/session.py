@@ -29,6 +29,28 @@ def validate_name(name: str) -> str:
     return name
 
 
+TITLE_LENGTH = 60
+
+
+def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
+    """The start of the first user message of a saved session (`messages` as stored in its JSON),
+    on one line, or None. Attached files count by name only."""
+    if not isinstance(messages, list):
+        return None
+    for message in messages:
+        if not isinstance(message, dict) or message.get("role") != "user":
+            continue
+        content = message.get("content")
+        if not isinstance(content, str):
+            continue
+        text = re.sub(r"<attached_file[^>]*>.*?</attached_file>", " ", content, flags=re.S)
+        text = " ".join(text.split())
+        if not text:
+            continue
+        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+    return None
+
+
 _ACCENTS = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
 _ATTACHED_TAG = re.compile(r'<attached_file name="([^"]*)"[^>]*>|</attached_file>')
 # Characters shown around a search match. Little before it: the sidebar shows two narrow lines,
@@ -482,7 +504,8 @@ class Session:
     def tree(directory: Path) -> list[dict]:
         """Every saved session in `directory` (a resolved sessions directory, i.e. a
         `Session.directory` or `workspace_dir(workspace)` — not a project workspace path),
-        as flat nodes `{"name", "parent", "relation", "at", "summary", "messages", "mtime", "mark"}`
+        as flat nodes `{"name", "title", "parent", "relation", "at", "summary", "messages", "mtime", "mark"}`
+        ("title" is the start of the first message, for front ends to show next to a name nobody chose)
         ("mark" is "pinned", "archived" or None; "parent"/"relation"/"at"/"summary" are None for a session nobody forked, cloned
         or rewound). Reads each file's JSON directly instead of building `Message`
         objects, since only the counts and lineage are needed. A session whose `parent`
@@ -508,6 +531,7 @@ class Session:
             nodes.append(
                 {
                     "name": path.stem,
+                    "title": first_words(messages),
                     "parent": parent.get("name"),
                     "relation": parent.get("relation"),
                     "at": parent.get("at"),

@@ -436,7 +436,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _cookie(self) -> str:
         age = COOKIE_DAYS * 86400
-        return f"{self._cookie_name()}={self.server.token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict"
+        # Through an HTTPS proxy (tailscale serve) the browser never needs it over plain HTTP.
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else ""
+        return f"{self._cookie_name()}={self.server.token}; Path=/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
 
     def _authorized(self) -> bool:
         token = self.server.token
@@ -522,6 +524,8 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(204)
 
     def do_HEAD(self):
+        if urlsplit(self.path).path == "/api/events":  # a stream has no headers-only answer
+            return self._reply(405, headers={"Allow": "GET"})
         self.do_GET()
 
     def do_POST(self):
@@ -633,16 +637,18 @@ class Handler(BaseHTTPRequestHandler):
 # ---------------------------------------------------------------------------- entry point
 
 
-def _saved_token() -> str:
+def _saved_token(new: bool = False) -> str:
     """The access token, kept in ~/.quark/web-token so a restarted `quark web` still accepts the
-    cookie an open tab already has (no new URL to copy each time). Delete the file to rotate it."""
+    cookie an open tab already has (no new URL to copy each time). `new` (--new-token) replaces
+    it, which signs out every browser that had the old one."""
     path = config.CONFIG_DIR / "web-token"
-    try:
-        token = path.read_text(encoding="utf-8").strip()
-        if len(token) >= 32:
-            return token
-    except OSError:
-        pass
+    if not new:
+        try:
+            token = path.read_text(encoding="utf-8").strip()
+            if len(token) >= 32:
+                return token
+        except OSError:
+            pass
     token = secrets.token_urlsafe(24)
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -675,7 +681,7 @@ def serve_web(args: argparse.Namespace) -> int:
     host = getattr(args, "host", None) or "127.0.0.1"
     port = getattr(args, "port", None) or 8765
     workspace = str(Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve())
-    token = _saved_token()
+    token = _saved_token(new=bool(getattr(args, "new_token", False)))
     try:
         server = WebServer((host, port), args, token, workspace)
     except OSError as exc:
@@ -689,6 +695,8 @@ def serve_web(args: argparse.Namespace) -> int:
         print("Warning: listening beyond this computer. Anyone with the URL can run the agent.", file=sys.stderr)
     print("Press Ctrl+C to stop.", file=sys.stderr)
     sys.stderr.flush()
+    if getattr(args, "new_token", False):
+        print("New access token: browsers and phones signed in before need this URL (or the QR) again.", file=sys.stderr)
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     idle = getattr(args, "idle_exit", None) or 0

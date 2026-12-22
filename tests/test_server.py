@@ -148,6 +148,19 @@ def test_tool_calls_are_reported_and_approvals_go_to_the_client(tmp_path, monkey
     assert ended["output"] == "did it" and ended["error"] is False
 
 
+def test_always_allows_the_same_request_for_the_rest_of_the_session(tmp_path, monkeypatch):
+    registry = ToolRegistry([AskingTool()])
+    danger = lambda i: CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="danger", arguments={})])
+    responses = [danger(1), danger(2), CompletionResult(content="done")]
+    server, out, _ = make_server(tmp_path, monkeypatch, responses, tools=registry)
+    call(server, out, "send", text="do it twice")
+    request = out.wait_for("approval_request")[0]
+    call(server, out, "approve", request_id=2, id=request["id"], approved=True, always=True)
+    out.wait_for("turn_end")
+    assert len(out.events("approval_request")) == 1  # the second call didn't ask
+    assert [e["output"] for e in out.events("tool_end")] == ["did it", "did it"]
+
+
 def test_tools_registered_later_also_ask_the_client(tmp_path, monkeypatch):
     server, out, agent = make_server(tmp_path, monkeypatch, [])
     tool = AskingTool()

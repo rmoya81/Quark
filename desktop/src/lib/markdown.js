@@ -70,7 +70,7 @@ const marked = new Marked({
       return (
         `<div class="code-block"><div class="code-head">${label}` +
         `<button class="code-copy" data-copy type="button">Copy</button></div>` +
-        `<pre><code class="hljs">${highlight(text, language)}</code></pre></div>`
+        `<pre tabindex="0"><code class="hljs">${highlight(text, language)}</code></pre></div>`
       );
     },
   },

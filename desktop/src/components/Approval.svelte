@@ -13,10 +13,10 @@
   const SETTLE_MS = 600;
   const shownAt = performance.now();
 
-  function answer(approved, e) {
+  function answer(approved, e, always = false) {
     if (block.state !== "pending") return;
     if (e && e.type === "click" && performance.now() - shownAt < SETTLE_MS) return;
-    approve(block.id, approved);
+    approve(block.id, approved, always);
     focusComposer();
   }
 
@@ -55,6 +55,8 @@
   {#if block.state === "pending"}
     <div class="buttons">
       <button class="btn" onclick={(e) => answer(false, e)}>Deny {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
+      <button class="btn" onclick={(e) => answer(true, e, true)}
+        title="Allow this and every request like it ({block.question.replace(/\?$/, "").toLowerCase()}) until the end of this conversation">Always in this chat</button>
       <button class="btn primary" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
         Allow {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
       </button>

@@ -35,7 +35,7 @@
     {#each item.blocks as block, i (i)}
       {#if block.type === "text"}
         <div class="md selectable" use:markdownClicks>{@html renderMarkdown(block.text)}</div>
-      {:else if block.type === "reasoning"}
+      {:else if block.type === "reasoning" && block.text.trim()}
         <details class="reasoning" bind:open={block.open}>
           <summary><Icon name="brain" size={14} /> Thinking{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
           <div class="reasoning-text selectable">{block.text}</div>

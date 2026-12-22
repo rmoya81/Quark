@@ -341,6 +341,12 @@ def build_parser() -> argparse.ArgumentParser:
             help="Stop the web server after this long without a page open (default: never).",
         )
         sub.add_argument("--open", action="store_true", help="Open the interface in the default browser.")
+        sub.add_argument(
+            "--new-token",
+            action="store_true",
+            help="Make a new access token before starting (kept in ~/.quark/web-token): every browser "
+            "and phone signed in with the old one is signed out and needs the new URL or QR.",
+        )
 
     subparsers.add_parser(
         "ocr-server",

@@ -453,3 +453,23 @@ def test_cores_run_this_quark_and_not_one_in_the_current_folder(tmp_path, monkey
     result = subprocess.run([*core_command(), "--version"], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert result.returncode == 0, result.stderr
     assert __version__ in result.stdout
+
+
+def test_head_on_the_event_stream_is_refused(server):
+    _, res = request(server, "HEAD", "/api/events?client=a")
+    assert res.status == 405
+
+
+def test_the_cookie_is_secure_behind_an_https_proxy(server):
+    _, res = request(server, "GET", "/?token=secret-token", cookie=False, headers={"X-Forwarded-Proto": "https"})
+    assert "; Secure" in res.getheader("Set-Cookie")
+    _, res = request(server, "GET", "/?token=secret-token", cookie=False)
+    assert "Secure" not in res.getheader("Set-Cookie")
+
+
+def test_new_token_replaces_the_saved_one(tmp_path, monkeypatch):
+    monkeypatch.setattr(webui.config, "CONFIG_DIR", tmp_path)
+    first = webui._saved_token()
+    assert webui._saved_token() == first
+    second = webui._saved_token(new=True)
+    assert second != first and webui._saved_token() == second == webui.read_token()

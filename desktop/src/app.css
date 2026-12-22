@@ -29,8 +29,9 @@
   --border-strong: #3a3a48;
   --text: #ececf3;
   --text-2: #b4b4c3;
-  --muted: #8b8b9c;
-  --faint: #5d5d6d;
+  --muted: #a1a1b1;
+  /* faint is still text: kept at 4.5:1 or more against the panels (WCAG AA) */
+  --faint: #8b8b9c;
   --user-bubble: #262033;
   --code-bg: #121218;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
@@ -54,8 +55,11 @@
   --border-strong: #d3d0e0;
   --text: #17171f;
   --text-2: #3e3e4c;
-  --muted: #6b6b7c;
-  --faint: #a3a3b3;
+  --muted: #5c5c6c;
+  --faint: #6b6b7c;
+  /* darker than the dark theme's, to stay readable as text on white */
+  --ok: #17804f;
+  --danger: #d1242f;
   --user-bubble: #efe9ff;
   --code-bg: #f6f5fa;
   --accent: #6a3df0;

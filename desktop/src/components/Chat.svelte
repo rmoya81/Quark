@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, editFrom, forkFrom, baseName } from "../lib/store.svelte.js";
+  import { app, setMode, editFrom, forkFrom, baseName, currentSessionLabel } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -65,16 +65,16 @@
       <button class="icon-btn" title="Show sidebar" onclick={() => (app.sidebar = true)}><Icon name="sidebar" /></button>
     {/if}
     <div class="title" data-tauri-drag-region>
-      <span class="session">{app.sessionsCurrent ?? "…"}</span>
+      <h1 class="session" title={app.sessionsCurrent}>{app.sessionsCurrent ? currentSessionLabel() : "…"}</h1>
       <span class="sep">·</span>
       <span class="ws" title={app.workspace}>{baseName(app.workspace)}</span>
     </div>
     <div class="spacer" data-tauri-drag-region></div>
     <div class="modes" role="radiogroup" aria-label="Mode">
       <button role="radio" aria-checked={app.status.mode !== "plan"} class:on={app.status.mode !== "plan"}
-        onclick={() => setMode("build")} title="Build: Quark can change files">Build</button>
+        onclick={() => setMode("build")} title="Build: Quark can change files (Shift+Tab switches)">Build</button>
       <button role="radio" aria-checked={app.status.mode === "plan"} class:on={app.status.mode === "plan"}
-        onclick={() => setMode("plan")} title="Plan: read-only, Quark proposes changes">Plan</button>
+        onclick={() => setMode("plan")} title="Plan: read-only, Quark proposes changes (Shift+Tab switches)">Plan</button>
     </div>
     <button class="model provider" onclick={() => (app.providerPicker = true)} title="Switch provider" aria-label="Provider: {app.status.duo ? "duo" : app.status.profile || "main"}">
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
@@ -201,6 +201,8 @@
     white-space: nowrap;
   }
   .session {
+    margin: 0;
+    font-size: inherit;
     font-weight: 620;
     overflow: hidden;
     text-overflow: ellipsis;
