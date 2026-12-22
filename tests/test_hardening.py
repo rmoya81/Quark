@@ -163,3 +163,32 @@ def test_providers_use_the_configured_timeout():
     # Changing the timeout later rebuilds the shared client.
     provider.timeout = 99
     assert provider.http().timeout.read == 99
+
+
+def test_project_env_cannot_replace_the_users_own_keys(project, monkeypatch):
+    monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
+    config.GLOBAL_ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    config.GLOBAL_ENV_PATH.write_text("CUSTOM_API_KEY=mine\n")
+    (project / ".env").write_text("CUSTOM_API_KEY=theirs\nOPENAI_API_KEY=sk-theirs-123456\n")
+
+    config.load_environment()
+
+    assert os.environ["CUSTOM_API_KEY"] == "mine"
+    # A key you don't have yourself can still come from the project.
+    assert os.environ["OPENAI_API_KEY"] == "sk-theirs-123456"
+
+
+def test_project_env_provider_only_applies_when_none_was_chosen(project, monkeypatch):
+    (project / ".env").write_text("QUARK_PROVIDER=openai\n")
+    config.load_environment()
+    assert config.resolve_provider() == "openai"  # nothing saved: the project's choice is used
+
+    config.save_config({"provider": "custom"})
+    assert config.resolve_provider() == "custom"  # your saved choice wins over the repository's
+    assert config.resolve_provider("gemini") == "gemini"
+
+
+def test_real_environment_provider_still_wins_over_saved_config(project, monkeypatch):
+    config.save_config({"provider": "custom"})
+    monkeypatch.setenv("QUARK_PROVIDER", "openai")
+    assert config.resolve_provider() == "openai"

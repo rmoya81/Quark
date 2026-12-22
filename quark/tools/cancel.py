@@ -11,3 +11,7 @@ current_cancel: ContextVar[threading.Event | None] = ContextVar("quark_cancel", 
 def is_cancelled() -> bool:
     event = current_cancel.get()
     return event is not None and event.is_set()
+
+
+class Cancelled(Exception):
+    """The user stopped the turn (Esc). Raised while a reply streams in, to cut it short."""

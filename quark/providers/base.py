@@ -155,6 +155,12 @@ class Provider(ABC):
         return None
 
     def emit(self, callback: OnDelta | None, text: str) -> None:
+        from ..tools.cancel import Cancelled, is_cancelled
+
+        if is_cancelled():
+            # A stopped turn's request may still be streaming (see Agent._complete): its words
+            # mustn't reach the callbacks, which may by now belong to the next turn.
+            raise Cancelled
         if callback and text:
             self._emitted = True
             callback(text)

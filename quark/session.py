@@ -149,6 +149,36 @@ def _lock_file(path: Path):
     return handle
 
 
+def _try_lock(path: Path):
+    """An exclusive lock on `path` if nobody holds it: the open file, False when another holder
+    has it (in this process or another), or None where the file system can't lock at all."""
+    try:
+        handle = open(path, "a+b")  # noqa: SIM115 - held open while locked
+    except OSError:
+        return None
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except ImportError:
+        handle.close()
+        return None
+    except OSError as exc:
+        handle.close()
+        import errno
+
+        if exc.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK, errno.EDEADLK):
+            return False
+        return None
+    return handle
+
+
 def _unlock_file(handle) -> None:
     try:
         if sys.platform == "win32":
@@ -193,6 +223,11 @@ def workspace_dir(workspace: Path | None) -> Path:
 class Session:
     _on_disk = False  # whether this object has read or written its file
     _deleted = False  # its file was deleted elsewhere mid-turn: nothing more is saved until load()
+    # The file as this object last read or wrote it: its (mtime, size) and what it held, so a
+    # save can tell that another Quark wrote in between and keep that instead of overwriting it.
+    _synced_stat: tuple[int, int] | None = None
+    _synced_messages: list[dict] | None = None
+    _synced_usage: dict | None = None
 
     def __init__(self, name: str = "default", workspace: Path | None = None):
         self.name = validate_name(name)
@@ -244,6 +279,7 @@ class Session:
             }
             self.parent = data.get("parent")
             self._on_disk = True
+            self._remember_synced(data.get("messages", []))
         except (ValueError, KeyError, TypeError) as exc:
             # A damaged file shouldn't stop Quark from starting; keep it for inspection.
             backup = self.path.with_suffix(".corrupt.json")
@@ -271,7 +307,84 @@ class Session:
                     self._on_disk, self._deleted = False, True
                     return
                 self.name, self.path = new_name, self.directory / f"{new_name}.json"
+            self._merge_others()
             self._write()
+
+    @contextmanager
+    def turn(self, waiting: Callable[[], None] | None = None, cancel: threading.Event | None = None):
+        """Held for the whole of a turn, by every Quark process (TUI, web, Telegram, chat):
+        a second turn on the same session waits for the first to end instead of running at the
+        same time and overwriting its messages. `waiting` is called once if it has to wait.
+        Yields False if `cancel` was set while waiting (the turn must not run), else True."""
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        handle = _try_lock(self.directory / f".{self.name}.turn")
+        told = False
+        while handle is False:
+            if cancel is not None and cancel.is_set():
+                yield False
+                return
+            if not told and waiting is not None:
+                told = True
+                waiting()
+            time.sleep(0.2)
+            handle = _try_lock(self.directory / f".{self.name}.turn")
+        try:
+            yield True
+        finally:
+            if handle is not None:
+                _unlock_file(handle)
+
+    def _file_stat(self) -> tuple[int, int] | None:
+        try:
+            info = self.path.stat()
+        except OSError:
+            return None
+        return (info.st_mtime_ns, info.st_size)
+
+    def _remember_synced(self, messages: list[dict]) -> None:
+        self._synced_stat = self._file_stat()
+        self._synced_messages = messages
+        self._synced_usage = {key: dict(entry) for key, entry in self.usage.items()}
+
+    def _merge_others(self) -> None:
+        """Another Quark (the TUI, the web, Telegram) wrote this session since this object read
+        or wrote it: keeps what it added instead of overwriting it. When both only added messages,
+        theirs go first and this object's new ones after them (its in-memory history follows, so
+        the rest of a turn sees them too). When either rewrote earlier messages (compaction, a
+        rewind), this object's version is written and the other one is kept next to it, hidden,
+        as `.NAME.conflict-TIME.json`."""
+        if not self._on_disk or self._synced_messages is None or not self.path.is_file():
+            return
+        if self._file_stat() == self._synced_stat:
+            return
+        try:
+            data = json.loads(self.path.read_text(encoding="utf-8"))
+            theirs = data.get("messages", [])
+            if not isinstance(theirs, list):
+                return
+        except (OSError, ValueError):
+            return
+        base = self._synced_messages
+        mine = [m.to_dict() for m in self.messages]
+        if theirs == base or theirs == mine:
+            return
+        if mine[: len(base)] == base and theirs[: len(base)] == base:
+            added = mine[len(base) :]
+            self.messages = [Message.from_dict(m) for m in theirs + added]
+            usage = {key: dict(entry) for key, entry in (data.get("usage") or {}).items() if isinstance(entry, dict)}
+            before = self._synced_usage or {}
+            for key, entry in self.usage.items():
+                old = before.get(key, {})
+                into = usage.setdefault(key, {"input": 0, "output": 0, "requests": 0})
+                for field in ("input", "output", "requests"):
+                    into[field] = int(into.get(field, 0)) + max(0, int(entry.get(field, 0)) - int(old.get(field, 0)))
+            self.usage = usage
+            return
+        backup = self.directory / f".{self.name}.conflict-{time.strftime('%Y%m%d-%H%M%S')}.json"
+        try:
+            _write_atomic(backup, json.dumps(data, indent=2))
+        except OSError:
+            pass
 
     def _write(self) -> None:
         payload = json.dumps(
@@ -290,6 +403,7 @@ class Session:
             os.chmod(temp, 0o600)
             os.replace(temp, self.path)
             self._on_disk = True
+            self._remember_synced(json.loads(payload)["messages"])
         except BaseException:
             try:
                 os.unlink(temp)
@@ -357,6 +471,19 @@ class Session:
         abandoned.save()
         self.messages = self.messages[:cut]
         return abandoned
+
+    @staticmethod
+    def unused_name(directory: Path, prefix: str = "chat") -> str:
+        """A name for a new conversation that no saved session in `directory` uses yet:
+        `chat-20261222-1930`, then `-2`, `-3`... (/new without a name)."""
+        base = f"{prefix}-{time.strftime('%Y%m%d-%H%M')}"
+        taken = lambda name: (directory / f"{name}.json").is_file()  # noqa: E731
+        if not taken(base):
+            return base
+        n = 2
+        while taken(f"{base}-{n}"):
+            n += 1
+        return f"{base}-{n}"
 
     def _next_abandoned_name(self) -> str:
         base = f"{self.name}-abandoned"
@@ -597,6 +724,10 @@ class MemorySession(Session):
 
     def save(self) -> None:
         pass
+
+    @contextmanager
+    def turn(self, waiting=None, cancel=None):
+        yield True
 
     def clear(self) -> None:
         self.messages = []
