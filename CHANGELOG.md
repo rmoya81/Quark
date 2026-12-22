@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- MCP: images a tool returns (screenshots, charts) reach the model when it accepts images,
+  instead of `[image omitted]`; text-only models get a note. Also in `--mcp-code-mode`.
+- `/equipo` checks the result after the reviewer: changed Python files must compile and the
+  project's tests must pass (`team_test_command` in `~/.quark/config.json` to set the command,
+  `"off"` to skip). If the reviewer asked for changes or the check failed, the senior gets one
+  round of fixes and the closing line says how it ended, broken code included.
+- `quark acp`: reads go through the editor when it offers it, so the model sees unsaved changes
+  in open buffers and its edits build on them.
 - Update notices: once a day, in the background, Quark checks PyPI (or GitHub releases for
   `quark.exe`) for a newer version and says so in `quark chat`, `quark tui` and `quark web`.
   `quark update` installs it the way Quark was installed (pipx, uv, pip, Homebrew, `quark.exe`

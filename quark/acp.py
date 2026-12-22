@@ -6,7 +6,8 @@ as a subprocess and drives it: it opens sessions, sends prompts, and renders wha
 as `session/update` notifications (message and reasoning chunks, tool calls with diffs,
 usage). Quark asks the editor before running anything that needs approval
 (`session/request_permission`) and, when the editor offers it, writes files through the
-editor (`fs/write_text_file`) so they show up in its buffers and review UI.
+editor (`fs/write_text_file`) so they show up in its buffers and review UI, and reads go
+through it too (`fs/read_text_file`), so the model sees unsaved changes in open buffers.
 
 Each ACP session is a Quark session (same name, same files under ~/.quark/sessions) with an
 agent of its own, built for the session's working directory the same way `quark tui` builds
@@ -428,6 +429,13 @@ class AcpServer:
                 tool = registry.get(name)
                 if tool is not None:
                     tool.client_write = writer
+        if (self.client_capabilities.get("fs") or {}).get("readTextFile"):
+            # Reads (and the checks before an edit) see the editor's unsaved changes.
+            reader = functools.partial(self._client_read, session)
+            for name in ("read_file", "write_file", "edit_file"):
+                tool = registry.get(name)
+                if tool is not None:
+                    tool.client_read = reader
 
     def _session_setup(self, session: AcpSession) -> dict:
         self._local.after = functools.partial(self._after_open, session)
@@ -891,6 +899,19 @@ class AcpServer:
         return option == "allow"
 
     # -- files through the client ---------------------------------------------------------
+
+    def _client_read(self, session: AcpSession, target: Path) -> str | None:
+        """The editor's text for a file (its buffer, unsaved changes included); None when the
+        client can't give it, and the tool then uses the disk."""
+        try:
+            result = self.request(
+                "fs/read_text_file", {"sessionId": session.id, "path": str(target)}, cancel=session.cancel
+            )
+        except AcpError as exc:
+            print(f"Client read of {target} failed ({exc}); reading it from disk.", file=sys.stderr)
+            return None
+        content = (result or {}).get("content") if isinstance(result, dict) else None
+        return content if isinstance(content, str) else None
 
     def _client_write(self, session: AcpSession, target: Path, content: str) -> bool:
         """Writes through the editor, so the change lands in its open buffer and shows in its

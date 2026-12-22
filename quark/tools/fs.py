@@ -10,7 +10,7 @@ from typing import Callable
 
 from .approval import approve_all
 from .base import Tool
-from .evidence import FileEvidence
+from .evidence import FileEvidence, normalize_newlines
 from .workspace import ReadRoots, resolve_readable, resolve_within
 
 MAX_READ_BYTES = 64 * 1024
@@ -29,6 +29,9 @@ def _preview(text: str) -> str:
     return text if len(text) <= MAX_PREVIEW else text[:MAX_PREVIEW] + f"\n… ({len(text) - MAX_PREVIEW:,} more characters)"
 
 
+UNSAVED_NOTE = "this is the editor's open buffer, with changes not saved to disk yet"
+
+
 class _FileTool(Tool):
     # With --edit-mode ask, set on the tools that change files: called with what the change is
     # (front ends replace it with their own dialog, as for run_shell), False refuses the change.
@@ -45,10 +48,33 @@ class _FileTool(Tool):
     # target and its new content, it returns False when the editor refused, and the tool then
     # writes the file itself.
     client_write: Callable[[Path, str], bool] | None = None
+    # Set by `quark acp` when the editor can read files (fs/read_text_file): returns the
+    # editor's text for a file (its open buffer, unsaved changes included), or None.
+    client_read: Callable[[Path], "str | None"] | None = None
 
     def __init__(self, workspace: Path, evidence: FileEvidence | None = None):
         self.workspace = workspace
         self.evidence = evidence if evidence is not None else FileEvidence()
+
+    def _current(self, target: Path, data: bytes | None = None) -> tuple[bytes, bool]:
+        """The file as the user sees it: the editor's buffer when Quark runs inside an editor
+        and the buffer has unsaved changes, else the bytes on disk. The flag says it came from
+        the buffer. Reads, edits and the read-before-edit evidence all use the same version,
+        so an edit never puts back the disk text over what the user typed in the editor."""
+        if data is None:
+            data = target.read_bytes()
+        if self.client_read is None:
+            return data, False
+        try:
+            text = self.client_read(target)
+        except Exception:  # noqa: BLE001 - the disk is always there to fall back on
+            text = None
+        if text is None:
+            return data, False
+        disk = data.decode("utf-8", errors="replace")
+        if normalize_newlines(text) == normalize_newlines(disk):
+            return data, False
+        return text.encode("utf-8"), True
 
     def _write(self, target: Path, content: str) -> None:
         """Writes `content` to `target`: through the editor when Quark runs inside one (so the
@@ -140,6 +166,7 @@ class ReadFileTool(_FileTool):
         after = target.stat()
         if (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns) or len(data) != after.st_size:
             return f"Error: {path} changed while it was being read; read it again"
+        data, unsaved = self._current(target, data)
         lines = data.decode("utf-8", errors="replace").splitlines(keepends=True)
         start = max(offset, 1) - 1
         if lines and start >= len(lines):
@@ -177,6 +204,8 @@ class ReadFileTool(_FileTool):
             if end < len(lines):
                 text += f"; call read_file with offset={end + 1} to continue"
             text += "]"
+        if unsaved:
+            text = text.rstrip("\n") + f"\n[{UNSAVED_NOTE}]"
         return text
 
 
@@ -201,7 +230,7 @@ class WriteFileTool(_FileTool):
             problem = _unsafe_target(target)
             if problem:
                 return f"Error: {path} {problem}"
-            error = self.evidence.check_overwrite(target, path, target.read_bytes())
+            error = self.evidence.check_overwrite(target, path, self._current(target)[0])
             if error:
                 return error
 
@@ -299,11 +328,12 @@ class EditFileTool(_FileTool):
         if problem:
             return f"Error: {path} {problem}"
 
-        error = self.evidence.check_current(target, path, target.read_bytes())
+        current, unsaved = self._current(target)
+        error = self.evidence.check_current(target, path, current)
         if error:
             return error
 
-        text = target.read_text(encoding="utf-8")
+        text = current.decode("utf-8") if unsaved else target.read_text(encoding="utf-8")
         for index, (old, new) in enumerate(pairs, start=1):
             label = path if len(pairs) == 1 else f"{path} (edit {index}/{len(pairs)})"
             occurrences = text.count(old)
