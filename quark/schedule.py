@@ -610,6 +610,8 @@ class Scheduler:
         self.clock = clock
         self.running_clock = False
         self._stop = threading.Event()
+        # True while `quark web` replaces its files to update (webui sets it): nothing starts then.
+        self.paused: Callable[[], bool] = lambda: False
 
     # -- the clock
 
@@ -643,6 +645,8 @@ class Scheduler:
         moment = moment or self.clock()
         minute = _now_minute(moment)
         started = []
+        if self.paused():  # the restarted `quark web` runs what is due this minute
+            return started
         for job in self.schedules.jobs:
             if not job.get("enabled", True) or self.runs.last_minute.get(job["name"]) == minute:
                 continue
@@ -675,6 +679,8 @@ class Scheduler:
             return 401, {"error": "Missing or wrong webhook secret."}
         if not hook.get("enabled", True):
             return 403, {"error": "This webhook is turned off."}
+        if self.paused():
+            return 503, {"error": "Quark is updating and restarts in a moment; send it again."}
         if (headers.get("X-GitHub-Event") or "") == "ping":
             return 200, {"ok": True, "pong": True}
         if self.runs.running("hook", hook["name"]) >= HOOK_PENDING:

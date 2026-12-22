@@ -920,6 +920,7 @@ class WebServer(ThreadingHTTPServer):
         self.scheduler = Scheduler(self.cores)  # started by serve_web
         self.scheduler.default_workspace = workspace
         self.updates = WebUpdates(busy=lambda: self.cores.state()["busy"], shutdown=self.shutdown)
+        self.scheduler.paused = lambda: self.updates.locked  # no task or webhook starts mid-update
         url, notify_token = notify_settings()
         if token is not None and (url or self.push is not None):
             self.cores.notifier = Notifier(
