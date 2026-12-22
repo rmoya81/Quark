@@ -59,6 +59,10 @@ All notable changes to this project are documented here. Format loosely follows
   permission. `list`, `log`, `run`, `enable`/`disable`, `remove`. See `docs/schedule.md`.
 - **Webhooks** (`quark schedule hook add NAME`): `POST /api/hook/<id>` with the hook's secret (Bearer,
   GitHub's signature or GitLab's token) puts the request in the hook's conversation, marked as outside
+  data, and Quark acts on it, read-only (plan mode) unless the hook is added with `--mode build`,
+  since anyone who writes in what the service sends speaks to the model. Without the secret: 401.
+  `GET /api/schedules` and `POST /api/schedules/{run,enable,add,remove}` for apps (a task added
+  that way runs only in the folder `quark web` serves).
   data, and Quark acts on it. Without the secret: 401. `GET /api/schedules` and
   `POST /api/schedules/{run,enable,add,remove}` for apps.
 - `quark web` installs as an **app on the phone** (PWA): manifest, icons, a service worker and a

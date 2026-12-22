@@ -84,6 +84,12 @@ Each request to that address with the secret puts its body in the conversation `
 hook's prompt, and Quark answers it. The body is clearly marked as data from another service, so
 instructions written inside it aren't taken as yours. The phone gets the same notices as for a task.
 
+A webhook works in **plan mode** (read-only) unless you add it with `--mode build`. That matters
+because the body can carry text anyone wrote: an issue, a comment, a commit message. Marking it as
+data helps, but a model can still be talked round, and in build mode it could edit files or run
+commands (without asking, with `--shell-mode auto`). Give a hook build mode only when whoever can
+write in what the service sends is you.
+
 The secret goes in one of these:
 
 | Sender | Where |
@@ -104,7 +110,8 @@ curl -X POST -H "Authorization: Bearer whk_…" -H "Content-Type: application/js
 | **403** | The hook is turned off. |
 | **429** | Three deliveries of this hook are still running. |
 
-At most 256 KB of the body goes into the conversation. `quark schedule hook rotate ci` gives the hook a
+At most 256 KB of the body goes into the conversation, and a request over 1 MB is refused (413)
+before it's read. `quark schedule hook rotate ci` gives the hook a
 new secret (the old one stops working at once); `disable`, `enable`, `remove` and `list` work as for
 tasks.
 
@@ -126,7 +133,7 @@ A signed-in client (access token or device key, see [Remote API](remote-api.md))
 | `GET /api/schedules` | `{"jobs": [...with "next"], "hooks": [...without secrets], "runs": [...], "clock": bool}`. `clock` is false if another `quark web` runs the tasks. |
 | `POST /api/schedules/run` | `{"name": "resumen"}`: runs a task now. **202** `{"run"}`, **409** if it's still running. |
 | `POST /api/schedules/enable` | `{"name", "enabled": true/false}`, add `"kind": "hook"` for a webhook. |
-| `POST /api/schedules/add` | `{"name", "cron", "prompt", "workspace"?, "session"?, "mode"?}`. |
+| `POST /api/schedules/add` | `{"name", "cron", "prompt", "workspace"?, "session"?, "mode"?}`. The workspace can only be the folder `quark web` serves (403 otherwise); `quark schedule add` on the computer takes any. |
 | `POST /api/schedules/remove` | `{"name"}`, add `"kind": "hook"` for a webhook. |
 | `POST /api/hook/<id>` | The webhook itself: its secret, not a sign-in (above). |
 
