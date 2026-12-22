@@ -564,6 +564,9 @@ class Agent:
         if permission not in ("allow", "ask") or tool is None:
             return self.tools.execute(name, intercepted["arguments"])
         if permission == "ask":
+            refused = self.tools.refused_by_rule(name, intercepted["arguments"])
+            if refused:
+                return refused
             hooks = self.active_hooks()
             approver = hooks.approver if hooks is not None else None
             reason = intercepted.get("reason") or ""
