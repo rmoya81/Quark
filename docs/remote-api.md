@@ -87,11 +87,13 @@ fine. It ties together that client's requests, its event stream and the replies 
 | `GET /api/push` | `{"available", "key"}`: whether Web Push can be turned on, and the VAPID public key to subscribe with. Add `?endpoint=` to also get `"subscribed"`. |
 | `POST /api/push/subscribe` | Body `{"subscription": <PushSubscription.toJSON()>}`: Web Push notices go to this browser (tied to its device: revoking it stops them). |
 | `POST /api/push/unsubscribe` | Body `{"endpoint": "…"}`: they stop. |
+| `GET /api/schedules`, `POST /api/schedules/…` | Scheduled tasks and webhooks: list, run now, turn on/off, add, remove. See [Scheduled tasks and webhooks](schedule.md). |
+| `POST /api/hook/<id>` | A webhook. It takes the hook's own secret instead of a credential. |
+| `GET /api/update` | `{"current", "latest", "available", "notes", "method", "command", "automatic", "note", "state", "error", "checked_at", "enabled"}`: whether a newer Quark is out (from the last daily check; `?check=1` asks now) and how far an update has got. `state` is `idle`, `waiting` (for running tasks to finish), `installing`, `restarting` or `failed`. |
+| `POST /api/update` | Body `{"action": "install"}`: update the Quark on the computer the way it was installed, once no task is running, then restart `quark web` (same options and token: pages reconnect when `GET /api/update` answers with the new `current`). **409** when there is nothing newer or it can't update itself (`automatic: false`: show `command` and `note`). `{"action": "cancel"}` while `waiting`. While `installing`, `/api/start` and `/api/send` answer **503**. |
 
 Without signing in, only what installs the page as an app is served: `/manifest.webmanifest`,
 `/sw.js`, `/offline.html` and `/icons/`.
-| `GET /api/schedules`, `POST /api/schedules/…` | Scheduled tasks and webhooks: list, run now, turn on/off, add, remove. See [Scheduled tasks and webhooks](schedule.md). |
-| `POST /api/hook/<id>` | A webhook. It takes the hook's own secret instead of a credential. |
 
 ### The event stream
 

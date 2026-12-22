@@ -470,6 +470,10 @@ def build_parser() -> argparse.ArgumentParser:
         "Saved to ~/.quark/config.json; re-run anytime to redo it.",
     )
 
+    from .updates import add_parser as add_update_parser
+
+    add_update_parser(subparsers)
+
     eval_parser = subparsers.add_parser(
         "eval",
         help="Run reproducible behavior checks against the configured model (sends real API requests).",
@@ -956,6 +960,15 @@ _CHAT_HELP = """Commands:
   @file                attach a file;  exit or Ctrl+D  quit"""
 
 
+def _print_update_notice() -> None:
+    """A newer Quark is out: one line, from what the last check found (never waits for the network)."""
+    from .updates import startup_notice
+
+    text = startup_notice()
+    if text:
+        print(text, file=sys.stderr)
+
+
 def _switch_chat_session(agent: Agent, text: str) -> str:
     """/new [NAME] and /resume [NAME] in `quark chat`; the conversation left stays saved."""
     from .commands import format_sessions
@@ -1015,6 +1028,7 @@ def run_chat(args: argparse.Namespace) -> int:
         f"@file to attach a file{custom_hint}, /help for the list, "
         "Ctrl+D or 'exit' to quit."
     )
+    _print_update_notice()
     models: list[dict] = []
     pending_shell: list[str] = []  # `!command` outputs that go in front of the next message
     while True:
@@ -1691,6 +1705,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_init()
         if args.command == "eval":
             return run_eval(args)
+        if args.command == "update":
+            from .updates import cli_update
+
+            return cli_update(args)
         if args.command == "web" or (args.command == "serve" and getattr(args, "web", False)):
             from .webui import serve_web
 

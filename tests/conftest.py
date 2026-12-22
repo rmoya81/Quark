@@ -64,3 +64,9 @@ def _no_language_servers(monkeypatch):
     """Tests don't start whatever language servers the machine has (tests/test_lsp.py turns
     them on itself, with a fake one)."""
     monkeypatch.setenv("QUARK_LSP", "off")
+
+
+@pytest.fixture(autouse=True)
+def no_update_checks(monkeypatch):
+    """The background check for a newer Quark (quark/updates.py) never reaches PyPI from tests."""
+    monkeypatch.setenv("QUARK_UPDATE_CHECK", "0")
