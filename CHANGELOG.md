@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- `--shell-allow-domain` (also `QUARK_SHELL_ALLOW_DOMAINS`, or `shell_allow_domains` in the saved
+  config): `run_shell` and Telegram's `/sh` reach only the listed domains and their subdomains,
+  through a filtering proxy that Quark runs for each command; other hosts get `403` and the output
+  says what was blocked. Presets `@python`, `@node`, `@github`, `@gitlab`, `@rust`, `@go` and `@dev`.
+  It runs inside the sandbox (bubblewrap on Linux, Seatbelt on macOS), follows Quark's own
+  `HTTPS_PROXY` if there is one, and refuses commands when no sandbox is available.
 - Telegram `/web` can turn `quark web` on if it's off (`"web_start"` in `~/.quark/telegram.json`),
   and the new `/weboff` turns it off (`"web_stop"`), asking first if a page is in the middle of a
   task. `/web` also gives the address on the computer itself.

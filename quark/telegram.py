@@ -170,6 +170,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "sh_off": "/sh is off because Quark's shell is off here (--shell-mode off).",
         "sh_ask": "Run this command?\n{command}",
         "sh_no_network": "Not run: the network is off for commands (--shell-network off) and there's no sandbox here to cut it.",
+        "sh_no_domains": "Not run: commands may only reach some domains (--shell-allow-domain) and there's no sandbox here to enforce it.",
         "run": "▶️ Run",
         "cancel": "✖️ Cancel",
         "cancelled": "Cancelled.",
@@ -282,6 +283,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "sh_off": "/sh está desactivado porque la shell de Quark está apagada aquí (--shell-mode off).",
         "sh_ask": "¿Ejecuto este comando?\n{command}",
         "sh_no_network": "No ejecutado: la red está cortada para los comandos (--shell-network off) y aquí no hay sandbox para cortarla.",
+        "sh_no_domains": "No ejecutado: los comandos solo pueden llegar a algunos dominios (--shell-allow-domain) y aquí no hay sandbox para hacerlo cumplir.",
         "run": "▶️ Ejecutar",
         "cancel": "✖️ Cancelar",
         "cancelled": "Cancelado.",
@@ -1269,32 +1271,47 @@ class TelegramBridge(ProfilesFlow, Server):
     def _run_shell_async(self, chat: int, command: str) -> None:
         threading.Thread(target=self._run_shell, args=(chat, command), daemon=True).start()
 
-    def _shell_target(self, command: str) -> tuple[Any, bool] | None:
-        """How to run a /sh command: inside the same sandbox, and with the same network rule, as
-        the agent's run_shell (--shell-sandbox, --shell-network). None if the network must be cut
-        and there's no sandbox to cut it."""
+    def _shell_tool(self):
+        """A run_shell with the agent's sandbox and network rules (--shell-sandbox,
+        --shell-network, --shell-allow-domain), used to build /sh commands."""
         from .tools.approval import approve_all
         from .tools.shell import RunShellTool
 
-        tool = RunShellTool(
+        return RunShellTool(
             self.workspace or Path.cwd(),
             confirm=approve_all,
             sandbox=config.resolve_shell_sandbox(getattr(self.args, "shell_sandbox", None)),
             network=config.resolve_shell_network(getattr(self.args, "shell_network", None)),
+            allow_domains=config.resolve_shell_allow_domains(getattr(self.args, "shell_allow_domain", None)),
         )
+
+    def _shell_target(self, command: str, tool=None, proxy=None) -> tuple[Any, bool] | None:
+        """How to run a /sh command: inside the same sandbox, and with the same network rule, as
+        the agent's run_shell. None if the network must be cut (or limited to some domains)
+        and there's no sandbox to enforce it."""
+        tool = tool or self._shell_tool()
         if not tool.sandbox and os.name != "nt":
             return ["bash", "-lc", command], False  # a login shell, as /sh always ran
-        return tool._argv(command)
+        return tool._argv(command, proxy)
 
     def _run_shell(self, chat: int, command: str) -> None:
-        seconds = int(self.settings.get("shell_timeout", 90))
         try:
-            target = self._shell_target(command)
+            tool = self._shell_tool()
         except Exception as exc:  # e.g. a bad shell_network in the config: say so, never go quiet
             self.send(chat, self.t("error", error=exc))
             return
+        with tool.network_filter() as proxy:
+            self._run_shell_with(chat, command, tool, proxy)
+
+    def _run_shell_with(self, chat: int, command: str, tool, proxy) -> None:
+        seconds = int(self.settings.get("shell_timeout", 90))
+        try:
+            target = self._shell_target(command, tool, proxy)
+        except Exception as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
         if target is None:
-            self.send(chat, self.t("sh_no_network"))
+            self.send(chat, self.t("sh_no_network" if not tool.network else "sh_no_domains"))
             return
         argv, use_shell = target
         try:
@@ -1319,6 +1336,9 @@ class TelegramBridge(ProfilesFlow, Server):
         output = output.strip() or "(no output)"
         if len(output) > 3 * MAX_MESSAGE:
             output = "…\n" + output[-3 * MAX_MESSAGE:]
+        note = proxy.blocked_note() if proxy is not None else ""
+        if note:
+            output += "\n" + note
         self.send(chat, f"$ {command}\nexit={completed.returncode}\n{output}")
 
     # -- fallback models ------------------------------------------------------------------
