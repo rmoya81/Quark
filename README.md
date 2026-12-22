@@ -526,7 +526,7 @@ quark permissions deny 'run_shell(rm *)' --everywhere
 quark permissions remove 'run_shell(pytest *)'
 ```
 
-In `quark web` and the desktop app, **Always in this project…** on a permission card allows it and saves a rule (shown first, and editable), and *Settings › Permission rules* lists, adds and removes them. Yours are kept in `~/.quark/permissions.json`.
+Where Quark asks, **Always in this project** allows it and saves a rule for requests like it: on the `quark web` and desktop card it's shown first and editable, in the TUI it's the `p` key (also editable), in Telegram the 📁 button, which shows the rule. In `quark web` and the desktop app, *Settings › Permission rules* lists, adds and removes them. Yours are kept in `~/.quark/permissions.json`.
 
 A project can bring its own in `.quark/permissions.json` (`{"allow": [...], "deny": [...]}`). Its **deny** rules always count. Its **allow** rules don't count until you accept them (`quark permissions trust`, or *Accept its allow rules* in Settings), so a repository you clone can't give itself permissions. Acceptance is for that exact file: if it changes, it stops counting until you accept it again.
 
