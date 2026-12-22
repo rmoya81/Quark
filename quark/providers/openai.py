@@ -13,9 +13,26 @@ DEFAULT_BASE_URL = "https://api.openai.com/v1"
 
 def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
     out: list[dict] = [{"role": "system", "content": system}]
+    # Chat Completions only takes text in a tool message, so images a tool returned (MCP)
+    # follow the run of tool results as one user message, the usual workaround.
+    tool_images: list[tuple[str, dict]] = []
+
+    def flush_tool_images() -> None:
+        if tool_images:
+            names = ", ".join(dict.fromkeys(name for name, _ in tool_images))
+            parts: list[dict] = [{"type": "text", "text": f"[Images returned by {names}]"}]
+            parts += [
+                {"type": "image_url", "image_url": {"url": f"data:{i['media_type']};base64,{i['data']}"}}
+                for _, i in tool_images
+            ]
+            out.append({"role": "user", "content": parts})
+            tool_images.clear()
+
     for msg in messages:
         if msg.role == "system":
             continue
+        if msg.role != "tool":
+            flush_tool_images()
         if msg.role == "user":
             if msg.images:
                 parts = [{"type": "text", "text": msg.content}] + [
@@ -41,6 +58,8 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
             out.append(entry)
         elif msg.role == "tool":
             out.append({"role": "tool", "tool_call_id": msg.tool_call_id, "content": msg.content})
+            tool_images.extend((msg.name or "a tool", i) for i in msg.images)
+    flush_tool_images()
     return out
 
 

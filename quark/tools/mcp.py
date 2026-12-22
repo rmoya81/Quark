@@ -19,7 +19,7 @@ import httpx
 
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .base import RULE_REFUSED, Tool, active_rules
+from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_images
 from .evidence import FileEvidence
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -28,6 +28,11 @@ MAX_SCHEMA_CHARS = 8 * 1024
 MAX_TOTAL_DEFINITION_CHARS = 64 * 1024
 MAX_INSTRUCTIONS_CHARS = 8 * 1024
 MAX_RESULT_CHARS = 48_000
+# Images an MCP tool returns (screenshots, charts...) go to the model as images, within
+# the same limits as images attached to a message (quark/attachments.py).
+MAX_RESULT_IMAGES = 4
+MAX_RESULT_IMAGE_BYTES = 5 * 1024 * 1024
+IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
 STARTUP_TIMEOUT = 30
 CALL_TIMEOUT = 120
 
@@ -234,17 +239,41 @@ def _tool_name(server: str, tool: str) -> str:
     return name[:64]
 
 
-def _format_result(result: dict) -> str:
+def _result_image(item: dict, images: list[dict]) -> str:
+    """Keeps an MCP image (an `image` item, or a `resource` with an image blob) for the
+    model and returns the note that stands in for it in the text."""
+    resource = item.get("resource") if item.get("type") == "resource" else None
+    data = (resource or item).get("blob" if resource else "data") or ""
+    media_type = ((resource or item).get("mimeType") or "").lower().replace("image/jpg", "image/jpeg")
+    if media_type not in IMAGE_MEDIA_TYPES:
+        return f"[image omitted: {media_type or 'unknown type'} is not a supported image type]"
+    if not isinstance(data, str) or not data:
+        return f"[image omitted: {media_type} without data]"
+    if len(data) * 3 // 4 > MAX_RESULT_IMAGE_BYTES:
+        return f"[image omitted: {media_type} larger than {MAX_RESULT_IMAGE_BYTES // 1024 // 1024} MB]"
+    if len(images) >= MAX_RESULT_IMAGES:
+        return f"[image omitted: at most {MAX_RESULT_IMAGES} images per tool result]"
+    images.append({"media_type": media_type, "data": data})
+    return f"[image {len(images)} attached: {media_type}]"
+
+
+def _format_result(result: dict) -> ToolOutput:
     parts: list[str] = []
+    images: list[dict] = []
     for item in result.get("content", []):
         kind = item.get("type")
         if kind == "text":
             parts.append(item.get("text", ""))
         elif kind == "resource":
             resource = item.get("resource", {})
-            parts.append(resource.get("text") or f"[resource {resource.get('uri', '')}]")
-        elif kind in ("image", "audio"):
-            parts.append(f"[{kind} omitted: {item.get('mimeType', 'unknown type')}]")
+            if resource.get("blob") and str(resource.get("mimeType", "")).startswith("image/"):
+                parts.append(_result_image(item, images))
+            else:
+                parts.append(resource.get("text") or f"[resource {resource.get('uri', '')}]")
+        elif kind == "image":
+            parts.append(_result_image(item, images))
+        elif kind == "audio":
+            parts.append(f"[audio omitted: {item.get('mimeType', 'unknown type')}]")
         elif kind == "resource_link":
             parts.append(f"[resource {item.get('uri', '')}]")
     if not parts and "structuredContent" in result:
@@ -253,7 +282,7 @@ def _format_result(result: dict) -> str:
     if len(text) > MAX_RESULT_CHARS:
         half = MAX_RESULT_CHARS // 2
         text = f"{text[:half]}\n[... {len(text) - 2 * half} characters omitted ...]\n{text[-half:]}"
-    return f"Error: {text}" if result.get("isError") else text
+    return ToolOutput(f"Error: {text}" if result.get("isError") else text, images)
 
 
 class McpTool(Tool):
@@ -351,7 +380,7 @@ class McpCodeTool(Tool):
             server_key = _identifier(call.server.name)
             server_ns = by_server.setdefault(server_key, types.SimpleNamespace())
             setattr(root, server_key, server_ns)
-            setattr(server_ns, _identifier(call.remote_name), call.run)
+            setattr(server_ns, _identifier(call.remote_name), self._collecting(call.run))
         return root
 
     permission_kind = "mcp"
@@ -359,9 +388,20 @@ class McpCodeTool(Tool):
     def permission_subject(self, arguments: dict[str, Any]) -> str:
         return str(arguments.get("code") or "")
 
+    def _collecting(self, run):
+        """Wraps a call so the images it returns reach the model with the script's output."""
+
+        def call(**arguments: Any) -> str:
+            output = run(**arguments)
+            self._images.extend(output_images(output))
+            return str(output)
+
+        return call
+
     def run(self, code: str) -> str:
         if len(code) > MAX_CODE_CHARS:
             return f"Error: code over {MAX_CODE_CHARS} characters"
+        self._images: list[dict] = []
         glob = {"__builtins__": _SAFE_BUILTINS, "mcp": self._namespace()}
         buffer = io.StringIO()
         try:
@@ -373,7 +413,10 @@ class McpCodeTool(Tool):
         if len(output) > MAX_CODE_OUTPUT_CHARS:
             half = MAX_CODE_OUTPUT_CHARS // 2
             output = f"{output[:half]}\n[... {len(output) - 2 * half} characters omitted ...]\n{output[-half:]}"
-        return output
+        images = self._images[:MAX_RESULT_IMAGES]
+        if images:
+            output += f"\n[{len(images)} image(s) returned by the MCP calls are attached]"
+        return ToolOutput(output, images)
 
 
 class McpManager:

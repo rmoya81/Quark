@@ -2,6 +2,9 @@
 import json
 import sys
 
+# A 2x2 red PNG.
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP4z8AARAwQCgAf7gP9i18U1AAAAABJRU5ErkJggg=="
+
 TOOLS = [
     {"name": "echo", "description": "Echo text.", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
     {"name": "fail", "description": "Always fails.", "inputSchema": {"type": "object", "properties": {}}},
@@ -29,4 +32,4 @@ for line in sys.stdin:
         elif name == "fail":
             reply(message_id, {"content": [{"type": "text", "text": "it broke"}], "isError": True})
         else:
-            reply(message_id, {"content": [{"type": "image", "data": "", "mimeType": "image/png"}]})
+            reply(message_id, {"content": [{"type": "text", "text": "a red square"}, {"type": "image", "data": PNG, "mimeType": "image/png"}]})

@@ -31,7 +31,13 @@ def _to_anthropic_messages(messages: list[Message]) -> list[dict]:
         if msg.role == "system":
             continue
         if msg.role == "tool":
-            result = {"type": "tool_result", "tool_use_id": msg.tool_call_id, "content": msg.content}
+            content: str | list[dict] = msg.content
+            if msg.images:
+                content = [{"type": "text", "text": msg.content}] + [
+                    {"type": "image", "source": {"type": "base64", "media_type": i["media_type"], "data": i["data"]}}
+                    for i in msg.images
+                ]
+            result = {"type": "tool_result", "tool_use_id": msg.tool_call_id, "content": content}
             if msg.content.startswith("Error"):
                 result["is_error"] = True
             pending_tool_results.append(result)
