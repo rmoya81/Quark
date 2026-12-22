@@ -57,3 +57,10 @@ def keep_temp_files_in_tmp_path(tmp_path_factory, monkeypatch):
     # the workspace, and a side agent copying the workspace mustn't find its copy inside).
     temp = tmp_path_factory.mktemp("tmp")
     monkeypatch.setattr(tempfile, "tempdir", str(temp))
+
+
+@pytest.fixture(autouse=True)
+def _no_language_servers(monkeypatch):
+    """Tests don't start whatever language servers the machine has (tests/test_lsp.py turns
+    them on itself, with a fake one)."""
+    monkeypatch.setenv("QUARK_LSP", "off")
