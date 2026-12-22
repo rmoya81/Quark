@@ -13,11 +13,21 @@ on another model (`model:`) or on another provider profile from ~/.quark/config.
 Each role works in its own isolated copy of the workspace (as spawn_agent does) and its
 changes are merged back before the next one starts, so the junior tests the senior's code
 and the reviewer reads both. Roles that list Bash get the main agent's shell, with the
-same approval, sandbox and network settings."""
+same approval, sandbox and network settings.
+
+After the reviewer, Quark checks the result itself: the changed Python files must compile
+and the project's tests must pass (the command is guessed from the project, or set with
+`team_test_command` in ~/.quark/config.json or QUARK_TEAM_TEST_COMMAND; "off" skips it).
+If the reviewer asked for changes or the check failed, the senior gets one round to fix
+it, the check runs again and, when the reviewer had asked for changes, the reviewer looks
+again. The closing line says how it ended."""
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import shutil
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -53,6 +63,14 @@ MAX_KEPT_CHARS = 6000
 # The file lists in spawn_agent's closing note (see tools/subagent._summary).
 CHANGED = re.compile(r"Changed: ([^\]\n]+)\]|(?:Merged cleanly|Merged into the workspace): ([^\n]+?)\. Left with")
 VERDICT = re.compile(r"verdict\s*:\s*(approve[d]?|changes needed)", re.IGNORECASE)
+# The check after the reviewer: how long the tests may take, and how much of their output
+# goes to the senior and into the conversation.
+TEST_TIMEOUT = 600
+MAX_TEST_OUTPUT_CHARS = 4000
+FIX_ROUNDS = 1
+EXIT_CODE = re.compile(r"\[exit code (-?\d+)\]\s*$")
+# Output that means the runner itself is missing, not that a test failed.
+NO_RUNNER = re.compile(r"No module named pytest|command not found|is not recognized as|Missing script: \"?test", re.IGNORECASE)
 
 USAGE = (
     "Usage: /equipo TASK runs the team on TASK (arquitecto -> senior -> junior -> reviewer); "
@@ -194,6 +212,119 @@ def team_command(agent: "Agent", argument: str) -> str | None:
     return None
 
 
+def _python() -> str:
+    return "python" if shutil.which("python") else "python3"
+
+
+def test_command(workspace: Path) -> str | None:
+    """The command that runs the project's tests: QUARK_TEAM_TEST_COMMAND or
+    `team_test_command` in the config if set ("off" for none), else a guess from the
+    project's files. None when there's nothing to run."""
+    configured = os.environ.get("QUARK_TEAM_TEST_COMMAND") or config.load_saved_config().get("team_test_command")
+    if configured:
+        return None if str(configured).strip().lower() == "off" else str(configured)
+    package = workspace / "package.json"
+    if package.is_file():
+        try:
+            script = (json.loads(package.read_text(encoding="utf-8")).get("scripts") or {}).get("test", "")
+        except (OSError, ValueError, AttributeError):
+            script = ""
+        if script and "no test specified" not in script:
+            return "npm test"
+    if (workspace / "Cargo.toml").is_file():
+        return "cargo test"
+    if (workspace / "go.mod").is_file():
+        return "go test ./..."
+    python_markers = ("pytest.ini", "conftest.py", "tox.ini")
+    has_tests = any((workspace / name).is_file() for name in python_markers) or any(
+        next(folder.glob(pattern), None) is not None
+        for folder in (workspace, workspace / "tests", workspace / "test")
+        if folder.is_dir()
+        for pattern in ("test_*.py", "*_test.py")
+    )
+    if has_tests:
+        # -B and no cache: the run leaves no __pycache__ or .pytest_cache in the workspace.
+        return f"{_python()} -B -m pytest -q -p no:cacheprovider"
+    return None
+
+
+def syntax_errors(workspace: Path, changed: list[str]) -> list[str]:
+    """Changed Python files that don't compile (e.g. an IndentationError), checked here so
+    it needs neither the shell nor a test suite."""
+    errors = []
+    for name in changed:
+        path = workspace / name
+        if path.suffix != ".py" or not path.is_file():
+            continue
+        try:
+            compile(path.read_text(encoding="utf-8", errors="replace"), name, "exec")
+        except SyntaxError as exc:
+            errors.append(f"{name}:{exc.lineno}: {type(exc).__name__}: {exc.msg}")
+    return errors
+
+
+def _changed_files(reports: dict[str, str]) -> list[str]:
+    changed: list[str] = []
+    for report in reports.values():
+        for groups in CHANGED.findall(report):
+            for name in ",".join(groups).split(","):
+                name = name.strip()
+                if name and name != "(none)" and name not in changed:
+                    changed.append(name)
+    return changed
+
+
+class Check:
+    """How the check after the reviewer went: `ok` is True (passed), False (failed) or
+    None (nothing could be run); `detail` is the output to show and pass on."""
+
+    def __init__(self, ok: bool | None, line: str, detail: str = ""):
+        self.ok, self.line, self.detail = ok, line, detail
+
+
+def run_check(agent: "Agent", workspace: Path, changed: list[str], on_tool=None) -> Check:
+    errors = syntax_errors(workspace, changed)
+    if errors:
+        return Check(False, f"Check: {len(errors)} changed file(s) don't compile.", "\n".join(errors))
+    command = test_command(workspace)
+    if command is None:
+        return Check(None, "Check: no test command found (set team_test_command), so no tests were run.")
+    shell = agent.tools.get("run_shell")
+    if shell is None:
+        return Check(None, f"Check: the shell is off, so the tests ({command}) were not run.")
+    arguments = {"command": command, "timeout": TEST_TIMEOUT}
+    if on_tool:
+        on_tool("run_shell", arguments, None)
+    try:
+        output = shell.run(command=command, timeout=TEST_TIMEOUT)
+    except Exception as exc:  # noqa: BLE001 - report it instead of stopping the turn
+        output = f"Error: {exc}"
+    if on_tool:
+        on_tool("run_shell", arguments, _cut(output, 2000))
+    detail = _cut(output, MAX_TEST_OUTPUT_CHARS)
+    if output.startswith("Error: command rejected"):
+        return Check(None, f"Check: running the tests ({command}) was not approved.")
+    if output.startswith("Error"):
+        return Check(False, f"Check: the tests ({command}) didn't finish.", detail)
+    match = EXIT_CODE.search(output)
+    code = int(match.group(1)) if match else 1
+    if code == 0:
+        return Check(True, f"Check: tests pass ({command}).", detail)
+    if code == 5 and "pytest" in command:
+        return Check(None, f"Check: {command} found no tests.", detail)
+    if NO_RUNNER.search(output):
+        return Check(None, f"Check: the test runner isn't available ({command}); set team_test_command.", detail)
+    return Check(False, f"Check: tests fail ({command}, exit code {code}).", detail)
+
+
+def _verdict(report: str) -> str | None:
+    """"approve", "changes" or None (no verdict line)."""
+    found = VERDICT.findall(report)
+    if not found:
+        return None
+    return "approve" if found[-1].lower().startswith("approve") else "changes"
+
+
 def _cut(text: str, limit: int) -> str:
     text = text.strip()
     if len(text) <= limit:
@@ -202,12 +333,14 @@ def _cut(text: str, limit: int) -> str:
     return f"{text[:half].rstrip()}\n... (cut) ...\n{text[-half:].lstrip()}"
 
 
-def _brief(role: str, task: str, reports: dict[str, str]) -> str:
+def _brief(role: str, task: str, reports: dict[str, str], fixing: str = "") -> str:
     parts = [f"Task from the user:\n{task}"]
     titles = {
         "arquitecto": "The architect's plan",
         "senior": "What the senior developer did (their report and diff)",
         "junior": "What the junior developer tested (their report and diff)",
+        "reviewer": "The reviewer's review",
+        "senior (fixes)": "What the senior developer fixed (their report and diff)",
     }
     for previous, report in reports.items():
         parts.append(f"{titles.get(previous, previous)}:\n{_cut(report, MAX_HANDOFF_CHARS)}")
@@ -217,6 +350,17 @@ def _brief(role: str, task: str, reports: dict[str, str]) -> str:
         "junior": "Write and run tests for the senior's change. Report failures; don't fix the code.",
         "reviewer": "Review the change (read the changed files) and end with your verdict line.",
     }[role]
+    if fixing and role == "senior":
+        parts.append(f"Problems to fix now:\n{fixing}")
+        instruction = (
+            "Fix the problems above in the code that is already in the workspace (the change is "
+            "there). Change only what is needed to fix them, and say what you changed."
+        )
+    elif fixing and role == "reviewer":
+        instruction = (
+            "This is the second look after the senior's fixes: check that what you asked for is "
+            "fixed (read the changed files) and end with your verdict line."
+        )
     parts.append(instruction)
     return "\n\n".join(parts)
 
@@ -233,7 +377,11 @@ def run_team(
     so /undo takes the whole team's changes back."""
     from .tools.subagent import SpawnAgentTool
 
+    # What was streamed since the last role's heading: the turn's reply (see the end).
+    tail: list[str] = []
+
     def say(chunk: str) -> None:
+        tail.append(chunk)
         if on_delta:
             on_delta(chunk)
 
@@ -263,13 +411,17 @@ def run_team(
     reports: dict[str, str] = {}
     failed: list[str] = []
     stopped = None
-    for number, role in enumerate(CHAIN, start=1):
-        if (cancel is not None and cancel.is_set()) or is_cancelled():
-            stopped = "Stopped by the user."
-            break
+    steps = len(CHAIN)
+
+    def cancelled() -> bool:
+        return (cancel is not None and cancel.is_set()) or is_cancelled()
+
+    def run_role(role: str, key: str, number: int, fixing: str = "") -> str:
         definition = roles[role]
-        say(f"{'' if number == 1 else chr(10) * 2}### {number}/{len(CHAIN)} · {role} · {describe_model(definition, provider, profiles)}\n\n")
-        brief = _brief(role, task, reports)
+        label = role if key == role else key
+        say(f"{'' if number == 1 else chr(10) * 2}### {number}/{steps} · {label} · {describe_model(definition, provider, profiles)}\n\n")
+        tail.clear()
+        brief = _brief(role, task, reports, fixing)
         arguments = {"agent": role, "task": brief[:200]}
         if on_tool:
             on_tool("spawn_agent", arguments, None)
@@ -279,27 +431,65 @@ def run_team(
             output = f"Error: {exc}"
         if on_tool:
             on_tool("spawn_agent", arguments, _cut(output, 2000))
-        failed_now = output.lstrip().startswith("Error:")
-        if failed_now:
+        if output.lstrip().startswith("Error:"):
             where = definition.path if definition.path and definition.path.parent != TEMPLATES_DIR else "/equipo init"
             output += f"\n\n(If the model or profile is wrong, change model:/profile: in {where}.)"
-            failed.append(role)
-        reports[role] = output
+            failed.append(key)
+        reports[key] = output
         say(output.strip())
-        if failed_now and role in ("arquitecto", "senior"):
+        return output
+
+    for number, role in enumerate(CHAIN, start=1):
+        if cancelled():
+            stopped = "Stopped by the user."
+            break
+        run_role(role, role, number)
+        if role in failed and role in ("arquitecto", "senior"):
             stopped = f"Stopped: the {role} failed, so the next roles have nothing to work on."
             break
 
-    verdict = VERDICT.findall(reports.get("reviewer", ""))
+    verdict = _verdict(reports.get("reviewer", ""))
+    check = None
+    fixed = None  # None: no fix round; else the round's outcome
+    if not stopped and not cancelled():
+        check = run_check(agent, workspace, _changed_files(reports), on_tool)
+        say(f"\n\n{check.line}" + (f"\n```\n{check.detail.strip()}\n```" if check.ok is False and check.detail else ""))
+        for _ in range(FIX_ROUNDS):
+            problems = []
+            if verdict == "changes":
+                problems.append(f"The reviewer asked for changes:\n{_cut(reports['reviewer'], MAX_HANDOFF_CHARS)}")
+            if check.ok is False:
+                problems.append(f"{check.line}\n{check.detail}")
+            if not problems or cancelled():
+                break
+            steps += 2 if verdict == "changes" else 1
+            run_role("senior", "senior (fixes)", len(CHAIN) + 1, "\n\n".join(problems))
+            if "senior (fixes)" in failed:
+                fixed = False
+                break
+            check = run_check(agent, workspace, _changed_files(reports), on_tool)
+            say(f"\n\n{check.line}" + (f"\n```\n{check.detail.strip()}\n```" if check.ok is False and check.detail else ""))
+            if verdict == "changes" and not cancelled():
+                run_role("reviewer", "reviewer (2nd look)", len(CHAIN) + 2, "fixes")
+                if "reviewer (2nd look)" not in failed:
+                    verdict = _verdict(reports["reviewer (2nd look)"])
+            fixed = check.ok is not False and verdict != "changes"
+        if cancelled():
+            stopped = "Stopped by the user."
+
     summary = []
     if stopped:
         summary.append(stopped)
     elif verdict:
-        approved = verdict[-1].lower().startswith("approve")
-        summary.append(
-            "Reviewer: approved." if approved else "Reviewer: changes needed (see the review above). "
-            "Ask for the fixes, or run /equipo again with them."
-        )
+        approved = verdict == "approve"
+        if approved:
+            summary.append("Reviewer: approved.")
+        elif fixed is None:
+            summary.append(
+                "Reviewer: changes needed (see the review above). Ask for the fixes, or run /equipo again with them."
+            )
+        else:
+            summary.append("Reviewer: still asks for changes after one round of fixes (see the review above).")
     elif "reviewer" in reports and "reviewer" not in failed:
         summary.append(
             "Reviewer: no verdict (no 'Verdict: approve' or 'Verdict: changes needed' line), so "
@@ -309,13 +499,15 @@ def run_team(
         summary.append("The junior failed, so the change has no new tests.")
     if "reviewer" in failed:
         summary.append("The reviewer failed, so the change wasn't reviewed.")
-    changed: list[str] = []
-    for report in reports.values():
-        for groups in CHANGED.findall(report):
-            for name in ",".join(groups).split(","):
-                name = name.strip()
-                if name and name != "(none)" and name not in changed:
-                    changed.append(name)
+    if fixed is not None:
+        summary.append("After one round of fixes:" if fixed else "One round of fixes didn't solve everything:")
+    if "senior (fixes)" in failed:
+        summary.append("The senior failed while fixing.")
+    if check is not None:
+        summary.append(check.line)
+        if check.ok is False:
+            summary.append("The change is in the workspace but broken: fix it, or /undo.")
+    changed = _changed_files(reports)
     if changed:
         summary.append(f"Files changed: {', '.join(changed)}.")
     summary.append("/undo takes back every file the team changed.")
@@ -329,7 +521,6 @@ def run_team(
     agent.session.append(Message(role="assistant", content="\n\n".join(kept)))
     agent.session.save()
     # What the front ends show as the reply is what was streamed since the last role started
-    # (its answer and the closing line), so a UI that puts the reply in place of the last
-    # streamed text doesn't show it twice. The session keeps every role's report.
-    last = list(reports.values())[-1].strip() if reports else ""
-    return f"{last}{closing}".strip()
+    # (its answer, the check and the closing line), so a UI that puts the reply in place of
+    # the last streamed text doesn't show it twice. The session keeps every role's report.
+    return "".join(tail).strip()
