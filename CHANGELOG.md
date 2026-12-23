@@ -93,6 +93,10 @@ All notable changes to this project are documented here. Format loosely follows
   once, 3 by default (each is a process of about 35-40 MB).
 
 ### Changed
+- The docs site is now built with [Zensical](https://zensical.org/), the successor of Material for
+  MkDocs (which reaches end of life in May 2027), in its `classic` look: same pages, URLs and
+  anchors. The deploy job also fails on any broken internal link or anchor
+  (`scripts/check_docs_links.py`), and a dead `#updating` link in the README is fixed.
 - ntfy notices no longer name the folder or the task, and their link is an opaque one that only a
   signed-in device turns into the conversation: on a public ntfy server anyone who knows the topic
   reads them. `"web_notify_names": true` in `~/.quark/config.json` brings the names back. Web Push

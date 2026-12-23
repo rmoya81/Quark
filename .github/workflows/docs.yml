@@ -9,10 +9,11 @@ on:
       - "README.md"
       - "CHANGELOG.md"
       - ".github/workflows/docs.yml"
+      - "scripts/check_docs_links.py"
   workflow_dispatch:
 
 permissions:
-  contents: write  # mkdocs gh-deploy pushes the built site to the gh-pages branch
+  contents: write  # ghp-import pushes the built site to the gh-pages branch
 
 jobs:
   deploy:
@@ -23,4 +24,11 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e ".[docs]"
-      - run: mkdocs gh-deploy --force --strict
+      - run: zensical build --clean --strict
+      # Zensical does not check anchors yet: fail on any broken internal link.
+      - run: python scripts/check_docs_links.py site
+      - name: Push the site to gh-pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+          ghp-import --no-jekyll --push --force --message "Deploy docs from ${GITHUB_SHA}" site
