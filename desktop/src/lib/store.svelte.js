@@ -1150,7 +1150,7 @@ export const BUILTIN_COMMANDS = [
 // Hands a file to the person: the phone's share sheet inside the Android app, else a download.
 function deliverFile(filename, mime, content) {
   if (android) {
-    tellAndroid("share-file", { name: filename, type: mime, text: content });
+    tellAndroid("share-file", { name: filename, mime, text: content });
     return;
   }
   const url = URL.createObjectURL(new Blob([content], { type: mime }));

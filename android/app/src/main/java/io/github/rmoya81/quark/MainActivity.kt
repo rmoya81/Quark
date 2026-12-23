@@ -278,7 +278,7 @@ class MainActivity : ComponentActivity() {
                 "share-file" -> SharedOut.share(
                     this,
                     data.optString("name"),
-                    data.optString("type"),
+                    data.optString("mime"),
                     data.optString("text"),
                 )
                 "confirm" -> {
