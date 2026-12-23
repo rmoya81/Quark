@@ -38,6 +38,7 @@ export const app = $state({
   palette: false,
   providerPicker: false,
   phone: false, // the QR that opens Quark on a phone
+  panel: null, // the plugin panel open beside the conversation: {plugin, id, title, icon}
   modelPicker: false,
   modelQuery: "", // what the picker's search starts with
   sidebar: true,
@@ -71,12 +72,13 @@ export function watchScreen() {
   return () => stop.forEach((f) => f());
 }
 
-export function toast(text, tone = "info") {
+/** `action`: an optional button, {label, run}. */
+export function toast(text, tone = "info", action = null) {
   const id = nextKey();
-  app.toast = { id, text, tone };
+  app.toast = { id, text, tone, action };
   setTimeout(() => {
     if (app.toast?.id === id) app.toast = null;
-  }, tone === "error" ? 7000 : 3500);
+  }, action ? 9000 : tone === "error" ? 7000 : 3500);
 }
 
 async function attempt(promise) {
@@ -262,10 +264,12 @@ let leaving = false; // our own history.back() is on its way
 let settle = 0;
 
 export const layerOpen = () =>
+  (app.narrow && !!app.panel) ||
   app.phone || app.providerPicker || app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
 
 function closeTopLayer() {
-  if (app.phone) app.phone = false;
+  if (app.narrow && app.panel) app.panel = null;
+  else if (app.phone) app.phone = false;
   else if (app.providerPicker) app.providerPicker = false;
   else if (app.modelPicker) app.modelPicker = false;
   else if (app.palette) app.palette = false;
@@ -324,6 +328,7 @@ async function openLinked() {
 core.on("ready", (info) => {
   app.info = info;
   app.opening = null;
+  if (app.panel && !info.panels?.some((p) => p.plugin === app.panel.plugin && p.id === app.panel.id)) app.panel = null;
   if (!info.ready) {
     app.error = info.error;
     loadSetup();

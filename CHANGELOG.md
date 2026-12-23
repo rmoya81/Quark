@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Plugin panels: a plugin can show a page of its own beside the conversation in quark web
+  (computer and phone) and the desktop app (`Plugin.panels()`, `quark.plugins.Panel`). The page
+  runs in a sandboxed frame with its own origin and no network: it can't read the app, its cookie
+  or keys, reach Quark's API or any server, or approve or send anything. It can call its own
+  panel's Python actions and, right after the user clicks in it, offer text for the message box.
+  Example: `examples/plugins/todo_board.py`, a board of the project's TODO/FIXME notes.
 - Share a conversation: `/share` (terminal, `quark web`, Telegram) writes it as one web page that
   opens in any browser, phone included, with nothing to install and nothing fetched from the
   internet (styles and images inside; the page allows no scripts). `/export html` and

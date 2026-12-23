@@ -191,6 +191,61 @@ def install_plugin(source: str, directory: Path, name: str | None = None, force:
     return path
 
 
+MAX_PANELS = 8  # per plugin
+MAX_PANEL_HTML = 512 * 1024  # characters of a panel's page
+PANEL_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyz0123456789-_")
+
+
+class Panel:
+    """A page a plugin shows in quark web and the desktop app (not in the terminal), beside
+    the conversation: a list, a dashboard, a form. See `Plugin.panels()`.
+
+    `html` is the page (a string, or a Path to read it from each time it's opened). It runs
+    in a sandboxed frame with no network and an origin of its own: it can't read the page
+    around it, the sign-in cookie or the phone's key, can't reach Quark's API or any other
+    server, and can't open windows or leave its frame. All it can do is talk to Quark through
+    `window.quark`, which only offers:
+
+      await quark.call("action", {...})  runs one of this panel's `actions` (Python, below)
+                                          and returns what it returned (JSON)
+      quark.on("turn_end", fn)           Quark finished answering (also "theme", "push")
+      quark.suggest("text")              puts text in the message box, if it's empty; only
+                                          the user can send it
+      quark.theme                        "light" or "dark"; the app's colours are CSS
+                                          variables: --bg, --fg, --muted, --accent, --border…
+
+    `actions` maps a name to a Python function taking one dict (the arguments the page
+    passed) and returning something JSON can carry. Like the rest of the plugin, they run
+    in Quark's own process, with the plugin's full trust (see the module docstring): the
+    sandbox is for the page, which is where a plugin would show what it read from files or
+    the web. `push(data)` sends `data` to the open page as a "push" event, e.g. from a hook.
+    """
+
+    def __init__(self, id: str, title: str, html: "str | Path", actions: dict[str, Callable[[dict], object]] | None = None, icon: str = "panel"):
+        if not id or len(id) > 40 or not set(id) <= PANEL_ID_CHARS:
+            raise ValueError(f"panel id '{id}' must be 1-40 of a-z, 0-9, '-' or '_'")
+        self.id = id
+        self.title = str(title)[:60] or id
+        self.html = html
+        self.actions = dict(actions or {})
+        self.icon = icon
+        self._listeners: list[Callable[[object], None]] = []
+
+    def page(self) -> str:
+        text = self.html.read_text(encoding="utf-8") if isinstance(self.html, Path) else str(self.html)
+        if len(text) > MAX_PANEL_HTML:
+            raise ValueError(f"panel '{self.id}' is too large ({len(text)} characters, at most {MAX_PANEL_HTML})")
+        return text
+
+    def push(self, data: object) -> None:
+        """Sends `data` (anything JSON can carry) to this panel wherever it's open."""
+        for listener in list(self._listeners):
+            try:
+                listener(data)
+            except Exception as exc:  # noqa: BLE001 - a front end gone mustn't break the plugin
+                print(f"Panel '{self.id}': {exc}", file=sys.stderr)
+
+
 class Plugin(ABC):
     """Base class for a Quark plugin. See the module docstring for a minimal example."""
 
@@ -205,6 +260,11 @@ class Plugin(ABC):
         plugin's name (see `system_prompt_from_plugins()`). None (the default) adds
         nothing — most plugins only need `tools()`."""
         return None
+
+    def panels(self, workspace: Path) -> list[Panel]:
+        """Pages this plugin shows in quark web and the desktop app (see `Panel`). None by
+        default; a plugin can be only panels, with `tools()` returning []."""
+        return []
 
     # Lifecycle hooks — all optional, all no-ops by default. Observation points, not
     # interception: none of these can change, cancel or replace what's happening
@@ -366,6 +426,25 @@ def system_prompt_from_plugins(plugins: list[Plugin], workspace: Path) -> str:
         if text:
             sections.append(f"{plugin.name} plugin guidance:\n{text}")
     return "\n\n".join(sections)
+
+
+def panels_from_plugins(plugins: list[Plugin], workspace: Path) -> dict[tuple[str, str], tuple[Plugin, Panel]]:
+    """Every panel every plugin offers, keyed by (plugin name, panel id). Each plugin's
+    `panels()` runs in its own try/except, like `tools_from_plugins()`; at most MAX_PANELS
+    each, and a repeated key keeps the first."""
+    found: dict[tuple[str, str], tuple[Plugin, Panel]] = {}
+    for plugin in plugins:
+        try:
+            panels = list(plugin.panels(workspace) or [])[:MAX_PANELS]
+        except Exception as exc:  # noqa: BLE001 - surface it, don't crash Quark
+            print(f"Plugin '{plugin.name}' failed to provide panels: {exc}", file=sys.stderr)
+            continue
+        for panel in panels:
+            if not isinstance(panel, Panel):
+                print(f"Plugin '{plugin.name}' returned a panel that isn't a quark.plugins.Panel; ignored", file=sys.stderr)
+                continue
+            found.setdefault((plugin.name, panel.id), (plugin, panel))
+    return found
 
 
 def providers_from_plugins(plugins: list[Plugin]) -> dict[str, "ProviderFactory"]:

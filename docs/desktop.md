@@ -78,6 +78,9 @@ run. See the README's [Updating](https://github.com/rmoya81/Quark#updating).
   text layer aren't OCR'd), and a **command palette**.
 - **Reasoning effort**: the chip next to Build/Plan cycles Auto, Low, Medium and High, for
   models that support it (OpenAI-compatible `reasoning_effort`, Anthropic effort).
+- **Plugin panels**: a plugin can show a page of its own beside the conversation (on a phone,
+  over it), listed under **Panels** in the sidebar. The page runs isolated, with no network and
+  no access to the app: see [plugin panels](https://github.com/rmoya81/Quark#plugin-panels-in-quark-web-and-the-desktop-app).
 - Light and dark themes: follows the system by default, or pick one from the sidebar.
 
 ![Approving a shell command in the desktop app, dark theme](assets/desktop/approval-dark.png)

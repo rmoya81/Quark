@@ -265,6 +265,16 @@
         {#if app.search.results}<p class="empty">No session matches.</p>{/if}
       {/each}
     {:else}
+    {#if app.info?.panels?.length}
+      <div class="list-title">Panels</div>
+      {#each app.info.panels as p (`${p.plugin}/${p.id}`)}
+        <button class="panel-row" class:active={app.panel?.plugin === p.plugin && app.panel?.id === p.id}
+          title="From the plugin “{p.plugin}”" aria-pressed={app.panel?.plugin === p.plugin && app.panel?.id === p.id}
+          onclick={() => { closeDrawer(); app.panel = app.panel?.plugin === p.plugin && app.panel?.id === p.id ? null : p; }}>
+          <Icon name="panel" size={15} /><span class="sname">{p.title}</span>
+        </button>
+      {/each}
+    {/if}
     {#if pinned.length}
       <div class="list-title">Pinned</div>
       {#each pinned as row (row.name)}{@render session(row)}{/each}
@@ -667,5 +677,26 @@
     margin-left: auto;
     font-size: 11.5px;
     color: var(--faint);
+  }
+  .panel-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 7px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    color: var(--text-2);
+    text-align: left;
+    font: inherit;
+    cursor: pointer;
+  }
+  .panel-row:hover {
+    background: var(--surface-2);
+  }
+  .panel-row.active {
+    background: var(--accent-soft);
+    color: var(--text);
   }
 </style>
