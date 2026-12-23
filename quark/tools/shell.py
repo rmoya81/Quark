@@ -14,7 +14,14 @@ from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
 from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
-from .sandbox import NETWORK_UNAVAILABLE_ERROR, SANDBOX_UNAVAILABLE_WARNING, find_sandbox, sandbox_argv
+from .sandbox import (
+    NETWORK_UNAVAILABLE_ERROR,
+    SANDBOX_UNAVAILABLE_WARNING,
+    WINDOWS_NETWORK_ERROR,
+    find_sandbox,
+    sandbox_argv,
+)
+from .winsandbox import launcher_argv
 from .winshell import WindowsShell, find_windows_shell
 
 SHELL_QUESTION = "Run shell command?"
@@ -76,7 +83,10 @@ class RunShellTool(Tool):
         self._warned_sandbox_unavailable = False
         if self.confirm is approve_all:
             self.description = self.description.replace(" Each command needs user approval.", "")
-        if self.sandbox and find_sandbox():
+        sandbox = find_sandbox() if self.sandbox else None
+        if sandbox and sandbox[0] == "windows" and (not self.network or self.allow_domains):
+            self.description += " Commands are refused: the network can't be cut on Windows."
+        elif sandbox:
             self.description += " Sandboxed: can write only inside the workspace."
             if not self.network:
                 self.description += " No network access."
@@ -92,6 +102,9 @@ class RunShellTool(Tool):
     @property
     def unavailable_error(self) -> str:
         """What to say when _argv returns None: the network rule can't be enforced here."""
+        sandbox = find_sandbox()
+        if sandbox is not None and sandbox[0] == "windows":
+            return WINDOWS_NETWORK_ERROR
         return NETWORK_UNAVAILABLE_ERROR if not self.network else DOMAINS_UNAVAILABLE_ERROR
 
     def network_filter(self):
@@ -109,6 +122,11 @@ class RunShellTool(Tool):
             sandbox = find_sandbox()
             if self.allow_domains and (proxy is None or not is_supported(sandbox)):
                 return None
+            if sandbox is not None and sandbox[0] == "windows":
+                if not self.network:
+                    return None  # only writes can be confined on Windows
+                shell = self.windows_shell or find_windows_shell()
+                return launcher_argv(self.workspace, shell.argv(command)), False
             if sandbox is not None:
                 extra = {"proxy": proxy} if proxy is not None else {}
                 return sandbox_argv(sandbox, command, self.workspace, network=self.network, **extra), False

@@ -137,12 +137,13 @@ The full reference (the JSON each hook receives, what it can answer, timeouts) i
 
 | Option | Effect |
 | --- | --- |
-| `--shell-sandbox` | Commands can read anything but write only in the project (and a throwaway `/tmp`). Linux with [bubblewrap](https://github.com/containers/bubblewrap); macOS built in. |
+| `--shell-sandbox` | Commands can read anything but write only in the project (and a throwaway `/tmp`). Linux with [bubblewrap](https://github.com/containers/bubblewrap); macOS and Windows built in. |
 | `--shell-network off` | Commands have no network at all. |
 | `--shell-allow-domain @python --shell-allow-domain github.com` | Commands reach only those sites (and their subdomains). Presets: `@python`, `@node`, `@github`, `@gitlab`, `@rust`, `@go`, `@dev`. |
 
-The last two imply the sandbox and are never skipped quietly: without a sandbox (Windows, Linux
-without `bwrap`) commands are refused rather than run with the network open. Details in
+The last two imply the sandbox and are never skipped quietly: without a sandbox (Linux without
+`bwrap`), and on Windows, whose sandbox can't touch the network without administrator rights,
+commands are refused rather than run with the network open. Details in
 [Sandboxing `run_shell`](reference.md#sandboxing-run_shell).
 
 ## Webhooks and scheduled tasks

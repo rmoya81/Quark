@@ -124,13 +124,22 @@ def test_find_sandbox_macos(monkeypatch):
 
 
 def test_find_sandbox_windows(monkeypatch):
+    # The write-restricted token (winsandbox.py), run by this same Python.
     monkeypatch.setattr(sys, "platform", "win32")
-    assert find_sandbox() is None
+    assert find_sandbox() == ("windows", sys.executable)
+
+
+def test_sandbox_argv_refuses_the_windows_kind(tmp_path):
+    with pytest.raises(ValueError):
+        sandbox_argv(("windows", sys.executable), "echo", tmp_path)
 
 
 # The tests below run commands under the real sandbox of this machine (bwrap on
-# Linux, sandbox-exec on macOS) and are skipped where there isn't one.
-real_sandbox = pytest.mark.skipif(find_sandbox() is None, reason="no bwrap/sandbox-exec on this machine")
+# Linux, sandbox-exec on macOS) and are skipped where there isn't one. Windows has its
+# own in test_winsandbox.py.
+real_sandbox = pytest.mark.skipif(
+    find_sandbox() is None or sys.platform == "win32", reason="no bwrap/sandbox-exec on this machine"
+)
 
 
 def _run_python(tool: RunShellTool, workspace: Path, code: str) -> str:

@@ -5,6 +5,17 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **`--shell-sandbox` on Windows**, with no administrator rights and nothing to install:
+  `run_shell` commands run at low integrity with a restricted token, so they can write only in the
+  workspace and a temp folder of their own (not the home folder, other projects, the registry).
+  `.git/hooks` and `.git/config` can't be changed and `.git` can't be renamed or deleted; other
+  projects where the sandbox was used are out of reach of each other. Each command also gets a
+  desktop of its own and a job object that ends everything it started. Git Bash, PowerShell,
+  `git`, `pip` and `pytest` work inside. The network can't be cut or filtered on Windows without
+  administrator rights, so `--shell-network off` and `--shell-allow-domain` keep refusing
+  commands there, now with an error that says why.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed
