@@ -5,6 +5,7 @@ and Web Push."""
 from __future__ import annotations
 
 import json
+import sys
 import time
 import zlib
 from pathlib import Path
@@ -263,7 +264,8 @@ def test_sending_reaches_live_devices_and_forgets_gone_ones(tmp_path, monkeypatc
     private, p256dh, auth = _browser_keys()
     for name, device in (("phone", "d1"), ("gone", "d1"), ("revoked", "d2")):
         push.subscribe({"endpoint": f"https://push.example/{name}", "keys": {"p256dh": p256dh, "auth": auth}}, device)
-    assert oct((tmp_path / "web-push.json").stat().st_mode & 0o777) == "0o600"
+    if sys.platform != "win32":  # Windows has no owner-only mode bits
+        assert oct((tmp_path / "web-push.json").stat().st_mode & 0o777) == "0o600"
     sent = push.send({"title": "Quark needs your OK", "urgent": True}, alive=lambda device: device == "d1")
     assert sent == 1
     assert [r.full_url for r in got] == ["https://push.example/phone", "https://push.example/gone"]

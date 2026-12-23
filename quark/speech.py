@@ -352,8 +352,12 @@ class PiperWorker:
             self.used = time.monotonic()
             if not self.alive():
                 raise VoiceError(f"Piper stopped: {' '.join(self.log[-3:])[-300:]}")
-            self.process.stdin.write(" ".join(text.split()) + "\n")
-            self.process.stdin.flush()
+            try:
+                self.process.stdin.write(" ".join(text.split()) + "\n")
+                self.process.stdin.flush()
+            except OSError:  # it died since alive() (Windows says EINVAL, not a broken pipe)
+                self.stop()
+                raise VoiceError(f"Piper stopped: {' '.join(self.log[-3:])[-300:]}") from None
             deadline = time.monotonic() + timeout
             while True:
                 try:
@@ -361,7 +365,8 @@ class PiperWorker:
                 except queue.Empty:
                     self.stop()
                     raise VoiceError("Piper took too long to answer.") from None
-                if line is None:
+                if line is None:  # its output closed: make sure it's gone, so the next call starts another
+                    self.stop()
                     raise VoiceError(f"Piper stopped: {' '.join(self.log[-3:])[-300:]}")
                 found = re.search(r"Wrote (.+\.wav)\s*$", line)
                 if not found:
