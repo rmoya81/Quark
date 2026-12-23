@@ -291,6 +291,8 @@ For VS Code, which doesn't speak ACP, there's a small extension on top of `quark
 
 Step by step from the phone, with pairing, the installed app and notices: [From your phone](https://rmoya81.github.io/Quark/phone/).
 
+With the computer off: `deploy/` runs Quark on a VPS or a Raspberry Pi, with Docker (`docker compose -f deploy/compose.yaml up -d --build`) or as a systemd service, listening only on the server itself, with no privileges and the shell sandbox on. The phone gets in through Tailscale or the relay. See [Quark on a server](https://rmoya81.github.io/Quark/server/).
+
 ### Telegram
 
 `quark telegram` lets you talk to Quark from your phone while it runs on your computer: send it a task, watch the reply being written, see each tool call, and approve or deny commands with buttons. It's the same agent as `quark tui` in that workspace, on the same session, so a conversation started in one continues in the other.
