@@ -1,7 +1,7 @@
 <script>
   import {
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
-    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel,
+    loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel, exportChat,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import { android, tellAndroid } from "../lib/android.js";
@@ -179,6 +179,8 @@
   {#if options === row.name && editing !== row.name && !answering}
     <div class="options" use:showOptions>
       <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> Rename</button>
+      <button title="One web page that opens in any browser, keys and tokens hidden"
+        onclick={() => { options = null; exportChat("html", row.name); }}><Icon name="share" size={15} /> Share</button>
       <button onclick={() => mark(row.name, row.mark === "pinned" ? null : "pinned")}>
         <Icon name="pin" size={15} /> {row.mark === "pinned" ? "Unpin" : "Pin"}
       </button>

@@ -252,6 +252,12 @@ class MainActivity : ComponentActivity() {
             }
             when (data.optString("type")) {
                 "settings" -> openSettings()
+                "share-file" -> SharedOut.share(
+                    this,
+                    data.optString("name"),
+                    data.optString("type"),
+                    data.optString("text"),
+                )
                 "confirm" -> {
                     val id = data.optInt("id")
                     Biometric.confirm(this) { ok ->

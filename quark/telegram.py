@@ -112,7 +112,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
             "/diff — what the last turn changed in the files\n"
-            "/export [md|json] — get this conversation as a file\n"
+            "/share — this conversation as a web page to send to someone (keys hidden)\n"
+            "/export [html|md|json] — get this conversation as a file\n"
             "/mcp — MCP servers and how they are doing\n"
             "/plan · /build — switch mode\n"
             f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: works until the task is done and checked\n"
@@ -215,7 +216,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_new": "New conversation (the current one is kept), or /new <name>",
         "cmd_undo": "Undo the last turn",
         "cmd_diff": "What the last turn changed in the files",
-        "cmd_export": "This conversation as a file (md or json)",
+        "cmd_export": "This conversation as a file (html, md or json)",
+        "cmd_share": "This conversation as a web page to share, keys hidden",
+        "share_hidden": "🔒 Hid {count} key(s), token(s) or private address(es). Opens in any browser; review it before sharing.",
+        "share_clean": "Opens in any browser. No keys or tokens found to hide; review it before sharing.",
+        "share_json": "⚠️ The JSON keeps everything, keys included: it is for you, to import it elsewhere. To share, use /share.",
         "cmd_mcp": "MCP servers and their state",
         "cmd_plan": "Plan mode (read-only)",
         "cmd_build": "Build mode",
@@ -247,7 +252,8 @@ STRINGS: dict[str, dict[str, str]] = {
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
             "/diff — qué cambió el último turno en los ficheros\n"
-            "/export [md|json] — recibir esta conversación como archivo\n"
+            "/share — esta conversación como página web para mandarla a alguien (claves ocultas)\n"
+            "/export [html|md|json] — recibir esta conversación como archivo\n"
             "/mcp — servidores MCP y cómo van\n"
             "/plan · /build — cambiar de modo\n"
             f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} modo {MOMENTUM_NAME}: trabaja hasta terminar y comprobar la tarea\n"
@@ -350,7 +356,11 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_new": "Conversación nueva (la actual se guarda), o /new <nombre>",
         "cmd_undo": "Deshacer el último turno",
         "cmd_diff": "Qué cambió el último turno en los ficheros",
-        "cmd_export": "Esta conversación como archivo (md o json)",
+        "cmd_export": "Esta conversación como archivo (html, md o json)",
+        "cmd_share": "Esta conversación como página web para compartir, claves ocultas",
+        "share_hidden": "🔒 Oculté {count} clave(s), token(s) o dirección(es) privada(s). Se abre en cualquier navegador; revísala antes de compartirla.",
+        "share_clean": "Se abre en cualquier navegador. No encontré claves ni tokens que ocultar; revísala antes de compartirla.",
+        "share_json": "⚠️ El JSON lo guarda todo, claves incluidas: es para ti, para importarlo en otro sitio. Para compartir, usa /share.",
         "cmd_mcp": "Servidores MCP y su estado",
         "cmd_plan": "Modo plan (solo lectura)",
         "cmd_build": "Modo build",
@@ -1026,6 +1036,8 @@ class TelegramBridge(ProfilesFlow, Server):
             self._send_to_agent(chat, f"/equipo {argument}")
         elif name == "export":
             self._send_export(chat, argument)
+        elif name == "share":
+            self._send_export(chat, argument or "html", default="html")
         elif name in ("context", "rename", "provider", "duo", "equipo", "team", "memory", "hooks", "diff", "mcp"):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
@@ -1402,18 +1414,21 @@ class TelegramBridge(ProfilesFlow, Server):
 
         self._web_job(stop)
 
-    def _send_export(self, chat: int, argument: str) -> None:
-        """/export [md|json]: the conversation as a file in the chat (Markdown by default)."""
+    def _send_export(self, chat: int, argument: str, default: str = "md") -> None:
+        """/export [html|md|json]: the conversation as a file in the chat (Markdown by
+        default); /share: the web page. html and md hide keys and tokens, and the caption says
+        how many."""
         import tempfile
 
         from .export import FORMATS, export_filename, export_text
+        from .secrets import ShareRedactor
 
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
-        fmt = (argument.split() or ["md"])[0].lower().lstrip(".")
+        fmt = (argument.split() or [default])[0].lower().lstrip(".")
         if fmt not in FORMATS:
-            self.send(chat, self.t("error", error="/export [md|json]"))
+            self.send(chat, self.t("error", error="/export [html|md|json]"))
             return
         session = self.agent.session
         if not session.messages:
@@ -1421,9 +1436,16 @@ class TelegramBridge(ProfilesFlow, Server):
             return
         with tempfile.TemporaryDirectory(prefix="quark-export-") as folder:
             target = Path(folder) / export_filename(session, fmt)
-            target.write_text(export_text(session, fmt), encoding="utf-8")
+            redactor = ShareRedactor.for_machine(getattr(self.agent, "workspace", None))
+            target.write_text(export_text(session, fmt, redactor), encoding="utf-8")
+            if fmt == "json":
+                caption = self.t("share_json")
+            elif redactor.hidden:
+                caption = self.t("share_hidden", count=redactor.hidden)
+            else:
+                caption = self.t("share_clean")
             try:
-                self.api.call("sendDocument", chat_id=chat, document=target)
+                self.api.call("sendDocument", chat_id=chat, document=target, caption=caption)
             except TelegramError as exc:
                 self.send(chat, self.t("error", error=exc))
 
@@ -1873,7 +1895,7 @@ class TelegramBridge(ProfilesFlow, Server):
             if exc.code == 401:
                 raise
         commands = [
-            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "export", "plan", "build", MOMENTUM_MODE,
+            "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "share", "export", "plan", "build", MOMENTUM_MODE,
             "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "hooks", "mcp", "sh", "help",
         ]
         try:

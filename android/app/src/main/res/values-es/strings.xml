@@ -86,4 +86,5 @@
     <string name="key_lost_text">El almacén de claves de Android la perdió (por ejemplo, tras restablecer el bloqueo de pantalla). Vuelve a emparejar el móvil.</string>
     <string name="page_crashed_title">La página se cerró</string>
     <string name="page_crashed_text">Su proceso de dibujo se cerró de forma inesperada. La conversación sigue en el ordenador: toca Reintentar.</string>
+    <string name="share_conversation">Compartir la conversación</string>
 </resources>

@@ -28,3 +28,162 @@ def redact_secrets(text: str) -> str:
     for pattern in _PATTERNS:
         text = pattern.sub(REDACTED, text)
     return _ASSIGNMENT.sub(lambda m: m.group(1) + REDACTED, text)
+
+
+# What a shared conversation must not carry even when it doesn't look like a key: the values
+# you actually configured (they can be any shape), your home folder and private addresses.
+_SECRET_NAME = re.compile(r"(?i)(api[_-]?key|secret|token|passw(?:or)?d|credential|authorization|auth|cookie|private)")
+_TELEGRAM_TOKEN = re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b")
+_TAILNET_HOST = re.compile(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.ts\.net\b", re.I)
+_PRIVATE_IP = re.compile(
+    r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}\b"
+)
+MIN_KNOWN_SECRET = 8  # shorter configured values ("ollama", "1") would hide ordinary words
+
+
+def _values_named_like_secrets(data, found: set[str], secret_parent: bool = False) -> None:
+    if isinstance(data, dict):
+        for key, value in data.items():
+            _values_named_like_secrets(value, found, secret_parent or bool(_SECRET_NAME.search(str(key))))
+    elif isinstance(data, list):
+        for value in data:
+            _values_named_like_secrets(value, found, secret_parent)
+    elif isinstance(data, str) and secret_parent:
+        value = data.strip()
+        if value.lower().startswith(("bearer ", "basic ")):
+            value = value.split(None, 1)[1]
+        if len(value) >= MIN_KNOWN_SECRET:
+            found.add(value)
+
+
+def _env_file_secrets(path, found: set[str]) -> None:
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        name, sep, value = line.strip().removeprefix("export ").partition("=")
+        if sep and not name.startswith("#") and _SECRET_NAME.search(name):
+            value = value.strip().strip("'\"")
+            if len(value) >= MIN_KNOWN_SECRET:
+                found.add(value)
+
+
+def known_secrets(config_dir, workspace=None, environ=None) -> set[str]:
+    """The secret values configured on this machine: keys and tokens in Quark's own files
+    (config.json, telegram.json, mcp.json, .env, the quark web token…), in the project's .env
+    and in environment variables named like secrets. Values, never names."""
+    import json
+    import os
+    from pathlib import Path
+
+    found: set[str] = set()
+    environ = os.environ if environ is None else environ
+    for name, value in environ.items():
+        if _SECRET_NAME.search(name) and len(value.strip()) >= MIN_KNOWN_SECRET:
+            found.add(value.strip())
+    config_dir = Path(config_dir)
+    if config_dir.is_dir():
+        for path in config_dir.glob("*.json"):
+            try:
+                _values_named_like_secrets(json.loads(path.read_text(encoding="utf-8")), found)
+            except (OSError, ValueError):
+                continue
+        for path in list(config_dir.glob("*token*")) + list(config_dir.glob("*key*")):
+            if path.is_file() and path.suffix not in (".json", ".pub") and path.stat().st_size < 4096:
+                try:
+                    value = path.read_text(encoding="utf-8").strip()
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if len(value) >= MIN_KNOWN_SECRET:
+                    found.add(value)
+        _env_file_secrets(config_dir / ".env", found)
+    if workspace:
+        _env_file_secrets(Path(workspace) / ".env", found)
+    return found
+
+
+def configured_hosts(config_dir) -> set[str]:
+    """Host names of the model servers in config.json (base_url, also in profiles), except the
+    public ones every provider shares: where your own server lives is nobody else's business."""
+    import json
+    from pathlib import Path
+    from urllib.parse import urlsplit
+
+    hosts: set[str] = set()
+
+    def walk(data):
+        if isinstance(data, dict):
+            for key, value in data.items():
+                if key in ("base_url", "url") and isinstance(value, str):
+                    host = urlsplit(value).hostname
+                    if host and host not in ("localhost", "127.0.0.1") and not _PUBLIC_API_HOST.search(host):
+                        hosts.add(host)
+                else:
+                    walk(value)
+        elif isinstance(data, list):
+            for value in data:
+                walk(value)
+
+    for name in ("config.json", "mcp.json"):
+        try:
+            walk(json.loads((Path(config_dir) / name).read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+    return hosts
+
+
+_PUBLIC_API_HOST = re.compile(
+    r"(?i)(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openrouter\.ai|mistral\.ai|groq\.com|x\.ai|deepseek\.com|"
+    r"fireworks\.ai|together\.xyz|cerebras\.ai|azure\.com|cloudflare\.com|huggingface\.co|moonshot\.(ai|cn)|github\.com)$"
+)
+
+
+class ShareRedactor:
+    """Hides what a conversation must not carry when it leaves your machine: anything that
+    looks like a key or token, the values you really configured (whatever their shape), your
+    home folder's path and the addresses of your private servers. Counts what it hid."""
+
+    def __init__(self, secrets=(), hosts=(), home: str | None = None):
+        # Longest first, so a value that contains another one is hidden whole.
+        self.secrets = sorted({s for s in secrets if s}, key=len, reverse=True)
+        self.hosts = sorted({h for h in hosts if h}, key=len, reverse=True)
+        self.home = home.rstrip("/\\") if home and len(home.rstrip("/\\")) > 1 else None
+        self.hidden = 0
+
+    @classmethod
+    def for_machine(cls, workspace=None) -> "ShareRedactor":
+        from pathlib import Path
+
+        from . import config
+
+        return cls(
+            known_secrets(config.CONFIG_DIR, workspace),
+            configured_hosts(config.CONFIG_DIR),
+            str(Path.home()),
+        )
+
+    def _sub(self, pattern, replacement, text: str) -> str:
+        text, count = pattern.subn(replacement, text)
+        self.hidden += count
+        return text
+
+    def __call__(self, text: str) -> str:
+        if not text:
+            return text
+        for value in self.secrets:
+            if value in text:
+                self.hidden += text.count(value)
+                text = text.replace(value, REDACTED)
+        for pattern in _PATTERNS + [_TELEGRAM_TOKEN]:
+            text = self._sub(pattern, REDACTED, text)
+        text = self._sub(_ASSIGNMENT, lambda m: m.group(1) + REDACTED, text)
+        for host in self.hosts:
+            text = self._sub(re.compile(re.escape(host), re.I), "<private-host>", text)
+        text = self._sub(_TAILNET_HOST, "<private-host>", text)
+        text = self._sub(_PRIVATE_IP, "<private-ip>", text)
+        if self.home:
+            # Your user name is in it; "~" says the same to whoever reads the conversation.
+            for home in {self.home, self.home.replace("\\", "\\\\")}:  # also as written in JSON
+                text = re.sub(re.escape(home) + r"(?![\w.-])", "~", text)
+        return text

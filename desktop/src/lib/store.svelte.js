@@ -1,7 +1,7 @@
 // App state and the actions that change it. Components read `app` and call the exported
 // functions; everything the core reports arrives through the event handlers below.
 
-import { confirmOnPhone } from "./android.js";
+import { android, confirmOnPhone, tellAndroid } from "./android.js";
 import { core, isTauri, manyCores, webBoot } from "./core.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
@@ -1127,7 +1127,8 @@ export const BUILTIN_COMMANDS = [
   { name: "undo", description: "Undo the last turn, file changes included", hint: "[--keep-files]" },
   { name: "compact", description: "Summarize older turns to free context", hint: "[focus]" },
   { name: "diff", description: "What the last turn changed in the files" },
-  { name: "export", description: "Download this chat as Markdown or JSON (JSON imports again with quark sessions import)", hint: "[md|json]" },
+  { name: "share", description: "This chat as one web page to send to someone: opens in any browser, keys and tokens hidden" },
+  { name: "export", description: "Download this chat as a web page, Markdown or JSON (JSON keeps everything and imports again with quark sessions import)", hint: "[html|md|json]" },
   { name: "mcp", description: "MCP servers and how they are doing" },
   { name: "model", description: "Switch the model" },
   { name: "plan", description: "Plan mode: read-only, Quark proposes changes" },
@@ -1146,22 +1147,35 @@ export const BUILTIN_COMMANDS = [
   { name: "equipo", description: "Team: arquitecto plans, senior codes, junior tests, reviewer reviews (no task: list roles)", hint: "[TASK | init]" },
 ];
 
-async function exportChat(format) {
-  if (!["md", "json"].includes(format)) {
-    toast("Usage: /export [md|json]", "error");
-    return false;
+// Hands a file to the person: the phone's share sheet inside the Android app, else a download.
+function deliverFile(filename, mime, content) {
+  if (android) {
+    tellAndroid("share-file", { name: filename, type: mime, text: content });
+    return;
   }
-  const result = await attempt(core.request("export", { format }));
-  if (!result) return false;
-  const url = URL.createObjectURL(new Blob([result.content], { type: result.mime }));
+  const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = result.filename;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  system(`Downloaded ${result.filename}.`);
+}
+
+// /export [html|md|json] and /share (html): a conversation, the open one unless `name` says
+// another, as a file. html and md come with keys, tokens and private addresses hidden.
+export async function exportChat(format, name = null) {
+  if (!["html", "md", "json"].includes(format)) {
+    toast("Usage: /export [html|md|json]", "error");
+    return false;
+  }
+  const result = await attempt(core.request("export", name ? { format, name } : { format }));
+  if (!result) return false;
+  deliverFile(result.filename, result.mime, result.content);
+  const what = android ? `Shared ${result.filename}.` : `Downloaded ${result.filename}.`;
+  if (name && name !== app.sessionsCurrent) toast(`${what} ${result.note || ""}`.trim());
+  else system(`${what} ${result.note || ""}`.trim());
   return true;
 }
 
@@ -1201,6 +1215,8 @@ export async function runSlash(text) {
       return builtin(command, argument);
     case "export":
       return exportChat(argument.split(/\s+/)[0] || "md");
+    case "share":
+      return exportChat("html");
     case "expert":
     case "worker":
       if (!argument) {

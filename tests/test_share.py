@@ -1,0 +1,136 @@
+"""Sharing a conversation: /share and /export html write one web page that opens without
+installing anything, and the page and the Markdown hide keys, tokens and private addresses."""
+
+import json
+import re
+from pathlib import Path
+
+from quark import config
+from quark.message import Message, ToolCall
+from quark.secrets import ShareRedactor, configured_hosts, known_secrets
+from quark.session import Session
+
+KEY = "sk-proj-abcdefghijklmnopqrstuvwxyz0123456789"
+ODD_KEY = "q7Lw!odd-shaped-secret"  # matches no pattern: only known because it is configured
+BOT = "7351122334:AAHk1dfJzX9sQbG2eYw8pQ3rT5uV7wXyZaB"
+
+
+def _configure(home: Path) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "config.json").write_text(json.dumps({
+        "provider": "custom",
+        "base_url": "http://strata.casa.lan:8081/v1",
+        "profiles": {"nube": {"api_key": ODD_KEY, "base_url": "https://api.openai.com/v1"}},
+    }))
+    (home / "telegram.json").write_text(json.dumps({"token": BOT, "chat_id": 12345}))
+    (home / "web-token").write_text("W" * 43)
+    (home / ".env").write_text(f"OPENAI_API_KEY={KEY}\nQUARK_PROVIDER=openai\n")
+
+
+def _conversation(tmp_path, monkeypatch) -> Session:
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    session = Session("charla")
+    session.append(Message(role="user", content=f"mi clave es {ODD_KEY}, mira `config.py` <script>alert(1)</script>"))
+    session.append(Message(role="assistant", content="", tool_calls=[
+        ToolCall(id="c1", name="run_shell", arguments={"command": f"curl -H 'Authorization: Bearer {KEY}' http://strata.casa.lan:8081/v1/models"}),
+    ]))
+    session.append(Message(role="tool", content=f"TOKEN={BOT}\n{Path.home()}/proyectos/quark\nmi-pc.tail1234.ts.net 192.168.1.20", tool_call_id="c1", name="run_shell"))
+    session.append(Message(role="assistant", content=(
+        "## Resultado\n\nFunciona **bien**. Ver [docs](https://example.com) y [mal](javascript:alert(1)).\n\n"
+        "```python\nprint('<b>hola</b>')\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n- uno\n- dos"
+    )))
+    session.append(Message(role="user", content="gracias", images=[{"media_type": "image/png", "data": "iVBORw0KGgo="}]))
+    session.save()
+    return session
+
+
+def test_known_secrets_come_from_quark_files_env_and_project(tmp_path):
+    home = tmp_path / "home"
+    _configure(home)
+    (tmp_path / "proyecto").mkdir()
+    (tmp_path / "proyecto" / ".env").write_text("DB_PASSWORD='hunter2hunter2'\n# NOTE=whatever\n")
+    found = known_secrets(home, tmp_path / "proyecto", environ={"MY_SERVICE_TOKEN": "tok-123456789", "PATH": "/usr/bin"})
+    assert {ODD_KEY, BOT, "W" * 43, KEY, "hunter2hunter2", "tok-123456789"} <= found
+    assert "/usr/bin" not in found and "openai" not in found and "12345" not in found
+    assert configured_hosts(home) == {"strata.casa.lan"}
+
+
+def test_redactor_hides_everything_and_counts(tmp_path):
+    hide = ShareRedactor([ODD_KEY], ["strata.casa.lan"], "/home/ruben")
+    text = hide(f"{ODD_KEY} {KEY} {BOT} http://strata.casa.lan:8081 10.0.0.7 100.101.1.2 pc.tail9.ts.net /home/ruben/x /home/rubenx")
+    for secret in (ODD_KEY, KEY, BOT, "strata.casa.lan", "10.0.0.7", "100.101.1.2", "ts.net", "/home/ruben/"):
+        assert secret not in text
+    assert "~/x" in text and "/home/rubenx" in text
+    assert hide.hidden == 7
+
+
+def test_share_page_opens_alone_hides_secrets_and_escapes(tmp_path, monkeypatch):
+    from quark.export import export_command
+
+    _configure(config.CONFIG_DIR)
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    session = _conversation(tmp_path, monkeypatch)
+    message = export_command(session, "html", tmp_path)
+    assert "charla.html" in message and "Hid " in message and "any browser" in message
+    page = (tmp_path / "charla.html").read_text()
+    for secret in (ODD_KEY, KEY, BOT, "strata.casa.lan", "192.168.1.20", "tail1234", str(Path.home()) + "/"):
+        assert secret not in page, secret
+    # Nothing to fetch and nothing to run: no scripts, no outside resources, a strict policy.
+    assert "<script" not in page.lower()
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+    assert "default-src 'none'" in page
+    assert not re.search(r"""(src|href)=["'](?!data:|https://example\.com)""", page)
+    assert 'href="https://example.com"' in page and "javascript:" not in page.split("</style>")[1].replace("[mal](javascript:alert(1))", "")
+    # Markdown came out as HTML.
+    assert "<strong>bien</strong>" in page and "<table>" in page and "<li>uno</li>" in page
+    assert "&lt;b&gt;hola&lt;/b&gt;" in page and '<span class="lang">python</span>' in page
+    assert '<details class="tool"><summary>run_shell' in page
+    assert 'src="data:image/png;base64,iVBORw0KGgo="' in page
+    assert "key(s), token(s) or private address(es) were hidden" in page
+
+
+def test_share_is_html_and_markdown_hides_too_but_json_keeps_all(tmp_path, monkeypatch):
+    from quark.commands import share_command
+    from quark.export import export_command
+
+    _configure(config.CONFIG_DIR)
+    session = _conversation(tmp_path, monkeypatch)
+
+    class FakeAgent:
+        workspace = tmp_path
+
+    FakeAgent.session = session
+    assert "charla.html" in share_command(FakeAgent(), "")
+    assert (tmp_path / "charla.html").is_file()
+    export_command(session, "md", tmp_path)
+    markdown = (tmp_path / "charla.md").read_text()
+    assert ODD_KEY not in markdown and BOT not in markdown and "strata.casa.lan" not in markdown
+    note = export_command(session, "json", tmp_path)
+    assert "not for sharing" in note
+    assert ODD_KEY in (tmp_path / "charla.json").read_text()
+
+
+def test_a_cut_tool_call_never_leaves_half_a_key(tmp_path, monkeypatch):
+    from quark.export import export_markdown
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    session = Session("larga")
+    session.append(Message(role="user", content="hola"))
+    long_key = "sk-" + "a" * 300
+    session.append(Message(role="assistant", content="", tool_calls=[ToolCall(id="c", name="run_shell", arguments={"command": "x " + long_key})]))
+    text = export_markdown(session, ShareRedactor())
+    assert "aaaaaaaaaa" not in text
+
+
+def test_server_exports_another_saved_conversation_as_a_page(tmp_path, monkeypatch):
+    from quark.export import saved_session
+
+    session = _conversation(tmp_path, monkeypatch)
+    loaded = saved_session(session.directory, "charla")
+    assert len(loaded.messages) == len(session.messages)
+    import pytest
+
+    with pytest.raises(FileNotFoundError):
+        saved_session(session.directory, "no-existe")
+    with pytest.raises(ValueError):
+        saved_session(session.directory, "../fuera")
