@@ -313,9 +313,10 @@ class BrokenSeniorProvider(TeamProvider):
     """The senior leaves an IndentationError (the case from the core review); in the
     round of fixes it repairs it, unless `stubborn`."""
 
-    def __init__(self, stubborn=False, reviewer_verdict="approve"):
+    def __init__(self, stubborn=False, reviewer_verdict="approve", broken="def add(a, b):\nreturn a + b\n"):
         super().__init__()
         self.stubborn = stubborn
+        self.broken = broken
         self.reviewer_verdict = reviewer_verdict
         self.briefs: dict[str, list[str]] = {}
 
@@ -331,7 +332,7 @@ class BrokenSeniorProvider(TeamProvider):
             return CompletionResult(content="", tool_calls=[ToolCall(id="r1", name="read_file", arguments={"path": "calc.py"})])
         if role == "senior" and (messages[-1].role != "tool" or messages[-1].tool_call_id == "r1"):
             self.calls.append((role, self.model, []))
-            content = "def add(a, b):\nreturn a + b\n" if not fixing or self.stubborn else "def add(a, b):\n    return a + b\n"
+            content = self.broken if not fixing or self.stubborn else "def add(a, b):\n    return a + b\n"
             return CompletionResult(
                 content="", tool_calls=[ToolCall(id="w1", name="write_file", arguments={"path": "calc.py", "content": content})]
             )
@@ -410,3 +411,15 @@ def test_team_check_without_a_shell_or_tests(tmp_path, monkeypatch):
     assert "pytest" in test_command(empty)
     monkeypatch.setenv("QUARK_TEAM_TEST_COMMAND", "off")
     assert test_command(empty) is None
+
+
+def test_quark_chat_prints_a_team_turn_with_a_check_once(tmp_path, monkeypatch, capsys):
+    from quark.cli import _ChatTurn
+
+    provider = BrokenSeniorProvider(stubborn=True, broken="def add(a, b):\n    return a - b\n")
+    agent, _ = _team_agent_with_tests(tmp_path, monkeypatch, provider)
+    printer = _ChatTurn(stream=True)
+    printer.run(agent, "/equipo add calc.add")
+    out = capsys.readouterr().out
+    assert "Check: tests fail" in out
+    assert out.count("/undo takes back every file") == 1

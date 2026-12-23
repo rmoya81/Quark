@@ -452,6 +452,7 @@ def run_team(
     check = None
     fixed = None  # None: no fix round; else the round's outcome
     if not stopped and not cancelled():
+        say("\n")  # front ends start a line before a tool call; the reply must match what they show
         check = run_check(agent, workspace, _changed_files(reports), on_tool)
         say(f"\n\n{check.line}" + (f"\n```\n{check.detail.strip()}\n```" if check.ok is False and check.detail else ""))
         for _ in range(FIX_ROUNDS):
@@ -467,6 +468,7 @@ def run_team(
             if "senior (fixes)" in failed:
                 fixed = False
                 break
+            say("\n")
             check = run_check(agent, workspace, _changed_files(reports), on_tool)
             say(f"\n\n{check.line}" + (f"\n```\n{check.detail.strip()}\n```" if check.ok is False and check.detail else ""))
             if verdict == "changes" and not cancelled():
