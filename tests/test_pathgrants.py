@@ -605,3 +605,14 @@ def test_real_seatbelt_a_link_inside_the_project_does_not_lead_out(home):
     tool = _real_tool(home, [])
     out = tool.run(command=f"ln -s {home}/victim link && echo planted > link/x; true")
     assert not (home / "victim" / "x").exists(), out
+
+
+@posix_only
+def test_seatbelt_profile_uses_the_approved_path_not_where_a_new_link_leads(home):
+    grant = _check(str(home / "outside"), home)
+    (home / "outside").rename(home / "moved")
+    (home / "outside").symlink_to(home / ".ssh")
+    argv = build_seatbelt_argv("/usr/bin/sandbox-exec", "ls", home / "proj", grants=[grant])
+    profile = argv[argv.index("-p") + 1]
+    assert f'(allow file-write* (subpath "{grant.path}"))' in profile
+    assert f'(allow file-write* (subpath "{os.path.realpath(home / ".ssh")}"))' not in profile
