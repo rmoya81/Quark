@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **Phone access without Tailscale**: an optional relay you host yourself (`quark relay serve`)
+  that the computer (`quark web --relay wss://...`) and the phone both dial out to, so nothing is
+  opened on the computer. The phone and the computer talk TLS 1.3 through it, and the phone checks
+  the computer's public key (carried by the pairing QR), so the relay can't read, change or answer
+  anything. `quark relay connect` is the tunnel for a laptop's browser; the Android app reads the
+  `quark://relay` QR. Off by default; Tailscale stays the recommended way. Needs the `relay` extra.
+  See docs/relay.md.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed

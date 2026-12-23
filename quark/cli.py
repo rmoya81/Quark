@@ -459,6 +459,13 @@ def build_parser() -> argparse.ArgumentParser:
             "phone\" carries: works once, for 5 minutes), and exit. For a script that shows it as a QR.",
         )
         sub.add_argument(
+            "--relay",
+            metavar="URL|off",
+            help="Also let phones in through a Quark relay (wss://...; see `quark relay`), without "
+            "Tailscale or an open port. End-to-end encrypted: the relay can't read anything. "
+            'Saved as "web_relay" in ~/.quark/config.json; `off` stops it. Needs the relay extra.',
+        )
+        sub.add_argument(
             "--notify",
             metavar="new|URL|off",
             help="Push notices to your phone through ntfy when a task finishes or needs your OK and no "
@@ -515,6 +522,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .schedule import add_parser as add_schedule_parser
 
     add_schedule_parser(subparsers)
+    from .relay import add_parser as add_relay_parser
+
+    add_relay_parser(subparsers)
 
     sessions_parser = subparsers.add_parser("sessions", help="Manage stored sessions.")
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
@@ -1723,6 +1733,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "checkpoints":
             return run_checkpoints(args)
+        if args.command == "relay":
+            from .relay import run as run_relay
+
+            return run_relay(args)
         if args.command == "schedule":
             from .schedule import run as run_schedule
 

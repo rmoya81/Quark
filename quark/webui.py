@@ -34,6 +34,7 @@ import html
 import json
 import mimetypes
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -52,12 +53,15 @@ from urllib.request import Request, urlopen
 
 from . import __version__, config
 from . import webpush
+from .relay import RELAY_PEER
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
 from .schedule import Scheduler
 from .voice import ready as voice_ready
 from .updates import WebUpdates, check_in_background as check_for_updates, restart as restart_after_update
 
 STATIC_DIR = Path(__file__).with_name("web_ui")
+RELAY_LINK = "quark://relay"  # _phone_url's answer when the phone comes through the relay
+_LOOPBACK_HOST = re.compile(r"(?:localhost|127\.0\.0\.1)(?::\d{1,5})?")
 CHILD_ENV = "QUARK_WEB_CORE_ARGS"  # set on the child: run `serve` with these parsed options
 COOKIE = "quark_web_token"
 # Kept this long after the last visit. Without it the cookie ends with the browser, which a phone
@@ -932,6 +936,7 @@ class WebServer(ThreadingHTTPServer):
         self._notice_links: dict[str, tuple[dict, float]] = {}  # ntfy's opaque links (notice_link)
         self._notice_lock = threading.Lock()
         self.static = StaticFiles()
+        self.relay = None  # relay.ComputerLink when `quark web --relay` / "web_relay" is on
         self.max_answering = max_answering(getattr(args, "max_answering", None))
         self.push = webpush.WebPush() if token is not None and webpush.available() else None
         self.scheduler = Scheduler(self.cores)  # started by serve_web
@@ -1038,8 +1043,16 @@ class Handler(BaseHTTPRequestHandler):
     def _query(self) -> dict[str, str]:
         return {k: v[-1] for k, v in parse_qs(urlsplit(self.path).query).items()}
 
+    @property
+    def _via_relay(self) -> bool:
+        """Came through the relay (quark/relay.py): from a phone's tunnel, never this computer."""
+        return self.client_address == RELAY_PEER
+
     def _host_ok(self) -> bool:
         host = (self.headers.get("Host") or "").lower()
+        if self._via_relay:
+            # The phone's browser opens its tunnel at 127.0.0.1 on a port of its own.
+            return _LOOPBACK_HOST.fullmatch(host) is not None
         return host in self.server.allowed_hosts or self._is_proxy_host(host)
 
     def _is_proxy_host(self, host: str) -> bool:
@@ -1052,6 +1065,8 @@ class Handler(BaseHTTPRequestHandler):
         """The cookie's name carries the port the browser used, so another service on the same
         name (cookies ignore ports) that sets or reads its own cookie doesn't clash with Quark's.
         It can't stop the browser from *sending* Quark's cookie to that service."""
+        if self._via_relay:  # the tunnel's local port may change from one day to the next
+            return f"{COOKIE}_relay"
         port = (self.headers.get("Host") or "").rpartition(":")[2]
         return f"{COOKIE}_{port}" if port.isascii() and port.isdigit() else COOKIE
 
@@ -1115,13 +1130,18 @@ class Handler(BaseHTTPRequestHandler):
         made with it carries the access token."""
         if self.server.token is None or not self._on_this_computer() or self.device is not None:
             return None
-        return phone_url(self.server.proxy_hosts)
+        address = phone_url(self.server.proxy_hosts)
+        if address is None and self.server.relay is not None:
+            return RELAY_LINK  # the QR carries the relay's link instead (see /api/phone)
+        return address
 
     def _same_origin(self) -> bool:
         origin = self.headers.get("Origin")
         if not origin or self.server.token is None:
             return True
         netloc = urlsplit(origin).netloc.lower()
+        if self._via_relay:
+            return netloc == (self.headers.get("Host") or "").lower()
         if netloc in self.server.allowed_hosts:
             return True
         # Behind a proxy the port counts too: another service on the same machine (same name,
@@ -1245,7 +1265,9 @@ class Handler(BaseHTTPRequestHandler):
             if address is None:
                 return self._reply(403, b"Only from this computer, and with the web's address set.")
             code = self.server.pairing.new()
-            link = {"url": f"{address}?{urlencode({'pair': code})}", "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
+            relay = self.server.relay.link(code) if self.server.relay is not None else None
+            url = relay if address == RELAY_LINK else f"{address}?{urlencode({'pair': code})}"
+            link = {"url": url, "relay": relay, "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
             return self._json(200, link)
         if path in ("/api/push/subscribe", "/api/push/unsubscribe"):
             return self._push(path, body)
@@ -1557,8 +1579,36 @@ def print_pairing_link(port: int) -> int:
         print(f"Error: no `quark web` answering on port {port} ({exc}).", file=sys.stderr)
         return 1
     print(link["url"])
+    if link.get("relay") and link["relay"] != link["url"]:
+        print(link["relay"])
+        print("The same code is in both links: it works once, through either.", file=sys.stderr)
     print(f"Works once, for {link['minutes']} minutes.", file=sys.stderr)
     return 0
+
+
+def _start_relay(server: WebServer, args: argparse.Namespace) -> bool:
+    """`--relay URL` / "web_relay": also wait for phones on that relay (quark/relay.py)."""
+    from . import relay
+
+    try:
+        url = relay.configured_url(getattr(args, "relay", None))
+    except relay.RelayError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return False
+    if url is None:
+        return True
+    if not relay.available():
+        print(f"Error: {relay.INSTALL_HINT}", file=sys.stderr)
+        return False
+    if server.token is None:
+        return True
+    server.relay = relay.ComputerLink(url, server.process_request)
+    server.relay.start()
+    print(f"Relay: {url} (end-to-end encrypted; pin {server.relay.identity.pin[:12]}…). "
+          "Pair a phone with `quark web --pair` or \"Open on your phone\".", file=sys.stderr)
+    if not relay.wait_online(server.relay, 5):
+        print(f"Relay: not reachable yet ({server.relay.error or 'connecting'}); retrying in the background.", file=sys.stderr)
+    return True
 
 
 def serve_web(args: argparse.Namespace) -> int:
@@ -1608,6 +1658,9 @@ def serve_web(args: argparse.Namespace) -> int:
         print("New access token: browsers and phones signed in before need this URL (or the QR) again.", file=sys.stderr)
     if server.cores.notifier is not None and server.cores.notifier.url:
         print(f"Push notices: {server.cores.notifier.url}", file=sys.stderr)
+    if not _start_relay(server, args):
+        server.server_close()
+        return 1
     server.scheduler.start()
     if getattr(args, "open", False):
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
@@ -1620,6 +1673,8 @@ def serve_web(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        if server.relay is not None:
+            server.relay.stop()
         server.cores.stop_all()
         server.server_close()
     if server.updates.restart:

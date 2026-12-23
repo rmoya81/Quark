@@ -27,6 +27,9 @@ tailscale serve --bg --https=8444 http://127.0.0.1:8765
 quark web --allow-host my-pc.example.ts.net
 ```
 
+Can't use Tailscale? An optional, self-hosted [relay](relay.md) gets the phone in without it,
+encrypted end to end so the relay can't read anything.
+
 `my-pc.example.ts.net` is the computer's name in your tailnet, as shown by `tailscale status`.
 To avoid typing the flags every time, put both settings in `~/.quark/config.json`:
 
