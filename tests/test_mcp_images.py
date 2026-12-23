@@ -68,6 +68,7 @@ def test_mcp_image_is_left_out_for_a_text_only_model(tmp_path, monkeypatch):
     tool_msg = [m for m in provider.seen[1] if m.role == "tool"][0]
     assert tool_msg.images == []
     assert "1 image(s) not shown: fake-model doesn't accept images" in tool_msg.content
+    assert tool_msg.content.startswith("a red square\n[image 1, not attached: image/png]")
 
 
 def _history():

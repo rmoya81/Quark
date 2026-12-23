@@ -33,6 +33,8 @@ class Message:
     name: str | None = None
     # Images attached to a user message: {"media_type": "image/png", "data": <base64>}.
     images: list[dict[str, str]] = field(default_factory=list)
+    # Audio a tool returned (MCP), for models that hear it: {"media_type": "audio/wav", "data": <base64>}.
+    audio: list[dict[str, str]] = field(default_factory=list)
     # On an assistant message whose tool calls could change files: the snapshot of the
     # workspace taken just before they ran (see quark/checkpoints.py).
     checkpoint: str | None = None
@@ -45,6 +47,8 @@ class Message:
         for tc in data["tool_calls"]:
             if tc.get("invalid_arguments") is None:
                 tc.pop("invalid_arguments", None)
+        if not data.get("audio"):
+            data.pop("audio", None)
         for key in ("checkpoint", "checkpoint_after"):
             if data.get(key) is None:
                 data.pop(key, None)
@@ -62,6 +66,7 @@ class Message:
             tool_call_id=data.get("tool_call_id"),
             name=data.get("name"),
             images=list(data.get("images", [])),
+            audio=list(data.get("audio", [])),
             checkpoint=data.get("checkpoint"),
             checkpoint_after=data.get("checkpoint_after"),
         )

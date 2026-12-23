@@ -34,7 +34,7 @@ from .pricing import session_usage_cost
 from .secrets import redact_secrets
 from .providers.base import OnDelta, Provider
 from .session import Session
-from .tools.base import ToolRegistry, output_images
+from .tools.base import ToolRegistry, output_audio, output_images
 from .tools.cancel import Cancelled, current_cancel
 
 DEFAULT_SYSTEM_PROMPT = (
@@ -73,6 +73,40 @@ MAX_IDENTICAL_SHELL_RESULTS = 6
 STATE_CHANGING_TOOLS = frozenset({"write_file", "edit_file", "delete_file", "delete_directory", "spawn_agent"})
 # Side agents asked for in the same response run at the same time, up to this many.
 MAX_PARALLEL_SIDE_AGENTS = 4
+# Audio formats sent as audio to models that hear it (Chat Completions `input_audio`).
+HEARD_AUDIO_TYPES = frozenset({"audio/wav", "audio/mpeg"})
+AUDIO_SUFFIXES = {"audio/wav": ".wav", "audio/mpeg": ".mp3", "audio/ogg": ".ogg", "audio/webm": ".webm",
+                  "audio/flac": ".flac", "audio/mp4": ".m4a", "audio/aac": ".aac", "audio/opus": ".opus"}
+
+
+def _unattached(text: str, kind: str, count: int) -> str:
+    """The MCP notes "[image 1 attached: ...]" for media the model won't get, reworded so it
+    isn't told something is attached when it isn't."""
+    for number in range(1, count + 1):
+        text = text.replace(f"[{kind} {number} attached: ", f"[{kind} {number}, not attached: ")
+    return text
+
+
+def _transcript_of(clip: dict, voice) -> str:
+    """"transcript: ..." for an audio clip, through the voice-note engine, or why not."""
+    import base64
+    import tempfile
+
+    suffix = AUDIO_SUFFIXES.get(clip["media_type"], ".bin")
+    try:
+        data = base64.b64decode(clip["data"])
+    except (ValueError, TypeError):
+        return "not heard: its data isn't valid base64"
+    with tempfile.TemporaryDirectory(prefix="quark-audio-") as folder:
+        path = Path(folder) / f"clip{suffix}"
+        path.write_bytes(data)
+        try:
+            transcript = voice.transcribe(path)
+        except Exception as exc:  # noqa: BLE001 - VoiceError and decoding failures alike
+            return f"not heard: {exc}"
+    if not transcript.text:
+        return "transcript: (no speech heard)"
+    return f"transcript ({transcript.engine}): {transcript.text}"
 
 CANCELLED_TEXT = "[stopped by the user]"
 WAITING_TEXT = (
@@ -393,6 +427,28 @@ class Agent:
         if not images or getattr(self.provider, "supports_images", True) is not False:
             return images, ""
         return [], f"\n[{len(images)} image(s) not shown: {self.provider.model} doesn't accept images]"
+
+    def _tool_audio(self, output: str) -> tuple[list[dict], str]:
+        """Audio a tool returned (MCP): attached for a model that hears it; otherwise turned
+        into text with the voice-note engine when one is set up, or a note saying it wasn't heard."""
+        clips = output_audio(output)
+        if not clips:
+            return [], ""
+        if getattr(self.provider, "supports_audio", False) and all(
+            clip["media_type"] in HEARD_AUDIO_TYPES for clip in clips
+        ):
+            return clips, ""
+        from . import voice
+
+        if not voice.ready():
+            return [], (
+                f"\n[{len(clips)} audio clip(s) not heard: {self.provider.model} doesn't take audio, and "
+                "no speech-to-text is set up for a transcript (`quark voice setup`)]"
+            )
+        lines = []
+        for number, clip in enumerate(clips, start=1):
+            lines.append(f"[audio {number}, {_transcript_of(clip, voice)}]")
+        return [], "\n" + "\n".join(lines)
 
     # -- worker / expert ------------------------------------------------------------------
 
@@ -1161,6 +1217,7 @@ class Agent:
 
             for tool_call in calls:
                 images: list[dict] = []
+                audio: list[dict] = []
                 if too_many:
                     output = (
                         f"Error: {len(calls)} tool calls in one response; at most "
@@ -1200,7 +1257,10 @@ class Agent:
                     else:
                         raw = self._execute(tool_call.name, intercepted)
                         images, note = self._tool_images(raw)
-                        output = head_and_tail(raw + note, MAX_TOOL_OUTPUT_CHARS)
+                        audio, heard = self._tool_audio(raw)
+                        text = _unattached(str(raw), "image", len(output_images(raw)) if not images else 0)
+                        text = _unattached(text, "audio", len(output_audio(raw)) if not audio else 0)
+                        output = head_and_tail(text + note + heard, MAX_TOOL_OUTPUT_CHARS)
                         output = self._post_tool(tool_call, intercepted["arguments"], output)
                     redacted = redact_secrets(output)
                     if on_tool:
@@ -1219,7 +1279,12 @@ class Agent:
                             stop_reason = stop_reason or reason
                 self.session.append(
                     Message(
-                        role="tool", content=output, tool_call_id=tool_call.id, name=tool_call.name, images=images
+                        role="tool",
+                        content=output,
+                        tool_call_id=tool_call.id,
+                        name=tool_call.name,
+                        images=images,
+                        audio=audio,
                     )
                 )
 

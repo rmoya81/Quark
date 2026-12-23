@@ -83,6 +83,9 @@ class Provider(ABC):
         self.probe = False  # with fail_fast: a shorter wait still, for a server known to be down
         self._emitted = False
         self.supports_images = True
+        # Whether the model hears audio (MCP tool results); only OpenAI-compatible servers
+        # take it (`input_audio`), so it stays off elsewhere.
+        self.supports_audio = False
         # Reasoning effort ("low", "medium", "high"), sent only when set and only by providers
         # that know a field for it (supports_effort). A server that rejects the field gets the
         # request again without it, and effort_rejected stays True until effort changes.

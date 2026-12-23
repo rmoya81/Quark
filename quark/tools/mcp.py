@@ -19,7 +19,7 @@ import httpx
 
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_images
+from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_audio, output_images
 from .evidence import FileEvidence
 
 PROTOCOL_VERSION = "2025-06-18"
@@ -33,6 +33,10 @@ MAX_RESULT_CHARS = 48_000
 MAX_RESULT_IMAGES = 4
 MAX_RESULT_IMAGE_BYTES = 5 * 1024 * 1024
 IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "image/webp"})
+# Audio (a recording, a text-to-speech clip) goes to models that hear it, or is transcribed.
+MAX_RESULT_AUDIO = 2
+MAX_RESULT_AUDIO_BYTES = 20 * 1024 * 1024
+AUDIO_ALIASES = {"audio/x-wav": "audio/wav", "audio/wave": "audio/wav", "audio/mp3": "audio/mpeg"}
 STARTUP_TIMEOUT = 30
 CALL_TIMEOUT = 120
 
@@ -257,9 +261,29 @@ def _result_image(item: dict, images: list[dict]) -> str:
     return f"[image {len(images)} attached: {media_type}]"
 
 
+def _result_audio(item: dict, audio: list[dict]) -> str:
+    """Keeps an MCP audio clip (an `audio` item, or a `resource` with an audio blob) and
+    returns the note that stands in for it in the text."""
+    resource = item.get("resource") if item.get("type") == "resource" else None
+    data = (resource or item).get("blob" if resource else "data") or ""
+    media_type = ((resource or item).get("mimeType") or "").lower().split(";")[0].strip()
+    media_type = AUDIO_ALIASES.get(media_type, media_type)
+    if not media_type.startswith("audio/"):
+        return f"[audio omitted: {media_type or 'unknown type'} is not an audio type]"
+    if not isinstance(data, str) or not data:
+        return f"[audio omitted: {media_type} without data]"
+    if len(data) * 3 // 4 > MAX_RESULT_AUDIO_BYTES:
+        return f"[audio omitted: {media_type} larger than {MAX_RESULT_AUDIO_BYTES // 1024 // 1024} MB]"
+    if len(audio) >= MAX_RESULT_AUDIO:
+        return f"[audio omitted: at most {MAX_RESULT_AUDIO} clips per tool result]"
+    audio.append({"media_type": media_type, "data": data})
+    return f"[audio {len(audio)} attached: {media_type}]"
+
+
 def _format_result(result: dict) -> ToolOutput:
     parts: list[str] = []
     images: list[dict] = []
+    audio: list[dict] = []
     for item in result.get("content", []):
         kind = item.get("type")
         if kind == "text":
@@ -268,12 +292,14 @@ def _format_result(result: dict) -> ToolOutput:
             resource = item.get("resource", {})
             if resource.get("blob") and str(resource.get("mimeType", "")).startswith("image/"):
                 parts.append(_result_image(item, images))
+            elif resource.get("blob") and str(resource.get("mimeType", "")).startswith("audio/"):
+                parts.append(_result_audio(item, audio))
             else:
                 parts.append(resource.get("text") or f"[resource {resource.get('uri', '')}]")
         elif kind == "image":
             parts.append(_result_image(item, images))
         elif kind == "audio":
-            parts.append(f"[audio omitted: {item.get('mimeType', 'unknown type')}]")
+            parts.append(_result_audio(item, audio))
         elif kind == "resource_link":
             parts.append(f"[resource {item.get('uri', '')}]")
     if not parts and "structuredContent" in result:
@@ -282,7 +308,7 @@ def _format_result(result: dict) -> ToolOutput:
     if len(text) > MAX_RESULT_CHARS:
         half = MAX_RESULT_CHARS // 2
         text = f"{text[:half]}\n[... {len(text) - 2 * half} characters omitted ...]\n{text[-half:]}"
-    return ToolOutput(f"Error: {text}" if result.get("isError") else text, images)
+    return ToolOutput(f"Error: {text}" if result.get("isError") else text, images, audio)
 
 
 class McpTool(Tool):
@@ -394,6 +420,7 @@ class McpCodeTool(Tool):
         def call(**arguments: Any) -> str:
             output = run(**arguments)
             self._images.extend(output_images(output))
+            self._audio.extend(output_audio(output))
             return str(output)
 
         return call
@@ -402,6 +429,7 @@ class McpCodeTool(Tool):
         if len(code) > MAX_CODE_CHARS:
             return f"Error: code over {MAX_CODE_CHARS} characters"
         self._images: list[dict] = []
+        self._audio: list[dict] = []
         glob = {"__builtins__": _SAFE_BUILTINS, "mcp": self._namespace()}
         buffer = io.StringIO()
         try:
@@ -414,9 +442,12 @@ class McpCodeTool(Tool):
             half = MAX_CODE_OUTPUT_CHARS // 2
             output = f"{output[:half]}\n[... {len(output) - 2 * half} characters omitted ...]\n{output[-half:]}"
         images = self._images[:MAX_RESULT_IMAGES]
+        audio = self._audio[:MAX_RESULT_AUDIO]
         if images:
             output += f"\n[{len(images)} image(s) returned by the MCP calls are attached]"
-        return ToolOutput(output, images)
+        if audio:
+            output += f"\n[{len(audio)} audio clip(s) returned by the MCP calls are attached]"
+        return ToolOutput(output, images, audio)
 
 
 class McpManager:
