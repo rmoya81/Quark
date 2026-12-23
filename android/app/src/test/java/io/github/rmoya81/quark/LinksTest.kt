@@ -63,4 +63,29 @@ class LinksTest {
         assertEquals(1100, Links.versionCode("0.11.0rc1"))
         assertEquals(1100, Links.versionCode("0.11"))
     }
+
+    @Test fun relayPairingLink() {
+        val room = "eEJJss17VP-LApGpvq7gECrmO7sd6LHwqJp__JML8b8"
+        val pin = "cjMJP6Oo6Z4EAVf8_bsGi7imAbnmeL3R-AIx7bIkuuA"
+        val link = Links.parsePairing(" quark://relay?url=wss%3A%2F%2FRelay.Example.com%2Fq%2F&room=$room&pin=$pin&pair=p0T1nhDrQCnqcin-v0A97Kks\n")!!
+        assertEquals(Links.Relay("wss://relay.example.com/q", room, pin), link.relay)
+        assertEquals("p0T1nhDrQCnqcin-v0A97Kks", link.code)
+        assertTrue(link.secure) // the tunnel is TLS to the computer even over ws://
+        assertEquals("relay.example.com", link.host)
+        assertEquals(link.relay, Links.Relay.fromJson(link.relay!!.toJson()))
+    }
+
+    @Test fun notRelayLinks() {
+        val room = "eEJJss17VP-LApGpvq7gECrmO7sd6LHwqJp__JML8b8"
+        val pin = "cjMJP6Oo6Z4EAVf8_bsGi7imAbnmeL3R-AIx7bIkuuA"
+        assertNull(Links.parsePairing("quark://relay?url=https%3A%2F%2Fr.example&room=$room&pin=$pin&pair=abcdefgh12"))
+        assertNull(Links.parsePairing("quark://relay?url=wss%3A%2F%2Fu%40r.example&room=$room&pin=$pin&pair=abcdefgh12"))
+        assertNull(Links.parsePairing("quark://relay?url=wss%3A%2F%2Fr.example&room=short&pin=$pin&pair=abcdefgh12"))
+        assertNull(Links.parsePairing("quark://relay?url=wss%3A%2F%2Fr.example&room=$room&pin=$pin"))
+    }
+
+    @Test fun pinIsSha256OfTheKeyBase64Url() {
+        // echo -n abc | sha256sum, in base64url without padding
+        assertEquals("ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0", Links.spkiPin("abc".toByteArray()))
+    }
 }

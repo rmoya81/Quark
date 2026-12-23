@@ -88,7 +88,7 @@ class SettingsActivity : ComponentActivity() {
                 setTextColor(getColor(R.color.text))
             }
             row.addView(name)
-            row.addView(small(server.origin))
+            row.addView(small(server.address))
             row.addView(small(pushLine(server)))
             row.setOnClickListener {
                 servers.currentId = server.id
@@ -253,6 +253,7 @@ class SettingsActivity : ComponentActivity() {
         }
         val message = buildString {
             append(getString(R.string.pair_confirm, link.origin))
+            if (link.relay != null) append("\n\n").append(getString(R.string.pair_relay_note))
             if (!link.secure) append("\n\n").append(getString(R.string.pair_http_warning))
         }
         AlertDialog.Builder(this)
