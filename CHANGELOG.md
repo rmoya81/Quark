@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- A VS Code extension (`editors/vscode`), a thin client for `quark acp`: chat in the side bar,
+  edits through VS Code's open editors (unsaved changes kept) with a diff for each change,
+  approvals in the chat, mode and model pickers, earlier conversations, and "Ask About
+  Selection". Installed from a `.vsix` built with `npm run package`; not on the Marketplace.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed

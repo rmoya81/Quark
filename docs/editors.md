@@ -1,14 +1,45 @@
-# Editors (Zed, JetBrains, Neovim)
+# Editors (VS Code, Zed, JetBrains, Neovim)
 
 `quark acp` runs Quark as an [Agent Client Protocol](https://agentclientprotocol.com) agent.
 ACP is to coding agents what LSP is to language servers: an editor that speaks it starts the
 agent as a subprocess and talks to it over stdin/stdout. So Quark works inside any ACP editor
 without a plugin of its own: Zed, the JetBrains IDEs (IntelliJ IDEA, PyCharm, WebStorm, …),
-Neovim through CodeCompanion or avante.nvim, and others.
+Neovim through CodeCompanion or avante.nvim, and others. VS Code doesn't speak ACP, so Quark
+ships a small extension for it that does.
 
 It's the same agent as `quark tui`: your provider, model, tools, skills, plugins, MCP servers
 and `QUARK.md` from `~/.quark/config.json` and the project. Set it up once with `quark init`
 before using it from an editor.
+
+## VS Code
+
+The extension lives in [`editors/vscode`](https://github.com/rmoya81/Quark/tree/main/editors/vscode).
+It isn't on the Marketplace: build the file once and install it.
+
+```bash
+cd editors/vscode        # in a clone of the Quark repository, Node 20+
+npm run package          # writes quark-vscode-<version>.vsix
+code --install-extension quark-vscode-*.vsix
+```
+
+Or, in VS Code: Extensions view → **⋯** → **Install from VSIX…**. Then open a folder and click
+the Quark icon in the activity bar.
+
+![Quark in VS Code asking before it runs a command](assets/screenshots/vscode-permission.png)
+
+- The chat streams the reply and the reasoning, and shows each tool call; a file name opens
+  the file.
+- Edits go through VS Code's open editors (unsaved changes included, undo keeps working) and
+  each one shows `+added −removed · view changes`, which opens the diff.
+- Approvals appear in the chat with *Allow*, *Always allow in this session* and *Reject*, and
+  as a notification while the chat is hidden.
+- Mode and model pickers at the top; **+** for a new conversation and the history button to
+  reopen an earlier one; **Quark: Ask About Selection** (`Ctrl+Alt+Q`) attaches the selection.
+- Settings: `quark.path` (the `quark` command, if VS Code can't find it), `quark.args`
+  (options before `acp`, e.g. `["--profile", "local"]`) and `quark.openDiffs`.
+
+**WSL**: open the folder with the WSL extension (`code .` in the WSL terminal) and choose
+*Install in WSL* for the extension, so it uses the `quark` installed in WSL.
 
 ## Zed
 
@@ -123,7 +154,7 @@ In Zed that's `"args": ["--model", "claude-sonnet-5-5", "--shell-mode", "ask", "
 - **Approvals.** Whatever asks for approval in the terminal (`run_shell` in `ask` mode, MCP
   calls, subagents, plugins) asks in the editor instead: *Allow*, *Always allow in this
   session*, or *Reject*. Stopping the reply also rejects a pending request.
-- **Writes through the editor.** When the editor offers it (Zed does), `write_file` and
+- **Writes through the editor.** When the editor offers it (Zed and the VS Code extension do), `write_file` and
   `edit_file` save through the editor, so the change lands in the open buffer and in the
   editor's review of agent edits. If the editor refuses, Quark writes the file itself.
 - **Reads through the editor.** When the editor offers it, `read_file` asks the editor for the
