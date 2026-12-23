@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 import sysconfig
@@ -376,3 +377,28 @@ def blocked_hint(output: str, can_grant: bool) -> str:
             "to approve that one path.]"
         )
     return "[sandbox: writes outside the project are blocked.]"
+
+
+# A path under /tmp in a command or its output: inside bubblewrap /tmp is an empty folder of the
+# command's own, gone when it ends, so `/tmp/x/file` fails as missing and `/tmp/file` is lost.
+_TMP_PATH = re.compile(r"(?<![\w.~/-])/tmp/[^\s'\";|&<>()`]+")
+
+
+def private_tmp_hint(command: str, output: str, workspace: Path, grants: list, can_grant: bool,
+                     failed: bool = True) -> str:
+    """A line for the model when a sandboxed (bubblewrap) command used the real /tmp: say that it
+    has a throwaway /tmp of its own, and how to reach the real one. Empty when the paths are in
+    the project or in a folder approved for this command. After a command that worked, only its
+    own text counts: tools print temporary paths of their own all the time."""
+    opened = [Path(workspace), *(Path(grant.path) for grant in grants)]
+    for raw in _TMP_PATH.findall(f"{command}\n{output}" if failed else command):
+        path = Path(os.path.normpath(raw.rstrip(".,:")))
+        if any(path == root or root in path.parents for root in opened):
+            continue
+        line = (f"[sandbox: the /tmp in {path} is not the real one. Commands get an empty /tmp of their own, "
+                "thrown away when they end, so files there are missing and what is written there is lost.")
+        if can_grant:
+            line += (" To use a folder under the real /tmp, run the command again with write_paths "
+                     "set to that folder; the user is asked to approve that one path.")
+        return line + "]"
+    return ""
