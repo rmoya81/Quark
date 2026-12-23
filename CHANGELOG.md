@@ -6,6 +6,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Spoken conversation in `quark web`: the new 〰 button listens, notices when you stop talking,
+  sends what you said, reads the answer aloud and listens again. Permissions can be answered out
+  loud ("sí" / "no"), and Quark says what they are for. Tap to interrupt; "End" or "adiós" stops it.
+- Quark's own voice, on your computer: Piper (`pipx inject quark-ai piper-tts`, voice downloaded
+  by `quark voice setup`), an OpenAI-compatible `/audio/speech` endpoint, or the browser's voices.
+  `quark voice say "…"` tries it.
+- Telegram answers a voice note with a voice note as well as text (`"voice_replies"`: `"auto"`,
+  `"always"` or `"off"` in `~/.quark/telegram.json`).
 - MCP: audio a tool returns reaches models that hear it (`input_audio` on OpenAI-compatible
   servers: models named *audio*/*omni*, Gemini, or `--audio on`). Otherwise it is transcribed with
   the voice-note engine when one is set up, or the model is told it wasn't heard. Images and audio

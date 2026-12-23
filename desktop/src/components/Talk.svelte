@@ -1,0 +1,469 @@
+<script>
+  // Hands-free spoken conversation in `quark web`: listen until you stop talking, transcribe it
+  // on the computer (POST /api/transcribe), send it, read the answer aloud and listen again.
+  // Quark's voice comes from the computer (POST /api/speak: Piper or a speech endpoint, see
+  // quark/speech.py) or, without one, from the browser's own voices. Tap the bar to interrupt
+  // it; "End" (or saying "adiós" / "goodbye") stops the conversation.
+  import { onDestroy } from "svelte";
+  import { app, approve, send, toast } from "../lib/store.svelte.js";
+  import { webBoot } from "../lib/core.js";
+
+  const START_LEVEL = 0.02; // RMS that counts as speech, raised over the room's noise
+  const END_SILENCE_MS = 1300; // this long quiet after speaking ends what you say
+  const MAX_UTTERANCE_MS = 60_000;
+  const RESTART_IDLE_MS = 20_000; // nobody spoke: start a fresh recording, so it stays small
+  const MAX_SPOKEN_CHARS = 1500;
+  // A spoken answer to an approval: yes or no anywhere in it, but not both ("no, adelante" asks again).
+  const word = (list) => new RegExp(`(?<!\\p{L})(${list})(?!\\p{L})`, "iu");
+  const YES = word("s[ií]|vale|adelante|hazlo|dale|perm[ií]te(lo)?|permitir|claro|ok|okay|de acuerdo|yes|yeah|yep|go ahead|allow|do it");
+  const NO = word("no|deni[eé]ga(lo)?|denegar|cancela|cancelar|para|nope|deny|don't|stop");
+  const ENDINGS = /^(adi[oó]s|terminar|termina la conversaci[oó]n|fin|goodbye|bye|end( the)? conversation|stop listening)[.!¡ ]*$/i;
+  const lang = (navigator.language || "es").split("-")[0];
+  const WORDS = {
+    es: { code: "Te dejo el código en pantalla.", table: "Hay una tabla en pantalla.", rest: "El resto lo tienes en pantalla.",
+          approval: "Necesito tu permiso para", ask: "¿Sí o no?", again: "Dime sí o no, o contesta en pantalla.",
+          error: "Ha habido un error. Lo tienes en pantalla." },
+    en: { code: "The code is on screen.", table: "There is a table on screen.", rest: "The rest is on screen.",
+          approval: "I need your permission to", ask: "Yes or no?", again: "Say yes or no, or answer on screen.",
+          error: "Something went wrong. It's on screen." },
+  };
+  const words = WORDS[lang] || WORDS.en;
+
+  let phase = $state("off"); // off | listening | hearing | transcribing | waiting | speaking | approval
+  let level = $state(0);
+  let stream = null;
+  let audioCtx = null;
+  let analyser = null;
+  let recorder = null;
+  let chunks = [];
+  let loop = null;
+  let player = null;
+  let speakToken = 0;
+  let sentAt = $state(-1); // timeline index where our message went in
+  let spokenApproval = null;
+  let answering = $state(null); // the approval a spoken yes or no would answer
+  let discard = false; // drop what is being recorded (the approval was answered on screen)
+
+  const pickType = () =>
+    ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"].find(
+      (t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(t),
+    ) || "";
+
+  async function begin() {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+      toast("This browser can't record audio here (it needs HTTPS or localhost).", "error");
+      return;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) {
+      toast(e?.name === "NotAllowedError" ? "Microphone access was denied." : `Microphone: ${e?.message || e}`, "error");
+      return;
+    }
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    audioCtx.createMediaStreamSource(stream).connect(analyser);
+    listen();
+  }
+
+  function end() {
+    phase = "off";
+    clearInterval(loop);
+    stopSpeaking();
+    if (recorder?.state === "recording") {
+      recorder.onstop = null;
+      recorder.stop();
+    }
+    stream?.getTracks().forEach((t) => t.stop());
+    audioCtx?.close().catch(() => {});
+    stream = audioCtx = analyser = recorder = null;
+    sentAt = -1;
+  }
+
+  function rms() {
+    const data = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(data);
+    let sum = 0;
+    for (const v of data) sum += v * v;
+    return Math.sqrt(sum / data.length);
+  }
+
+  // Record until you have spoken and then been quiet for a moment.
+  function listen() {
+    if (!stream) return;
+    phase = "listening";
+    chunks = [];
+    const type = pickType();
+    recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+    recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+    const started = Date.now();
+    let floor = 0;
+    let samples = 0;
+    let spokeAt = 0;
+    let quietSince = 0;
+    let restart = false;
+    recorder.onstop = () => {
+      clearInterval(loop);
+      if (phase === "off") return;
+      if (discard) {
+        discard = false;
+        phase = "waiting";
+        return;
+      }
+      if (restart || !spokeAt) return listen();
+      hear(new Blob(chunks, { type: recorder.mimeType || type || "audio/webm" }));
+    };
+    recorder.start(250);
+    clearInterval(loop);
+    loop = setInterval(() => {
+      const now = Date.now();
+      const value = rms();
+      level = value;
+      if (now - started < 400) { // the room's noise, before anyone speaks
+        floor = (floor * samples + value) / ++samples;
+        return;
+      }
+      const threshold = Math.max(START_LEVEL, floor * 3);
+      if (!spokeAt) {
+        if (value > threshold) {
+          spokeAt = now;
+          phase = "hearing";
+        } else if (now - started > RESTART_IDLE_MS) {
+          restart = true;
+          recorder.stop();
+        }
+        return;
+      }
+      if (value > threshold * 0.6) quietSince = 0;
+      else if (!quietSince) quietSince = now;
+      if ((quietSince && now - quietSince > END_SILENCE_MS) || now - spokeAt > MAX_UTTERANCE_MS) recorder.stop();
+    }, 50);
+  }
+
+  async function hear(blob) {
+    phase = "transcribing";
+    let text = "";
+    try {
+      const audio = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(blob);
+      });
+      const res = await fetch("/api/transcribe", {
+        method: "POST",
+        credentials: "same-origin",
+        body: JSON.stringify({ audio, type: blob.type, language: lang }),
+      });
+      if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+      text = ((await res.json()).text || "").trim();
+    } catch (e) {
+      toast(`Couldn't transcribe it: ${e?.message || e}`, "error");
+    }
+    if (phase === "off") return;
+    if (answering) {
+      const id = answering;
+      if (!text) return listen();
+      if (ENDINGS.test(text)) return end();
+      const yes = YES.test(text);
+      const no = NO.test(text);
+      const verdict = yes !== no ? yes : null;
+      if (verdict === null) return speak(words.again, true);
+      answering = null;
+      phase = "waiting";
+      await approve(id, verdict);
+      return;
+    }
+    if (!text) return listen();
+    if (ENDINGS.test(text)) return end();
+    sentAt = app.timeline.length;
+    spokenApproval = null;
+    phase = "waiting";
+    if (!(await send(text))) {
+      sentAt = -1;
+      listen();
+    }
+  }
+
+  // The answer to what we sent: the first assistant item after our message.
+  const answer = $derived(sentAt < 0 ? null : app.timeline.slice(sentAt).find((i) => i.kind === "assistant") || null);
+  const pendingApproval = $derived(
+    answer?.blocks.map((b) => (b.type === "approval" ? b : b.approval)).find((a) => a?.state === "pending") || null,
+  );
+
+  $effect(() => {
+    if (phase === "off" || (!answering && phase !== "waiting" && phase !== "approval")) return;
+    if (pendingApproval && spokenApproval !== pendingApproval.id) {
+      spokenApproval = answering = pendingApproval.id;
+      phase = "approval";
+      speak(`${words.approval}: ${whatFor(pendingApproval)}. ${words.ask}`, true);
+    } else if (!pendingApproval && answering) {
+      answering = null; // answered on screen (or it expired)
+      if (recorder?.state === "recording") {
+        discard = true;
+        recorder.stop();
+      } else if (phase === "speaking" || phase === "approval") {
+        stopSpeaking();
+        phase = "waiting";
+      }
+    }
+    if (answer?.done) {
+      const item = answer;
+      sentAt = -1;
+      if (item.cancelled) return listen();
+      if (item.error) return speak(words.error);
+      const lastTool = item.blocks.findLastIndex((b) => b.type === "tool");
+      const text = item.blocks.slice(lastTool + 1).filter((b) => b.type === "text").map((b) => b.text).join("\n\n");
+      if (text.trim()) speak(text);
+      else listen();
+    }
+  });
+
+  // What the approval is for, short enough to say: the command, or the file to edit.
+  function whatFor(approval) {
+    const first = (approval.detail || approval.question || "").split("\n")[0].replace(/:$/, "");
+    return first.length > 140 ? `${first.slice(0, 140)}…` : first;
+  }
+
+  // -- speaking ---------------------------------------------------------------------------
+
+  function speakable(text) {
+    let out = (text || "").replace(/```[\s\S]*?(```|$)/g, `\n${words.code}\n`);
+    const lines = [];
+    let table = false;
+    for (let line of out.split("\n")) {
+      line = line.trim();
+      if (line.startsWith("|")) {
+        if (!table) lines.push(words.table);
+        table = true;
+        continue;
+      }
+      table = false;
+      if (!line || /^[-*_=]{3,}$/.test(line)) continue;
+      line = line.replace(/^#{1,6}\s+/, "").replace(/^(?:[-*+•]|\d+[.)])\s+/, "").replace(/^>\s?/, "");
+      if (line && !/[.!?…:;,)]$/.test(line)) line += ".";
+      lines.push(line);
+    }
+    out = lines.join(" ")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/https?:\/\/\S*[^\s.,;:!?)]/g, "")
+      .replace(/`([^`]*)`/g, "$1")
+      .replace(/(\*\*|__|~~|\*)/g, "")
+      .replace(/\s+/g, " ")
+      .replace(/\s+([.,;:!?])/g, "$1")
+      .trim();
+    if (out.length > MAX_SPOKEN_CHARS) {
+      const cut = out.slice(0, MAX_SPOKEN_CHARS);
+      const stop = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+      out = (stop > MAX_SPOKEN_CHARS / 3 ? cut.slice(0, stop + 1) : cut) + " " + words.rest;
+    }
+    return out;
+  }
+
+  const sentences = (text) =>
+    text.split(/(?<=[.!?…:;])\s+/).flatMap((s) => (s.length > 260 ? s.split(/(?<=,)\s+/) : [s])).filter((s) => s.trim());
+
+  async function fetchSpeech(sentence) {
+    const res = await fetch("/api/speak", {
+      method: "POST",
+      credentials: "same-origin",
+      body: JSON.stringify({ text: sentence, language: lang }),
+    });
+    if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+    return URL.createObjectURL(await res.blob());
+  }
+
+  function play(url, token) {
+    return new Promise((resolve) => {
+      if (token !== speakToken) return resolve();
+      player = new Audio(url);
+      player.onended = player.onerror = () => {
+        URL.revokeObjectURL(url);
+        resolve();
+      };
+      player.play().catch(resolve);
+    });
+  }
+
+  function browserSay(sentence, token) {
+    return new Promise((resolve) => {
+      if (token !== speakToken || !window.speechSynthesis) return resolve();
+      const u = new SpeechSynthesisUtterance(sentence);
+      u.lang = navigator.language || lang;
+      const voice = speechSynthesis.getVoices().find((v) => v.lang?.toLowerCase().startsWith(lang));
+      if (voice) u.voice = voice;
+      // Some browsers never say when they finish (or have no voice at all): don't wait forever.
+      const guard = setTimeout(resolve, 4000 + sentence.length * 120);
+      u.onend = u.onerror = () => {
+        clearTimeout(guard);
+        resolve();
+      };
+      speechSynthesis.speak(u);
+    });
+  }
+
+  async function speak(text, thenListen = true) {
+    const token = ++speakToken;
+    const pieces = sentences(speakable(text));
+    phase = phase === "approval" ? "approval" : "speaking";
+    const server = webBoot?.speech === "server";
+    if (webBoot?.speech !== "off") {
+      // Ask for the next sentence while this one plays.
+      let next = server && pieces.length ? fetchSpeech(pieces[0]) : null;
+      for (let i = 0; i < pieces.length && token === speakToken; i++) {
+        if (server) {
+          let url;
+          try {
+            url = await next;
+          } catch (e) {
+            toast(`Quark couldn't speak: ${e?.message || e}`, "error");
+            break;
+          }
+          next = i + 1 < pieces.length ? fetchSpeech(pieces[i + 1]) : null;
+          await play(url, token);
+        } else {
+          await browserSay(pieces[i], token);
+        }
+      }
+    }
+    if (token !== speakToken || phase === "off") return;
+    if (thenListen) listen();
+  }
+
+  function stopSpeaking() {
+    speakToken++;
+    player?.pause();
+    player = null;
+    window.speechSynthesis?.cancel();
+  }
+
+  function interrupt() {
+    if (phase === "speaking") {
+      stopSpeaking();
+      listen();
+    } else if (phase === "hearing" || phase === "listening") {
+      recorder?.state === "recording" && recorder.stop(); // "done talking", without waiting for the pause
+    }
+  }
+
+  onDestroy(end);
+
+  const label = $derived(answering && (phase === "listening" || phase === "hearing") ? "Say yes or no…" : LABELS[phase]);
+
+  const LABELS = {
+    listening: "Listening…",
+    hearing: "Listening… tap when you're done",
+    transcribing: "Transcribing…",
+    waiting: "Quark is working…",
+    speaking: "Speaking · tap to interrupt",
+    approval: "Quark asks for permission: say yes or no",
+  };
+</script>
+
+<button
+  class="icon-btn talk"
+  class:on={phase !== "off"}
+  onclick={() => (phase === "off" ? begin() : end())}
+  aria-pressed={phase !== "off"}
+  title={phase === "off" ? "Talk with Quark: hands-free spoken conversation" : "End the spoken conversation"}
+  aria-label={phase === "off" ? "Start a spoken conversation" : "End the spoken conversation"}
+>
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M3 10v4M7 7v10M11 4v16M15 8v8M19 11v2" />
+  </svg>
+</button>
+
+{#if phase !== "off"}
+  <div class="talk-bar" role="status" aria-live="polite">
+    <button class="state {phase}" class:approval={answering} onclick={interrupt} aria-label={label}>
+      <span class="dot" style:--level={Math.min(1, level * 12)}></span>
+      <span>{label}</span>
+    </button>
+    <button class="end" onclick={end}>End</button>
+  </div>
+{/if}
+
+<style>
+  .talk.on {
+    color: #fff;
+    background: var(--accent);
+    border-radius: 8px;
+  }
+  .talk-bar {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 10px);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+    z-index: 5;
+    max-width: calc(100% - 16px);
+  }
+  .state {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 560;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .state.speaking {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .state.approval {
+    background: color-mix(in srgb, var(--warn) 22%, transparent);
+  }
+  .dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: scale(calc(1 + var(--level, 0) * 0.9));
+    transition: transform 0.06s linear;
+  }
+  .state.listening .dot,
+  .state.hearing .dot {
+    background: var(--danger, #d64545);
+  }
+  .state.transcribing .dot,
+  .state.waiting .dot {
+    animation: pulse 1s ease-in-out infinite;
+  }
+  .end {
+    border: 1px solid var(--border);
+    background: transparent;
+    border-radius: 999px;
+    padding: 7px 12px;
+    font-size: 13px;
+    font-weight: 560;
+    color: var(--text-2);
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dot {
+      transition: none;
+      animation: none !important;
+    }
+  }
+</style>

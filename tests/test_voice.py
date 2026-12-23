@@ -301,6 +301,9 @@ def test_status_says_what_is_missing(monkeypatch, capsys):
 def voice_bridge(tmp_path, monkeypatch, responses, settings, transcribe=None):
     monkeypatch.chdir(tmp_path)  # no read_file tool: the workspace is the current folder
     monkeypatch.setattr(voice, "load_settings", lambda *a, **k: settings)
+    from quark import speech  # Quark's own voice stays quiet here (see test_speech.py)
+
+    monkeypatch.setattr(speech, "load_settings", lambda *a, **k: speech.SpeechSettings(engine="off"))
     if transcribe is not None:
         monkeypatch.setattr(voice, "transcribe", transcribe)
     bridge, api, agent = make_bridge(tmp_path, monkeypatch, responses)
