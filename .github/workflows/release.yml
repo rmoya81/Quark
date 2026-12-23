@@ -95,3 +95,14 @@ jobs:
       tag: ${{ needs.release.outputs.tag }}
     # The updater signing key (TAURI_SIGNING_PRIVATE_KEY and its password).
     secrets: inherit
+
+  android:
+    needs: release
+    if: needs.release.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    # The APK signing key (ANDROID_KEYSTORE_BASE64 and its passwords). Without it, no APK.
+    secrets: inherit

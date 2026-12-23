@@ -1,0 +1,374 @@
+package io.github.rmoya81.quark
+
+import android.app.AlertDialog
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Bundle
+import android.text.InputType
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import org.unifiedpush.android.connector.UnifiedPush
+
+/**
+ * The app's own screen: pairing (QR or pasted link), the paired computers, notices, the
+ * fingerprint for approvals and updates. It's the first screen until a computer is paired;
+ * afterwards the page opens it from its sidebar (the phone button).
+ */
+class SettingsActivity : ComponentActivity() {
+    private lateinit var servers: Servers
+    private lateinit var column: LinearLayout
+    private var pairing = false
+
+    private val scan = registerForActivityResult(ScanContract()) { result ->
+        result.contents?.let { offer(it) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        servers = Servers(this)
+        enableEdgeToEdge()
+        column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(32))
+        }
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(getColor(R.color.background))
+            addView(column)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        setContentView(scroll)
+        intent.getStringExtra(EXTRA_LINK)?.let { offer(it) }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        render()
+    }
+
+    private fun render() {
+        column.removeAllViews()
+        val list = servers.all()
+        title(getString(R.string.app_name))
+        if (list.isEmpty()) {
+            text(getString(R.string.welcome), muted = false)
+            text(getString(R.string.welcome_how))
+        }
+
+        // Computers
+        if (list.isNotEmpty()) section(getString(R.string.computers))
+        val current = servers.currentId
+        for (server in list) {
+            val row = card()
+            val name = TextView(this).apply {
+                text = if (server.id == current) getString(R.string.computer_current, server.name) else server.name
+                textSize = 17f
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(getColor(R.color.text))
+            }
+            row.addView(name)
+            row.addView(small(server.origin))
+            row.addView(small(pushLine(server)))
+            row.setOnClickListener {
+                servers.currentId = server.id
+                openMain()
+            }
+            row.setOnLongClickListener {
+                manage(server)
+                true
+            }
+        }
+        button(getString(R.string.scan_qr), primary = true) { startScan() }
+        button(getString(R.string.paste_link)) { paste() }
+
+        // Notices
+        servers.current()?.let { server ->
+            section(getString(R.string.notices))
+            text(noticesText(server))
+            if (Push.state(this, server) != Push.State.ON) {
+                button(getString(R.string.notices_turn_on)) {
+                    UnifiedPush.tryUseCurrentOrDefaultDistributor(this) { found ->
+                        if (!found && UnifiedPush.getDistributors(this).isEmpty()) {
+                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK)))
+                        } else {
+                            Push.ensure(this, server, force = true)
+                            column.postDelayed({ render() }, 1500)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Approvals
+        if (list.isNotEmpty()) {
+            section(getString(R.string.approvals))
+            val toggle = Switch(this).apply {
+                text = getString(R.string.biometric_approvals)
+                isChecked = Biometric.enabled(this@SettingsActivity)
+                setTextColor(getColor(R.color.text))
+                textSize = 15f
+                setPadding(0, dp(8), 0, dp(8))
+                setOnCheckedChangeListener { view, on ->
+                    if (on && !Biometric.available(this@SettingsActivity)) {
+                        view.isChecked = false
+                        Toast.makeText(this@SettingsActivity, R.string.biometric_unavailable, Toast.LENGTH_LONG).show()
+                    } else {
+                        Biometric.setEnabled(this@SettingsActivity, on)
+                    }
+                }
+            }
+            column.addView(toggle)
+            text(getString(R.string.biometric_explain))
+        }
+
+        // Updates
+        section(getString(R.string.updates))
+        text(getString(R.string.version_line, BuildConfig.VERSION_NAME))
+        val update = Updater.known(this)
+        if (update != null) {
+            text(getString(R.string.update_available, update.version), muted = false)
+            if (update.notes.isNotBlank()) text(update.notes)
+            button(getString(R.string.update_now), primary = true) { Updater.install(this) }
+        } else {
+            val checked = Updater.lastChecked(this)
+            val line = when {
+                checked == 0L -> getString(R.string.update_never_checked)
+                Updater.lastError(this) != null -> getString(R.string.update_check_failed, Updater.lastError(this))
+                else -> getString(R.string.update_none, DateUtils.getRelativeTimeSpanString(checked).toString())
+            }
+            text(line)
+        }
+        button(getString(R.string.update_check)) {
+            Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show()
+            Updater.check(this, force = true) { render() }
+        }
+        if (list.isNotEmpty()) button(getString(R.string.back_to_quark)) { openMain() }
+    }
+
+    private fun pushLine(server: Server) = when (Push.state(this, server)) {
+        Push.State.ON -> getString(R.string.push_on)
+        Push.State.WAITING -> getString(R.string.push_waiting)
+        else -> getString(R.string.push_off)
+    }
+
+    private fun noticesText(server: Server): String = when (Push.state(this, server)) {
+        Push.State.ON -> getString(R.string.notices_on, server.name)
+        Push.State.WAITING -> getString(R.string.push_waiting)
+        Push.State.NO_DISTRIBUTOR -> getString(R.string.notices_no_distributor)
+        Push.State.SERVER_CANT -> getString(R.string.notices_server_cant)
+        Push.State.FAILED -> getString(R.string.notices_failed, Push.detail(this, server) ?: "")
+        Push.State.OFF -> getString(R.string.notices_off)
+    }
+
+    // -- pairing
+
+    private fun startScan() {
+        scan.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt(getString(R.string.scan_prompt))
+                .setBeepEnabled(false)
+                .setOrientationLocked(true),
+        )
+    }
+
+    private fun paste() {
+        val field = EditText(this).apply {
+            hint = "https://…/?pair=…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            val clip = getSystemService(ClipboardManager::class.java)?.primaryClip
+            val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@SettingsActivity)?.toString()
+            if (text != null && Links.parsePairing(text) != null) setText(text.trim())
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.paste_link)
+            .setMessage(R.string.paste_explain)
+            .setView(wrap(field))
+            .setPositiveButton(R.string.next) { _, _ -> offer(field.text.toString()) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    /** Asks before pairing: the link decides which computer this phone will trust. */
+    private fun offer(text: String) {
+        val link = Links.parsePairing(text)
+        if (link == null) {
+            AlertDialog.Builder(this).setMessage(R.string.not_a_pair_link).setPositiveButton(android.R.string.ok, null).show()
+            return
+        }
+        val message = buildString {
+            append(getString(R.string.pair_confirm, link.origin))
+            if (!link.secure) append("\n\n").append(getString(R.string.pair_http_warning))
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.pair_title)
+            .setMessage(message)
+            .setPositiveButton(R.string.pair_do) { _, _ -> pair(link) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun pair(link: Links.Pairing) {
+        if (pairing) return
+        pairing = true
+        val wait = Toast.makeText(this, getString(R.string.pairing_with, link.host), Toast.LENGTH_SHORT)
+        wait.show()
+        Thread {
+            val outcome = runCatching { Pairing.pair(this, link) }
+            runOnUiThread {
+                pairing = false
+                outcome.onSuccess { server ->
+                    Toast.makeText(this, getString(R.string.paired_with, server.name), Toast.LENGTH_LONG).show()
+                    Push.ensure(this, server, force = true)
+                    openMain()
+                }.onFailure { e ->
+                    AlertDialog.Builder(this)
+                        .setTitle(R.string.pair_failed_title)
+                        .setMessage(e.message)
+                        .setPositiveButton(android.R.string.ok, null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    private fun manage(server: Server) {
+        val options = arrayOf(getString(R.string.rename), getString(R.string.forget))
+        AlertDialog.Builder(this)
+            .setTitle(server.name)
+            .setItems(options) { _, which ->
+                if (which == 0) rename(server) else forget(server)
+            }
+            .show()
+    }
+
+    private fun rename(server: Server) {
+        val field = EditText(this).apply { setText(server.name) }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.rename)
+            .setView(wrap(field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                field.text.toString().trim().takeIf { it.isNotEmpty() }?.let { servers.rename(server.id, it) }
+                render()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun forget(server: Server) {
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.forget_title, server.name))
+            .setMessage(getString(R.string.forget_text, server.device.ifBlank { "?" }))
+            .setPositiveButton(R.string.forget) { _, _ ->
+                Push.forget(this, server)
+                servers.remove(server.id)
+                android.webkit.CookieManager.getInstance().apply {
+                    setCookie(server.origin, "${server.cookie}=; Path=/; Max-Age=0")
+                    flush()
+                }
+                render()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun openMain() {
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+    }
+
+    // -- small view helpers
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun title(value: String) {
+        column.addView(TextView(this).apply {
+            text = value
+            textSize = 28f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.accent))
+            setPadding(0, dp(8), 0, dp(12))
+        })
+    }
+
+    private fun section(value: String) {
+        column.addView(TextView(this).apply {
+            text = value.uppercase()
+            textSize = 13f
+            letterSpacing = 0.06f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.muted))
+            setPadding(0, dp(24), 0, dp(6))
+        })
+    }
+
+    private fun text(value: String, muted: Boolean = true) {
+        column.addView(TextView(this).apply {
+            text = value
+            textSize = 15f
+            setTextColor(getColor(if (muted) R.color.muted else R.color.text))
+            setPadding(0, dp(4), 0, dp(4))
+            setLineSpacing(0f, 1.15f)
+        })
+    }
+
+    private fun small(value: String) = TextView(this).apply {
+        text = value
+        textSize = 13f
+        setTextColor(getColor(R.color.muted))
+    }
+
+    private fun card(): LinearLayout {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setBackgroundResource(R.drawable.card)
+            isClickable = true
+            isFocusable = true
+        }
+        column.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(8)
+        })
+        return card
+    }
+
+    private fun button(label: String, primary: Boolean = false, action: () -> Unit) {
+        val view = Button(this, null, 0, if (primary) R.style.Quark_Button else R.style.Quark_OutlineButton).apply {
+            text = label
+            isAllCaps = false
+            setOnClickListener { action() }
+        }
+        column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
+    }
+
+    private fun wrap(view: View) = LinearLayout(this).apply {
+        setPadding(dp(20), dp(8), dp(20), 0)
+        gravity = Gravity.CENTER_VERTICAL
+        addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    companion object {
+        const val EXTRA_LINK = "io.github.rmoya81.quark.LINK"
+        private const val NTFY_LINK = "https://f-droid.org/packages/io.heckel.ntfy/"
+    }
+}

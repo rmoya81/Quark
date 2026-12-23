@@ -1,0 +1,324 @@
+package io.github.rmoya81.quark
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import org.json.JSONObject
+
+/**
+ * The remote control: the interface of the paired computer's `quark web`, the same one its
+ * browser shows, in a WebView signed in with this phone's device key. Nothing of the agent runs
+ * here; the conversation, its tools and its files stay on the computer.
+ *
+ * Around the page the app adds what a browser tab can't do: the key kept in the Keystore,
+ * notices through UnifiedPush, updates of the app itself, sharing into Quark, and a native
+ * screen when the computer can't be reached.
+ */
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private lateinit var servers: Servers
+    private var server: Server? = null
+    private var mainFrameFailed = false
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingPermission: PermissionRequest? = null
+    private var shared: Shared? = null
+
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.GetMultipleContents()) { uris ->
+        fileCallback?.onReceiveValue(uris.toTypedArray())
+        fileCallback = null
+    }
+
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val request = pendingPermission ?: return@registerForActivityResult
+        pendingPermission = null
+        if (granted) request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else request.deny()
+    }
+
+    private val askNotices = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        servers = Servers(this)
+        enableEdgeToEdge()
+        setContentView(R.layout.activity_main)
+        val root = findViewById<View>(R.id.root)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
+            WindowInsetsCompat.CONSUMED
+        }
+
+        web = findViewById(R.id.web)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = true
+            setSupportMultipleWindows(false)
+            userAgentString = "$userAgentString QuarkAndroid/${BuildConfig.VERSION_NAME}"
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+            androidx.webkit.WebSettingsCompat.setSafeBrowsingEnabled(web.settings, false) // a computer of yours, not the web
+        }
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        web.webViewClient = Client()
+        web.webChromeClient = Chrome()
+
+        findViewById<Button>(R.id.problem_retry).setOnClickListener { reload() }
+        findViewById<Button>(R.id.problem_settings).setOnClickListener { openSettings() }
+        findViewById<Button>(R.id.update_now).setOnClickListener { Updater.install(this) }
+        findViewById<Button>(R.id.update_later).setOnClickListener {
+            Updater.snooze(this)
+            showUpdate(null)
+        }
+
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (web.canGoBack()) web.goBack() else finish()
+            }
+        })
+
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            servers.current() != null
+        ) {
+            askNotices.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        handle(intent, fresh = savedInstanceState == null)
+        if (savedInstanceState != null && server != null) web.restoreState(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent, fresh = true)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        web.saveState(outState)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        web.onResume()
+        // Paired or forgotten in the settings screen meanwhile.
+        if (servers.current()?.id != server?.id) handle(Intent(), fresh = true)
+        Updater.check(this) { update -> showUpdate(update) }
+    }
+
+    override fun onPause() {
+        web.onPause()
+        super.onPause()
+    }
+
+    /** Opens the computer (and conversation) a notice, a share or the launcher asks for. */
+    private fun handle(intent: Intent, fresh: Boolean) {
+        intent.getStringExtra(EXTRA_SERVER)?.let { id -> if (servers.get(id) != null) servers.currentId = id }
+        val target = servers.current()
+        if (target == null) {
+            val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { Links.parsePairing(it) != null }
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_LINK, link))
+            finish()
+            return
+        }
+        // A pairing link shared from another app (a chat, the camera) goes to pairing.
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { Links.parsePairing(it) != null }?.let { link ->
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_LINK, link))
+            return
+        }
+        Shared.from(intent)?.let { shared = it }
+        val changed = target.id != server?.id
+        server = target
+        if (changed) attachBridge(target)
+        if (!signIn(target)) return
+        Push.ensure(this, target)
+        val url = Links.noticeTarget(intent.getStringExtra(EXTRA_URL), target.origin)
+        if (fresh || changed || web.url == null) load(url)
+    }
+
+    /** Puts this phone's key in the cookie `quark web` expects, for the page and its requests. */
+    private fun signIn(target: Server): Boolean {
+        val key = servers.key(target)
+        if (key == null) {
+            problem(getString(R.string.key_lost_title), getString(R.string.key_lost_text))
+            return false
+        }
+        val cookies = CookieManager.getInstance()
+        cookies.setAcceptCookie(true)
+        val secure = if (target.origin.startsWith("https://")) "; Secure" else ""
+        cookies.setCookie(target.origin, "${target.cookie}=$key; Path=/; HttpOnly; SameSite=Strict$secure")
+        cookies.flush()
+        return true
+    }
+
+    private fun load(url: String) {
+        mainFrameFailed = false
+        findViewById<View>(R.id.problem).visibility = View.GONE
+        web.loadUrl(url)
+    }
+
+    private fun reload() {
+        val target = server ?: return
+        if (signIn(target)) load(web.url?.takeIf { Links.sameOrigin(it, target.origin) } ?: "${target.origin}/")
+    }
+
+    private fun problem(title: String, text: String) {
+        findViewById<TextView>(R.id.problem_title).text = title
+        findViewById<TextView>(R.id.problem_text).text = text
+        findViewById<View>(R.id.problem).visibility = View.VISIBLE
+    }
+
+    private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
+
+    private fun showUpdate(update: Update?) {
+        val bar = findViewById<View>(R.id.update_bar)
+        if (update == null) {
+            bar.visibility = View.GONE
+            return
+        }
+        findViewById<TextView>(R.id.update_text).text = getString(R.string.update_available, update.version)
+        bar.visibility = View.VISIBLE
+    }
+
+    /**
+     * `window.quarkAndroid` for the page of the paired computer only (not for any other origin
+     * the WebView might show): the page uses it to open this app's settings and to know it runs
+     * inside the app (desktop/src/lib/android.js).
+     */
+    private fun attachBridge(target: Server) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return
+        if (bridgeAttached) WebViewCompat.removeWebMessageListener(web, BRIDGE)
+        WebViewCompat.addWebMessageListener(web, BRIDGE, setOf(target.origin)) { _, message, origin, isMainFrame, reply ->
+            if (!isMainFrame || !Links.sameOrigin(origin.toString(), target.origin)) return@addWebMessageListener
+            val data = try {
+                JSONObject(message.data ?: return@addWebMessageListener)
+            } catch (_: Exception) {
+                return@addWebMessageListener
+            }
+            when (data.optString("type")) {
+                "settings" -> openSettings()
+                "confirm" -> {
+                    val id = data.optInt("id")
+                    Biometric.confirm(this) { ok ->
+                        reply.postMessage(JSONObject().put("type", "confirmed").put("id", id).put("ok", ok).toString())
+                    }
+                }
+                "ready" -> shared?.let { pending ->
+                    shared = null
+                    pending.deliver(web)
+                }
+            }
+        }
+        bridgeAttached = true
+    }
+
+    private var bridgeAttached = false
+
+    private inner class Client : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val origin = server?.origin ?: return true
+            val url = request.url.toString()
+            if (Links.sameOrigin(url, origin)) return false
+            // Links in answers open in the browser, never inside the signed-in WebView.
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE))
+            } catch (_: Exception) {
+            }
+            return true
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            mainFrameFailed = false
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (!mainFrameFailed) findViewById<View>(R.id.problem).visibility = View.GONE
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (!request.isForMainFrame) return
+            mainFrameFailed = true
+            val host = server?.name ?: ""
+            problem(getString(R.string.unreachable_title, host), getString(R.string.unreachable_text, error.description))
+        }
+
+        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+            if (!request.isForMainFrame) return
+            if (response.statusCode == 401) {
+                mainFrameFailed = true
+                problem(getString(R.string.revoked_title), getString(R.string.revoked_text))
+            } else if (response.statusCode == 403) {
+                mainFrameFailed = true
+                problem(getString(R.string.refused_title), getString(R.string.refused_text))
+            }
+        }
+    }
+
+    private inner class Chrome : WebChromeClient() {
+        override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            fileCallback?.onReceiveValue(null)
+            fileCallback = callback
+            val type = params.acceptTypes.firstOrNull { it.isNotBlank() } ?: "*/*"
+            return try {
+                pickFiles.launch(type)
+                true
+            } catch (_: Exception) {
+                fileCallback = null
+                false
+            }
+        }
+
+        /** The microphone, for voice notes: only for the paired computer's page. */
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val origin = server?.origin
+            val audioOnly = request.resources.all { it == PermissionRequest.RESOURCE_AUDIO_CAPTURE }
+            if (origin == null || !audioOnly || !Links.sameOrigin(request.origin.toString(), origin)) {
+                request.deny()
+                return
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            } else {
+                pendingPermission = request
+                askMic.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_SERVER = "io.github.rmoya81.quark.SERVER"
+        const val EXTRA_URL = "io.github.rmoya81.quark.URL"
+        private const val BRIDGE = "quarkAndroid"
+    }
+}
