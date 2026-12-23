@@ -6,6 +6,20 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- The Android app in two builds: the one on GitHub Releases, as before, and one for F-Droid with no
+  Google library and no self-update (notices through a UnifiedPush app such as ntfy; F-Droid
+  updates it). Store texts in English and Spanish (`android/fastlane/`), and the F-Droid metadata
+  in `packaging/fdroid/`, checked with F-Droid's own build and lint tools.
+- `scripts/update_packaging.py` points the Homebrew formula and cask and the winget manifests at a
+  published release, from the hashes PyPI and GitHub report. A new Packaging workflow installs
+  them for real (formula on macOS and Linux, cask on macOS, both winget packages on Windows).
+- Release builds of `quark-windows-x64.exe` can be signed through SignPath: off until the
+  repository has `SIGNPATH_ORGANIZATION_ID` and `SIGNPATH_API_TOKEN` (`packaging/README.md`).
+
+### Changed
+- Packaging for 0.11.1: winget manifests on schema 1.28.0; the Homebrew formula takes `certifi`
+  from Homebrew and current dependency versions; the cask follows current `brew style`. Users of
+  the tap run `brew trust rmoya81/quark` once (Homebrew 7).
 - **`--shell-sandbox` on Windows**, with no administrator rights and nothing to install:
   `run_shell` commands run at low integrity with a restricted token, so they can write only in the
   workspace and a temp folder of their own (not the home folder, other projects, the registry).
