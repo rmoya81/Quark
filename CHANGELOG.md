@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-23
+
 ### Added
 - **Opening one path outside the project for one sandboxed command.** `run_shell` takes
   `write_paths` when the sandbox is on: the user approves each path on a card of its own
@@ -70,35 +72,6 @@ All notable changes to this project are documented here. Format loosely follows
   the model doesn't get are no longer described to it as "attached".
 - `--max-agents N` (`QUARK_MAX_AGENTS`, `max_agents`): up to 64 side agents at the same time,
   instead of a fixed 4. Fewer start when the disk can't hold that many copies of the project.
-
-### Fixed
-- A reply cut off at the output limit after a line like "Now I'll rewrite the parser." and
-  thousands of tokens of reasoning no longer ends the turn with nothing done: it gets the same
-  "act now" retry as an empty one. In Momentum mode a cut-off reply never ends the task while
-  its criteria are open. Seen in the benchmark with glm-5.3-flash (0/5 criteria met, check
-  never run).
-- Side agents: nothing is lost on the merge back. Changes to neighbouring lines (two agents
-  editing lines 1 and 2) are both applied instead of ending in conflict markers; files ignored by
-  `.gitignore` are named and kept instead of dropped silently; a deletion that loses to a change
-  in the workspace is reported instead of being called a conflict. Reading what a side agent
-  changed no longer holds up the others, so 64 at once take 15 s instead of 34 s.
-- The benchmark (`bench/`) now compares Quark, Quark in Momentum mode, pi and OpenCode on eight
-  tasks, four of them new and harder (trace a cent-rounding bug from its symptoms, an API
-  migration across six modules, an LRU cache with TTL, an expression evaluator with exact error
-  positions). Every task has a reference solution that `--self-check` verifies. `--home` gives
-  every run a fresh copy of the same home directory. `bench/e2e_fake.py` checks the whole
-  harness against a scripted fake model at no cost, and `bench/estimate.py` estimates a full
-  run's tokens before any are spent.
-
-### Fixed
-- Momentum mode no longer says "no file has been changed" when the model changed files with
-  `run_shell` (sed, a script, `git apply`): it compares the workspace with how it was when the
-  turn started. Before, such a run got three needless nudges and ended as stopped.
-- Momentum mode keeps the server's prompt cache working: the goal now goes as a note after the
-  conversation instead of in the system prompt, where every update made the server re-read the
-  whole history (measured with the benchmark: 65-80% of each request reused instead of 100%).
-
-### Changed
 - Quark records the prompt-cache hits that OpenAI-compatible servers report (OpenAI, Ollama,
   vLLM, DeepSeek) in the session's usage, as `cache_read` (still part of the input count).
 - Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
@@ -118,6 +91,31 @@ All notable changes to this project are documented here. Format loosely follows
   edits through VS Code's open editors (unsaved changes kept) with a diff for each change,
   approvals in the chat, mode and model pickers, earlier conversations, and "Ask About
   Selection". Installed from a `.vsix` built with `npm run package`; not on the Marketplace.
+
+### Fixed
+- A reply cut off at the output limit after a line like "Now I'll rewrite the parser." and
+  thousands of tokens of reasoning no longer ends the turn with nothing done: it gets the same
+  "act now" retry as an empty one. In Momentum mode a cut-off reply never ends the task while
+  its criteria are open. Seen in the benchmark with glm-5.3-flash (0/5 criteria met, check
+  never run).
+- Side agents: nothing is lost on the merge back. Changes to neighbouring lines (two agents
+  editing lines 1 and 2) are both applied instead of ending in conflict markers; files ignored by
+  `.gitignore` are named and kept instead of dropped silently; a deletion that loses to a change
+  in the workspace is reported instead of being called a conflict. Reading what a side agent
+  changed no longer holds up the others, so 64 at once take 15 s instead of 34 s.
+- The benchmark (`bench/`) now compares Quark, Quark in Momentum mode, pi and OpenCode on eight
+  tasks, four of them new and harder (trace a cent-rounding bug from its symptoms, an API
+  migration across six modules, an LRU cache with TTL, an expression evaluator with exact error
+  positions). Every task has a reference solution that `--self-check` verifies. `--home` gives
+  every run a fresh copy of the same home directory. `bench/e2e_fake.py` checks the whole
+  harness against a scripted fake model at no cost, and `bench/estimate.py` estimates a full
+  run's tokens before any are spent.
+- Momentum mode no longer says "no file has been changed" when the model changed files with
+  `run_shell` (sed, a script, `git apply`): it compares the workspace with how it was when the
+  turn started. Before, such a run got three needless nudges and ended as stopped.
+- Momentum mode keeps the server's prompt cache working: the goal now goes as a note after the
+  conversation instead of in the system prompt, where every update made the server re-read the
+  whole history (measured with the benchmark: 65-80% of each request reused instead of 100%).
 
 ## [0.11.1] - 2026-12-23
 
