@@ -222,3 +222,6 @@ bench/results/
 
 # Files sent to `quark telegram` while working on Quark itself
 telegram-uploads/
+
+# Server settings with API keys (deploy/.env.example is the template)
+deploy/.env

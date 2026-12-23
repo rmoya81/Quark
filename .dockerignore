@@ -1,0 +1,17 @@
+# The Docker image (deploy/docker/Dockerfile) only needs the Python package.
+.git
+android
+bench
+desktop
+docs
+editors
+examples
+packaging
+tests
+**/__pycache__
+**/*.pyc
+**/node_modules
+site
+dist
+build
+.venv
