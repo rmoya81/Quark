@@ -5,10 +5,17 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-23
+
 ### Fixed
-- Releases attach the Android app again: the update manifest reads the signing certificate in
-  the format newer Android build tools print. The Android workflow can also be run by hand with
-  a tag, to attach the APK to a release that's already out.
+- Old conversations no longer lose tools to their own history: some models (glm-5.3-flash)
+  kept believing old "unknown tool" errors and their own refusals after them ("the shell is
+  disabled") even with the tool offered again. What the model reads now marks those failures
+  as a fixed Quark problem and, until a tool has worked again, notes which tools are available.
+  The saved conversation keeps what really happened.
+- Releases attach the Android app again (0.11.0 came out without it): the update manifest reads
+  the signing certificate in the format newer Android build tools print. The Android workflow can
+  also be run by hand with a tag, to attach the APK to a release that's already out.
 
 ## [0.11.0] - 2026-12-23
 
