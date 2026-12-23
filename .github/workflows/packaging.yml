@@ -1,0 +1,146 @@
+name: Packaging
+
+# Installs what packaging/ describes, for real, before it is submitted anywhere: the Homebrew
+# formula (macOS and Linux) and cask (macOS) from a local tap, and both winget packages from
+# their manifests. It installs the release the files point at, so run it after
+# scripts/update_packaging.py.
+
+on:
+  push:
+    paths:
+      - "packaging/**"
+      - "scripts/update_packaging.py"
+      - ".github/workflows/packaging.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  homebrew:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make a local rmoya81/quark tap from packaging/homebrew
+        run: |
+          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null || true)"
+          brew update --quiet
+          brew --version
+          brew tap-new --no-git rmoya81/quark
+          tap="$(brew --repository rmoya81/quark)"
+          mkdir -p "$tap/Formula" "$tap/Casks"
+          cp packaging/homebrew/Formula/*.rb "$tap/Formula/"
+          cp packaging/homebrew/Casks/*.rb "$tap/Casks/"
+          chmod 644 "$tap"/Formula/*.rb "$tap"/Casks/*.rb
+          # Homebrew 7 loads third-party taps only once they are trusted; users do the same.
+          if brew trust --help >/dev/null 2>&1; then brew trust rmoya81/quark; fi
+          echo "PATH=$PATH" >> "$GITHUB_ENV"
+
+      - name: Formula - style and audit
+        run: |
+          brew style rmoya81/quark
+          brew audit --strict --online rmoya81/quark/quark
+
+      - name: Formula - install from source and test
+        run: |
+          brew install --build-from-source rmoya81/quark/quark
+          brew test rmoya81/quark/quark
+          brew linkage --test rmoya81/quark/quark
+          want="$(sed -n 's/^  url ".*quark_ai-\(.*\)\.tar\.gz"$/\1/p' packaging/homebrew/Formula/quark.rb)"
+          got="$(quark --version)"
+          [ "$got" = "quark $want" ] || { echo "quark --version said '$got', expected 'quark $want'"; exit 1; }
+
+      - name: Formula - a real turn against a scripted model
+        run: |
+          python3 desktop/scripts/mock_provider.py &
+          sleep 2
+          mkdir -p "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project" && git init -q .
+          QUARK_PROVIDER=custom QUARK_BASE_URL=http://127.0.0.1:8766/v1 CUSTOM_API_KEY=x \
+            quark chat --json "explain this repo" > out.json
+          python3 -c "import json; d = json.load(open('out.json')); assert not d['error'] and d['tool_calls'] == 2, d; print('reply:', d['reply'][:60])"
+          quark update --check || true
+
+      - name: Formula - uninstall
+        run: brew uninstall rmoya81/quark/quark
+
+      - name: Cask - audit, install, check the app, uninstall
+        if: runner.os == 'macOS'
+        run: |
+          brew audit --cask --strict --online rmoya81/quark/quark-app
+          brew install --cask rmoya81/quark/quark-app
+          app="/Applications/Quark.app"
+          test -d "$app"
+          want="$(sed -n 's/^  version "\(.*\)"$/\1/p' packaging/homebrew/Casks/quark-app.rb)"
+          got="$(defaults read "$app/Contents/Info" CFBundleShortVersionString)"
+          [ "$got" = "$want" ] || { echo "Quark.app is $got, expected $want"; exit 1; }
+          echo "Architecture: $(lipo -archs "$app/Contents/MacOS/quark-desktop")"
+          codesign --verify --deep --strict "$app" && echo "Signature: valid (ad hoc)"
+          spctl --assess --type execute "$app" 2>&1 || echo "Gatekeeper: not notarized (expected until there is an Apple Developer ID)"
+          brew uninstall --zap --cask rmoya81/quark/quark-app
+          test ! -d "$app"
+
+  winget:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Get winget
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Install-PackageProvider -Name NuGet -Force | Out-Null
+            Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+            Repair-WinGetPackageManager -AllUsers -Latest
+          }
+          winget --version
+          winget settings --enable LocalManifestFiles
+
+      - name: Validate the manifests
+        run: |
+          $root = "packaging\winget\manifests\r\rmoya81\Quark"
+          foreach ($dir in @(Get-ChildItem $root -Directory | Where-Object Name -ne "Desktop") + @(Get-ChildItem "$root\Desktop" -Directory)) {
+            winget validate --manifest $dir.FullName
+            if ($LASTEXITCODE -ne 0) { throw "winget validate failed for $($dir.FullName)" }
+            "$($dir.FullName): valid" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          }
+
+      - name: CLI (rmoya81.Quark) - install, run, uninstall
+        run: |
+          $manifest = (Get-ChildItem "packaging\winget\manifests\r\rmoya81\Quark" -Directory | Where-Object Name -ne "Desktop")[0]
+          $version = $manifest.Name
+          winget install --manifest $manifest.FullName --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget install failed ($LASTEXITCODE)" }
+          $links = Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links"
+          $got = & (Join-Path $links "quark.exe") --version
+          if ($got -ne "quark $version") { throw "quark --version said '$got', expected 'quark $version'" }
+          "rmoya81.Quark $version installs and runs: $got" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          winget list --id rmoya81.Quark --disable-interactivity
+          winget uninstall --id rmoya81.Quark --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
+          if (Test-Path (Join-Path $links "quark.exe")) { throw "quark.exe is still linked after uninstall" }
+
+      - name: Desktop (rmoya81.Quark.Desktop) - install, check Apps & features, uninstall
+        run: |
+          $manifest = (Get-ChildItem "packaging\winget\manifests\r\rmoya81\Quark\Desktop" -Directory)[0]
+          $version = $manifest.Name
+          winget install --manifest $manifest.FullName --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget install failed ($LASTEXITCODE)" }
+          $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object DisplayName -eq "Quark"
+          if (-not $entry) { throw "No 'Quark' entry in Apps & features" }
+          $entry | Select-Object PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation | Format-List
+          if ($entry.DisplayVersion -ne $version) { throw "Apps & features says $($entry.DisplayVersion), expected $version" }
+          if ($entry.PSChildName -ne "Quark") { throw "Uninstall key is '$($entry.PSChildName)': fix ProductCode in the manifest" }
+          if ($entry.Publisher -ne "rmoya81") { throw "Publisher is '$($entry.Publisher)': fix AppsAndFeaturesEntries in the manifest" }
+          $exe = Join-Path $entry.InstallLocation.Trim('"') "quark-desktop.exe"
+          if (-not (Test-Path $exe)) { throw "No quark-desktop.exe in $($entry.InstallLocation)" }
+          "rmoya81.Quark.Desktop $version installs; Apps & features: $($entry.DisplayName) $($entry.DisplayVersion) by $($entry.Publisher)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          winget list --id rmoya81.Quark.Desktop --disable-interactivity
+          winget uninstall --id rmoya81.Quark.Desktop --silent --disable-interactivity
+          if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
