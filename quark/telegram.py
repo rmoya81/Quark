@@ -1531,16 +1531,17 @@ class TelegramBridge(ProfilesFlow, Server):
             sandbox=config.resolve_shell_sandbox(getattr(self.args, "shell_sandbox", None)),
             network=config.resolve_shell_network(getattr(self.args, "shell_network", None)),
             allow_domains=config.resolve_shell_allow_domains(getattr(self.args, "shell_allow_domain", None)),
+            allow_paths=config.resolve_shell_allow_paths(getattr(self.args, "shell_allow_path", None)),
         )
 
-    def _shell_target(self, command: str, tool=None, proxy=None) -> tuple[Any, bool] | None:
+    def _shell_target(self, command: str, tool=None, proxy=None, grants=None) -> tuple[Any, bool] | None:
         """How to run a /sh command: inside the same sandbox, and with the same network rule, as
         the agent's run_shell. None if the network must be cut (or limited to some domains)
         and there's no sandbox to enforce it."""
         tool = tool or self._shell_tool()
         if not tool.sandbox and os.name != "nt":
             return ["bash", "-lc", command], False  # a login shell, as /sh always ran
-        return tool._argv(command, proxy)
+        return tool._argv(command, proxy, grants)
 
     def _run_shell(self, chat: int, command: str) -> None:
         try:
@@ -1552,9 +1553,29 @@ class TelegramBridge(ProfilesFlow, Server):
             self._run_shell_with(chat, command, tool, proxy)
 
     def _run_shell_with(self, chat: int, command: str, tool, proxy) -> None:
-        seconds = int(self.settings.get("shell_timeout", 90))
+        # The paths opened in the settings (--shell-allow-path) apply to /sh too, pinned the
+        # same way; /sh never asks for others (the user typed the command, outside the agent).
+        from .tools import pathgrants
+        from .tools.sandbox import find_sandbox
+
+        grants = tool.trusted_grants() if tool.sandbox else []
         try:
-            target = self._shell_target(command, tool, proxy)
+            sandbox = find_sandbox()
+            pathgrants.pin(grants, keep_fds=bool(sandbox and sandbox[0] == "bwrap"))
+        except (pathgrants.PathChanged, OSError) as exc:
+            pathgrants.release(grants)
+            self.send(chat, self.t("error", error=exc))
+            return
+        try:
+            self._run_shell_pinned(chat, command, tool, proxy, grants)
+        finally:
+            pathgrants.release(grants)
+
+    def _run_shell_pinned(self, chat: int, command: str, tool, proxy, grants) -> None:
+        seconds = int(self.settings.get("shell_timeout", 90))
+        fds = [fd for grant in grants for fd in grant.fds]
+        try:
+            target = self._shell_target(command, tool, proxy, grants)
         except Exception as exc:
             self.send(chat, self.t("error", error=exc))
             return
@@ -1573,6 +1594,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 errors="replace",
                 timeout=seconds,
                 stdin=subprocess.DEVNULL,
+                **({"pass_fds": fds} if fds else {}),
             )
         except subprocess.TimeoutExpired:
             self.send(chat, self.t("sh_timeout", seconds=seconds))

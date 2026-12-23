@@ -162,6 +162,27 @@ def dacl_has(sddl: str, sid: str, kind: str, mask: int, inherit: bool) -> bool:
 
 
 LOW_LABEL = "(ML;OICI;NW;;;LW)"  # low integrity, inherited by files and folders, no write up
+LOW_LABEL_FILE = "(ML;;NW;;;LW)"
+# What a folder without a label behaves as: medium integrity. Put back on a granted path after
+# its command, in place of the low label it had for that command.
+MEDIUM_LABEL = "(ML;OICI;NW;;;ME)"
+MEDIUM_LABEL_FILE = "(ML;;NW;;;ME)"
+
+
+def final_path_matches(final: str, approved: str) -> bool:
+    r"""Whether Windows' own name for an opened path (GetFinalPathNameByHandle, with its
+    \\?\ or \\?\UNC\ prefix) is the approved path, compared as Windows compares names."""
+    long_prefix = "\\\\?\\"
+    unc_prefix = long_prefix + "UNC\\"
+    if final.startswith(unc_prefix):
+        final = "\\\\" + final[len(unc_prefix):]
+    elif final.startswith(long_prefix):
+        final = final[len(long_prefix):]
+
+    def norm(path: str) -> str:
+        return path.replace("/", "\\").rstrip("\\").lower()
+
+    return norm(final) == norm(approved)
 
 
 def has_low_label(sddl: str) -> bool:
@@ -178,10 +199,14 @@ def command_line(argv: list[str] | str) -> str:
     return subprocess.list2cmdline(argv)
 
 
-def launcher_argv(workspace: Path, inner: list[str] | str) -> list[str]:
+def launcher_argv(workspace: Path, inner: list[str] | str, grants: list[str] | tuple = ()) -> list[str]:
     """The argv run_shell starts: this module's main() in a fresh process, given the
-    workspace and the command line to run sandboxed."""
-    args = ["--workspace", str(workspace), "--", command_line(inner)]
+    workspace, the paths the user approved for this one command (pathgrants.py), and the
+    command line to run sandboxed."""
+    args = ["--workspace", str(workspace)]
+    for path in grants:
+        args += ["--grant", str(path)]
+    args += ["--", command_line(inner)]
     if getattr(sys, "frozen", False):  # quark.exe built by PyInstaller
         return [sys.executable, WINSANDBOX_FLAG, *args]
     # Not `-m`: that puts the current folder (the workspace, which the sandboxed commands can
@@ -263,6 +288,12 @@ def _win():  # pragma: no cover - Windows only
             ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
 
+    class BY_HANDLE_FILE_INFORMATION(ctypes.Structure):
+        _fields_ = [(name, w.DWORD) for name in (
+            "dwFileAttributes", "ftCreationLow", "ftCreationHigh", "ftAccessLow", "ftAccessHigh",
+            "ftWriteLow", "ftWriteHigh", "dwVolumeSerialNumber", "nFileSizeHigh", "nFileSizeLow",
+            "nNumberOfLinks", "nFileIndexHigh", "nFileIndexLow")]
+
     def fn(dll, name, restype, *argtypes):
         f = getattr(dll, name)
         f.restype = restype
@@ -313,12 +344,17 @@ def _win():  # pragma: no cover - Windows only
         "GetUserObjectInformationW": fn(user, "GetUserObjectInformationW", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD, ctypes.POINTER(w.DWORD)),
         "CreateDesktopW": fn(user, "CreateDesktopW", w.HANDLE, w.LPCWSTR, w.LPCWSTR, P, w.DWORD, w.DWORD, ctypes.POINTER(SECURITY_ATTRIBUTES)),
         "CloseDesktop": fn(user, "CloseDesktop", w.BOOL, w.HANDLE),
+        "CreateFileW": fn(kernel, "CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, w.HANDLE),
+        "GetFileInformationByHandle": fn(
+            kernel, "GetFileInformationByHandle", w.BOOL, w.HANDLE, ctypes.POINTER(BY_HANDLE_FILE_INFORMATION)),
+        "GetFinalPathNameByHandleW": fn(kernel, "GetFinalPathNameByHandleW", w.DWORD, w.HANDLE, w.LPWSTR, w.DWORD, w.DWORD),
     }
     types = {
         "SID_AND_ATTRIBUTES": SID_AND_ATTRIBUTES, "TRUSTEE_W": TRUSTEE_W, "EXPLICIT_ACCESS_W": EXPLICIT_ACCESS_W,
         "SECURITY_ATTRIBUTES": SECURITY_ATTRIBUTES, "STARTUPINFOW": STARTUPINFOW,
         "PROCESS_INFORMATION": PROCESS_INFORMATION,
         "JOBOBJECT_EXTENDED_LIMIT_INFORMATION": JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        "BY_HANDLE_FILE_INFORMATION": BY_HANDLE_FILE_INFORMATION,
     }
     return ctypes, w, api, types
 
@@ -380,10 +416,15 @@ class _Windows:  # pragma: no cover - Windows only
     def label_low(self, path: Path) -> bool:
         """Give `path` (and, through inheritance, everything in it) a low-integrity label, so
         a low-integrity command can write there. False when it already had one."""
-        if has_low_label(self.sddl(str(path), self.LABEL_SECURITY_INFORMATION)):
+        current = self.sddl(str(path), self.LABEL_SECURITY_INFORMATION)
+        if has_low_label(current) or (not os.path.isdir(path) and LOW_LABEL_FILE in current):
             return False
+        self.set_label(path, LOW_LABEL if os.path.isdir(path) else LOW_LABEL_FILE)
+        return True
+
+    def set_label(self, path: Path, ace: str) -> None:
         c = self.ctypes
-        sd = self.security_descriptor("S:" + LOW_LABEL)
+        sd = self.security_descriptor("S:" + ace)
         present, sacl, defaulted = c.c_int(), c.c_void_p(), c.c_int()
         self.check(self.api["GetSecurityDescriptorSacl"](sd, c.byref(present), c.byref(sacl), c.byref(defaulted)),
                    "GetSecurityDescriptorSacl")
@@ -392,7 +433,31 @@ class _Windows:  # pragma: no cover - Windows only
         self.api["LocalFree"](sd)
         if err:
             raise SandboxError(f"labelling {path} for the sandbox failed (Windows error {err})")
-        return True
+
+    def pin(self, path: str):
+        """Opens an approved path so it can't be moved or deleted while the command runs (no
+        delete sharing; Windows also refuses to rename a folder above an open one), and checks
+        it is still that path: not a link or junction, and Windows' own name for it is the
+        approved one. Returns the handle, closed after the command."""
+        c, w = self.ctypes, self.w
+        handle = self.api["CreateFileW"](
+            path, READ_CONTROL, 0x1 | 0x2, None, 3,  # FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING
+            0x02000000 | 0x00200000, None)  # FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+        if not handle or handle == w.HANDLE(-1).value:
+            raise SandboxError(f"opening {path} failed (Windows error {c.get_last_error()})")
+        try:
+            info = self.t["BY_HANDLE_FILE_INFORMATION"]()
+            self.check(self.api["GetFileInformationByHandle"](handle, c.byref(info)), "GetFileInformationByHandle")
+            if info.dwFileAttributes & 0x400:  # FILE_ATTRIBUTE_REPARSE_POINT
+                raise SandboxError(f"{path} is now a link or junction, not the approved folder")
+            buffer = c.create_unicode_buffer(32768)
+            self.check(self.api["GetFinalPathNameByHandleW"](handle, buffer, 32768, 0), "GetFinalPathNameByHandle")
+            if not final_path_matches(buffer.value, path):
+                raise SandboxError(f"{path} now leads to {buffer.value}, not the approved path")
+        except BaseException:
+            self.api["CloseHandle"](handle)
+            raise
+        return handle
 
     def add_ace(self, path: str, sid_text: str, mode: int, mask: int, inherit: int):
         dacl, sd = self.ctypes.c_void_p(), self.ctypes.c_void_p()
@@ -591,10 +656,32 @@ def _known_workspaces(store_dir: Path) -> dict[str, str]:
     return {key: sid for key, sid in sids.items() if isinstance(key, str) and isinstance(sid, str)} if isinstance(sids, dict) else {}
 
 
-def run(workspace: Path, command: str) -> int:  # pragma: no cover - Windows only
+def run(workspace: Path, command: str, grants: list[str] | tuple = ()) -> int:  # pragma: no cover - Windows only
+    """Sets up the sandbox and runs `command`. Each granted path is pinned (opened, checked)
+    and labelled low only for this command: its label is put back afterwards."""
+    win = _Windows()
+    handles = []
+    relabel = []
+    try:
+        for path in grants:
+            handles.append(win.pin(path))
+        for path in grants:
+            if win.label_low(Path(path)):
+                relabel.append(path)
+        return _run(win, workspace, command)
+    finally:
+        for path in relabel:
+            try:
+                win.set_label(Path(path), MEDIUM_LABEL if os.path.isdir(path) else MEDIUM_LABEL_FILE)
+            except SandboxError as exc:
+                print(f"Warning: could not restore the label of {path}: {exc}", file=sys.stderr)
+        for handle in handles:
+            win.api["CloseHandle"](handle)
+
+
+def _run(win: "_Windows", workspace: Path, command: str) -> int:  # pragma: no cover - Windows only
     from ..config import CONFIG_DIR
 
-    win = _Windows()
     c = win.ctypes
     store_dir = CONFIG_DIR / "sandbox"
     sid = workspace_sid(workspace, store_dir)
@@ -638,21 +725,42 @@ def run(workspace: Path, command: str) -> int:  # pragma: no cover - Windows onl
     return code.value
 
 
-def main(argv: list[str]) -> int:
-    """`launcher_argv`'s entry point: --workspace PATH -- COMMANDLINE."""
+def parse_args(argv: list[str]) -> tuple[Path, list[str], str]:
+    """--workspace PATH [--grant PATH ...] -- COMMANDLINE. Raises ValueError."""
     try:
         cut = argv.index("--")
         options, rest = argv[:cut], argv[cut + 1 :]
-        workspace = Path(options[options.index("--workspace") + 1])
         (command,) = rest
     except (ValueError, IndexError):
-        print("usage: --workspace PATH -- COMMANDLINE", file=sys.stderr)
+        raise ValueError("bad arguments") from None
+    workspace, grants = None, []
+    i = 0
+    while i < len(options):
+        if options[i] in ("--workspace", "--grant") and i + 1 < len(options):
+            if options[i] == "--workspace":
+                workspace = Path(options[i + 1])
+            else:
+                grants.append(options[i + 1])
+            i += 2
+        else:
+            raise ValueError(f"unknown option {options[i]}")
+    if workspace is None:
+        raise ValueError("no workspace")
+    return workspace, grants, command
+
+
+def main(argv: list[str]) -> int:
+    """`launcher_argv`'s entry point: --workspace PATH [--grant PATH ...] -- COMMANDLINE."""
+    try:
+        workspace, grants, command = parse_args(argv)
+    except ValueError:
+        print("usage: --workspace PATH [--grant PATH ...] -- COMMANDLINE", file=sys.stderr)
         return 2
     if os.name != "nt":
         print("Error: the Windows sandbox only runs on Windows.", file=sys.stderr)
         return SETUP_FAILED
     try:
-        return run(workspace, command)
+        return run(workspace, command, grants)
     except (SandboxError, OSError) as exc:
         print(f"Error: command not run: the Windows sandbox could not be set up: {exc}", file=sys.stderr)
         return SETUP_FAILED

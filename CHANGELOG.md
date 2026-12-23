@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Opening one path outside the project for one sandboxed command.** `run_shell` takes
+  `write_paths` when the sandbox is on: the user approves each path on a card of its own
+  (terminal, web, phone, Telegram, editors), even with `--shell-mode auto`, and "always" there
+  covers that path only. The real path is shown (links and `..` resolved) and checked again
+  right before the run; on Linux the approved folder's open descriptor is what bubblewrap
+  mounts, on Windows it's held open and labelled only for that command. Credentials, Quark's
+  own folder, shell startup files and other places that run code later, the code Quark runs
+  from and system folders are never offered. `--shell-allow-path` (also
+  `QUARK_SHELL_ALLOW_PATHS`, `shell_allow_paths`) opens a path for every command. A command
+  that fails on a write outside the project now says so and mentions `write_paths`.
 - **`--shell-sandbox` on Windows**, with no administrator rights and nothing to install:
   `run_shell` commands run at low integrity with a restricted token, so they can write only in the
   workspace and a temp folder of their own (not the home folder, other projects, the registry).

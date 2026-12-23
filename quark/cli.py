@@ -217,6 +217,19 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--shell-allow-path",
+        action="append",
+        default=None,
+        metavar="PATH",
+        help=(
+            "A path outside the workspace that sandboxed run_shell commands may always write to "
+            "(a cache, a build folder). Repeatable. Without it, a command that needs one asks "
+            "for that path and you approve it for that command. Credentials (~/.ssh, ...) and "
+            "Quark's own folder are never opened. Also QUARK_SHELL_ALLOW_PATHS, or "
+            "shell_allow_paths in the saved config."
+        ),
+    )
+    parser.add_argument(
         "--lsp",
         choices=["auto", "off"],
         default=None,
@@ -786,6 +799,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         shell_sandbox=config.resolve_shell_sandbox(getattr(args, "shell_sandbox", None)),
         shell_network=config.resolve_shell_network(getattr(args, "shell_network", None)),
         shell_allow_domains=config.resolve_shell_allow_domains(getattr(args, "shell_allow_domain", None)),
+        shell_allow_paths=config.resolve_shell_allow_paths(getattr(args, "shell_allow_path", None)),
         plugins=plugins,
         edit_mode=config.resolve_edit_mode(getattr(args, "edit_mode", None)),
     )

@@ -140,11 +140,18 @@ The full reference (the JSON each hook receives, what it can answer, timeouts) i
 | `--shell-sandbox` | Commands can read anything but write only in the project (and a throwaway `/tmp`). Linux with [bubblewrap](https://github.com/containers/bubblewrap); macOS and Windows built in. |
 | `--shell-network off` | Commands have no network at all. |
 | `--shell-allow-domain @python --shell-allow-domain github.com` | Commands reach only those sites (and their subdomains). Presets: `@python`, `@node`, `@github`, `@gitlab`, `@rust`, `@go`, `@dev`. |
+| `--shell-allow-path ~/.cache/pip` | Commands may always write there too. Without it, a command that needs a path outside the project asks for it (`write_paths`) and you approve that one path for that one command. |
 
 The last two imply the sandbox and are never skipped quietly: without a sandbox (Linux without
 `bwrap`), and on Windows, whose sandbox can't touch the network without administrator rights,
 commands are refused rather than run with the network open. Details in
 [Sandboxing `run_shell`](reference.md#sandboxing-run_shell).
+
+When a sandboxed command needs to write outside the project, you get a card of its own:
+"Let this command write to …?", with the real path (links and `..` resolved). It's asked even
+when commands run without asking, and **Always** there means that path for the conversation,
+not any path. Credentials, Quark's own folder, startup files and system folders are never
+offered. See [Opening one path outside the project](reference.md#opening-one-path-outside-the-project).
 
 ## Webhooks and scheduled tasks
 

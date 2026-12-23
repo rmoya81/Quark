@@ -68,7 +68,7 @@ def _route_approvals(agent: Agent, emit: JsonEvents) -> None:
     from .tools.approval import approve_all
 
     def reject(question: str, detail: str) -> bool:
-        hint = AUTO_FLAGS.get(question, "")
+        hint = AUTO_FLAGS.get(question) or ("--shell-allow-path" if question.startswith("Let this command write to") else "")
         emit("approval", question=question, detail=detail, approved=False, hint=hint)
         return False
 
@@ -76,6 +76,8 @@ def _route_approvals(agent: Agent, emit: JsonEvents) -> None:
         question = getattr(tool, "approval_question", None)
         if question and getattr(tool, "confirm", approve_all) is not approve_all:
             tool.confirm = functools.partial(reject, question)
+        if hasattr(tool, "path_approver"):
+            tool.path_approver = reject  # nobody to ask; --shell-allow-path opens one beforehand
 
     registry = agent.tools
     for tool in registry.all():

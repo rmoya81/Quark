@@ -635,6 +635,10 @@ class QuarkTUI(App):
         question = getattr(tool, "approval_question", None)
         if question and getattr(tool, "confirm", approve_all) is not approve_all:
             tool.confirm = functools.partial(self._confirm, question)
+        if hasattr(tool, "path_approver"):
+            # A path outside the workspace for one command: asked even with --shell-mode auto,
+            # one question per path, so "always" covers that path only.
+            tool.path_approver = self._confirm
 
     @property
     def provider_label(self) -> str:

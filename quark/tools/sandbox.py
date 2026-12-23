@@ -36,6 +36,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .netfilter import DomainProxy
+    from .pathgrants import PathGrant
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
@@ -119,7 +120,12 @@ def _git_protected(workspace: Path) -> list[Path]:
 
 
 def build_sandboxed_argv(
-    bwrap: str, command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+    bwrap: str,
+    command: str,
+    workspace: Path,
+    network: bool = True,
+    proxy: "DomainProxy | None" = None,
+    grants: "list[PathGrant] | None" = None,
 ) -> list[str]:
     """The argv to run `command` (via `sh -c`) inside a bubblewrap sandbox rooted
     at the real filesystem, read-only, with `workspace` the one writable path.
@@ -135,6 +141,13 @@ def build_sandboxed_argv(
         "--tmpfs", "/tmp",
         "--bind", root, root,
     ]
+    # Paths the user approved for this command (pathgrants.py): the descriptor opened when it
+    # was checked, so the mount is that very folder even if a link replaced its name since.
+    for grant in grants or []:
+        if grant.fds:
+            argv += ["--bind-fd", str(grant.fds[-1]), str(grant.path)]
+        else:
+            argv += ["--bind", str(grant.path), str(grant.path)]
     for path in _git_protected(workspace):
         argv += ["--ro-bind", str(path), str(path)]
     dirs, files = _secret_paths(workspace)
@@ -166,6 +179,7 @@ def seatbelt_profile(
     hidden: list[Path] | None = None,
     read_only: list[Path] | None = None,
     proxy: "DomainProxy | None" = None,
+    grants: "list[PathGrant] | None" = None,
 ) -> str:
     """The Seatbelt (SBPL) profile: everything allowed except file writes outside
     the WORKSPACE/TMPDIR parameters, temp dirs and /dev, and optionally network. `hidden`
@@ -188,6 +202,9 @@ def seatbelt_profile(
     def quoted(path: Path) -> str:
         return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
+    for grant in grants or []:
+        kind = "subpath" if grant.is_dir else "literal"
+        lines.append(f"(allow file-write* ({kind} {quoted(grant.path)}))")
     for path in read_only or []:
         lines.append(f"(deny file-write* (subpath {quoted(path)}))")
     for path in hidden or []:
@@ -202,7 +219,12 @@ def seatbelt_profile(
 
 
 def build_seatbelt_argv(
-    sandbox_exec: str, command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+    sandbox_exec: str,
+    command: str,
+    workspace: Path,
+    network: bool = True,
+    proxy: "DomainProxy | None" = None,
+    grants: "list[PathGrant] | None" = None,
 ) -> list[str]:
     """The argv to run `command` (via `sh -c`) under sandbox-exec with
     seatbelt_profile(). Seatbelt matches real paths (/var is /private/var), so
@@ -218,7 +240,8 @@ def build_seatbelt_argv(
     return [
         sandbox_exec,
         "-p", seatbelt_profile(
-            network, hidden=[*dirs, *files], read_only=_git_protected(workspace), proxy=proxy if filtered else None
+            network, hidden=[*dirs, *files], read_only=_git_protected(workspace), proxy=proxy if filtered else None,
+            grants=grants,
         ),
         "-D", f"WORKSPACE={os.path.realpath(workspace)}",
         "-D", f"TMPDIR={os.path.realpath(tempfile.gettempdir())}",
@@ -228,12 +251,17 @@ def build_seatbelt_argv(
 
 
 def sandbox_argv(
-    sandbox: tuple[str, str], command: str, workspace: Path, network: bool = True, proxy: "DomainProxy | None" = None
+    sandbox: tuple[str, str],
+    command: str,
+    workspace: Path,
+    network: bool = True,
+    proxy: "DomainProxy | None" = None,
+    grants: "list[PathGrant] | None" = None,
 ) -> list[str]:
     kind, executable = sandbox
     if kind == "windows":
         # The caller passes what the Windows shell runs; see RunShellTool._argv.
         raise ValueError("the Windows sandbox is built by winsandbox.launcher_argv")
     if kind == "seatbelt":
-        return build_seatbelt_argv(executable, command, workspace, network, proxy=proxy)
-    return build_sandboxed_argv(executable, command, workspace, network, proxy=proxy)
+        return build_seatbelt_argv(executable, command, workspace, network, proxy=proxy, grants=grants)
+    return build_sandboxed_argv(executable, command, workspace, network, proxy=proxy, grants=grants)
