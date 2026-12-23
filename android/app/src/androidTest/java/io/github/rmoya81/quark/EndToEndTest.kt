@@ -167,6 +167,7 @@ class EndToEndTest {
             notices().none { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == denied }) {
             Thread.sleep(500)
         }
+        Thread.sleep(1500)
         shot("6-aviso-denegado")
         assertTrue("The notice didn't say $denied", notices().any { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == denied })
         if (Build.VERSION.SDK_INT >= 31) {
@@ -174,7 +175,7 @@ class EndToEndTest {
         } else {
             instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         }
-        waitFor(scenario, "card denied", 60, "!document.querySelector('.approval.pending') && document.querySelector('.approval.denied')")
+        waitFor(scenario, "card denied", 60, "!document.querySelector('.approval.pending') && document.body.innerText.includes('rejected by user')")
         shot("7-denegado-en-la-pagina")
 
         // 6. A second computer (the same `quark web` reached by another address), and the quick
