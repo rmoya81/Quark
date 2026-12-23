@@ -191,7 +191,9 @@ class Cron:
 def _write_private(path: Path, data: dict) -> None:
     """Writes JSON readable only by you (webhook secrets are in it), replacing the file at once."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    # Unique per thread too: two runs ending at once each write their own (one name for both
+    # made the second os.replace find nothing, and lost that run from the log).
+    temp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(data, indent=2) + "\n")
@@ -431,14 +433,16 @@ class Runs:
         )
         self.active: dict[str, dict] = {}  # run id -> run
         self.lock = threading.Lock()
+        self._saving = threading.Lock()  # one write at a time, so the last one has everything
 
     def save(self) -> None:
-        with self.lock:
-            data = {"last_minute": dict(self.last_minute), "runs": list(self.recent)}
-        try:
-            _write_private(self.path, data)
-        except OSError as exc:
-            print(f"Couldn't save {self.path}: {exc}", file=sys.stderr)
+        with self._saving:
+            with self.lock:
+                data = {"last_minute": dict(self.last_minute), "runs": list(self.recent)}
+            try:
+                _write_private(self.path, data)
+            except OSError as exc:
+                print(f"Couldn't save {self.path}: {exc}", file=sys.stderr)
 
     def begin(self, kind: str, name: str) -> dict:
         run = {
@@ -467,7 +471,8 @@ class Runs:
 
 class Runner:
     """Sends a prompt to a conversation through the cores of `quark web`, follows that turn to
-    its end and stops the core again if it started one. `cores` is webui.Cores."""
+    its end and leaves the core again (which stops it, if nobody else is on it and it's done).
+    `cores` is webui.Cores."""
 
     def __init__(self, cores, runs: Runs, timeout: float = RUN_TIMEOUT):
         self.cores = cores
@@ -483,21 +488,26 @@ class Runner:
     def _run(self, run: dict, target: Target, text: str) -> None:
         label = f"{'webhook' if run['kind'] == 'hook' else 'scheduled task'} {run['name']}"
         client = f"{run['kind']}-{run['name']}-{run['id']}"
-        started = False
+        attached = False
         core = None
         try:
             core = self.cores.owner(target.workspace, target.session)
             if core is None:
                 core = self.cores.start(client, target.workspace)
-                started = True
+                attached = True
                 reply = self._ask(core, client, "open_session", {"name": target.session})
                 if "error" in reply:
                     owner = reply["error"].get("core") if isinstance(reply["error"], dict) else None
                     other = self.cores.cores.get(owner) if owner else None
                     if other is None:
                         raise RuntimeError(f"Couldn't open {target.session}: {reply['error'].get('message')}")
-                    self.cores.detach(client)
-                    core, started = other, False
+                    core = other
+            # On a core another page or run has open, this run counts as one of its clients
+            # until it ends: the one that started it leaving (its own run done) mustn't stop it
+            # while this run's turn still waits in its queue.
+            if client not in core.clients:
+                self.cores.attach(client, core.id)
+            attached = True
             pending = (text.strip(), label)  # so the push notice says which task it was
             core.pending_labels.append(pending)
             after = core.seq
@@ -529,7 +539,7 @@ class Runner:
                 notifier.tell(core, "error")
             print(f"Quark {label} failed: {exc}", file=sys.stderr)
         finally:
-            if started:
+            if attached:
                 self.cores.detach(client)
 
     def _ask(self, core, client: str, method: str, params: dict, timeout: float = 120.0) -> dict:
