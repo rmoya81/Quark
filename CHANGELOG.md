@@ -5,6 +5,17 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- Momentum mode reuses the server's prompt cache like Build mode. The goal note went at the end
+  of each request and was dropped from the next one, so Ollama re-read everything after the first
+  note (55% of the input cached against 89% in Build, measured with glm-5.3-flash). The goal now
+  stays in the conversation as a note, added only when the model can't already see the current
+  one (an earlier turn's goal, Quark's own check, compaction), so requests only grow at the end.
+
+### Added
+- `bench/record_proxy.py` records every request an agent sends and the cache hits the server
+  reports, and shows what changed from one request to the next.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added
