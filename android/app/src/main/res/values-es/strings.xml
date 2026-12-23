@@ -112,4 +112,7 @@
         <item quantity="one">%d trabajando</item>
         <item quantity="other">%d trabajando</item>
     </plurals>
+    <string name="pair_unreachable_relay">No se llega al ordenador a través del relé %1$s (%2$s). ¿Está en marcha `quark web --relay` allí?</string>
+    <string name="pair_relay_note">A través de un relé: la conexión va cifrada de este móvil a tu ordenador y el relé no puede leerla.</string>
+    <string name="relay_name">%1$s (relé)</string>
 </resources>

@@ -145,13 +145,14 @@ jobs:
 
       - name: Start quark web with a scripted model
         run: |
-          pip install -e ".[push]"
+          pip install -e ".[push,relay]"
           home="$RUNNER_TEMP/qhome"; ws="$RUNNER_TEMP/ws"
           mkdir -p "$home/.quark" "$ws"
-          echo '{"web_url": "http://10.0.2.2:8765/", "web_allow_hosts": ["10.0.2.2"], "shell_mode": "ask"}' > "$home/.quark/config.json"
+          echo '{"web_url": "http://10.0.2.2:8765/", "web_allow_hosts": ["10.0.2.2"], "shell_mode": "ask", "web_relay": "ws://127.0.0.1:8790"}' > "$home/.quark/config.json"
           (cd "$ws" && git init -q && echo "print('hi')" > app.py)
           echo "QUARK_HOME_DIR=$home" >> "$GITHUB_ENV"
           nohup python desktop/scripts/mock_provider.py > "$RUNNER_TEMP/mock.log" 2>&1 &
+          nohup python -m quark relay serve --port 8790 > "$RUNNER_TEMP/relay.log" 2>&1 &
           (cd "$ws" && HOME="$home" QUARK_PROVIDER=custom QUARK_BASE_URL=http://127.0.0.1:8766/v1 CUSTOM_API_KEY=x \
             nohup python -m quark web --port 8765 > "$RUNNER_TEMP/web.log" 2>&1 &)
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8765/api/state && break; sleep 1; done
@@ -174,7 +175,7 @@ jobs:
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/e2e"
-          cp "$RUNNER_TEMP/web.log" "$RUNNER_TEMP/mock.log" "$RUNNER_TEMP/e2e/" || true
+          cp "$RUNNER_TEMP/web.log" "$RUNNER_TEMP/mock.log" "$RUNNER_TEMP/relay.log" "$RUNNER_TEMP/e2e/" || true
 
       - uses: actions/upload-artifact@v4
         if: always()

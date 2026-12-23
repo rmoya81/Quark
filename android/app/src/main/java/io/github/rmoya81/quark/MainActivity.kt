@@ -159,6 +159,12 @@ class MainActivity : ComponentActivity() {
 
     /** Opens the computer (and conversation) a notice, a share or the launcher asks for. */
     private fun handle(intent: Intent, fresh: Boolean) {
+        // A relay's pairing link opened by the camera app or a chat (quark://relay?...) comes as the data.
+        intent.dataString?.takeIf { it.startsWith(Links.RELAY_PREFIX) && Links.parsePairing(it) != null }?.let { link ->
+            startActivity(Intent(this, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_LINK, link))
+            if (servers.current() == null) finish()
+            return
+        }
         intent.getStringExtra(EXTRA_SERVER)?.let { id -> if (servers.get(id) != null) servers.currentId = id }
         val target = servers.current()
         if (target == null) {

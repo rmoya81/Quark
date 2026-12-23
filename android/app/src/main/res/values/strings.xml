@@ -113,4 +113,7 @@
         <item quantity="one">%d working</item>
         <item quantity="other">%d working</item>
     </plurals>
+    <string name="pair_unreachable_relay">The computer can\'t be reached through the relay %1$s (%2$s). Is `quark web --relay` running there?</string>
+    <string name="pair_relay_note">Through a relay: the connection is encrypted from this phone to your computer, and the relay can\'t read it.</string>
+    <string name="relay_name">%1$s (relay)</string>
 </resources>
