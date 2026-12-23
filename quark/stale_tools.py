@@ -34,10 +34,10 @@ _REFUSAL = re.compile(
 _TOOL_WORDS = {"run_shell": ("run_shell", "shell", "terminal", "comando", "command")}
 
 NOTE = (
-    "[Note from Quark, not from the user: the tools you can call right now are: {tools}. "
-    "Anything said earlier in this conversation about a tool being unknown, locked, disabled "
-    "or unavailable is outdated: that was a problem in Quark, and it is fixed. If this "
-    "message asks for something one of these tools does, call the tool.]\n\n"
+    "[Note from Quark, not from the user: {doubted} {verb} available now. Anything said earlier "
+    "in this conversation about {them} being unknown, locked, disabled or unavailable is "
+    "outdated: that was a problem in Quark, and it is fixed. If this message asks for "
+    "something {them_short} can do, call {it}.]\n\n"
 )
 
 
@@ -69,6 +69,8 @@ def repair_history(
     replaced = False
     # Tools the model may still believe it lacks: failed or refused, and not used since.
     doubted: set[str] = set()
+    last_doubt = -1  # where the latest failure or refusal is
+    last_success = -1  # where the latest tool result that worked is
     for index, message in enumerate(messages):
         if message.role == "tool":
             content = message.content or ""
@@ -76,6 +78,7 @@ def repair_history(
             if match and match.group(1) in available:
                 replaced = True
                 doubted.add(match.group(1))
+                last_doubt = index
                 repaired[index] = replace(
                     message,
                     content=(
@@ -89,19 +92,36 @@ def repair_history(
             if now:
                 replaced = True
                 doubted.update(now)
+                last_doubt = index
                 repaired[index] = replace(
                     message,
                     content=f"Unlocked: {', '.join(dict.fromkeys(now))}. They're available now.",
                 )
-            elif message.name in doubted and not content.startswith("Error"):
+            elif not content.startswith("Error"):
                 doubted.discard(message.name)  # it worked since: nothing left to doubt
+                if message.name != "request_tools":
+                    last_success = index
         elif message.role == "assistant" and index < last_user:
-            doubted |= _refused_tools(message.content, available)
+            refused = _refused_tools(message.content, available)
+            if refused:
+                doubted |= refused
+                last_doubt = index
     if not replaced and not doubted:
         return messages
-    if not doubted:
+    # Once a tool has worked after the last failure or refusal, the model knows it has tools
+    # again: the note would only repeat itself on every turn (an old failure of a tool nobody
+    # needed since, such as web_fetch, would keep it forever).
+    if not doubted or last_success > last_doubt:
         return repaired
     user = repaired[last_user]
-    tools = ", ".join(sorted(available))
-    repaired[last_user] = replace(user, content=NOTE.format(tools=tools) + (user.content or ""))
+    names = sorted(doubted)
+    several = len(names) > 1
+    note = NOTE.format(
+        doubted=", ".join(names),
+        verb="are" if several else "is",
+        them="them" if several else "it",
+        them_short="they" if several else "it",
+        it="them" if several else "it",
+    )
+    repaired[last_user] = replace(user, content=note + (user.content or ""))
     return repaired
