@@ -26,6 +26,8 @@ jobs:
     env:
       HOMEBREW_NO_AUTO_UPDATE: "1"
       HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      # brew audit --online asks GitHub's API; without a token it hits the anonymous rate limit.
+      HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
 
@@ -91,6 +93,7 @@ jobs:
 
   winget:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -141,7 +144,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
           if (Test-Path (Join-Path $links "quark.exe")) { throw "quark.exe is still linked after uninstall" }
 
+      # The desktop installer once hung here in silent mode: run it by hand first, with a time
+      # limit, and say which processes it was waiting on if it doesn't finish.
+      - name: Desktop - the installer alone, silent
+        timeout-minutes: 8
+        run: |
+          $manifest = (Get-ChildItem "packaging\winget\manifests\r\rmoya81\Quark\Desktop" -Directory)[0]
+          $url = (Get-Content (Get-ChildItem $manifest.FullName -Filter *.installer.yaml).FullName | Select-String "InstallerUrl: (.*)").Matches[0].Groups[1].Value
+          $setup = Join-Path $env:RUNNER_TEMP "setup.exe"
+          Invoke-WebRequest $url -OutFile $setup
+          $p = Start-Process $setup -ArgumentList "/S" -PassThru
+          if (-not $p.WaitForExit(240000)) {
+            "Still running after 4 minutes. Processes started since:" | Write-Host
+            Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -gt (Get-Date).AddMinutes(-5) } |
+              Select-Object ProcessId, ParentProcessId, Name, CommandLine | Format-Table -AutoSize -Wrap | Out-String -Width 300 | Write-Host
+            throw "The setup.exe /S didn't finish"
+          }
+          "setup.exe /S exit code: $($p.ExitCode)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object DisplayName -eq "Quark"
+          $entry | Select-Object PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, QuietUninstallString | Format-List
+          if ($entry.QuietUninstallString) { cmd /c $entry.QuietUninstallString } elseif ($entry.UninstallString) { cmd /c "$($entry.UninstallString) /S" }
+          Start-Sleep 10
+
       - name: Desktop (rmoya81.Quark.Desktop) - install, check Apps & features, uninstall
+        timeout-minutes: 10
         run: |
           $manifest = (Get-ChildItem "packaging\winget\manifests\r\rmoya81\Quark\Desktop" -Directory)[0]
           $version = $manifest.Name
