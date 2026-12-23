@@ -26,7 +26,7 @@ RUN apt-get update \
  && useradd --create-home --uid 1000 --shell /bin/bash quark \
  && mkdir -p /workspace && chown quark:quark /workspace
 COPY --from=build /opt/quark /opt/quark
-COPY deploy/docker/entrypoint.sh /usr/local/bin/quark-server
+COPY deploy/quark-server.sh /usr/local/bin/quark-server
 ENV PATH="/opt/quark/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     QUARK_UPDATE_COMMAND="git pull && docker compose -f deploy/compose.yaml up -d --build" \
