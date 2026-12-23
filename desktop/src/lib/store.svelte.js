@@ -407,9 +407,14 @@ core.on("turn_end", ({ turn, text, error, cancelled }) => {
   if (error) {
     item.error = error;
   } else if (text) {
+    // The final answer can come before a last tool call (Momentum runs its check after the
+    // model's answer, then adds its report): show only what the text before that call lacks.
     const last = item.blocks.at(-1);
-    if (last?.type === "text") last.text = text;
-    else item.blocks.push({ type: "text", text });
+    const before = item.blocks.slice(0, last?.type === "text" ? -1 : undefined).findLast((b) => b.type === "text");
+    const said = before?.text?.trimEnd();
+    const rest = said && item.blocks.at(-1) !== before && text.startsWith(said) ? text.slice(said.length).trim() : text;
+    if (last?.type === "text") last.text = rest || text;
+    else if (rest) item.blocks.push({ type: "text", text: rest });
   }
   refreshSessions();
   notifyIfHidden(error ? "Quark hit an error" : "Quark finished", error || text || "");
