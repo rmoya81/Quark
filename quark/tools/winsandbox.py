@@ -1,0 +1,658 @@
+"""run_shell's sandbox on Windows: low integrity plus per-project denies, no administrator rights.
+
+Linux has bubblewrap and macOS has Seatbelt. Windows has nothing a normal user can switch on
+for one command that also cuts the network, so this confines what can be confined without
+administrator rights:
+
+- **Writes.** The command runs at *low integrity* (Windows' mandatory integrity control, what
+  browsers have used for their sandboxes since Vista). A low-integrity process can't write
+  to anything that isn't labelled low, whatever the permissions say: the home folder, other
+  projects, Program Files, the registry (HKCU too). Quark labels the workspace and a temp
+  folder of its own low, so the command can write there. Reads are not limited.
+- **Other projects sandboxed before.** Their folders are labelled low too, so each workspace
+  also gets a SID of its own, the command's token is restricted to the user's SIDs plus
+  that one (which takes nothing else away), and every sandboxed workspace denies the others'
+  SIDs any change.
+- **The workspace's .git.** Like the read-only binds on Linux: `.git/hooks` and `.git/config`
+  deny the workspace SID any change, and `.git` can't be renamed or deleted, so a command
+  can't plant something that git runs later, outside the sandbox.
+- **Other windows.** Low integrity already can't send keys or messages to the user's windows.
+  On top, the command gets a desktop of its own and runs in a job object with the UI limits
+  on (no clipboard, no handles to windows outside the job, no system settings), which also
+  ends everything it started when the command ends or is stopped.
+
+Why not a write-restricted token on its own, as Codex's "unelevated" sandbox does: since
+Python 3.12.4, `tempfile.mkdtemp()` and pytest's `tmp_path` create folders whose permissions
+name only the owner, SYSTEM and Administrators, which a write-restricted token can't write
+into (tested on CI: pip failed there, and so did Git Bash, whose pipes name only the user). Integrity labels don't depend on
+those permissions.
+
+What can't be done without administrator rights (Codex's write-up reached the same place):
+**the network**. Windows Firewall can't tell one process tree of the user's from another,
+so `--shell-network off` and `--shell-allow-domain` are refused on Windows rather than
+faked. Secrets in the home folder (.ssh, ...) can't be hidden from reads either. Places
+Windows itself keeps writable at low integrity (%USERPROFILE%\\AppData\\LocalLow) stay so.
+
+The labels and denies are real entries in the workspace's security descriptors and stay
+after Quark exits. Labelling a workspace the first time can take a while on a large tree.
+Any other low-integrity program of the user's could also write into a sandboxed workspace.
+
+How it runs: run_shell starts `python -c BOOT` (or the frozen quark.exe with
+`WINSANDBOX_FLAG`), which is this module's main(): it sets up the labels, the token, the
+desktop and the job, starts the real shell command with CreateProcessAsUserW (allowed
+without privileges because the token is a restricted copy of the caller's own), passes
+its own stdin/stdout/stderr down, waits, and exits with the command's exit code. If any
+step fails it exits 125 with an error and the command never runs unsandboxed."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+WINSANDBOX_FLAG = "__quark_winsandbox__"
+SETUP_FAILED = 125
+
+# File access rights.
+FILE_READ_DATA = 0x0001
+FILE_WRITE_DATA = 0x0002  # FILE_ADD_FILE on a folder
+FILE_APPEND_DATA = 0x0004  # FILE_ADD_SUBDIRECTORY on a folder
+FILE_WRITE_EA = 0x0010
+FILE_DELETE_CHILD = 0x0040
+FILE_WRITE_ATTRIBUTES = 0x0100
+DELETE = 0x00010000
+READ_CONTROL = 0x00020000
+WRITE_DAC = 0x00040000
+WRITE_OWNER = 0x00080000
+FILE_GENERIC_READ = 0x00120089
+FILE_GENERIC_WRITE = 0x00120116
+FILE_GENERIC_EXECUTE = 0x001200A0
+# What it is denied on protected paths: every kind of change, but nothing that reading needs
+# (FILE_GENERIC_WRITE also holds SYNCHRONIZE and READ_CONTROL, which a deny would break reads with).
+DENY_CHANGE = (
+    FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES
+    | FILE_DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER
+)
+OBJECT_INHERIT = 0x1
+CONTAINER_INHERIT = 0x2
+
+SIDS_FILE = "windows-sandbox-sids.json"
+
+
+# --- Pieces that don't touch the Windows API (tested on every OS) ---------------------------
+
+
+def new_sid() -> str:
+    """A random SID that belongs to no account, in the form Codex uses too."""
+    return "S-1-5-21-" + "-".join(str(secrets.randbelow(2**32)) for _ in range(4))
+
+
+def workspace_key(workspace: Path) -> str:
+    return os.path.normcase(os.path.realpath(workspace))
+
+
+def workspace_sid(workspace: Path, store_dir: Path) -> str:
+    """This workspace's SID, made on first use and kept in store_dir. One per workspace, so a
+    command sandboxed in one project can't write into another project that has its own grant."""
+    path = store_dir / SIDS_FILE
+    try:
+        sids = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(sids, dict):
+            sids = {}
+    except (OSError, ValueError):
+        sids = {}
+    key = workspace_key(workspace)
+    sid = sids.get(key)
+    if isinstance(sid, str) and re.fullmatch(r"S-1-5-21(-\d+){4}", sid):
+        return sid
+    sid = new_sid()
+    sids[key] = sid
+    store_dir.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(sids, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return sid
+
+
+def sandbox_temp_dir(workspace: Path, base: str | None = None) -> Path:
+    """The temp folder a sandboxed command gets (TEMP/TMP): its own, per workspace, since it
+    can't write to the user's."""
+    digest = hashlib.sha256(workspace_key(workspace).encode("utf-8")).hexdigest()[:12]
+    return Path(base or tempfile.gettempdir()) / f"quark-sandbox-{digest}"
+
+
+_ACE = re.compile(r"\((A|D);([^;]*);([^;]*);[^;]*;[^;]*;([^)]*)\)")
+# SDDL's letter forms of the rights in WORKSPACE_GRANT / DENY_CHANGE.
+_SDDL_RIGHTS = {
+    "GA": 0x1F01FF, "GR": FILE_GENERIC_READ, "GW": FILE_GENERIC_WRITE, "GX": FILE_GENERIC_EXECUTE,
+    "FA": 0x1F01FF, "FR": FILE_GENERIC_READ, "FW": FILE_GENERIC_WRITE, "FX": FILE_GENERIC_EXECUTE,
+    "SD": DELETE, "RC": READ_CONTROL, "WD": WRITE_DAC, "WO": WRITE_OWNER,
+    "CC": 0x1, "DC": 0x2, "LC": 0x4, "SW": 0x8, "RP": 0x10, "WP": 0x20, "DT": 0x40, "LO": 0x80, "CR": 0x100,
+}
+
+
+def _rights(text: str) -> int:
+    if text.lower().startswith("0x"):
+        return int(text, 16)
+    mask = 0
+    for i in range(0, len(text), 2):
+        mask |= _SDDL_RIGHTS.get(text[i : i + 2], 0)
+    return mask
+
+
+def dacl_has(sddl: str, sid: str, kind: str, mask: int, inherit: bool) -> bool:
+    """Whether an SDDL DACL already holds an explicit `kind` ("A" allow, "D" deny) entry for
+    `sid` covering `mask`, inheritable to files and folders when `inherit`."""
+    for ace_type, flags, rights, trustee in _ACE.findall(sddl):
+        if ace_type != kind or trustee.upper() != sid.upper() or "ID" in flags:
+            continue
+        if inherit and not ("OI" in flags and "CI" in flags):
+            continue
+        if "IO" in flags:
+            continue
+        if _rights(rights) & mask == mask:
+            return True
+    return False
+
+
+LOW_LABEL = "(ML;OICI;NW;;;LW)"  # low integrity, inherited by files and folders, no write up
+
+
+def has_low_label(sddl: str) -> bool:
+    """Whether an SDDL SACL holds an explicit, inheritable low-integrity label."""
+    return LOW_LABEL in sddl
+
+
+def command_line(argv: list[str] | str) -> str:
+    """The command line CreateProcess gets for what WindowsShell.argv gives: a list, or a bare
+    string for cmd.exe, which subprocess would have run as COMSPEC /c "string"."""
+    if isinstance(argv, str):
+        comspec = os.environ.get("COMSPEC", "cmd.exe")
+        return f'{comspec} /c "{argv}"'
+    return subprocess.list2cmdline(argv)
+
+
+def launcher_argv(workspace: Path, inner: list[str] | str) -> list[str]:
+    """The argv run_shell starts: this module's main() in a fresh process, given the
+    workspace and the command line to run sandboxed."""
+    args = ["--workspace", str(workspace), "--", command_line(inner)]
+    if getattr(sys, "frozen", False):  # quark.exe built by PyInstaller
+        return [sys.executable, WINSANDBOX_FLAG, *args]
+    # Not `-m`: that puts the current folder (the workspace, which the sandboxed commands can
+    # write to) first on sys.path, and this process runs unsandboxed. `-c` adds it too, so the
+    # first thing BOOT does is replace it with the folder that holds this copy of Quark.
+    package_parent = str(Path(__file__).resolve().parent.parent.parent)
+    boot = (
+        f"import sys; sys.path[0] = {package_parent!r}; "
+        "from quark.tools.winsandbox import main; sys.exit(main(sys.argv[1:]))"
+    )
+    return [sys.executable, "-c", boot, *args]
+
+
+# --- The Windows side ------------------------------------------------------------------------
+
+
+def _win():  # pragma: no cover - Windows only
+    """ctypes bindings, loaded only on Windows."""
+    import ctypes
+    from ctypes import wintypes as w
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    user = ctypes.WinDLL("user32", use_last_error=True)
+
+    class SID_AND_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("Sid", ctypes.c_void_p), ("Attributes", w.DWORD)]
+
+    class TRUSTEE_W(ctypes.Structure):
+        _fields_ = [
+            ("pMultipleTrustee", ctypes.c_void_p),
+            ("MultipleTrusteeOperation", ctypes.c_int),
+            ("TrusteeForm", ctypes.c_int),
+            ("TrusteeType", ctypes.c_int),
+            ("ptstrName", ctypes.c_void_p),
+        ]
+
+    class EXPLICIT_ACCESS_W(ctypes.Structure):
+        _fields_ = [
+            ("grfAccessPermissions", w.DWORD),
+            ("grfAccessMode", ctypes.c_int),
+            ("grfInheritance", w.DWORD),
+            ("Trustee", TRUSTEE_W),
+        ]
+
+    class SECURITY_ATTRIBUTES(ctypes.Structure):
+        _fields_ = [("nLength", w.DWORD), ("lpSecurityDescriptor", ctypes.c_void_p), ("bInheritHandle", w.BOOL)]
+
+    class STARTUPINFOW(ctypes.Structure):
+        _fields_ = [
+            ("cb", w.DWORD), ("lpReserved", w.LPWSTR), ("lpDesktop", w.LPWSTR), ("lpTitle", w.LPWSTR),
+            ("dwX", w.DWORD), ("dwY", w.DWORD), ("dwXSize", w.DWORD), ("dwYSize", w.DWORD),
+            ("dwXCountChars", w.DWORD), ("dwYCountChars", w.DWORD), ("dwFillAttribute", w.DWORD),
+            ("dwFlags", w.DWORD), ("wShowWindow", w.WORD), ("cbReserved2", w.WORD),
+            ("lpReserved2", ctypes.c_void_p), ("hStdInput", w.HANDLE), ("hStdOutput", w.HANDLE),
+            ("hStdError", w.HANDLE),
+        ]
+
+    class PROCESS_INFORMATION(ctypes.Structure):
+        _fields_ = [("hProcess", w.HANDLE), ("hThread", w.HANDLE), ("dwProcessId", w.DWORD), ("dwThreadId", w.DWORD)]
+
+    class IO_COUNTERS(ctypes.Structure):
+        _fields_ = [(name, ctypes.c_ulonglong) for name in (
+            "ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+            "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+    class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_longlong), ("PerJobUserTimeLimit", ctypes.c_longlong),
+            ("LimitFlags", w.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", w.DWORD),
+            ("Affinity", ctypes.c_size_t), ("PriorityClass", w.DWORD), ("SchedulingClass", w.DWORD),
+        ]
+
+    class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION), ("IoInfo", IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
+    def fn(dll, name, restype, *argtypes):
+        f = getattr(dll, name)
+        f.restype = restype
+        f.argtypes = list(argtypes)
+        return f
+
+    P = ctypes.c_void_p
+    api = {
+        "ConvertStringSidToSidW": fn(advapi, "ConvertStringSidToSidW", w.BOOL, w.LPCWSTR, ctypes.POINTER(P)),
+        "ConvertSidToStringSidW": fn(advapi, "ConvertSidToStringSidW", w.BOOL, P, ctypes.POINTER(w.LPWSTR)),
+        "CreateWellKnownSid": fn(advapi, "CreateWellKnownSid", w.BOOL, ctypes.c_int, P, P, ctypes.POINTER(w.DWORD)),
+        "OpenProcessToken": fn(advapi, "OpenProcessToken", w.BOOL, w.HANDLE, w.DWORD, ctypes.POINTER(w.HANDLE)),
+        "GetTokenInformation": fn(advapi, "GetTokenInformation", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD, ctypes.POINTER(w.DWORD)),
+        "SetTokenInformation": fn(advapi, "SetTokenInformation", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD),
+        "CreateRestrictedToken": fn(
+            advapi, "CreateRestrictedToken", w.BOOL, w.HANDLE, w.DWORD, w.DWORD, P, w.DWORD, P, w.DWORD,
+            ctypes.POINTER(SID_AND_ATTRIBUTES), ctypes.POINTER(w.HANDLE)),
+        "SetEntriesInAclW": fn(advapi, "SetEntriesInAclW", w.DWORD, w.ULONG, ctypes.POINTER(EXPLICIT_ACCESS_W), P, ctypes.POINTER(P)),
+        "GetNamedSecurityInfoW": fn(
+            advapi, "GetNamedSecurityInfoW", w.DWORD, w.LPCWSTR, ctypes.c_int, w.DWORD,
+            P, P, ctypes.POINTER(P), P, ctypes.POINTER(P)),
+        "SetNamedSecurityInfoW": fn(
+            advapi, "SetNamedSecurityInfoW", w.DWORD, w.LPWSTR, ctypes.c_int, w.DWORD, P, P, P, P),
+        "ConvertSecurityDescriptorToStringSecurityDescriptorW": fn(
+            advapi, "ConvertSecurityDescriptorToStringSecurityDescriptorW", w.BOOL, P, w.DWORD, w.DWORD,
+            ctypes.POINTER(w.LPWSTR), P),
+        "ConvertStringSecurityDescriptorToSecurityDescriptorW": fn(
+            advapi, "ConvertStringSecurityDescriptorToSecurityDescriptorW", w.BOOL, w.LPCWSTR, w.DWORD,
+            ctypes.POINTER(P), P),
+        "CreateProcessAsUserW": fn(
+            advapi, "CreateProcessAsUserW", w.BOOL, w.HANDLE, w.LPCWSTR, w.LPWSTR, P, P, w.BOOL, w.DWORD,
+            P, w.LPCWSTR, ctypes.POINTER(STARTUPINFOW), ctypes.POINTER(PROCESS_INFORMATION)),
+        "GetSecurityDescriptorSacl": fn(advapi, "GetSecurityDescriptorSacl", w.BOOL, P, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(P), ctypes.POINTER(ctypes.c_int)),
+        "GetSecurityDescriptorDacl": fn(advapi, "GetSecurityDescriptorDacl", w.BOOL, P, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(P), ctypes.POINTER(ctypes.c_int)),
+        "GetCurrentProcess": fn(kernel, "GetCurrentProcess", w.HANDLE),
+        "CloseHandle": fn(kernel, "CloseHandle", w.BOOL, w.HANDLE),
+        "LocalFree": fn(kernel, "LocalFree", P, P),
+        "GetStdHandle": fn(kernel, "GetStdHandle", w.HANDLE, w.DWORD),
+        "SetHandleInformation": fn(kernel, "SetHandleInformation", w.BOOL, w.HANDLE, w.DWORD, w.DWORD),
+        "CreateJobObjectW": fn(kernel, "CreateJobObjectW", w.HANDLE, P, w.LPCWSTR),
+        "SetInformationJobObject": fn(kernel, "SetInformationJobObject", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD),
+        "AssignProcessToJobObject": fn(kernel, "AssignProcessToJobObject", w.BOOL, w.HANDLE, w.HANDLE),
+        "ResumeThread": fn(kernel, "ResumeThread", w.DWORD, w.HANDLE),
+        "TerminateProcess": fn(kernel, "TerminateProcess", w.BOOL, w.HANDLE, w.UINT),
+        "WaitForSingleObject": fn(kernel, "WaitForSingleObject", w.DWORD, w.HANDLE, w.DWORD),
+        "GetExitCodeProcess": fn(kernel, "GetExitCodeProcess", w.BOOL, w.HANDLE, ctypes.POINTER(w.DWORD)),
+        "GetProcessWindowStation": fn(user, "GetProcessWindowStation", w.HANDLE),
+        "GetUserObjectInformationW": fn(user, "GetUserObjectInformationW", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD, ctypes.POINTER(w.DWORD)),
+        "CreateDesktopW": fn(user, "CreateDesktopW", w.HANDLE, w.LPCWSTR, w.LPCWSTR, P, w.DWORD, w.DWORD, ctypes.POINTER(SECURITY_ATTRIBUTES)),
+        "CloseDesktop": fn(user, "CloseDesktop", w.BOOL, w.HANDLE),
+    }
+    types = {
+        "SID_AND_ATTRIBUTES": SID_AND_ATTRIBUTES, "TRUSTEE_W": TRUSTEE_W, "EXPLICIT_ACCESS_W": EXPLICIT_ACCESS_W,
+        "SECURITY_ATTRIBUTES": SECURITY_ATTRIBUTES, "STARTUPINFOW": STARTUPINFOW,
+        "PROCESS_INFORMATION": PROCESS_INFORMATION,
+        "JOBOBJECT_EXTENDED_LIMIT_INFORMATION": JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    }
+    return ctypes, w, api, types
+
+
+class SandboxError(Exception):
+    pass
+
+
+class _Windows:  # pragma: no cover - Windows only
+    SE_FILE_OBJECT = 1
+    DACL_SECURITY_INFORMATION = 0x4
+    LABEL_SECURITY_INFORMATION = 0x10
+    TokenIntegrityLevel = 25
+    SE_GROUP_ENABLED, SE_GROUP_USE_FOR_DENY_ONLY, SE_GROUP_INTEGRITY = 0x4, 0x10, 0x20
+    LOW_INTEGRITY_SID = "S-1-16-4096"
+    GRANT_ACCESS, DENY_ACCESS = 1, 3
+    TOKEN_QUERY, TOKEN_DUPLICATE, TOKEN_ASSIGN_PRIMARY, TOKEN_ADJUST_DEFAULT = 0x8, 0x2, 0x1, 0x80
+    TokenGroups, TokenDefaultDacl = 2, 6
+    SE_GROUP_LOGON_ID = 0xC0000000
+    DISABLE_MAX_PRIVILEGE = 0x1
+
+    def __init__(self):
+        self.ctypes, self.w, self.api, self.t = _win()
+
+    def check(self, ok, what: str):
+        if not ok:
+            raise SandboxError(f"{what} failed (Windows error {self.ctypes.get_last_error()})")
+        return ok
+
+    # SIDs
+    def sid(self, text: str):
+        ptr = self.ctypes.c_void_p()
+        self.check(self.api["ConvertStringSidToSidW"](text, self.ctypes.byref(ptr)), f"ConvertStringSidToSid({text})")
+        return ptr  # LocalFree'd never: a few bytes for a process that lives one command
+
+    def sid_text(self, ptr) -> str:
+        out = self.w.LPWSTR()
+        self.check(self.api["ConvertSidToStringSidW"](ptr, self.ctypes.byref(out)), "ConvertSidToStringSid")
+        return out.value
+
+    # ACLs
+    def sddl(self, path: str, info: int) -> str:
+        sd = self.ctypes.c_void_p()
+        err = self.api["GetNamedSecurityInfoW"](
+            path, self.SE_FILE_OBJECT, info, None, None, None, None, self.ctypes.byref(sd))
+        if err:
+            raise SandboxError(f"reading the permissions of {path} failed (Windows error {err})")
+        out = self.w.LPWSTR()
+        self.check(self.api["ConvertSecurityDescriptorToStringSecurityDescriptorW"](
+            sd, 1, info, self.ctypes.byref(out), None), "ConvertSecurityDescriptorToString")
+        text = out.value or ""
+        self.api["LocalFree"](sd)
+        self.api["LocalFree"](self.ctypes.cast(out, self.ctypes.c_void_p))
+        return text
+
+    def dacl_sddl(self, path: str) -> str:
+        return self.sddl(path, self.DACL_SECURITY_INFORMATION)
+
+    def label_low(self, path: Path) -> bool:
+        """Give `path` (and, through inheritance, everything in it) a low-integrity label, so
+        a low-integrity command can write there. False when it already had one."""
+        if has_low_label(self.sddl(str(path), self.LABEL_SECURITY_INFORMATION)):
+            return False
+        c = self.ctypes
+        sd = self.security_descriptor("S:" + LOW_LABEL)
+        present, sacl, defaulted = c.c_int(), c.c_void_p(), c.c_int()
+        self.check(self.api["GetSecurityDescriptorSacl"](sd, c.byref(present), c.byref(sacl), c.byref(defaulted)),
+                   "GetSecurityDescriptorSacl")
+        err = self.api["SetNamedSecurityInfoW"](
+            str(path), self.SE_FILE_OBJECT, self.LABEL_SECURITY_INFORMATION, None, None, None, sacl)
+        self.api["LocalFree"](sd)
+        if err:
+            raise SandboxError(f"labelling {path} for the sandbox failed (Windows error {err})")
+        return True
+
+    def add_ace(self, path: str, sid_text: str, mode: int, mask: int, inherit: int):
+        dacl, sd = self.ctypes.c_void_p(), self.ctypes.c_void_p()
+        err = self.api["GetNamedSecurityInfoW"](
+            path, self.SE_FILE_OBJECT, self.DACL_SECURITY_INFORMATION, None, None,
+            self.ctypes.byref(dacl), None, self.ctypes.byref(sd))
+        if err:
+            raise SandboxError(f"reading the permissions of {path} failed (Windows error {err})")
+        sid = self.sid(sid_text)
+        entry = self.t["EXPLICIT_ACCESS_W"]()
+        entry.grfAccessPermissions = mask
+        entry.grfAccessMode = mode
+        entry.grfInheritance = inherit
+        entry.Trustee.TrusteeForm = 0  # TRUSTEE_IS_SID
+        entry.Trustee.ptstrName = sid
+        new = self.ctypes.c_void_p()
+        err = self.api["SetEntriesInAclW"](1, self.ctypes.byref(entry), dacl, self.ctypes.byref(new))
+        if err:
+            raise SandboxError(f"SetEntriesInAcl failed for {path} (Windows error {err})")
+        # SetNamedSecurityInfo also hands an inheritable entry down to everything below.
+        err = self.api["SetNamedSecurityInfoW"](
+            path, self.SE_FILE_OBJECT, self.DACL_SECURITY_INFORMATION, None, None, new, None)
+        self.api["LocalFree"](new)
+        self.api["LocalFree"](sd)
+        if err:
+            raise SandboxError(f"changing the permissions of {path} failed (Windows error {err})")
+
+    def deny_change(self, path: Path, sid_text: str, mask: int = DENY_CHANGE, inherit: bool = False):
+        flags = OBJECT_INHERIT | CONTAINER_INHERIT if inherit else 0
+        if not dacl_has(self.dacl_sddl(str(path)), sid_text, "D", mask, inherit=inherit):
+            self.add_ace(str(path), sid_text, self.DENY_ACCESS, mask, flags)
+
+    # Token
+    def groups(self, token):
+        """The token's groups as (SID text, attributes)."""
+        c, w = self.ctypes, self.w
+        size = w.DWORD(0)
+        self.api["GetTokenInformation"](token, self.TokenGroups, None, 0, c.byref(size))
+        buffer = c.create_string_buffer(size.value)
+        self.check(self.api["GetTokenInformation"](token, self.TokenGroups, buffer, size, c.byref(size)), "GetTokenInformation")
+        count = w.DWORD.from_buffer(buffer).value
+        offset = c.sizeof(c.c_void_p)  # GroupCount, padded to pointer alignment
+        entries = (self.t["SID_AND_ATTRIBUTES"] * count).from_buffer(buffer, offset)
+        return [(self.sid_text(entry.Sid), entry.Attributes) for entry in entries]
+
+    def sandbox_token(self, workspace_sid: str):
+        """The command's token: the user's own, at low integrity, without privileges, and
+        restricted to the user's own SIDs plus this workspace's. The low integrity is
+        what confines writes (to low-labelled places: this workspace, its temp folder). The
+        restriction is only there so that deny entries for the workspace SID apply (.git,
+        other workspaces); with the user's SIDs in the list it takes nothing else away."""
+        c, w = self.ctypes, self.w
+        token = w.HANDLE()
+        access = self.TOKEN_QUERY | self.TOKEN_DUPLICATE | self.TOKEN_ASSIGN_PRIMARY | self.TOKEN_ADJUST_DEFAULT
+        self.check(self.api["OpenProcessToken"](self.api["GetCurrentProcess"](), access, c.byref(token)), "OpenProcessToken")
+        user_sid = self.current_user_sid()
+        logon_text = None
+        restricting = [user_sid, workspace_sid]
+        for sid, attributes in self.groups(token):
+            if attributes & self.SE_GROUP_LOGON_ID == self.SE_GROUP_LOGON_ID:
+                logon_text = sid
+            if attributes & self.SE_GROUP_INTEGRITY or not attributes & self.SE_GROUP_ENABLED:
+                continue
+            restricting.append(sid)
+        pointers = [self.sid(sid) for sid in dict.fromkeys(restricting)]
+        entries = (self.t["SID_AND_ATTRIBUTES"] * len(pointers))()
+        for i, sid in enumerate(pointers):
+            entries[i].Sid = sid
+            entries[i].Attributes = 0
+        restricted = w.HANDLE()
+        # Restricted for every kind of access, not only writes (WRITE_RESTRICTED): deleting and
+        # renaming aren't "writes" to Windows, so only a full restriction makes the workspace
+        # SID's deny entries stop them too.
+        flags = self.DISABLE_MAX_PRIVILEGE
+        self.check(self.api["CreateRestrictedToken"](
+            token, flags, 0, None, 0, None, len(pointers), entries, c.byref(restricted)), "CreateRestrictedToken")
+        self.api["CloseHandle"](token)
+        label = self.t["SID_AND_ATTRIBUTES"]()
+        label.Sid = self.sid(self.LOW_INTEGRITY_SID)
+        label.Attributes = self.SE_GROUP_INTEGRITY
+        self.check(self.api["SetTokenInformation"](
+            restricted, self.TokenIntegrityLevel, c.byref(label), c.sizeof(label)), "SetTokenInformation(TokenIntegrityLevel)")
+        # New objects the command makes without saying who may open them (its processes,
+        # threads, pipes): open to the user and this workspace, low-labelled by Windows itself.
+        aces = f"(A;;GA;;;{user_sid})(A;;GA;;;{workspace_sid})(A;;GA;;;SY)"
+        if logon_text:
+            aces += f"(A;;GA;;;{logon_text})"
+        self.set_default_dacl(restricted, "D:" + aces)
+        return restricted, user_sid
+
+    def security_descriptor(self, sddl: str):
+        sd = self.ctypes.c_void_p()
+        self.check(self.api["ConvertStringSecurityDescriptorToSecurityDescriptorW"](
+            sddl, 1, self.ctypes.byref(sd), None), "ConvertStringSecurityDescriptorToSecurityDescriptor")
+        return sd
+
+    def set_default_dacl(self, token, sddl: str):
+        c = self.ctypes
+        sd = self.security_descriptor(sddl)
+        present, dacl, defaulted = c.c_int(), c.c_void_p(), c.c_int()
+        self.check(self.api["GetSecurityDescriptorDacl"](sd, c.byref(present), c.byref(dacl), c.byref(defaulted)), "GetSecurityDescriptorDacl")
+        info = c.c_void_p(dacl.value)
+        self.check(self.api["SetTokenInformation"](token, self.TokenDefaultDacl, c.byref(info), c.sizeof(info)),
+                   "SetTokenInformation(TokenDefaultDacl)")
+
+    # Desktop and job
+    def private_desktop(self, user_sid: str, workspace_sid: str):
+        c, w = self.ctypes, self.w
+        station = self.api["GetProcessWindowStation"]()
+        needed = w.DWORD(0)
+        self.api["GetUserObjectInformationW"](station, 2, None, 0, c.byref(needed))
+        name = c.create_unicode_buffer(needed.value // 2 + 1)
+        self.check(self.api["GetUserObjectInformationW"](station, 2, name, needed, c.byref(needed)), "GetUserObjectInformation")
+        desktop_name = f"QuarkSandbox-{secrets.token_hex(8)}"
+        # Everything but deleting it, changing its permissions or switching to it.
+        participant = 0x000000FF | READ_CONTROL
+        sa = self.t["SECURITY_ATTRIBUTES"]()
+        sa.nLength = c.sizeof(sa)
+        # Low-labelled, or a low-integrity command couldn't use it.
+        sa.lpSecurityDescriptor = self.security_descriptor(
+            f"D:P(A;;GA;;;SY)(A;;0x{participant:x};;;{user_sid})(A;;0x{participant:x};;;{workspace_sid})S:(ML;;NW;;;LW)"
+        )
+        sa.bInheritHandle = False
+        desktop = self.api["CreateDesktopW"](desktop_name, None, None, 0, 0x10000000, c.byref(sa))
+        self.check(desktop, "CreateDesktop")
+        return desktop, f"{name.value}\\{desktop_name}"
+
+    def current_user_sid(self) -> str:
+        c, w = self.ctypes, self.w
+        token = w.HANDLE()
+        self.check(self.api["OpenProcessToken"](self.api["GetCurrentProcess"](), self.TOKEN_QUERY, c.byref(token)), "OpenProcessToken")
+        size = w.DWORD(0)
+        self.api["GetTokenInformation"](token, 1, None, 0, c.byref(size))  # TokenUser
+        buffer = c.create_string_buffer(size.value)
+        self.check(self.api["GetTokenInformation"](token, 1, buffer, size, c.byref(size)), "GetTokenInformation(TokenUser)")
+        self.api["CloseHandle"](token)
+        sid = self.t["SID_AND_ATTRIBUTES"].from_buffer(buffer).Sid
+        return self.sid_text(sid)
+
+    def job(self):
+        c = self.ctypes
+        job = self.api["CreateJobObjectW"](None, None)
+        self.check(job, "CreateJobObject")
+        limits = self.t["JOBOBJECT_EXTENDED_LIMIT_INFORMATION"]()
+        limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE (no breakaway allowed)
+        self.check(self.api["SetInformationJobObject"](job, 9, c.byref(limits), c.sizeof(limits)), "SetInformationJobObject(limits)")
+        # UI limits: handles, both clipboards, system parameters, display settings, global
+        # atoms, desktops, exiting Windows.
+        ui = c.c_uint32(0xFF)
+        self.check(self.api["SetInformationJobObject"](job, 4, c.byref(ui), c.sizeof(ui)), "SetInformationJobObject(UI)")
+        return job
+
+
+def protect(win: "_Windows", workspace: Path, sid: str, store_dir: Path) -> None:  # pragma: no cover - Windows only
+    """Make the workspace and its temp folder writable for the sandbox (low label), keep .git's
+    hooks, config and the folder itself out of reach, and keep other sandboxed workspaces
+    out of each other's reach."""
+    temp = sandbox_temp_dir(workspace)
+    temp.mkdir(parents=True, exist_ok=True)
+    fresh = False
+    for root in (workspace, temp):
+        fresh = win.label_low(root) or fresh
+    if fresh:
+        # Every workspace labelled low is writable at low integrity, so a command sandboxed in
+        # one could write into another: deny each workspace's SID on all the others.
+        for other_key, other_sid in _known_workspaces(store_dir).items():
+            if other_sid == sid or not os.path.isdir(other_key):
+                continue
+            other = Path(other_key)
+            for root in (workspace, temp):
+                win.deny_change(root, other_sid, inherit=True)
+            for root in (other, sandbox_temp_dir(other)):
+                if root.is_dir():
+                    win.deny_change(root, sid, inherit=True)
+    git = workspace / ".git"
+    if git.is_dir() and not git.is_symlink():
+        # .git itself: not renamed away (a fresh one could carry hooks) or deleted. Renaming
+        # or deleting a child is allowed by either DELETE on the child or FILE_DELETE_CHILD on
+        # its folder, so both go: the workspace root and .git lose FILE_DELETE_CHILD (their
+        # ordinary children keep their own DELETE, so they can still be removed).
+        win.deny_change(workspace, sid, mask=FILE_DELETE_CHILD)
+        win.deny_change(git, sid, mask=DELETE | FILE_DELETE_CHILD | WRITE_DAC | WRITE_OWNER)
+        hooks = git / "hooks"
+        hooks.mkdir(exist_ok=True)  # so the command can't make one either
+        win.deny_change(hooks, sid, inherit=True)
+        config = git / "config"
+        if config.is_file():
+            win.deny_change(config, sid)
+
+
+def _known_workspaces(store_dir: Path) -> dict[str, str]:
+    try:
+        sids = json.loads((store_dir / SIDS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {key: sid for key, sid in sids.items() if isinstance(key, str) and isinstance(sid, str)} if isinstance(sids, dict) else {}
+
+
+def run(workspace: Path, command: str) -> int:  # pragma: no cover - Windows only
+    from ..config import CONFIG_DIR
+
+    win = _Windows()
+    c = win.ctypes
+    store_dir = CONFIG_DIR / "sandbox"
+    sid = workspace_sid(workspace, store_dir)
+    protect(win, workspace, sid, store_dir)
+    os.environ["TEMP"] = os.environ["TMP"] = str(sandbox_temp_dir(workspace))
+
+    token, user_sid = win.sandbox_token(sid)
+    desktop, desktop_name = win.private_desktop(user_sid, sid)
+    job = win.job()
+
+    startup = win.t["STARTUPINFOW"]()
+    startup.cb = c.sizeof(startup)
+    startup.lpDesktop = desktop_name
+    startup.dwFlags = 0x100  # STARTF_USESTDHANDLES
+    handles = []
+    for which in (-10, -11, -12):  # stdin, stdout, stderr
+        handle = win.api["GetStdHandle"](which)
+        if handle and handle != win.w.HANDLE(-1).value:
+            win.api["SetHandleInformation"](handle, 1, 1)  # inheritable
+        handles.append(handle)
+    startup.hStdInput, startup.hStdOutput, startup.hStdError = handles
+    info = win.t["PROCESS_INFORMATION"]()
+    flags = 0x4 | 0x400 | 0x08000000  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
+    line = c.create_unicode_buffer(command)
+    win.check(win.api["CreateProcessAsUserW"](
+        token, None, line, None, None, True, flags, None, str(workspace), c.byref(startup), c.byref(info)),
+        "CreateProcessAsUser")
+    if not win.api["AssignProcessToJobObject"](job, info.hProcess):
+        error = c.get_last_error()
+        win.api["TerminateProcess"](info.hProcess, SETUP_FAILED)
+        raise SandboxError(f"AssignProcessToJobObject failed (Windows error {error})")
+    win.api["ResumeThread"](info.hThread)
+    win.api["CloseHandle"](info.hThread)
+    win.api["WaitForSingleObject"](info.hProcess, 0xFFFFFFFF)
+    code = win.w.DWORD()
+    win.api["GetExitCodeProcess"](info.hProcess, c.byref(code))
+    win.api["CloseHandle"](info.hProcess)
+    win.api["CloseHandle"](job)  # ends anything the command left running
+    win.api["CloseDesktop"](desktop)
+    win.api["CloseHandle"](token)
+    return code.value
+
+
+def main(argv: list[str]) -> int:
+    """`launcher_argv`'s entry point: --workspace PATH -- COMMANDLINE."""
+    try:
+        cut = argv.index("--")
+        options, rest = argv[:cut], argv[cut + 1 :]
+        workspace = Path(options[options.index("--workspace") + 1])
+        (command,) = rest
+    except (ValueError, IndexError):
+        print("usage: --workspace PATH -- COMMANDLINE", file=sys.stderr)
+        return 2
+    if os.name != "nt":
+        print("Error: the Windows sandbox only runs on Windows.", file=sys.stderr)
+        return SETUP_FAILED
+    try:
+        return run(workspace, command)
+    except (SandboxError, OSError) as exc:
+        print(f"Error: command not run: the Windows sandbox could not be set up: {exc}", file=sys.stderr)
+        return SETUP_FAILED

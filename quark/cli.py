@@ -206,7 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Confine run_shell's writes to the workspace: bubblewrap (bwrap) on Linux when "
-            "it's installed, Seatbelt (sandbox-exec) on macOS. The whole filesystem stays "
+            "it's installed, Seatbelt (sandbox-exec) on macOS, low integrity on Windows. The whole filesystem stays "
             "readable, just not writable outside the workspace (network is unaffected unless "
             "--shell-network off). Falls back to unsandboxed if no sandbox is available. Off by "
             "default. Also QUARK_SHELL_SANDBOX, or shell_sandbox in the saved config."
@@ -219,7 +219,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Whether run_shell commands may use the network (default on). off runs every "
             "command sandboxed (implies --shell-sandbox) with no network access; if no sandbox "
-            "is available, commands are refused rather than run with the network. Also "
+            "can cut it (none installed, or Windows), commands are refused rather than run with "
+            "the network. Also "
             "QUARK_SHELL_NETWORK, or shell_network in the saved config."
         ),
     )
@@ -1743,6 +1744,13 @@ def _maybe_run_onboarding(command: str | None, args: argparse.Namespace | None =
 
 
 def main(argv: list[str] | None = None) -> int:
+    from .tools.winsandbox import WINSANDBOX_FLAG
+
+    if argv is None and sys.argv[1:2] == [WINSANDBOX_FLAG]:  # quark.exe running one sandboxed command
+        from .tools.winsandbox import main as winsandbox_main
+
+        return winsandbox_main(sys.argv[2:])
+
     from .webui import child_args
 
     core_args = child_args() if argv is None else None
