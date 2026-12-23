@@ -76,23 +76,7 @@ class MainActivity : ComponentActivity() {
             WindowInsetsCompat.CONSUMED
         }
 
-        web = findViewById(R.id.web)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            mediaPlaybackRequiresUserGesture = true
-            setSupportMultipleWindows(false)
-            userAgentString = "$userAgentString QuarkAndroid/${BuildConfig.VERSION_NAME}"
-        }
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
-            androidx.webkit.WebSettingsCompat.setSafeBrowsingEnabled(web.settings, false) // a computer of yours, not the web
-        }
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        web.webViewClient = Client()
-        web.webChromeClient = Chrome()
+        newWebView()
 
         findViewById<Button>(R.id.problem_retry).setOnClickListener { reload() }
         findViewById<Button>(R.id.problem_settings).setOnClickListener { openSettings() }
@@ -140,6 +124,31 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         web.onPause()
         super.onPause()
+    }
+
+    /** The WebView, made at start and again after its renderer process died. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun newWebView() {
+        web = WebView(this)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            allowFileAccess = false
+            allowContentAccess = false
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mediaPlaybackRequiresUserGesture = true
+            setSupportMultipleWindows(false)
+            userAgentString = "$userAgentString QuarkAndroid/${BuildConfig.VERSION_NAME}"
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+            androidx.webkit.WebSettingsCompat.setSafeBrowsingEnabled(web.settings, false) // a computer of yours, not the web
+        }
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+        web.webViewClient = Client()
+        web.webChromeClient = Chrome()
+        findViewById<android.widget.FrameLayout>(R.id.stage).addView(web, 0, android.widget.FrameLayout.LayoutParams(-1, -1))
+        bridgeAttached = false
+        server?.let { attachBridge(it) }
     }
 
     /** Opens the computer (and conversation) a notice, a share or the launcher asks for. */
@@ -264,6 +273,24 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             if (!mainFrameFailed) findViewById<View>(R.id.problem).visibility = View.GONE
+        }
+
+        /**
+         * The page's renderer died (out of memory in the background, a crash): without this the
+         * whole app would close. A fresh WebView takes its place and the page loads again.
+         */
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            if (view !== web) return true
+            val stage = findViewById<android.widget.FrameLayout>(R.id.stage)
+            stage.removeView(view)
+            view.destroy()
+            newWebView()
+            if (!detail.didCrash()) {
+                reload() // killed to free memory: just come back
+            } else {
+                problem(getString(R.string.page_crashed_title), getString(R.string.page_crashed_text))
+            }
+            return true
         }
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {

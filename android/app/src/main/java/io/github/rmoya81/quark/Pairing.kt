@@ -6,6 +6,10 @@ import org.json.JSONObject
 
 /** Pairs this phone with `quark web` from the link of its QR (docs/remote-api.md, "Pairing a device"). */
 object Pairing {
+    /** "ptmoyar.tail1234.ts.net" -> "ptmoyar"; an address such as 192.168.1.20 stays whole. */
+    fun shortName(host: String): String =
+        if (host.all { it.isDigit() || it == '.' } || host.contains(':')) host else host.substringBefore('.')
+
     class Failure(message: String) : Exception(message)
 
     /** Uses the one-time code for a device key of this phone's own, and remembers the computer. */
@@ -34,6 +38,6 @@ object Pairing {
         // The key works: ask who we are now.
         val me = Http.request("${link.origin}/api/me", bearer = key)
         if (!me.ok) throw Failure(context.getString(R.string.pair_failed, me.code, me.body.take(200)))
-        return Servers(context).add(link.host.substringBefore('.'), link.origin, cookie, device, key)
+        return Servers(context).add(shortName(link.host), link.origin, cookie, device, key)
     }
 }
