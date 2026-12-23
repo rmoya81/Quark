@@ -73,7 +73,7 @@ class EndToEndTest {
 
         // 2. The computer's page inside the app, signed in with the phone's key.
         val scenario = ActivityScenario.launch(MainActivity::class.java)
-        waitFor(scenario, "page", 180, "document.querySelector('textarea')")
+        waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
         waitFor(scenario, "app bridge", 30, "window.quarkAndroid")
         shot("1-pagina-del-pc")
 
@@ -107,6 +107,8 @@ class EndToEndTest {
         context.startActivity(share)
         waitFor(scenario, "shared text", 120, "document.querySelector('textarea') && document.querySelector('textarea').value.includes('Compartido desde otra app')")
         shot("4-compartido")
-        scenario.close()
+        // The share came as a new intent to the same activity: ActivityScenario has lost track
+        // of its state, so the activity is finished directly instead of scenario.close().
+        scenario.onActivity { it.finish() }
     }
 }
