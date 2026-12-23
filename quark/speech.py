@@ -248,11 +248,21 @@ def sentences(text: str, longest: int = 260) -> list[str]:
 # -- permissions by voice -----------------------------------------------------------------
 
 VOICE_APPROVAL_MAX = 100  # longer commands are approved on screen, where they can be read whole
-_PLAIN_COMMAND = re.compile(r"[\w\s\-./=:,@+%~'\"]+")
-# Not by voice even when short: they delete, move, overwrite, stop or reach outside.
+_PLAIN_COMMAND = re.compile(r"[A-Za-z0-9_\s\-./=:,@+%~'\"]+", re.ASCII)
+# Not by voice even when short: they delete, move, overwrite, stop, reach outside, or run
+# another command given as their argument (so what is read aloud isn't what decides).
 _SCREEN_ONLY = re.compile(
-    r"\b(rm|rmdir|unlink|mv|dd|truncate|kill|pkill|killall|chmod|chown|curl|wget|scp|ssh|"
-    r"docker|kubectl|systemctl|npm\s+publish|twine|git\s+(push|reset|clean|checkout|restore|rebase|branch\s+-D))\b"
+    r"\b(rm|rmdir|unlink|mv|dd|truncate|shred|kill|pkill|killall|chmod|chown|chgrp|ln|tee|install|"
+    r"curl|wget|scp|sftp|ftp|rsync|ssh|nc|ncat|netcat|socat|telnet|"
+    r"sudo|doas|su|pkexec|runas|eval|exec|xargs|crontab|"
+    r"docker|podman|kubectl|systemctl|service|npm\s+publish|twine|"
+    r"git\s+(push|reset|clean|checkout|restore|rebase|branch\s+-D|stash\s+(drop|clear)|commit\s+--amend))\b"
+    # In-place edits and deletes, and code given inline (python -c, perl -e, bash -c...): its
+    # words aren't commands, so nothing above would see what it does.
+    r"|\s-(exec|execdir|ok|okdir|delete)\b|\bsed\b.*\s-[A-Za-z]*i|--in-place\b"
+    r"|\b(python[\d.]*|py|perl|ruby|node|deno|bun|php|lua|Rscript|osascript|bash|sh|zsh|dash|fish|ksh|pwsh|"
+    r"powershell)\b.*\s-[A-Za-z]*[ceCE]\b|\bcmd\b.*\s/[cCkK]\b",
+    re.ASCII,
 )
 
 
@@ -268,8 +278,13 @@ def voice_approval(question: str, detail: str | None) -> str | None:
     command = (detail or "").strip()
     if question != SHELL_QUESTION or not command or "\n" in command or len(command) > VOICE_APPROVAL_MAX:
         return None
-    if not _PLAIN_COMMAND.fullmatch(command) or DANGEROUS_SHELL.search(command) or _SCREEN_ONLY.search(command):
+    if not _PLAIN_COMMAND.fullmatch(command):
         return None
+    # The shell joins quoted pieces into one word (r''m is rm): look at the words it runs.
+    unquoted = command.replace("'", "").replace('"', "")
+    for text in (command, unquoted):
+        if DANGEROUS_SHELL.search(text) or _SCREEN_ONLY.search(text):
+            return None
     return command
 
 
