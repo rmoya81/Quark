@@ -653,3 +653,33 @@ def test_seatbelt_profile_uses_the_approved_path_not_where_a_new_link_leads(home
     profile = argv[argv.index("-p") + 1]
     assert f'(allow file-write* (subpath "{grant.path}"))' in profile
     assert f'(allow file-write* (subpath "{os.path.realpath(home / ".ssh")}"))' not in profile
+
+
+def test_private_tmp_hint(tmp_path):
+    ws = Path("/home/u/proj")
+    hint = pathgrants.private_tmp_hint("echo x > /tmp/out/a.txt", "sh: cannot create /tmp/out/a.txt: Directory nonexistent", ws, [], True)
+    assert "/tmp/out/a.txt" in hint and "write_paths" in hint
+    assert "write_paths" not in pathgrants.private_tmp_hint("cp a /tmp/b", "", ws, [], False)
+    # In the project, or in a folder approved for this command: nothing to say.
+    assert pathgrants.private_tmp_hint("touch /tmp/ws/a", "", Path("/tmp/ws"), [], True) == ""
+    grant = pathgrants.PathGrant(requested="/tmp/out", path=Path("/tmp/out"))
+    assert pathgrants.private_tmp_hint("touch /tmp/out/a", "", ws, [grant], True) == ""
+    # After a command that worked, temporary paths a tool printed don't count.
+    assert pathgrants.private_tmp_hint("pytest", "rootdir: /tmp/pytest-1/x", ws, [], True, failed=False) == ""
+    assert pathgrants.private_tmp_hint("pytest", "E   /tmp/pytest-1/x missing", ws, [], True) != ""
+    assert pathgrants.private_tmp_hint("ls ~/tmp/x ./tmp/y", "", ws, [], True) == ""
+
+
+@needs_bwrap
+def test_real_bwrap_says_its_tmp_is_not_the_real_one(home):
+    import tempfile
+
+    real = Path(tempfile.mkdtemp(prefix="quark-realtmp-", dir="/tmp"))
+    try:
+        tool = _real_tool(home, [True])
+        out = tool.run(command=f"echo x > {real}/a.txt")
+        assert not (real / "a.txt").exists() and "write_paths" in out and "/tmp" in out
+        out = tool.run(command=f"echo x > {real}/a.txt", write_paths=[str(real)])
+        assert (real / "a.txt").read_text() == "x\n" and "not the real one" not in out
+    finally:
+        shutil.rmtree(real, ignore_errors=True)

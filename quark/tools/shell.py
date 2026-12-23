@@ -288,10 +288,15 @@ class RunShellTool(Tool):
             output += ("\n" if output else "") + note
         if failure:
             return f"Error: command {failure}" + (f"\n{output.strip()}" if output.strip() else "")
+        can_grant = "write_paths" in self.parameters["properties"]
+        hint = ""
         if process.returncode and self.confines_writes:
-            hint = pathgrants.blocked_hint(output, can_grant="write_paths" in self.parameters["properties"])
-            if hint:
-                output += ("\n" if output else "") + hint
+            hint = pathgrants.blocked_hint(output, can_grant=can_grant)
+        if not hint and self.sandbox and (find_sandbox() or ("",))[0] == "bwrap":
+            hint = pathgrants.private_tmp_hint(command, output, self.workspace, grants, can_grant,
+                                                  failed=bool(process.returncode))
+        if hint:
+            output += ("\n" if output else "") + hint
         output += f"\n[exit code {process.returncode}]"
         return output.strip()
 
