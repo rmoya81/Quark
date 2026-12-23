@@ -120,6 +120,7 @@ class Goal:
     notes: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)  # calls refused in this task, as "name args"
     finished: bool = False
+    changes: int = 0  # file changes that succeeded (write/edit/delete) while this goal was open
 
     def open_criteria(self) -> list[int]:
         return [n for n in range(1, len(self.criteria) + 1) if n not in self.done]
@@ -318,6 +319,7 @@ class Run:
         self.nudged_for_criteria = False
         # Files changed since the check last passed: the check has to run again before the end.
         self.dirty = False
+        self.changes = 0  # file changes that succeeded in this turn
         self.stop_reason: str | None = None
         self.expired = False
 
@@ -346,6 +348,11 @@ class Run:
                 self.dirty = True  # a command can change files the edit tools never saw
         elif name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
             self.dirty = True
+            self.changes += 1
+            goal = self.store.load()
+            if goal is not None:
+                goal.changes += 1
+                self.store.save(goal)
             self.progress()
         elif name == TOOL and goal_tool is not None and goal_tool.touched:
             goal_tool.touched = False
