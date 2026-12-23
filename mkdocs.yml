@@ -59,6 +59,7 @@ nav:
       - Permissions and hooks: permissions.md
       - Desktop app: desktop.md
       - From your phone: phone.md
+      - Phone without Tailscale (relay): relay.md
       - Telegram: telegram.md
       - The team (/equipo): team.md
       - Editors (VS Code, Zed, JetBrains, Neovim): editors.md
