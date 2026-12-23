@@ -107,8 +107,15 @@ def test_the_background_check_reports_without_blocking(monkeypatch, allowed):
 
 def test_startup_notice_uses_only_what_is_known(monkeypatch, allowed):
     monkeypatch.setattr(updates, "detect_install", lambda: updates.Install("pip", [["pip"]], True))
-    monkeypatch.setattr(updates, "fetch_latest", lambda source, timeout: "99.0.0")
+    asked = threading.Event()
+
+    def fetch_latest(source, timeout):  # the background check answers only after the first notice
+        asked.wait(5)
+        return "99.0.0"
+
+    monkeypatch.setattr(updates, "fetch_latest", fetch_latest)
     assert updates.startup_notice() is None  # nothing cached yet: no waiting for the network
+    asked.set()
     deadline = time.time() + 5
     while updates.cached("pypi").latest is None and time.time() < deadline:
         time.sleep(0.05)
