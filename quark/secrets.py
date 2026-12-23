@@ -12,6 +12,10 @@ _PATTERNS = [
     re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     re.compile(r"\bAIza[0-9A-Za-z_-]{30,}"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{16,}"),
+    # Quark's own: a paired phone's device key and a webhook's secret (only their hashes are
+    # kept on disk, so they can't be found among the configured values).
+    re.compile(r"\bqd_[A-Za-z0-9_-]{32,}"),
+    re.compile(r"\bwhk_[A-Za-z0-9_-]{24,}"),
 ]
 
 # NAME=value / "name": "value" where the name looks like a credential.
@@ -69,6 +73,30 @@ def _env_file_secrets(path, found: set[str]) -> None:
                 found.add(value)
 
 
+# Addresses saved in config.json that aren't named base_url/url: the relay, the web address
+# the phone uses, the ntfy topic (whose name is all it takes to read and send your notices).
+_ADDRESS_KEYS = ("base_url", "url", "web_url", "web_relay", "web_notify")
+
+
+def _notify_topic(config_dir, found: set[str]) -> None:
+    """The ntfy topic in "web_notify": on a public server, knowing it is reading your notices."""
+    import json
+    from pathlib import Path
+    from urllib.parse import urlsplit
+
+    try:
+        value = json.loads((Path(config_dir) / "config.json").read_text(encoding="utf-8")).get("web_notify")
+    except (OSError, ValueError, AttributeError):
+        return
+    if not isinstance(value, str) or not value.strip():
+        return
+    value = value.strip()
+    found.add(value)
+    topic = urlsplit(value).path.strip("/")
+    if len(topic) >= MIN_KNOWN_SECRET:
+        found.add(topic)
+
+
 def known_secrets(config_dir, workspace=None, environ=None) -> set[str]:
     """The secret values configured on this machine: keys and tokens in Quark's own files
     (config.json, telegram.json, mcp.json, .env, the quark web token…), in the project's .env
@@ -98,13 +126,15 @@ def known_secrets(config_dir, workspace=None, environ=None) -> set[str]:
                 if len(value) >= MIN_KNOWN_SECRET:
                     found.add(value)
         _env_file_secrets(config_dir / ".env", found)
+        _notify_topic(config_dir, found)
     if workspace:
         _env_file_secrets(Path(workspace) / ".env", found)
     return found
 
 
 def configured_hosts(config_dir) -> set[str]:
-    """Host names of the model servers in config.json (base_url, also in profiles), except the
+    """Host names of the model servers in config.json (base_url, also in profiles) and of the
+    relay, the web address and a self-hosted ntfy server, except the
     public ones every provider shares: where your own server lives is nobody else's business."""
     import json
     from pathlib import Path
@@ -115,7 +145,7 @@ def configured_hosts(config_dir) -> set[str]:
     def walk(data):
         if isinstance(data, dict):
             for key, value in data.items():
-                if key in ("base_url", "url") and isinstance(value, str):
+                if key in _ADDRESS_KEYS and isinstance(value, str):
                     host = urlsplit(value).hostname
                     if host and host not in ("localhost", "127.0.0.1") and not _PUBLIC_API_HOST.search(host):
                         hosts.add(host)
@@ -125,7 +155,7 @@ def configured_hosts(config_dir) -> set[str]:
             for value in data:
                 walk(value)
 
-    for name in ("config.json", "mcp.json"):
+    for name in ("config.json", "mcp.json", "telegram.json"):
         try:
             walk(json.loads((Path(config_dir) / name).read_text(encoding="utf-8")))
         except (OSError, ValueError):
@@ -134,7 +164,7 @@ def configured_hosts(config_dir) -> set[str]:
 
 
 _PUBLIC_API_HOST = re.compile(
-    r"(?i)(^|\.)(openai\.com|anthropic\.com|googleapis\.com|openrouter\.ai|mistral\.ai|groq\.com|x\.ai|deepseek\.com|"
+    r"(?i)(^|\.)(ntfy\.sh|openai\.com|anthropic\.com|googleapis\.com|openrouter\.ai|mistral\.ai|groq\.com|x\.ai|deepseek\.com|"
     r"fireworks\.ai|together\.xyz|cerebras\.ai|azure\.com|cloudflare\.com|huggingface\.co|moonshot\.(ai|cn)|github\.com)$"
 )
 
