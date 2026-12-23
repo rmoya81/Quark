@@ -7,6 +7,8 @@ edit_uri: edit/main/docs/
 
 theme:
   name: material
+  # Zensical's "classic" variant keeps the Material for MkDocs look.
+  variant: classic
   logo: assets/logo.svg
   favicon: assets/favicon.png
   font:
@@ -82,7 +84,7 @@ markdown_extensions:
       base_path: ["."]
       check_paths: true
   - pymdownx.emoji:
-      emoji_index: !!python/name:material.extensions.emoji.twemoji
-      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      emoji_index: !!python/name:zensical.extensions.emoji.twemoji
+      emoji_generator: !!python/name:zensical.extensions.emoji.to_svg
   - toc:
       permalink: true
