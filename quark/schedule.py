@@ -501,7 +501,10 @@ class Runner:
             pending = (text.strip(), label)  # so the push notice says which task it was
             core.pending_labels.append(pending)
             after = core.seq
-            reply = self._ask(core, client, "send", {"text": text, "mode": target.mode})
+            # A webhook's request is someone else's text: that turn can't change the memory
+            # nor use the "Always in this chat" answers given to the conversation (see server.py).
+            params = {"text": text, "mode": target.mode, "untrusted": run["kind"] == "hook"}
+            reply = self._ask(core, client, "send", params)
             if "error" in reply:
                 if pending in core.pending_labels:
                     core.pending_labels.remove(pending)
