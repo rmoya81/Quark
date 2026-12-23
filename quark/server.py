@@ -439,6 +439,10 @@ class Server:
         question = getattr(tool, "approval_question", None)
         if question and getattr(tool, "confirm", approve_all) is not approve_all:
             tool.confirm = functools.partial(self._ask_approval, question)
+        if hasattr(tool, "path_approver"):
+            # A path outside the workspace for one command: asked even in auto mode, with a
+            # question of its own per path, so "always" covers that path only.
+            tool.path_approver = self._ask_approval
 
     def _ask_approval(self, question: str, detail: str) -> bool:
         """Runs on the worker thread; blocks it until the client answers `approve`."""

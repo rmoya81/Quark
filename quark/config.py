@@ -486,6 +486,20 @@ def resolve_shell_allow_domains(override: list[str] | None = None) -> list[str]:
     return normalize_domains(saved)
 
 
+def resolve_shell_allow_paths(override: list[str] | None = None) -> list[str]:
+    """Paths outside the workspace that sandboxed run_shell commands may always write to
+    (--shell-allow-path, repeatable; QUARK_SHELL_ALLOW_PATHS, separated like PATH; or
+    shell_allow_paths in the saved config). Credentials and Quark's own folder are never
+    opened, whatever is listed (see tools/pathgrants.py)."""
+    if override:
+        return [p for p in override if p.strip()]
+    env_value = os.environ.get("QUARK_SHELL_ALLOW_PATHS", "").strip()
+    if env_value:
+        return [p for p in env_value.split(os.pathsep) if p.strip()]
+    saved = load_saved_config().get("shell_allow_paths") or []
+    return [saved] if isinstance(saved, str) else [str(p) for p in saved]
+
+
 def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
     """Read-only directories: --read-dir flags, else QUARK_READ_DIRS (os.pathsep
     separated), else read_dirs in the saved config."""
