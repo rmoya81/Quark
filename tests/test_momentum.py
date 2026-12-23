@@ -433,6 +433,53 @@ def test_criteria_met_with_no_file_changed_is_not_done(tmp_path, monkeypatch):
     assert "check `pytest -q` passed" in reply
 
 
+def test_files_changed_with_run_shell_count_as_changes(tmp_path, monkeypatch):
+    # A model that edits with sed or a script (as the benchmark's scripted model does) did
+    # change files: Quark must not send it back three times saying nothing changed.
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    (workspace / "slug.py").write_text("old\n")
+
+    class EditingShell(FakeShell):
+        def run(self, command):
+            if command.startswith("sed"):
+                (workspace / "slug.py").write_text("new, longer\n")
+                self.commands.append(command)
+                return "[exit code 0]"
+            return super().run(command)
+
+    shell = EditingShell(["1 passed\n[exit code 0]"])
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["slug handles punctuation"], check="pytest -q"),
+            call("run_shell", 2, command="sed -i s/old/new/ slug.py"),
+            call("goal", 3, done=[1]),
+            text("Done."),
+        ],
+        tools=[shell, WriteTool()],
+    )
+    agent.workspace = workspace
+    reply = agent.step("fix slugify")
+    assert not any("no file has been changed" in t for t in user_texts(agent))
+    assert shell.commands == ["sed -i s/old/new/ slug.py", "pytest -q"]
+    assert "check `pytest -q` passed" in reply
+
+
+def test_workspace_fingerprint(tmp_path):
+    (tmp_path / "a.py").write_text("x")
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "index").write_text("ignored")
+    before = momentum.workspace_fingerprint(tmp_path)
+    assert list(before) == [str(tmp_path / "a.py")]
+    (tmp_path / ".git" / "index").write_text("still ignored")
+    assert momentum.workspace_fingerprint(tmp_path) == before
+    (tmp_path / "b.py").write_text("y")
+    assert momentum.workspace_fingerprint(tmp_path) != before
+    assert momentum.workspace_fingerprint(None) is None
+
+
 def test_giving_up_after_failed_edits_without_criteria_gets_one_reminder(tmp_path, monkeypatch):
     class FailingEdit(Tool):
         name = "edit_file"

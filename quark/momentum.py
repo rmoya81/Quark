@@ -23,6 +23,7 @@ The mode's name lives in NAME, so renaming it is a change here (and in the docs)
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -302,11 +303,43 @@ class Limits:
         return limits
 
 
+# Directories never looked at when telling whether the workspace changed on disk.
+_FINGERPRINT_SKIP = {".git", "node_modules", ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".tox"}
+FINGERPRINT_MAX_FILES = 5000
+
+
+def workspace_fingerprint(root: Path | None) -> dict[str, tuple[int, int]] | None:
+    """Size and modification time of every file under `root`, to notice changes made by shell
+    commands (sed, a script, git apply), which the edit tools never see. None when there is no
+    root or it has too many files to walk on every turn."""
+    if root is None:
+        return None
+    files: dict[str, tuple[int, int]] = {}
+    try:
+        for directory, subdirs, names in os.walk(root):
+            subdirs[:] = [d for d in subdirs if d not in _FINGERPRINT_SKIP]
+            for name in names:
+                path = os.path.join(directory, name)
+                try:
+                    info = os.stat(path)
+                except OSError:
+                    continue
+                files[path] = (info.st_size, info.st_mtime_ns)
+                if len(files) > FINGERPRINT_MAX_FILES:
+                    return None
+    except OSError:
+        return None
+    return files
+
+
 class Run:
     """The bookkeeping of one turn in this mode: what decides whether a reply may end it."""
 
-    def __init__(self, store: GoalStore, limits: Limits, cost_now):
+    def __init__(self, store: GoalStore, limits: Limits, cost_now, root: Path | None = None):
         self.store = store
+        self.root = root
+        # The workspace as it was when the turn started, so a change made with run_shell counts.
+        self.baseline = workspace_fingerprint(root)
         self.limits = limits
         self.started = time.monotonic()
         self._cost_now = cost_now
@@ -324,6 +357,13 @@ class Run:
         self.challenged_block = False
         self.stop_reason: str | None = None
         self.expired = False
+
+    def changed_on_disk(self) -> bool:
+        """Whether any file in the workspace differs from the start of the turn."""
+        if self.baseline is None:
+            return False
+        now = workspace_fingerprint(self.root)
+        return now is not None and now != self.baseline
 
     # -- progress -----------------------------------------------------------------------
 
