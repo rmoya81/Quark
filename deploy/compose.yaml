@@ -1,0 +1,77 @@
+# Quark on a server (VPS, Raspberry Pi), reachable from your phone with your computer off.
+# Guide: docs/server.md. In short:
+#
+#   cp deploy/.env.example deploy/.env      # then edit it: model, API key, relay or Tailscale
+#   docker compose -f deploy/compose.yaml up -d --build
+#   docker compose -f deploy/compose.yaml exec quark quark-server pair    # QR for the phone
+#
+# Safe defaults: `quark web` listens on 127.0.0.1 only (nothing is exposed by this file), runs
+# as an unprivileged user with no capabilities and a read-only system, and run_shell commands
+# need your OK and run inside bubblewrap.
+
+name: quark
+
+x-hardening: &hardening
+  network_mode: host  # 127.0.0.1 is the server's own: reachable by ssh -L and tailscale serve only
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt:
+    - no-new-privileges:true
+    - seccomp=./docker/seccomp-userns.json
+    - systempaths=unconfined  # bwrap mounts a /proc of its own; Docker's masks over /proc forbid that
+  logging:
+    driver: local
+    options:
+      max-size: 10m
+
+services:
+  quark:
+    <<: *hardening
+    build:
+      context: ..
+      dockerfile: deploy/docker/Dockerfile
+      args:
+        QUARK_VERSION: ${QUARK_VERSION:-}
+    image: quark-server:local
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - quark-home:/home/quark      # ~/.quark: token, paired devices, relay key, conversations
+      - quark-projects:/workspace   # the projects the agent works on
+    stop_grace_period: 30s
+
+  # Optional: your own relay on this same server, for phones without Tailscale
+  # (`docker compose --profile relay up -d`). Put Caddy or another HTTPS proxy in front of
+  # 127.0.0.1:8790 (see docker/Caddyfile) and set QUARK_RELAY=wss://your.domain in .env.
+  relay:
+    <<: *hardening
+    image: quark-server:local
+    depends_on: [quark]
+    profiles: [relay]
+    command: ["relay", "serve", "--host", "127.0.0.1", "--port", "8790"]
+    healthcheck:
+      disable: true
+
+  # Optional HTTPS for the relay with automatic certificates (`--profile relay-https`).
+  # Needs a domain pointing at this server and ports 80 and 443 open.
+  caddy:
+    image: caddy:2
+    profiles: [relay-https]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      QUARK_RELAY_DOMAIN: ${QUARK_RELAY_DOMAIN:-}
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  quark-home:
+  quark-projects:
+  caddy-data:
+  caddy-config:

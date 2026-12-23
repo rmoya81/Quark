@@ -309,6 +309,23 @@ def test_quark_web_pair_prints_a_link_from_the_running_server(phone_ready, capsy
     assert webui.print_pairing_link(phone_ready.server_address[1]) == 1
 
 
+def test_pairing_link_is_drawn_as_a_qr_only_on_a_terminal():
+    """`quark web --pair` on a server (ssh, docker compose exec): the QR in the terminal."""
+    import io
+
+    pytest.importorskip("segno")
+
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+
+    shown = Tty()
+    assert webui.print_qr("quark://relay?url=wss%3A%2F%2Fr.example&pair=X", shown)
+    assert "\u2588" in shown.getvalue() and len(shown.getvalue().splitlines()) > 15
+    piped = io.StringIO()  # a script reading the link: no QR
+    assert not webui.print_qr("https://example/?pair=X", piped) and piped.getvalue() == ""
+
+
 def _declared_body(srv, path, length, headers):
     """A POST that only announces a body of `length` bytes: the answer must come without it."""
     import http.client

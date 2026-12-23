@@ -1648,7 +1648,27 @@ def print_pairing_link(port: int) -> int:
         print(link["relay"])
         print("The same code is in both links: it works once, through either.", file=sys.stderr)
     print(f"Works once, for {link['minutes']} minutes.", file=sys.stderr)
+    print_qr(link["url"])
     return 0
+
+
+def print_qr(text: str, out=None) -> bool:
+    """The link as a QR in the terminal (stderr), for a server with no screen of its own: scan
+    it from `ssh` or `docker compose exec`. Only on a terminal, and only with the optional
+    `segno` package (`quark-ai[server]`, in the Docker image); otherwise the link alone."""
+    out = out or sys.stderr
+    if not (hasattr(out, "isatty") and out.isatty()):
+        return False
+    try:
+        import segno
+    except ImportError:
+        return False
+    try:
+        segno.make(text, error="m").terminal(out=out, compact=True)
+        out.flush()
+    except (OSError, ValueError):
+        return False
+    return True
 
 
 def _start_relay(server: WebServer, args: argparse.Namespace) -> bool:
