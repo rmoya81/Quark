@@ -1,5 +1,8 @@
 mod core;
 
+const PANEL_FRAME: &str = include_str!("../../web/panel-frame.html");
+const PANEL_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors tauri: http://tauri.localhost http://localhost:1420";
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -59,6 +62,16 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .manage(cores.clone())
         .manage(InitialWorkspace(Mutex::new(folder_argument())))
+        // The frame a plugin's panel runs in (desktop/web/panel-frame.html): same file and policy as
+        // quark web's (webui.py, PANEL_CSP). Its own scheme gives it an origin apart from the app's.
+        .register_uri_scheme_protocol("quarkpanel", |_ctx, _request| {
+            tauri::http::Response::builder()
+                .header("Content-Type", "text/html; charset=utf-8")
+                .header("Content-Security-Policy", PANEL_CSP)
+                .header("X-Content-Type-Options", "nosniff")
+                .body(PANEL_FRAME.as_bytes().to_vec())
+                .expect("a fixed response")
+        })
         .invoke_handler(tauri::generate_handler![
             core::core_start,
             core::core_send,

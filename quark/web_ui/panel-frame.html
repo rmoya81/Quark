@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  The frame a plugin's panel runs in (see quark/plugins.py, Panel). It is served with a CSP that
+  sandboxes it (an origin of its own: no cookie, storage or page around it to read) and allows no
+  network at all; quark web adds that header (webui.py) and the desktop app serves this same file
+  from its own quarkpanel: scheme with the same header (src-tauri/src/lib.rs).
+
+  It holds no plugin code. The app sends the panel's page in a message once this frame says it's
+  ready, and the page replaces this document. Its CSP stays: it came with the response.
+-->
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body>
+<script>
+  (() => {
+    let loaded = false;
+    addEventListener("message", (e) => {
+      const m = e.data;
+      if (loaded || e.source !== parent || !m || m.quarkPanel !== 1 || m.kind !== "load" || typeof m.html !== "string") return;
+      loaded = true;
+      document.open();
+      document.write(m.html);
+      document.close();
+    });
+    parent.postMessage({ quarkPanel: 1, kind: "ready" }, "*");
+  })();
+</script>
+</body>
+</html>
