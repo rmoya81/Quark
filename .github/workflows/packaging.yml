@@ -67,7 +67,7 @@ jobs:
             quark chat --json "explain this repo" > out.json
           cat out.json
           # One JSON object per step; the result is the last line.
-          python3 -c "import json; d = json.loads(open('out.json').read().strip().splitlines()[-1]); assert not d['error'] and d['tool_calls'] == 2, d; print('reply:', d['reply'][:60])"
+          python3 -c "import json; d = json.loads(open('out.json').read().strip().splitlines()[-1]); assert not d['error'] and d['tool_calls'] == 2, d; print('reply:', d['text'][:60])"
           quark update --check || true
 
       - name: Formula - uninstall
@@ -95,11 +95,24 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Get winget
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # The runner image's winget can be older than the manifest schema winget-pkgs uses.
-          Set-PSRepository PSGallery -InstallationPolicy Trusted
-          Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
-          Repair-WinGetPackageManager -AllUsers -Latest -Force
+          # Its latest release from GitHub, with the dependencies it ships for x64.
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          $release = Invoke-RestMethod -Headers $headers https://api.github.com/repos/microsoft/winget-cli/releases/latest
+          $dir = Join-Path $env:RUNNER_TEMP "winget"; New-Item -ItemType Directory -Force $dir | Out-Null
+          foreach ($name in "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle", "DesktopAppInstaller_Dependencies.zip") {
+            $asset = $release.assets | Where-Object name -eq $name
+            if (-not $asset) { throw "winget-cli $($release.tag_name) has no $name" }
+            Invoke-WebRequest -Headers $headers $asset.browser_download_url -OutFile (Join-Path $dir $name)
+          }
+          Expand-Archive (Join-Path $dir "DesktopAppInstaller_Dependencies.zip") (Join-Path $dir "deps")
+          $deps = Get-ChildItem (Join-Path $dir "deps") -Recurse -Filter *.appx | Where-Object FullName -match "x64"
+          foreach ($dep in $deps) { Add-AppxPackage -Path $dep.FullName -ErrorAction SilentlyContinue }
+          Add-AppxPackage -Path (Join-Path $dir "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle") -ForceUpdateFromAnyVersion
+          "winget-cli $($release.tag_name)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           winget --version
           winget settings --enable LocalManifestFiles
 
