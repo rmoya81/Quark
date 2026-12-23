@@ -1,5 +1,7 @@
-"""/export and `quark sessions export|import`: a conversation as Markdown (to read or share) or
-as JSON (to keep, move to another machine and import again exactly as it was)."""
+"""/export, /share and `quark sessions export|import`: a conversation as a web page (one HTML
+file to share, see export_html.py), as Markdown (to read or share), or as JSON (to keep, move to
+another machine and import again exactly as it was). The page and the Markdown hide keys,
+tokens and private addresses; the JSON keeps everything, so it is for you, not for sharing."""
 
 from __future__ import annotations
 
@@ -9,11 +11,13 @@ from pathlib import Path
 
 from .commands import readable_command_output
 from .message import Message
+from .secrets import ShareRedactor
 from .session import Session, first_words, validate_name
 
 FORMAT = "quark-session"
 VERSION = 1
-FORMATS = ("md", "json")
+FORMATS = ("html", "md", "json")
+SHARE_FORMATS = ("html", "md")  # the ones that hide secrets
 MAX_TOOL_OUTPUT = 2000  # characters of each tool result kept in the Markdown version
 
 
@@ -44,41 +48,47 @@ def _fence(text: str) -> str:
     return "`" * max(3, longest + 1)
 
 
-def _call_line(call) -> str:
+def _call_line(call, hide=lambda text: text) -> str:
     try:
         arguments = json.loads(call.arguments) if isinstance(call.arguments, str) else call.arguments
     except (TypeError, ValueError):
         arguments = call.arguments
     shown = ", ".join(f"{k}={v!r}" for k, v in arguments.items()) if isinstance(arguments, dict) else str(arguments)
+    shown = hide(shown)  # before cutting it, or half a key could stay
     if len(shown) > 200:
         shown = shown[:197] + "..."
     return f"`{call.name}({shown})`"
 
 
-def export_markdown(session: Session) -> str:
+def export_markdown(session: Session, redactor: ShareRedactor | None = None) -> str:
     """The conversation for a person to read: what each side said, the tools Quark used and
-    the start of what they returned (long results are cut)."""
-    title = first_words([m.to_dict() for m in session.messages]) or session.name
-    lines = [f"# {title}", "", f"_Quark conversation `{session.name}`, exported {time.strftime('%Y-%m-%d %H:%M')}._", ""]
+    the start of what they returned (long results are cut). Secrets are hidden (see
+    ShareRedactor)."""
+    hide = redactor if redactor is not None else ShareRedactor.for_machine(getattr(session, "workspace", None))
+    counted = getattr(hide, "hidden", 0)
+    title = hide(first_words([m.to_dict() for m in session.messages]) or session.name)
+    if isinstance(hide, ShareRedactor):
+        hide.hidden = counted  # the title repeats the first message: count what's hidden once
+    lines = [f"# {title}", "", f"_Quark conversation `{hide(session.name)}`, exported {time.strftime('%Y-%m-%d %H:%M')}._", ""]
     names = {}
     for message in session.messages:
         if message.role == "system":
             continue
         if message.role == "user":
-            lines += ["## You", "", readable_command_output(message.content).strip()]
+            lines += ["## You", "", hide(readable_command_output(message.content).strip())]
             if message.images:
                 lines += ["", f"_({len(message.images)} image(s) attached)_"]
             lines.append("")
         elif message.role == "assistant":
             if message.content.strip():
-                lines += ["## Quark", "", message.content.strip(), ""]
+                lines += ["## Quark", "", hide(message.content.strip()), ""]
             for call in message.tool_calls:
                 names[call.id] = call.name
-                lines += [f"- Tool: {_call_line(call)}"]
+                lines += [f"- Tool: {_call_line(call, hide)}"]
             if message.tool_calls:
                 lines.append("")
         elif message.role == "tool":
-            output = message.content
+            output = hide(message.content)
             cut = len(output) > MAX_TOOL_OUTPUT
             if cut:
                 output = output[:MAX_TOOL_OUTPUT]
@@ -97,10 +107,25 @@ def export_markdown(session: Session) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
-def export_text(session: Session, fmt: str) -> str:
+def export_text(session: Session, fmt: str, redactor: ShareRedactor | None = None) -> str:
+    """The conversation in `fmt`. For html and md, `redactor` (by default one for this
+    machine) hides the secrets, and counts them in its `hidden`."""
     if fmt not in FORMATS:
-        raise ValueError(f"Unknown format {fmt!r}: use md or json")
-    return export_markdown(session) if fmt == "md" else export_json(session)
+        raise ValueError(f"Unknown format {fmt!r}: use html, md or json")
+    if fmt == "html":
+        from .export_html import export_html
+
+        return export_html(session, redactor)
+    return export_markdown(session, redactor) if fmt == "md" else export_json(session)
+
+
+def hidden_note(redactor: ShareRedactor, fmt: str) -> str:
+    """One sentence on what was hidden, for the person who exported."""
+    if fmt == "json":
+        return "The JSON keeps everything, keys included: it is for you, not for sharing (use /share)."
+    if redactor.hidden:
+        return f"Hid {redactor.hidden} key(s), token(s) or private address(es); review it before sharing."
+    return "No keys or tokens found to hide; review it before sharing."
 
 
 def export_filename(session: Session, fmt: str) -> str:
@@ -147,9 +172,28 @@ def import_session(text: str, directory: Path, name: str | None = None, force: b
     return session
 
 
-def export_command(session: Session, argument: str, default_dir: Path) -> str:
-    """/export [md|json] [PATH]: writes the conversation to a file (Markdown by default, in
-    the workspace unless PATH says otherwise) and says where."""
+def saved_session(directory: Path, name: str):
+    """A saved conversation of `directory`, read only to export it (it is not opened: whoever
+    has it open keeps it as it is)."""
+    from types import SimpleNamespace
+
+    validate_name(name)
+    path = directory / f"{name}.json"
+    if not path.is_file():
+        raise FileNotFoundError(f"No session named '{name}'.")
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return SimpleNamespace(
+        name=name,
+        messages=[Message.from_dict(m) for m in data.get("messages", [])],
+        usage=data.get("usage") or {},
+        parent=data.get("parent"),
+    )
+
+
+def export_command(session: Session, argument: str, default_dir: Path, default_format: str = "md") -> str:
+    """/export [html|md|json] [PATH]: writes the conversation to a file (Markdown by default, in
+    the workspace unless PATH says otherwise) and says where. /share is the same with the web
+    page as default."""
     words = argument.split()
     fmt = None
     if words and words[0].lower().lstrip(".") in FORMATS:
@@ -159,18 +203,22 @@ def export_command(session: Session, argument: str, default_dir: Path) -> str:
     target = Path(" ".join(words)).expanduser() if words else None
     if fmt is None:
         suffix = target.suffix.lower().lstrip(".") if target is not None else ""
-        fmt = suffix if suffix in FORMATS else "md"
+        fmt = suffix if suffix in FORMATS else default_format
     if target is None:
         target = default_dir / export_filename(session, fmt)
     elif not target.is_absolute():
         target = default_dir / target
     if target.is_dir():
         target = target / export_filename(session, fmt)
+    redactor = ShareRedactor.for_machine(default_dir)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(export_text(session, fmt), encoding="utf-8")
+        target.write_text(export_text(session, fmt, redactor), encoding="utf-8")
     except OSError as exc:
         return f"Error: couldn't write {target}: {exc}"
-    return f"Exported {len(session.messages)} message(s) to {target}" + (
-        " (import it elsewhere with `quark sessions import FILE`)." if fmt == "json" else "."
-    )
+    done = f"Exported {len(session.messages)} message(s) to {target}"
+    if fmt == "json":
+        return done + " (import it elsewhere with `quark sessions import FILE`). " + hidden_note(redactor, fmt)
+    if fmt == "html":
+        done += " (opens in any browser, nothing to install)"
+    return done + ". " + hidden_note(redactor, fmt)

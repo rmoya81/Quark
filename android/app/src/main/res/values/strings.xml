@@ -113,4 +113,5 @@
         <item quantity="one">%d working</item>
         <item quantity="other">%d working</item>
     </plurals>
+    <string name="share_conversation">Share the conversation</string>
 </resources>

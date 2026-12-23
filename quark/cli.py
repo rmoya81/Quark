@@ -542,10 +542,11 @@ def build_parser() -> argparse.ArgumentParser:
     sessions_sub = sessions_parser.add_subparsers(dest="sessions_command")
     sessions_sub.add_parser("list", help="List saved sessions.")
     export_parser = sessions_sub.add_parser(
-        "export", help="Write a conversation as Markdown (to read) or JSON (to import again elsewhere)."
+        "export",
+        help="Write a conversation as a web page to share (html), Markdown (to read) or JSON (to import again elsewhere). html and md hide keys and tokens.",
     )
     export_parser.add_argument("name", help="The session's name (see `quark sessions list`).")
-    export_parser.add_argument("--format", choices=("md", "json"), default=None, help="Default: from -o's extension, else md.")
+    export_parser.add_argument("--format", choices=("html", "md", "json"), default=None, help="Default: from -o's extension, else md.")
     export_parser.add_argument("-o", "--output", default=None, help="File to write (default: print it).")
     import_parser = sessions_sub.add_parser("import", help="Add a conversation exported as JSON to this folder's sessions.")
     import_parser.add_argument("path", help="The exported .json file.")
@@ -1018,7 +1019,8 @@ _CHAT_HELP = """Commands:
   /fork, /clone        branch the conversation;  /tree shows the branches
   /rewind N, /undo     go back N messages / the last turn, files included
   /diff                what the last turn changed in the files
-  /export [md|json]    write this conversation to a file;  /mcp  MCP servers
+  /export [html|md|json]  write this conversation to a file;  /mcp  MCP servers
+  /share [PATH]        one web page to send to someone, keys and tokens hidden
   !COMMAND             run a command here; Quark sees its output with your next message
   /init                write QUARK.md;  /read-dir DIR  add a read-only folder
   @file                attach a file;  exit or Ctrl+D  quit"""
@@ -1421,7 +1423,8 @@ def run_sessions(args: argparse.Namespace) -> int:
         print(format_sessions(Session.tree(workspace_dir(workspace))))
         return 0
     if args.sessions_command in ("export", "import"):
-        from .export import export_text, import_session
+        from .export import FORMATS, export_text, hidden_note, import_session
+        from .secrets import ShareRedactor
 
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         directory = workspace_dir(workspace)
@@ -1438,14 +1441,17 @@ def run_sessions(args: argparse.Namespace) -> int:
             print(f"Error: no saved session '{args.name}' here (see `quark sessions list`).", file=sys.stderr)
             return 1
         fmt = args.format or (Path(args.output).suffix.lstrip(".").lower() if args.output else "md")
-        if fmt not in ("md", "json"):
+        if fmt not in FORMATS:
             fmt = "md"
-        text = export_text(Session(args.name, workspace=workspace), fmt)
+        redactor = ShareRedactor.for_machine(workspace)
+        text = export_text(Session(args.name, workspace=workspace), fmt, redactor)
         if args.output:
             Path(args.output).expanduser().write_text(text, encoding="utf-8")
-            print(f"Wrote {args.output}.", file=sys.stderr)
+            print(f"Wrote {args.output}. {hidden_note(redactor, fmt)}", file=sys.stderr)
         else:
             sys.stdout.write(text)
+            if fmt != "json":
+                print(hidden_note(redactor, fmt), file=sys.stderr)
         return 0
     if args.sessions_command == "clear":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
