@@ -203,8 +203,11 @@ def seatbelt_profile(
         return '"' + os.path.realpath(path).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
     for grant in grants or []:
+        # The path as approved, already real: resolving it again here would follow a link
+        # put in its place since (pathgrants.pin checked it just before).
         kind = "subpath" if grant.is_dir else "literal"
-        lines.append(f"(allow file-write* ({kind} {quoted(grant.path)}))")
+        text = str(grant.path).replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f'(allow file-write* ({kind} "{text}"))')
     for path in read_only or []:
         lines.append(f"(deny file-write* (subpath {quoted(path)}))")
     for path in hidden or []:
