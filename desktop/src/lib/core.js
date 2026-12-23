@@ -28,9 +28,13 @@ const api = (path, client) => `${BRIDGE}/api/${path}?client=${encodeURIComponent
 
 async function post(url, body) {
   const res = await fetch(url, { method: "POST", body, credentials: "same-origin" });
-  if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error((await res.text()) || `HTTP ${res.status}`), { status: res.status });
   return res;
 }
+
+// The server no longer has this page's core: `quark web` restarted, or it stopped the core while
+// nobody was listening (a phone tab asleep in the background). Nothing sent to it arrived.
+const coreGone = (err) => err?.status === 409;
 
 // The link for "Open on your phone": it carries a pairing code that works once, for a few
 // minutes, and gives the phone a key of its own. Only `quark web` on this computer gives it.
@@ -51,7 +55,7 @@ export async function revokeDevice(id) {
   await post(`${BRIDGE}/api/devices/revoke`, JSON.stringify({ id }));
 }
 
-async function tauriTransport(onLine, onExit) {
+async function tauriTransport(onLine, onExit, onGone) {
   const { invoke } = await import("@tauri-apps/api/core");
   const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
   const win = getCurrentWebviewWindow();
@@ -68,7 +72,7 @@ async function tauriTransport(onLine, onExit) {
   };
 }
 
-async function bridgeTransport(onLine, onExit) {
+async function bridgeTransport(onLine, onExit, onGone) {
   const client = newClient();
   let source = null;
   const close = () => {
@@ -94,6 +98,15 @@ async function bridgeTransport(onLine, onExit) {
     const url = api("events", client) + (since == null ? "" : `&since=${since}`);
     const current = (source = new EventSource(url));
     current.addEventListener("line", (e) => onLine(e.data));
+    // A dropped stream reconnects by itself; one the server refuses (404: it has no core for this
+    // page any more) is closed for good. Still signed in? Then it's that.
+    current.addEventListener("error", () => {
+      if (current.readyState !== EventSource.CLOSED || source !== current) return;
+      source = null;
+      fetch(`${BRIDGE}/api/me`, { credentials: "same-origin" })
+        .then((res) => res.ok && onGone())
+        .catch(() => {});
+    });
     current.addEventListener("exit", (e) => {
       current.close();
       if (source === current) source = null;
@@ -151,6 +164,7 @@ class Link {
         this.failPending("The Quark core stopped.");
         this.#event("exit", info ?? {});
       },
+      () => this.onGone?.(this),
     );
     return this;
   }
@@ -194,8 +208,24 @@ export class Core {
     this.link = await this.#newLink();
   }
 
+  // Set by the page (store.svelte.js): starts a core again for the conversation on screen, when
+  // the server lost the one it had. Requests that found no core are sent again once it's back.
+  revive = null;
+  #reviving = null;
+
+  #revive() {
+    this.#reviving ??= Promise.resolve()
+      .then(() => this.revive())
+      .finally(() => (this.#reviving = null));
+    return this.#reviving;
+  }
+
   #newLink() {
-    return new Link((event, data) => this.#emit(event, data)).connect();
+    const link = new Link((event, data) => this.#emit(event, data));
+    link.onGone = (gone) => {
+      if (gone === this.link && this.revive) this.#revive().catch(() => {});
+    };
+    return link.connect();
   }
 
   #emit(event, data) {
@@ -219,12 +249,20 @@ export class Core {
     return () => this.handlers.get(event).delete(handler);
   }
 
-  request(method, params = {}, link = this.link) {
+  request(method, params = {}, link = this.link, retried = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
       link.pending.set(id, { resolve, reject });
       link.transport.send(JSON.stringify({ id, method, params })).catch((err) => {
         link.pending.delete(id);
+        // The core is gone and the server took nothing: start it again and send it there, once.
+        if (coreGone(err) && !retried && link === this.link && this.revive) {
+          this.#revive().then(
+            () => this.request(method, params, this.link, true).then(resolve, reject),
+            (again) => reject(again || err),
+          );
+          return;
+        }
         reject(err);
       });
     });

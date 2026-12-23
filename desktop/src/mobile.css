@@ -55,7 +55,7 @@
 }
 [data-narrow] .chat .bar .title {
   flex: 1;
-  min-width: 0;
+  min-width: min(26vw, 120px); /* the conversation's name keeps a few letters beside a long model */
   font-size: 16px;
 }
 [data-narrow] .chat .bar .title .session {
@@ -89,7 +89,8 @@
 [data-narrow] .chat .bar .model {
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 40vw;
+  max-width: 32vw;
+  padding: 0 8px;
 }
 [data-narrow] .chat .bar .mname {
   flex: 1;
