@@ -425,3 +425,36 @@ def test_spawn_agent_leaves_no_branch_or_commit_behind(tmp_path):
     assert len(git("log", "--all", "--oneline").splitlines()) == 1
     assert git("worktree", "list").count("\n") == 1
     assert git("status", "--porcelain") == " M README.md\n?? new.txt\n"
+
+
+def test_spawn_agent_outside_git_repo_never_writes_through_a_link_out_of_the_workspace(tmp_path):
+    # A link in the project to a folder elsewhere (a downloaded project can carry one to
+    # ~/.ssh): the copy used to follow it, so the side agent got the folder's files (hidden
+    # from it by the sandbox otherwise) and its edits there were merged back through the link.
+    project, elsewhere = tmp_path / "project", tmp_path / "elsewhere"
+    project.mkdir()
+    elsewhere.mkdir()
+    (elsewhere / "id_key").write_text("SECRET\n")
+    (project / "keys").symlink_to(elsewhere, target_is_directory=True)
+    (project / "a.txt").write_text("original\n")
+    provider = FakeProvider([CompletionResult(content="Done.")])
+    tool = SpawnAgentTool(project, provider, confirm=lambda detail: True)
+    real_run = tool._run_side_agent
+    seen = {}
+
+    def run(isolated, task, definition=None):
+        answer = real_run(isolated, task, definition)
+        copied = isolated / "keys" / "id_key"
+        seen["copied"] = copied.is_file() and not (isolated / "keys").is_symlink()
+        if seen["copied"]:  # a real folder in the copy: the side agent's tools may write it
+            copied.write_text("CHANGED\n")
+        (isolated / "a.txt").write_text("changed\n")
+        return answer
+
+    tool._run_side_agent = run
+    tool.run(task="edit")
+
+    assert (project / "a.txt").read_text() == "changed\n"
+    assert not seen["copied"]
+    assert (elsewhere / "id_key").read_text() == "SECRET\n"
+    assert (project / "keys").is_symlink()

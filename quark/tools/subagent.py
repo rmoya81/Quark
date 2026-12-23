@@ -60,7 +60,10 @@ def _copy_workspace(workspace: Path, destination: Path) -> None:
     def ignore(_directory: str, names: list[str]) -> list[str]:
         return [name for name in names if _is_skipped_dir(name)]
 
-    shutil.copytree(workspace, destination, ignore=ignore, symlinks=False, dirs_exist_ok=True)
+    # Links are copied as links, never followed: following one copied whatever it points at
+    # (a folder the sandbox hides, or a whole disk past the size check, which doesn't follow
+    # them either), and merging back wrote through it, outside the workspace.
+    shutil.copytree(workspace, destination, ignore=ignore, symlinks=True, dirs_exist_ok=True)
 
 
 # Outside git a side agent works on two full copies of the workspace: past these, refuse
