@@ -89,7 +89,7 @@ def attach_lsp(
         from ..tools.meta import ToolTopic
 
         request_tools.add_topic(
-            ToolTopic("code", "find_definition, find_references — jump to a symbol's definition or its uses.", lambda: tools)
+            ToolTopic("code", "find_definition, find_references — jump to a symbol's definition or its uses.", lambda: tools, ("find_definition", "find_references"))
         )
     else:
         for tool in tools:
