@@ -365,6 +365,18 @@ def run_process(command: list[str], cwd: Path, env: dict, timeout: int) -> tuple
         return None, stdout or "", stderr or "", True
 
 
+def spent(results: list[RunResult], prices: list[float] | None) -> float:
+    """Rough dollars spent so far (main agents only)."""
+    if not prices:
+        return 0.0
+    price_in, price_out = prices[0], prices[1]
+    price_cache = prices[2] if len(prices) > 2 else price_in
+    total = 0.0
+    for r in results:
+        total += (r.input_tokens or 0) * price_in + (r.output_tokens or 0) * price_out + (r.cache_read_tokens or 0) * price_cache
+    return total / 1e6
+
+
 def tool_version(command: str) -> str:
     try:
         proc = subprocess.run([*shlex.split(command), "--version"], capture_output=True, text=True, timeout=60)
@@ -483,6 +495,18 @@ def main(argv: list[str] | None = None) -> int:
         help="Extra arguments for quark-momentum on top of --quark-args, e.g. \"--momentum-minutes 30\".",
     )
     parser.add_argument(
+        "--price",
+        default=None,
+        help="Dollars per million tokens, \"input,output[,cache-read]\" (e.g. \"0.15,0.50,0.03\"): prints the "
+        "running cost. Rough: subagent tokens aren't counted, and Quark's input has no cache split.",
+    )
+    parser.add_argument(
+        "--stop-at-cost",
+        type=float,
+        default=None,
+        help="With --price: start no new run once the runs so far cost about this many dollars.",
+    )
+    parser.add_argument(
         "--home",
         default=None,
         help="Template home directory: each run gets a fresh copy as HOME (and XDG dirs), so only the "
@@ -500,6 +524,11 @@ def main(argv: list[str] | None = None) -> int:
 
     agents = args.agent or list(AGENTS)
     commands = {"quark": args.quark_cmd, "quark-momentum": args.quark_cmd, "pi": args.pi_cmd, "opencode": args.opencode_cmd}
+    prices = [float(x) for x in args.price.split(",")] if args.price else None
+    if prices is not None and len(prices) not in (2, 3):
+        parser.error("--price takes \"input,output\" or \"input,output,cache-read\" dollars per million tokens")
+    if args.stop_at_cost is not None and prices is None:
+        parser.error("--stop-at-cost needs --price")
     if args.home and not Path(args.home).is_dir():
         parser.error(f"--home {args.home!r} is not a directory")
     for agent in agents:
@@ -526,12 +555,16 @@ def main(argv: list[str] | None = None) -> int:
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     results: list[RunResult] = []
+    stopped = None
     with open(out_dir / "results.jsonl", "a", encoding="utf-8") as jsonl:
         # Interleave agents within each repetition so drift (server load, rate limits)
-        # affects both agents alike.
+        # affects all agents alike.
         for rep in range(1, args.reps + 1):
             for task in tasks:
                 for agent in agents:
+                    if args.stop_at_cost is not None and spent(results, prices) >= args.stop_at_cost:
+                        stopped = f"Stopped before {agent} {task} (rep {rep}): about ${spent(results, prices):.2f} spent, limit ${args.stop_at_cost:.2f}."
+                        break
                     print(f"[{rep}/{args.reps}] {agent:14} {task} ...", flush=True)
                     result = run_one(args, agent, task, rep, out_dir)
                     results.append(result)
@@ -540,11 +573,19 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"    solved={result.solved} hidden={result.hidden_passed}/{result.hidden_passed + result.hidden_failed} "
                         f"requests={result.requests} tools={result.tool_calls} {result.seconds}s"
-                        + (" TIMEOUT" if result.timed_out else ""),
+                        + (" TIMEOUT" if result.timed_out else "")
+                        + (f" ~${spent(results, prices):.2f} so far" if prices else ""),
                         flush=True,
                     )
+                if stopped:
+                    break
+            if stopped:
+                break
 
     summary = summarize(results, meta)
+    if stopped:
+        summary += f"\n**{stopped}**\n"
+        print(stopped)
     (out_dir / "SUMMARY.md").write_text(summary, encoding="utf-8")
     print("\n" + summary)
     print(f"Saved to {out_dir}")
