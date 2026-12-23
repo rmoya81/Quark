@@ -46,7 +46,22 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests, lint and a debug build
-        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+        run: |
+          ./gradlew --no-daemon testGithubDebugUnitTest lintGithubDebug assembleGithubDebug \
+            testFdroidDebugUnitTest lintFdroidDebug assembleFdroidDebug
+
+      # What F-Droid builds must not carry Google's push library, its permission or the
+      # self-updater's (android/README.md, "F-Droid"); the GitHub build must keep them.
+      - name: Check the F-Droid build
+        run: |
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          fdroid=app/build/outputs/apk/fdroid/debug/app-fdroid-debug.apk
+          github=app/build/outputs/apk/github/debug/app-github-debug.apk
+          perms() { "$aapt2" dump permissions "$1"; }
+          ! perms "$fdroid" | grep -E "c2dm|REQUEST_INSTALL_PACKAGES"
+          perms "$github" | grep -q c2dm && perms "$github" | grep -q REQUEST_INSTALL_PACKAGES
+          ! unzip -p "$fdroid" 'classes*.dex' | grep -a -q -E "com/google/firebase|com/google/android/gms|org/unifiedpush/android/embedded_fcm_distributor"
+          echo "F-Droid build: no Google push library, no install permission." >> "$GITHUB_STEP_SUMMARY"
 
       # The release key: ANDROID_KEYSTORE_BASE64 (the .jks file, base64), ANDROID_KEYSTORE_PASSWORD,
       # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. Without them only the debug build is made.
@@ -65,7 +80,7 @@ jobs:
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           export QUARK_ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
-          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          ./gradlew --no-daemon testGithubReleaseUnitTest assembleGithubRelease
           rm -f "$RUNNER_TEMP/release.jks"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
@@ -91,7 +106,7 @@ jobs:
           tag="${{ inputs.tag }}"
           version="${tag#v}"
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk out/quark-android.apk
+          cp app/build/outputs/apk/github/release/app-github-release.apk out/quark-android.apk
           awk -v ver="$version" '
             $0 ~ "^## \\[" ver "\\]" { found=1; next }
             found && $0 ~ /^## \[/ { exit }
@@ -108,8 +123,8 @@ jobs:
         with:
           name: quark-android
           path: |
-            android/app/build/outputs/apk/debug/*.apk
-            android/app/build/reports/lint-results-debug.html
+            android/app/build/outputs/apk/*/debug/*.apk
+            android/app/build/reports/lint-results-*.html
           if-no-files-found: ignore
 
   # The app on an Android 14 emulator (KVM) against a real `quark web` with a scripted model:
@@ -141,7 +156,7 @@ jobs:
 
       - name: Build the app and its device test
         working-directory: android
-        run: ./gradlew --no-daemon assembleDebug assembleDebugAndroidTest
+        run: ./gradlew --no-daemon assembleGithubDebug assembleGithubDebugAndroidTest
 
       - name: Start quark web with a scripted model
         run: |

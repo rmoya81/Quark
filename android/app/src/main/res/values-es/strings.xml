@@ -64,6 +64,7 @@
     <string name="update_checking">Buscando…</string>
     <string name="update_none">Está al día (comprobado %1$s).</string>
     <string name="update_never_checked">Aún no se ha comprobado.</string>
+    <string name="update_by_store">Las actualizaciones llegan por F-Droid.</string>
     <string name="update_check_failed">No se pudo comprobar: %1$s</string>
     <string name="update_downloading">Descargando %1$s…</string>
     <string name="update_allow_installs">Permite que Quark instale sus actualizaciones y vuelve a tocar Actualizar.</string>

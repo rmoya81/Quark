@@ -147,7 +147,9 @@ class SettingsActivity : ComponentActivity() {
         section(getString(R.string.updates))
         text(getString(R.string.version_line, BuildConfig.VERSION_NAME))
         val update = Updater.known(this)
-        if (update != null) {
+        if (!BuildConfig.SELF_UPDATE) {
+            text(getString(R.string.update_by_store))
+        } else if (update != null) {
             text(getString(R.string.update_available, update.version), muted = false)
             if (update.notes.isNotBlank()) text(update.notes)
             button(getString(R.string.update_now), primary = true) { Updater.install(this) }
@@ -160,7 +162,7 @@ class SettingsActivity : ComponentActivity() {
             }
             text(line)
         }
-        button(getString(R.string.update_check)) {
+        if (BuildConfig.SELF_UPDATE) button(getString(R.string.update_check)) {
             Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show()
             Updater.check(this, force = true) { render() }
         }

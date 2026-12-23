@@ -65,6 +65,7 @@
     <string name="update_checking">Checking…</string>
     <string name="update_none">Up to date (checked %1$s).</string>
     <string name="update_never_checked">Not checked yet.</string>
+    <string name="update_by_store">Updates come from F-Droid.</string>
     <string name="update_check_failed">Couldn\'t check: %1$s</string>
     <string name="update_downloading">Downloading %1$s…</string>
     <string name="update_allow_installs">Allow Quark to install its updates, then tap Update again.</string>
