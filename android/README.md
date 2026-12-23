@@ -79,6 +79,8 @@ uninstall and install again). It is never committed (`*.jks` and `keystore.prope
    attaches `quark-android.apk`, `quark-android.apk.sha256` and `quark-android.json` (the update
    manifest, `scripts/update_manifest.py`) to the release. Without the secrets the release
    simply has no APK.
+   If that step fails on a release that's already out, fix it on main and attach the APK
+   by hand: Actions → Android app → Run workflow, with the tag (e.g. `v0.11.0`).
 
 ## Updates
 

@@ -5,6 +5,11 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- Releases attach the Android app again: the update manifest reads the signing certificate in
+  the format newer Android build tools print. The Android workflow can also be run by hand with
+  a tag, to attach the APK to a release that's already out.
+
 ## [0.11.0] - 2026-12-23
 
 ### Added

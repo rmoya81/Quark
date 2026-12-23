@@ -43,10 +43,12 @@ def apksigner() -> str:
 
 def signer_sha256(apk: str) -> str:
     out = subprocess.run([apksigner(), "verify", "--print-certs", apk], capture_output=True, text=True, check=True).stdout
-    digests = re.findall(r"Signer #1 certificate SHA-256 digest: ([0-9a-f]{64})", out)
+    # apksigner prints "Signer #1 certificate SHA-256 digest: …" (older build-tools) or
+    # "V2 Signer: certificate SHA-256 digest: …" (newer ones, one line per signing scheme).
+    digests = set(re.findall(r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer):? certificate SHA-256 digest: ([0-9a-f]{64})$", out, re.M))
     if len(digests) != 1:
         sys.exit(f"Expected one signer in {apk}:\n{out}")
-    return digests[0]
+    return digests.pop()
 
 
 def main() -> None:
