@@ -198,6 +198,7 @@ def test_a_failed_check_is_not_rerun_until_something_changes(tmp_path, monkeypat
         monkeypatch,
         [
             call("goal", 1, criteria=["works"], check="make test"),
+            call("write_file", 9, path="x"),
             call("goal", 2, done=[1]),
             text("Done."),  # Quark runs the check: fails
             text("I will now fix it."),  # only words: no rerun, a nudge instead
@@ -404,3 +405,29 @@ def test_the_time_limit_holds_in_the_middle_of_a_long_reply(tmp_path, monkeypatc
     reply = agent.step("do x")
     assert _time.monotonic() - started < 2.5
     assert "time limit" in reply and "middle of a reply" in reply
+
+
+def test_criteria_met_with_no_file_changed_is_not_done(tmp_path, monkeypatch):
+    class FailingWrite(WriteTool):
+        def run(self, path=""):
+            return f"Error: read {path} with read_file before changing it"
+
+    shell = FakeShell(["1 passed\n[exit code 0]"])
+    write = WriteTool()
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["slug handles punctuation"], check="pytest -q"),
+            call("edit_file", 2, path="slug.py"),  # fails: not read first
+            call("goal", 3, done=[1]),
+            text("Done."),  # nothing changed: Quark doesn't take it
+            call("write_file", 4, path="slug.py"),
+            text("Done now."),
+        ],
+        tools=[shell, write, type("E", (FailingWrite,), {"name": "edit_file"})()],
+    )
+    reply = agent.step("fix slugify")
+    assert any("no file has been changed" in t for t in user_texts(agent))
+    assert shell.commands == ["pytest -q"]  # the check ran only after a real change
+    assert "check `pytest -q` passed" in reply

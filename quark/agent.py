@@ -576,6 +576,18 @@ class Agent:
                 f"(next: {first}). Do the next step now, with a tool call. If one is already met, mark it with "
                 f"{momentum.TOOL} done=[n]; if only the user can unblock you, call {momentum.TOOL} with blocked."
             )
+        if not goal.changes and not run.changes and self.tools.get("write_file") is not None:
+            # Seen with small models: every edit failed, yet all criteria were marked met and the
+            # untouched project's tests passed. Criteria are only set for work that changes files.
+            if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
+                run.stop_reason = "no file was changed"
+                return None
+            run.idle_nudges += 1
+            return (
+                f"[{momentum.NAME}] Every criterion is marked met, but no file has been changed since they "
+                "were set: the edits failed (see their errors). Make the changes now (read a file before "
+                "editing it), then check again. If nothing needed changing, say why."
+            )
         if goal.check and (goal.check_result != "passed" or run.dirty) and not (cancel is not None and cancel.is_set()):
             if goal.check_result == "failed" and not run.dirty:
                 # Nothing changed since it failed: running it again would only fail again.
