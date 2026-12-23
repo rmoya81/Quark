@@ -5,6 +5,10 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 out="${E2E_OUT:-build/e2e}"
 mkdir -p "$out"
+# A fresh emulator's Google Play services restart and update themselves in the first minutes
+# (taking apps that use them down) and refuse push registrations until the device checked in.
+echo "Waiting for Google Play services to settle…"
+sleep 120
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 link=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
