@@ -15,7 +15,9 @@ All notable changes to this project are documented here. Format loosely follows
   `/momentum`, Tab in the TUI, the mode switch in `quark web` and the desktop app, Telegram and ACP.
 - **Quark for Android** (`android/`): a remote control for the `quark web` on your computer. Pair
   it with the QR of Open on your phone; its device key is kept in the Android Keystore. It shows
-  the same interface as the browser and adds notices through UnifiedPush (ntfy, no Google),
+  the same interface as the browser and adds notices that turn on by themselves with nothing
+  else to install (Web Push through the phone's Google Play services, encrypted for the phone;
+  a UnifiedPush app such as ntfy as an option, for phones without Google),
   Share → Quark into the composer, an optional fingerprint before allowing a step, several
   paired computers, and updates from GitHub Releases that install only an APK signed with the
   app's own key. Releases attach `quark-android.apk` and its update manifest when the signing
