@@ -555,11 +555,22 @@ class Agent:
         store = run.store
         goal = store.load()
         if goal is None or not goal.criteria:
-            if run.dirty and not run.nudged_for_criteria:
+            if run.nudged_for_criteria:
+                return None
+            if run.changes:
                 run.nudged_for_criteria = True
                 return (
                     f"[{momentum.NAME}] You changed files but wrote no criteria. Call {momentum.TOOL} with the "
                     "criteria (and check) for this request, make sure they hold, then finish."
+                )
+            if run.attempts:
+                # It tried to change files and nothing came of it (failed or cut-off calls): a
+                # stop here is giving up, not an answer.
+                run.nudged_for_criteria = True
+                return (
+                    f"[{momentum.NAME}] You tried to change files but nothing has changed yet. If the request "
+                    f"asks for changes, call {momentum.TOOL} with the criteria, then make them with small "
+                    "tool calls. If it is only a question, answer it."
                 )
             return None
         if goal.blocked:
@@ -1031,6 +1042,8 @@ class Agent:
             if truncated:
                 # The last call's arguments were cut off; running any of them could act on half a request.
                 invalid_rounds += 1
+                if run is not None:
+                    run.attempts += 1
                 for tool_call in calls:
                     self.session.append(
                         Message(

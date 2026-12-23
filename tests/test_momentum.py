@@ -431,3 +431,37 @@ def test_criteria_met_with_no_file_changed_is_not_done(tmp_path, monkeypatch):
     assert any("no file has been changed" in t for t in user_texts(agent))
     assert shell.commands == ["pytest -q"]  # the check ran only after a real change
     assert "check `pytest -q` passed" in reply
+
+
+def test_giving_up_after_failed_edits_without_criteria_gets_one_reminder(tmp_path, monkeypatch):
+    class FailingEdit(Tool):
+        name = "edit_file"
+        description = "edit"
+        parameters = {"type": "object", "properties": {"path": {"type": "string"}}}
+
+        def run(self, path=""):
+            return f"Error: read {path} with read_file before changing it"
+
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [call("edit_file", 1, path="words.py"), text("I need to make smaller calls."), text("It is a question after all.")],
+        tools=[FailingEdit()],
+    )
+    reply = agent.step("fix word_counts")
+    assert sum("nothing has changed yet" in t for t in user_texts(agent)) == 1
+    assert reply.startswith("It is a question after all.")
+
+
+def test_reading_to_answer_a_question_needs_no_criteria(tmp_path, monkeypatch):
+    class Read(Tool):
+        name = "read_file"
+        description = "read"
+        parameters = {"type": "object", "properties": {"path": {"type": "string"}}}
+
+        def run(self, path=""):
+            return "def f(): pass"
+
+    agent, provider = make(tmp_path, monkeypatch, [call("read_file", 1, path="a.py"), text("f does nothing.")], tools=[Read()])
+    assert agent.step("what does f do?").startswith("f does nothing.")
+    assert len(provider.systems) == 2
