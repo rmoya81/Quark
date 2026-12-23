@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from .client import LspClient, LspError, char_column
-from .servers import ServerSpec, initialization_options
+from .servers import ServerSpec, initialization_options, project_code_note
 
 LANGUAGE_NAMES = {
     "python": "Python",
@@ -116,6 +116,11 @@ class LspManager:
                     continue
                 command = spec.resolved_command()
                 if command is None:
+                    continue
+                refused = project_code_note(spec, self.workspace)
+                if refused:
+                    self._failed[spec.name] = refused
+                    error = error or LspError(refused)
                     continue
                 client = LspClient(
                     spec.name,

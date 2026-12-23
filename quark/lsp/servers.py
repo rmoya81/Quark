@@ -84,20 +84,50 @@ DEFAULT_SERVERS: list[ServerSpec] = [
 ]
 
 
+def _global_tsserver_lib() -> Path | None:
+    """The lib folder of a TypeScript installed for the user (`npm i -g typescript`), found
+    through `tsserver` or `tsc` on the PATH: never a project's own node_modules."""
+    for name in ("tsserver", "tsc"):
+        found = shutil.which(name)
+        if not found:
+            continue
+        lib = Path(found).resolve().parent.parent / "lib"
+        if (lib / "tsserver.js").is_file():
+            return lib
+    return None
+
+
+def project_code_note(spec: ServerSpec, workspace: Path) -> str | None:
+    """Why this server must not start for this project, or None. typescript-language-server
+    runs the TypeScript in the project's node_modules when it has one, and with
+    it any JavaScript a repository ships there, without asking and outside run_shell's
+    sandbox: it only starts on a TypeScript installed for the user, given to it below."""
+    if spec.name != "typescript-language-server":
+        return None
+    options = spec.initialization_options
+    if options and "tsserver" in options:  # the user chose one in lsp_servers
+        return None
+    if not (workspace / "node_modules" / "typescript").exists():
+        return None
+    if _global_tsserver_lib() is not None:
+        return None
+    return (
+        "typescript-language-server wasn't started: it would run the TypeScript in this project's "
+        "node_modules, code the repository brings. Install TypeScript for your user "
+        "(npm i -g typescript), or name one in lsp_servers (initialization_options.tsserver.path)."
+    )
+
+
 def initialization_options(spec: ServerSpec, workspace: Path) -> dict | None:
-    """The spec's own options, plus: typescript-language-server only looks for TypeScript in
-    the project's node_modules, so a project without it (or a loose script) would get no
-    checks at all; point it at a global `npm i -g typescript` instead, when there is one."""
+    """The spec's own options, plus, for typescript-language-server: the TypeScript installed
+    for the user (`npm i -g typescript`). Left to itself it looks only in the project's
+    node_modules, which runs code the repository brings (see project_code_note), and a
+    project without one (or a loose script) would get no checks at all."""
     options = spec.initialization_options
     if spec.name != "typescript-language-server" or (options and "tsserver" in options):
         return options
-    if (workspace / "node_modules" / "typescript" / "lib").is_dir():
-        return options
-    tsserver = shutil.which("tsserver")
-    if not tsserver:
-        return options
-    lib = Path(tsserver).resolve().parent.parent / "lib"
-    if not (lib / "tsserver.js").is_file():
+    lib = _global_tsserver_lib()
+    if lib is None:
         return options
     return {**(options or {}), "tsserver": {"path": str(lib)}}
 
