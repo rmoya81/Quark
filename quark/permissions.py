@@ -41,7 +41,8 @@ RULE = re.compile(r"^\s*([A-Za-z0-9_.*-]+)\s*(?:\((.*)\))?\s*$", re.S)
 # Splits a shell command into the commands it runs. Anything that can hide one command inside
 # another (substitution, redirection into a process) counts as a separator, so a rule allowing
 # `pytest*` doesn't allow `pytest; rm -rf ~` or `pytest $(curl ...)`.
-SHELL_SEPARATORS = re.compile(r"&&|\|\||[;&|\n]|\$\(|`|<\(|>\(|\)")
+# The `&` of a redirection (`2>&1`, `&>`) separates nothing.
+SHELL_SEPARATORS = re.compile(r"&&|\|\||[;|\n]|(?<![<>])&(?!>)|\$\(|`|<\(|>\(|\)")
 
 
 def user_path() -> Path:
@@ -73,6 +74,76 @@ def _tool_matches(rule_tool: str, tool: str, kind: str) -> bool:
 
 def shell_parts(command: str) -> list[str]:
     return [part.strip() for part in SHELL_SEPARATORS.split(command or "") if part.strip()]
+
+
+# What a command writes with `>`: a file anywhere, whatever the command is. `2>&1`, `>&2` and
+# `> /dev/null` write nowhere new.
+_HARMLESS_REDIRECT = re.compile(r"^\d*>{1,2}\s*(?:&\d+|&-|/dev/null\b)")
+
+
+def writes_to_a_file(command: str) -> bool:
+    """Whether the command sends output to a file (`>`, `>>`, `&>`, `tee` excepted) outside
+    quotes. An allow rule says which command may run, not where it may write: `git status *`
+    mustn't let `git status > ~/.bashrc` through without asking."""
+    quote = None
+    i = 0
+    text = command or ""
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote == '"':
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+        elif ch == "\\":
+            i += 2
+            continue
+        elif ch in "'\"":
+            quote = ch
+        elif ch == ">":
+            start = i
+            while start > 0 and text[start - 1].isdigit():
+                start -= 1
+            if not _HARMLESS_REDIRECT.match(text[start:]):
+                return True
+            i += 1
+            while i < len(text) and text[i] == ">":
+                i += 1
+            continue
+        i += 1
+    return False
+
+
+_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=\S*$")
+_WRAPPERS = frozenset({"command", "builtin", "exec", "env", "nohup", "time", "sudo", "doas", "nice", "stdbuf"})
+_WRAPPER_VALUES = frozenset({"-u", "-g", "-n", "-o", "-e", "-i", "-C", "-U"})  # options that take a value
+
+
+def command_forms(part: str) -> list[str]:
+    """The part as written, and as a deny rule should see it too: without `VAR=value` in front,
+    wrappers such as `env`, `command` or `sudo` (and their options), a leading backslash, or the
+    folder of the program (`/bin/rm` is `rm`). `run_shell(rm *)` then also refuses
+    `X=1 /bin/rm -rf x` and `sudo -u root rm x`."""
+    words = part.split()
+    i = 0
+    while i < len(words):
+        if _ASSIGNMENT.match(words[i]):
+            i += 1
+        elif words[i] in _WRAPPERS:
+            i += 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in _WRAPPER_VALUES else 1
+        else:
+            break
+    words = words[i:]
+    if not words:
+        return [part]
+    head = words[0].lstrip("\\")
+    if "/" in head and not head.endswith("/"):
+        head = head.rsplit("/", 1)[1]
+    plain = " ".join([head, *words[1:]])
+    return [part] if plain == part else [part, plain]
 
 
 def _read_json(path: Path) -> dict:
@@ -168,8 +239,11 @@ class Rules:
         if not parts:
             parts = [""]
         for rule in deny:
-            if any(self._matches(rule, tool, part, kind) for part in parts):
+            forms = [form for part in parts for form in command_forms(part)] if tool == "run_shell" else parts
+            if any(self._matches(rule, tool, form, kind) for form in forms):
                 return "deny", rule
+        if tool == "run_shell" and writes_to_a_file(subject):
+            return None  # where it writes is asked about, whatever rule allows the command
         if guarded:
             # A change to a permissions file is always asked: no rule may let the agent give
             # itself permissions.
@@ -291,6 +365,43 @@ TWO_WORD = frozenset({
 })
 
 
+# Programs that run whatever code they're given: a rule for them names what they run (the
+# script, or `-m module`), never just the program. Code given inline (-c, -e) gets no rule.
+INTERPRETERS = frozenset({
+    "python", "python3", "py", "node", "bash", "sh", "zsh", "fish", "dash", "ksh", "perl", "ruby",
+    "php", "lua", "Rscript", "pwsh", "powershell", "osascript", "tclsh",
+})
+INLINE_CODE = frozenset({"-c", "-e", "-E", "--eval", "-p", "--print", "-r", "-Command", "-command", "-EncodedCommand"})
+# Subcommands that run something else: the rule names that too (`uv run pytest *`).
+RUNNING = frozenset({"run", "exec", "x", "dlx", "tool"})
+
+
+def _rule_head(words: list[str]) -> list[str] | None:
+    """The words a suggested rule keeps from a command, or None for no suggestion."""
+    first = words[0].rsplit("/", 1)[-1]
+    if first in INTERPRETERS or first.startswith(("python3.", "python2")):
+        if len(words) == 1:
+            return words[:1]
+        if words[1] in INLINE_CODE or words[1].startswith("-c") and first.startswith("py"):
+            return None
+        if words[1] == "-m" and len(words) > 2:
+            return words[:3]
+        if words[1].startswith("-"):
+            return None
+        return words[:2]
+    if first in ("npx", "bunx", "pnpx"):
+        return words[:2] if len(words) > 1 and not words[1].startswith("-") else None
+    if first in TWO_WORD and len(words) > 1:
+        if words[1].startswith("-"):
+            return None  # `git *` would also allow `git -c alias.x='!sh ...' x`
+        if words[1] in RUNNING:
+            if len(words) == 2:
+                return words[:2]
+            return words[:3] if not words[2].startswith("-") else None
+        return words[:2]
+    return words[:1]
+
+
 def suggest(tool: str, subject: str, kind: str = "", workspace: Path | None = None) -> str | None:
     """A rule that would allow this request and others like it, to offer next to Allow; None
     when there is no sensible one (a compound command, an empty subject)."""
@@ -299,9 +410,11 @@ def suggest(tool: str, subject: str, kind: str = "", workspace: Path | None = No
         if len(parts) != 1:
             return None
         words = parts[0].split()
-        if not words or any(ch in words[0] for ch in "*?[="):
+        if not words or any(ch in words[0] for ch in "*?[=") or writes_to_a_file(parts[0]):
             return None
-        head = words[:2] if words[0] in TWO_WORD and len(words) > 1 and not words[1].startswith("-") else words[:1]
+        head = _rule_head(words)
+        if head is None:
+            return None
         return f"run_shell({' '.join(head)}{' *' if len(words) > len(head) else ''})"
     if tool in PATH_TOOLS:
         path = subject

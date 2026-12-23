@@ -216,7 +216,7 @@ def test_suggested_rules(project):
     assert suggest("run_shell", "git status --short") == "run_shell(git status *)"
     assert suggest("run_shell", "pytest -x tests") == "run_shell(pytest *)"
     assert suggest("run_shell", "ls") == "run_shell(ls)"
-    assert suggest("run_shell", "git -C x push") == "run_shell(git *)"
+    assert suggest("run_shell", "git -C x push") is None  # `git *` would allow `git -c alias...`
     assert suggest("run_shell", "ls && rm x") is None
     assert suggest("edit_file", str(project / "src" / "a.py"), workspace=project) == "edit_file(src/*)"
     assert suggest("write_file", "notes.md", workspace=project) == "write_file(notes.md)"
@@ -225,6 +225,42 @@ def test_suggested_rules(project):
     rules.add("allow", "run_shell(git status *)")
     assert rules.decide("run_shell", "git status") == ("allow", "run_shell(git status *)")
     assert rules.decide("run_shell", "git statusx") is None
+
+
+def test_suggested_rules_never_cover_any_code_an_interpreter_runs(project):
+    from quark.permissions import suggest
+
+    assert suggest("run_shell", "python -m pytest -q") == "run_shell(python -m pytest *)"
+    assert suggest("run_shell", "python3 -c 'import os'") is None
+    assert suggest("run_shell", "node -e 'x'") is None
+    assert suggest("run_shell", "bash -c 'rm -rf ~'") is None
+    assert suggest("run_shell", "sh deploy.sh") == "run_shell(sh deploy.sh)"
+    assert suggest("run_shell", "node scripts/build.js --prod") == "run_shell(node scripts/build.js *)"
+    assert suggest("run_shell", "uv run pytest -q") == "run_shell(uv run pytest *)"
+    assert suggest("run_shell", "npm run build") == "run_shell(npm run build)"
+    assert suggest("run_shell", "cargo run") == "run_shell(cargo run)"
+    assert suggest("run_shell", "npx prettier --check .") == "run_shell(npx prettier *)"
+    assert suggest("run_shell", "git status > notes.txt") is None
+
+
+def test_an_allowed_command_writing_to_a_file_is_still_asked(project):
+    rules = Rules(project)
+    rules.add("allow", "run_shell(git status *)")
+    assert rules.decide("run_shell", "git status > ~/.bashrc") is None
+    assert rules.decide("run_shell", "git status >> ~/.profile") is None
+    assert rules.decide("run_shell", "git status &> out") is None
+    assert rules.decide("run_shell", "git status 2>&1") == ("allow", "run_shell(git status *)")
+    assert rules.decide("run_shell", "git status > /dev/null") == ("allow", "run_shell(git status *)")
+    assert rules.decide("run_shell", "git status --short '>' x") == ("allow", "run_shell(git status *)")
+
+
+def test_a_deny_rule_sees_through_prefixes_and_paths(project):
+    rules = Rules(project)
+    rules.add("deny", "run_shell(rm *)")
+    for command in ("X=1 rm -rf x", "/bin/rm -rf x", "sudo -u root rm x", "env A=1 rm x", "\\rm x", "command rm x",
+                    "ls; nice -n 5 rm x"):
+        assert rules.decide("run_shell", command) == ("deny", "run_shell(rm *)"), command
+    assert rules.decide("run_shell", "echo rm x") is None
 
 
 def test_shell_tool_subject(project):
