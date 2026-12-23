@@ -465,3 +465,31 @@ def test_reading_to_answer_a_question_needs_no_criteria(tmp_path, monkeypatch):
     agent, provider = make(tmp_path, monkeypatch, [call("read_file", 1, path="a.py"), text("f does nothing.")], tools=[Read()])
     assert agent.step("what does f do?").startswith("f does nothing.")
     assert len(provider.systems) == 2
+
+
+def test_a_blocker_without_any_refusal_is_questioned_once(tmp_path, monkeypatch):
+    write = WriteTool()
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["x fixed"]),
+            call("goal", 2, blocked="old_text not found"),
+            text("I'm blocked."),
+            call("write_file", 3, path="x"),
+            call("goal", 4, done=[1]),
+            text("Fixed after all."),
+        ],
+        tools=[write],
+    )
+    reply = agent.step("fix x")
+    assert any("nothing was refused" in t for t in user_texts(agent))
+    assert reply.startswith("Fixed after all.")
+    # Asked once only: a second blocker ends the turn.
+    agent2, _ = make(
+        tmp_path / "b",
+        monkeypatch,
+        [call("goal", 1, criteria=["x"]), call("goal", 2, blocked="need the API key"), text("blocked"),
+         call("goal", 3, blocked="need the API key"), text("still blocked: I need the API key")],
+    )
+    assert agent2.step("go").startswith("still blocked")

@@ -574,7 +574,18 @@ class Agent:
                 )
             return None
         if goal.blocked:
-            return None
+            if goal.refused or run.challenged_block:
+                return None
+            # Small models call a failed edit a blocker. Nothing was refused, so ask once whether
+            # it really needs the user.
+            run.challenged_block = True
+            reason, goal.blocked = goal.blocked, ""
+            store.save(goal)
+            return (
+                f"[{momentum.NAME}] You reported a blocker ({reason[:200]}), but nothing was refused. A failed "
+                "tool call is not a blocker: read the file again and retry another way. Only if you need "
+                f"information that only the user has, call {momentum.TOOL} with blocked again."
+            )
         still_open = goal.open_criteria()
         if still_open:
             if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:

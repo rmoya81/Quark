@@ -321,6 +321,7 @@ class Run:
         self.dirty = False
         self.changes = 0  # file changes that succeeded in this turn
         self.attempts = 0  # calls that tried to change files, whatever came of them
+        self.challenged_block = False
         self.stop_reason: str | None = None
         self.expired = False
 
