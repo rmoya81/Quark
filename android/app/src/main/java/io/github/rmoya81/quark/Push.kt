@@ -147,6 +147,7 @@ object Push {
             val answer = Http.request("${server.origin}/api/push/subscribe", "POST", JSONObject().put("subscription", sub).toString(), key)
             if (answer.ok) {
                 prefs(context).edit().putString("endpoint.${server.id}", endpoint.url).apply()
+                prefs(context).edit().remove("tries.${server.id}").apply()
                 setState(context, server, State.ON)
             } else {
                 setState(context, server, State.FAILED, "HTTP ${answer.code}: ${answer.body.take(200)}")
@@ -160,7 +161,21 @@ object Push {
     internal fun failed(context: Context, instance: String, reason: String) {
         val server = Servers(context).get(instance) ?: return
         setState(context, server, State.FAILED, reason)
+        // Google Play services can refuse for a while (just after the phone starts or a Play
+        // services update): tried again a few times, later each time. Also on each open.
+        val tries = prefs(context).getInt("tries.${server.id}", 0)
+        if (reason != "UNREGISTERED" && tries < RETRIES) {
+            prefs(context).edit().putInt("tries.${server.id}", tries + 1).apply()
+            val app = context.applicationContext
+            Thread {
+                Thread.sleep(RETRY_MS shl tries)
+                if (state(app, server) == State.FAILED) ensure(app, server, force = true)
+            }.start()
+        }
     }
+
+    private const val RETRIES = 5
+    private const val RETRY_MS = 15_000L
 
     // -- notices
 
