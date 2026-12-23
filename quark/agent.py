@@ -121,6 +121,18 @@ OVERTHINKING_NUDGE = (
     "further reasoning short."
 )
 
+def _mostly_reasoning(result) -> bool:
+    """A reply cut off at the output limit that spent (nearly) all of it on reasoning: no text,
+    or a few words of text against thousands of output tokens."""
+    text = (result.content or "").strip()
+    if not text:
+        return True
+    usage = getattr(result, "usage", None) or {}
+    output = int(usage.get("output") or 0)
+    # About 4 characters per token: the visible text is under a tenth of what was generated.
+    return output > 0 and len(text) / 4 < output * 0.1
+
+
 # Called before (output=None) and after each tool call runs.
 OnTool = Callable[[str, dict, "str | None"], None]
 
@@ -1164,17 +1176,26 @@ class Agent:
 
             truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS
             if not result.tool_calls:
-                if truncated and not result.content.strip() and invalid_rounds < MAX_INVALID_ROUNDS:
-                    # All of it went on reasoning (common with local thinking models): rather
-                    # than end the turn with nothing done, ask once more for an action.
+                if truncated and _mostly_reasoning(result) and invalid_rounds < MAX_INVALID_ROUNDS:
+                    # (Nearly) all of it went on reasoning, common with thinking models: rather
+                    # than end the turn with nothing done, ask once more for an action. A line
+                    # such as "Now I'll rewrite the parser." before the cut is no answer either.
                     invalid_rounds += 1
-                    self.session.messages[-1].content = TRUNCATED_TEXT
+                    self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
                     self.session.append(Message(role="user", content=OVERTHINKING_NUDGE))
                     self.session.save()
                     continue
                 if truncated:
                     self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
                     self.session.save()
+                    if run is None:
+                        return self.session.messages[-1].content
+                    # Momentum: a cut-off reply isn't the end of the task; its checks decide.
+                    nudge = self._momentum_unfinished(run, on_tool, cancel)
+                    if nudge:
+                        self.session.append(Message(role="user", content=nudge))
+                        self.session.save()
+                        continue
                     return self.session.messages[-1].content
                 self.session.save()
                 hooks = self.hooks

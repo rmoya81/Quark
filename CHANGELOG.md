@@ -72,6 +72,11 @@ All notable changes to this project are documented here. Format loosely follows
   instead of a fixed 4. Fewer start when the disk can't hold that many copies of the project.
 
 ### Fixed
+- A reply cut off at the output limit after a line like "Now I'll rewrite the parser." and
+  thousands of tokens of reasoning no longer ends the turn with nothing done: it gets the same
+  "act now" retry as an empty one. In Momentum mode a cut-off reply never ends the task while
+  its criteria are open. Seen in the benchmark with glm-5.3-flash (0/5 criteria met, check
+  never run).
 - Side agents: nothing is lost on the merge back. Changes to neighbouring lines (two agents
   editing lines 1 and 2) are both applied instead of ending in conflict markers; files ignored by
   `.gitignore` are named and kept instead of dropped silently; a deletion that loses to a change

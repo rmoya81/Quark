@@ -103,6 +103,33 @@ def test_reasoning_only_replies_stop_after_a_few_tries(tmp_path, monkeypatch):
     assert "truncated" in agent.step("fix it")
 
 
+def test_a_short_line_before_a_cut_off_full_of_reasoning_gets_the_nudge(tmp_path, monkeypatch):
+    # Seen with glm-5.3-flash: "Now I'll rewrite the evaluator." then 16K tokens of reasoning
+    # and the cut. That's not an answer: the turn must go on, as for an empty reply.
+    rounds = [
+        CompletionResult(content="Now I'll rewrite the evaluator.", stop_reason="length", usage={"input": 9000, "output": 16384}),
+        _call(1, "echo", text="fix"),
+        CompletionResult(content="Fixed."),
+    ]
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider(rounds), tools=ToolRegistry([EchoTool()]), session=session)
+
+    assert agent.step("fix it") == "Fixed."
+    assert any(m.role == "user" and m.content == OVERTHINKING_NUDGE for m in session.messages)
+
+
+def test_a_long_answer_cut_off_still_ends_the_turn(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    answer = "The parser works like this. " * 200  # ~5,600 characters for 1,500 tokens
+    agent = Agent(
+        provider=FakeProvider([CompletionResult(content=answer, stop_reason="length", usage={"input": 100, "output": 1500})]),
+        tools=ToolRegistry([EchoTool()]),
+        session=session,
+    )
+
+    assert agent.step("explain").startswith("The parser works")
+
+
 def test_a_cut_off_reply_with_text_still_ends_the_turn(tmp_path, monkeypatch):
     session = make_session(tmp_path, monkeypatch)
     agent = Agent(
