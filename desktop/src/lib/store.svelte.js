@@ -300,6 +300,9 @@ export function closeSetup() {
   focusComposer();
 }
 
+// What the "ready" handler started (opening the conversation of the address): revive waits for it.
+let afterReady = Promise.resolve();
+
 async function openLinked() {
   const name = linked;
   linked = null;
@@ -327,7 +330,7 @@ core.on("ready", (info) => {
   app.status = info.status || {};
   app.screen = "chat";
   restoreChoice();
-  if (linked) openLinked();
+  if (linked) afterReady = openLinked();
   else if (isParked(app.status.session)) comeBack(app.status.session); // restarted on that one
   else refreshHistory();
   refreshSessions();
@@ -466,6 +469,24 @@ core.on("resync", () => {
   refreshHistory();
   refreshSessions();
 });
+
+// The server lost this page's core (`quark web` restarted, or it stopped the core of a tab asleep
+// in the background): start one again on the same conversation, without losing what's on screen.
+core.revive = async () => {
+  if (!app.workspace || app.screen !== "chat") throw new Error("No core for this page; reload it.");
+  const session = app.sessionsCurrent || app.status.session;
+  const ready = new Promise((resolve) => {
+    const off = core.on("ready", (info) => {
+      off();
+      resolve(info);
+    });
+  });
+  if (session && app.timeline.length) linked = session; // an empty one: the new core starts on its own
+  await core.start(app.workspace);
+  const info = await ready;
+  if (!info.ready) throw new Error(info.error || "Quark isn't set up yet.");
+  await afterReady;
+};
 
 core.on("exit", (info) => {
   if (app.screen === "welcome") return;
