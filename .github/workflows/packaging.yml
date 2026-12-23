@@ -135,8 +135,8 @@ jobs:
           $got = & (Join-Path $links "quark.exe") --version
           if ($got -ne "quark $version") { throw "quark --version said '$got', expected 'quark $version'" }
           "rmoya81.Quark $version installs and runs: $got" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
-          winget list --id rmoya81.Quark --disable-interactivity
-          winget uninstall --id rmoya81.Quark --disable-interactivity
+          winget list --id rmoya81.Quark --accept-source-agreements --disable-interactivity
+          winget uninstall --id rmoya81.Quark --accept-source-agreements --disable-interactivity
           if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
           if (Test-Path (Join-Path $links "quark.exe")) { throw "quark.exe is still linked after uninstall" }
 
@@ -155,6 +155,6 @@ jobs:
           $exe = Join-Path $entry.InstallLocation.Trim('"') "quark-desktop.exe"
           if (-not (Test-Path $exe)) { throw "No quark-desktop.exe in $($entry.InstallLocation)" }
           "rmoya81.Quark.Desktop $version installs; Apps & features: $($entry.DisplayName) $($entry.DisplayVersion) by $($entry.Publisher)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
-          winget list --id rmoya81.Quark.Desktop --disable-interactivity
-          winget uninstall --id rmoya81.Quark.Desktop --silent --disable-interactivity
+          winget list --id rmoya81.Quark.Desktop --accept-source-agreements --disable-interactivity
+          winget uninstall --id rmoya81.Quark.Desktop --accept-source-agreements --silent --disable-interactivity
           if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
