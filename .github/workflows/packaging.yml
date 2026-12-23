@@ -65,7 +65,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project" && git init -q .
           QUARK_PROVIDER=custom QUARK_BASE_URL=http://127.0.0.1:8766/v1 CUSTOM_API_KEY=x \
             quark chat --json "explain this repo" > out.json
-          python3 -c "import json; d = json.load(open('out.json')); assert not d['error'] and d['tool_calls'] == 2, d; print('reply:', d['reply'][:60])"
+          cat out.json
+          # One JSON object per step; the result is the last line.
+          python3 -c "import json; d = json.loads(open('out.json').read().strip().splitlines()[-1]); assert not d['error'] and d['tool_calls'] == 2, d; print('reply:', d['reply'][:60])"
           quark update --check || true
 
       - name: Formula - uninstall
@@ -95,8 +97,8 @@ jobs:
       - name: Get winget
         run: |
           # The runner image's winget can be older than the manifest schema winget-pkgs uses.
-          Install-PackageProvider -Name NuGet -Force | Out-Null
-          Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery | Out-Null
+          Set-PSRepository PSGallery -InstallationPolicy Trusted
+          Install-Module Microsoft.WinGet.Client -Force -Repository PSGallery -Scope CurrentUser
           Repair-WinGetPackageManager -AllUsers -Latest -Force
           winget --version
           winget settings --enable LocalManifestFiles
