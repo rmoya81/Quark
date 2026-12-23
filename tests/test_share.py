@@ -134,3 +134,27 @@ def test_server_exports_another_saved_conversation_as_a_page(tmp_path, monkeypat
         saved_session(session.directory, "no-existe")
     with pytest.raises(ValueError):
         saved_session(session.directory, "../fuera")
+
+
+def test_quark_own_keys_ntfy_topic_relay_and_web_address_are_hidden(tmp_path):
+    # A paired phone's key and a webhook secret are only kept hashed, so they must be caught by
+    # their shape; the ntfy topic is all it takes to read the notices; the relay and the web
+    # address say where your computer is reached from.
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.json").write_text(json.dumps({
+        "web_notify": "https://ntfy.sh/quark-ruben-8f3k2m9x",
+        "web_relay": "wss://rele.midominio.es/quark",
+        "web_url": "https://casa.midominio.es:8444",
+    }))
+    device = "qd_" + "Ab3_-" * 9
+    hook = "whk_" + "Zx9-_" * 6
+    hide = ShareRedactor(known_secrets(home, environ={}), configured_hosts(home), None)
+    text = hide(
+        f"curl -H 'X-Device: {device}' https://casa.midominio.es:8444/api/state\n"
+        f"curl -d hola https://ntfy.sh/quark-ruben-8f3k2m9x; topic quark-ruben-8f3k2m9x\n"
+        f"POST /hook/{hook}  relay wss://rele.midominio.es/quark"
+    )
+    for secret in (device, hook, "quark-ruben-8f3k2m9x", "rele.midominio.es", "casa.midominio.es"):
+        assert secret not in text, secret
+    assert "ntfy.sh" not in configured_hosts(home)  # the public server is no secret, the topic is
