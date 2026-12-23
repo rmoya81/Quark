@@ -31,7 +31,7 @@ def test_stdio_server_tools_are_discovered_and_called(stdio_manager):
     manager, _ = stdio_manager
     tools = {tool.name: tool for tool in manager.tools}
 
-    assert set(tools) == {"mcp__local__echo", "mcp__local__fail", "mcp__local__picture"}
+    assert set(tools) == {"mcp__local__echo", "mcp__local__fail", "mcp__local__picture", "mcp__local__speak"}
     assert tools["mcp__local__echo"].description == "[MCP local] Echo text."
     assert tools["mcp__local__echo"].run(text="hi") == "echo: hi"
     assert tools["mcp__local__fail"].run() == "Error: it broke"
@@ -78,7 +78,7 @@ def test_off_mode_and_broken_servers(tmp_path):
 
     manager = load_mcp(path, "auto", FileEvidence())
     try:
-        assert len(manager.tools) == 3
+        assert len(manager.tools) == 4
         assert len(manager.warnings) == 2
     finally:
         manager.close()
@@ -335,7 +335,7 @@ def test_mcp_image_results_are_kept_within_limits():
     )
     assert blob.images == [{"media_type": "image/png", "data": "iVBOR"}]
     audio = _format_result({"content": [{"type": "audio", "data": "x", "mimeType": "audio/wav"}]})
-    assert audio == "[audio omitted: audio/wav]" and audio.images == []
+    assert audio == "[audio 1 attached: audio/wav]" and audio.images == [] and audio.audio[0]["data"] == "x"
 
 
 def test_code_mode_passes_on_images_from_its_calls(tmp_path):

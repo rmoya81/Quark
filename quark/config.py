@@ -386,6 +386,27 @@ def resolve_images(override: bool | None = None) -> bool:
     return bool(load_saved_config().get("images", True))
 
 
+def resolve_audio(override: str | None = None, model: str = "", openai_compatible: bool = True) -> bool:
+    """Whether the model hears audio that tools return (--audio on|off|auto, QUARK_AUDIO, or
+    "audio" in the config). Auto: on for OpenAI-compatible models whose name says so
+    (gpt-4o-audio, gpt-audio, Qwen2.5-Omni...) and for Gemini; never for other providers."""
+    value = override
+    if value is None:
+        value = os.environ.get("QUARK_AUDIO", "").strip().lower() or None
+    if value is None:
+        saved = load_saved_config().get("audio")
+        value = None if saved is None else ("on" if saved is True else "off" if saved is False else str(saved))
+    if not openai_compatible:
+        return False
+    value = (value or "auto").lower()
+    if value in ("on", "1", "true", "yes"):
+        return True
+    if value in ("off", "0", "false", "no"):
+        return False
+    name = model.lower().rsplit("/", 1)[-1]
+    return any(word in name for word in ("audio", "omni")) or name.startswith("gemini")
+
+
 def resolve_context_window(override: int | None = None) -> int | None:
     if override is not None:
         value = override

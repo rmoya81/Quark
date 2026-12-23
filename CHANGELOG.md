@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- MCP: audio a tool returns reaches models that hear it (`input_audio` on OpenAI-compatible
+  servers: models named *audio*/*omni*, Gemini, or `--audio on`). Otherwise it is transcribed with
+  the voice-note engine when one is set up, or the model is told it wasn't heard. Images and audio
+  the model doesn't get are no longer described to it as "attached".
 - `--max-agents N` (`QUARK_MAX_AGENTS`, `max_agents`): up to 64 side agents at the same time,
   instead of a fixed 4. Fewer start when the disk can't hold that many copies of the project.
 

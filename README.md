@@ -682,7 +682,8 @@ With `--mcp-mode ask` or `auto` (also `QUARK_MCP_MODE`, or `mcp_mode` in `~/.qua
 
 - `ask` approves each call (a `[y/N]` prompt, or a dialog in the TUI); `auto` runs them directly; `off` starts nothing.
 - A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.
-- Results keep their text (up to 48,000 characters, beginning and end); images and audio are noted but not passed on, since Quark sends text only.
+- Results keep their text (up to 48,000 characters, beginning and end). Images a tool returns (a screenshot, a chart; PNG, JPEG, GIF or WebP, up to 4 of 5 MB) go to the model when it accepts images; a text-only model (`--no-images`) is told they weren't shown.
+- Audio a tool returns (a voicemail, a recording; up to 2 clips of 20 MB) goes to models that hear it: OpenAI-compatible servers with a WAV or MP3 clip, on by default for models named `*audio*` or `*omni*` and for Gemini, or with `--audio on` (`QUARK_AUDIO`, `audio` in the config; `--audio off` to stop it). Otherwise Quark transcribes it with the voice-note engine when one is set up (`quark voice setup`) and gives the model the text, or tells the model it wasn't heard.
 - An executed MCP call forgets what the model had read (like `run_shell`), since a server may change files. Plan mode never calls MCP tools, and `--minimal-tools` doesn't load them.
 - MCP servers run with your account's permissions; only configure servers you trust.
 - Servers start in parallel. They don't inherit your provider API keys (`*_API_KEY`) or anything loaded from a `.env` file; give a server the keys it needs in its `env`.

@@ -182,6 +182,13 @@ def build_profile_provider(name: str, spec: dict, extra: dict | None = None) -> 
         provider.max_tokens = int(spec["max_tokens"])
     if "images" in spec:
         provider.supports_images = bool(spec["images"])
+    from .providers.openai import OpenAIProvider
+
+    provider.supports_audio = config.resolve_audio(
+        spec.get("audio") if isinstance(spec.get("audio"), str) else (None if "audio" not in spec else ("on" if spec["audio"] else "off")),
+        provider.model,
+        isinstance(provider, OpenAIProvider) and not getattr(provider, "is_ollama", False),
+    )
     provider.profile = name
     return provider
 

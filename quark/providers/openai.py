@@ -9,24 +9,32 @@ from ..tools.base import ToolSpec
 from .base import CompletionResult, OnDelta, Provider, ProviderError, check_status
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
+AUDIO_FORMATS = {"audio/wav": "wav", "audio/mpeg": "mp3"}
 
 
 def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
     out: list[dict] = [{"role": "system", "content": system}]
-    # Chat Completions only takes text in a tool message, so images a tool returned (MCP)
-    # follow the run of tool results as one user message, the usual workaround.
+    # Chat Completions only takes text in a tool message, so images and audio a tool returned
+    # (MCP) follow the run of tool results as one user message, the usual workaround.
     tool_images: list[tuple[str, dict]] = []
+    tool_audio: list[tuple[str, dict]] = []
 
     def flush_tool_images() -> None:
-        if tool_images:
-            names = ", ".join(dict.fromkeys(name for name, _ in tool_images))
-            parts: list[dict] = [{"type": "text", "text": f"[Images returned by {names}]"}]
+        if tool_images or tool_audio:
+            names = ", ".join(dict.fromkeys(name for name, _ in tool_images + tool_audio))
+            kinds = " and ".join(k for k, found in (("Images", tool_images), ("Audio", tool_audio)) if found)
+            parts: list[dict] = [{"type": "text", "text": f"[{kinds} returned by {names}]"}]
             parts += [
                 {"type": "image_url", "image_url": {"url": f"data:{i['media_type']};base64,{i['data']}"}}
                 for _, i in tool_images
             ]
+            parts += [
+                {"type": "input_audio", "input_audio": {"data": a["data"], "format": AUDIO_FORMATS.get(a["media_type"], "wav")}}
+                for _, a in tool_audio
+            ]
             out.append({"role": "user", "content": parts})
             tool_images.clear()
+            tool_audio.clear()
 
     for msg in messages:
         if msg.role == "system":
@@ -59,6 +67,7 @@ def _to_openai_messages(messages: list[Message], system: str) -> list[dict]:
         elif msg.role == "tool":
             out.append({"role": "tool", "tool_call_id": msg.tool_call_id, "content": msg.content})
             tool_images.extend((msg.name or "a tool", i) for i in msg.images)
+            tool_audio.extend((msg.name or "a tool", a) for a in msg.audio)
     flush_tool_images()
     return out
 
