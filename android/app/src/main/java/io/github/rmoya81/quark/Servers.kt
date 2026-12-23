@@ -48,7 +48,7 @@ data class Server(
  * with an AES key that lives in the Android Keystore (hardware-backed on a Pixel) and can't be
  * taken out of the phone. Backups leave this file out (res/xml/backup_rules.xml).
  */
-class Servers(context: Context) {
+class Servers(private val context: Context) {
     private val prefs = context.getSharedPreferences("servers", Context.MODE_PRIVATE)
 
     fun all(): List<Server> {
@@ -90,6 +90,7 @@ class Servers(context: Context) {
 
     private fun save(list: List<Server>) {
         prefs.edit().putString("list", JSONArray(list.map { it.toJson() }).toString()).apply()
+        Shortcuts.update(context.applicationContext, list)
     }
 
     /** The device key of `server`, or null if the Keystore can't open it any more. */

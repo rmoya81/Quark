@@ -85,5 +85,22 @@
         <receiver
             android:name=".UpdateReceiver"
             android:exported="false" />
+
+        <!-- Deny / Tell it what to do, from a notice. -->
+        <receiver
+            android:name=".AnswerReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".Widget"
+            android:exported="false"
+            android:label="@string/widget_description">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
     </application>
 </manifest>

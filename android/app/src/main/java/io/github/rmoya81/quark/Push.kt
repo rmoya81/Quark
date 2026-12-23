@@ -222,6 +222,11 @@ object Push {
             .setAutoCancel(true)
             .setCategory(if (urgent) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
             .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+        val core = notice.optString("core").takeIf { it.isNotBlank() }
+        val approval = notice.optString("approval").takeIf { it.isNotBlank() }
+        if (urgent && core != null && approval != null) {
+            Answer.actions(context, builder, server, core, approval, tag, id)
+        }
         try {
             NotificationManagerCompat.from(context).notify(tag, id, builder.build())
         } catch (_: SecurityException) {
@@ -238,7 +243,10 @@ class QuarkPushService : PushService() {
 
     override fun onMessage(message: PushMessage, instance: String) {
         // Not decrypted means it didn't come encrypted for this phone: not from `quark web`.
-        if (message.decrypted) Push.show(applicationContext, instance, message.content)
+        if (message.decrypted) {
+            Push.show(applicationContext, instance, message.content)
+            Widget.refresh(applicationContext)
+        }
     }
 
     override fun onRegistrationFailed(reason: FailedReason, instance: String) {
