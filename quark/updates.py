@@ -10,7 +10,8 @@ QUARK_UPDATE_CHECK=0; `quark update --check` still asks when you run it yourself
 
 How to update depends on how Quark was installed (see `detect_install`): pipx, uv, pip in a
 virtual environment, Homebrew, the standalone `quark.exe` (replaced in place, after checking
-its SHA-256) or a git checkout (pulled, only when it is on its default branch with no changes).
+its SHA-256) or a git checkout (pulled, only when it is on its default branch with no changes). The server
+packages in deploy/ set QUARK_UPDATE_COMMAND: Quark then only says how to update.
 `quark update` does it from the terminal; `quark web` does it from the browser with
 `WebUpdates`, waiting for running tasks to finish, then restarting itself into the new version.
 """
@@ -85,7 +86,7 @@ def is_newer(latest: str | None, current: str = __version__) -> bool:
 class Install:
     """How this Quark was installed and how to update it."""
 
-    kind: str  # pipx | uv | pip | brew | exe | winget | source | unknown
+    kind: str  # pipx | uv | pip | brew | exe | winget | source | managed | unknown
     steps: list[list[str]] = field(default_factory=list)  # commands that update it
     automatic: bool = False  # Quark can run the steps itself
     note: str = ""  # why it can't, or what to keep in mind
@@ -171,6 +172,11 @@ def _pipx_command() -> list[str] | None:
 
 
 def detect_install() -> Install:
+    # The server packages (deploy/: Docker image, systemd service) set this: their files are
+    # replaced from outside (a new image, a root-owned venv), never by Quark itself.
+    managed = os.environ.get("QUARK_UPDATE_COMMAND", "").strip()
+    if managed:
+        return Install("managed", [], False, f"This Quark runs as a server package: update it on the server with `{managed}`.")
     prefix = Path(sys.prefix)
     if getattr(sys, "frozen", False):
         exe = Path(sys.executable)
