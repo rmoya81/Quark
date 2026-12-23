@@ -142,6 +142,14 @@ class LspManager:
                 raise error
             return None
 
+    def forget_failures(self) -> None:
+        """After installing a server: let every server be tried again."""
+        with self._lock:
+            self._failed.clear()
+
+    def has_server_for(self, path: Path) -> bool:
+        return bool(self.candidates(path))
+
     def close(self) -> None:
         with self._lock:
             clients = list(self._clients.values())
