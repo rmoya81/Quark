@@ -101,12 +101,16 @@ class EndToEndTest {
         val whileAway = js(scenario, "JSON.stringify(window.__vis)")
         assertTrue("The page didn't report itself hidden in the background: $whileAway", whileAway.contains("hidden"))
 
-        // 6. Share → Quark: text from another app lands in the composer.
+        // 6. Share → Quark: text from another app lands in the composer of the page as it is
+        //    (not reloaded: what was on screen stays).
+        js(scenario, "window.__same = 'yes'; true")
         val share = Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java)
             .setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Compartido desde otra app")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(share)
         waitFor(scenario, "shared text", 120, "document.querySelector('textarea') && document.querySelector('textarea').value.includes('Compartido desde otra app')")
+        assertEquals("\"yes\"", js(scenario, "window.__same || 'reloaded'"))
+        Thread.sleep(1000)
         shot("4-compartido")
         // The share came as a new intent to the same activity: ActivityScenario has lost track
         // of its state, so the activity is finished directly instead of scenario.close().
