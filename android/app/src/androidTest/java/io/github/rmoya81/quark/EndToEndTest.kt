@@ -56,7 +56,8 @@ class EndToEndTest {
         }
         shot("fallo-$what")
         val text = js(scenario, "document.body ? document.body.innerText.slice(0, 1500) : ''")
-        throw AssertionError("Timed out waiting for $what. Page: $text")
+        val requests = js(scenario, "JSON.stringify(performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/')).map((e) => [e.name.replace(location.origin, ''), Math.round(e.startTime), Math.round(e.duration), e.responseStatus]))")
+        throw AssertionError("Timed out waiting for $what. Page: $text\nAPI requests: $requests\nURL: ${js(scenario, "location.href")}")
     }
 
     @Test
