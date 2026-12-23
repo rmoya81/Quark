@@ -7,6 +7,7 @@ import asyncio
 import http.client
 import json
 import ssl
+import sys
 import threading
 
 import pytest
@@ -150,7 +151,8 @@ def test_link_round_trip_and_bad_links():
 def test_identity_is_private_and_stable(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
     first = relay.load_identity(path=tmp_path / "relay.json")
-    assert (tmp_path / "relay.json").stat().st_mode & 0o777 == 0o600
+    if sys.platform != "win32":  # Windows has no owner-only mode bits
+        assert (tmp_path / "relay.json").stat().st_mode & 0o777 == 0o600
     again = relay.load_identity(path=tmp_path / "relay.json")
     assert (again.room, again.pin) == (first.room, first.pin)
     new = relay.reset_identity(tmp_path / "relay.json")

@@ -71,6 +71,11 @@ def _repo(tmp_path):
     )
 
 
+def _results(agent):
+    """What the side agents answered, to show when one of these tests fails."""
+    return "\n---\n".join(m.content[:600] for m in agent.session.messages if m.role == "tool")
+
+
 def _spawns(tasks):
     return CompletionResult(
         content="", tool_calls=[ToolCall(id=f"s{i}", name="spawn_agent", arguments={"task": t}) for i, t in enumerate(tasks)]
@@ -105,7 +110,7 @@ def test_twenty_side_agents_at_once_all_edits_merged(tmp_path, monkeypatch):
     )
     started = time.monotonic()
     assert agent.step("change twenty lines") == "all done"  # 20 calls in one response are allowed
-    assert provider.peak == 20
+    assert provider.peak == 20, _results(agent)
     assert time.monotonic() - started < 20 * 3 / 2
     text = (tmp_path / "lines.txt").read_text()
     for n in range(1, 21):
@@ -127,7 +132,7 @@ def test_the_limit_holds(tmp_path, monkeypatch):
         session=make_session(tmp_path / "s", monkeypatch),
     )
     agent.step("go")
-    assert provider.peak == 3
+    assert provider.peak == 3, _results(agent)
     text = (tmp_path / "lines.txt").read_text()
     assert all(f"changed by line {n}\n" in text for n in (1, 5, 9, 13, 17, 21))
 
@@ -148,7 +153,7 @@ def test_same_line_edits_at_once_keep_every_version(tmp_path, monkeypatch):
     # Five agents changed the same line: one merged cleanly, the others left conflict
     # markers, and every one of the five versions is in the file.
     for n in range(1, 6):
-        assert f"changed by same {n}" in text
+        assert f"changed by same {n}" in text, _results(agent)
     outputs = [m.content for m in agent.session.messages if m.role == "tool"]
     assert sum("conflict markers" in o for o in outputs) == 4
 

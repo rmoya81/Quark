@@ -119,9 +119,10 @@ import sys, wave, os, time
 args = sys.argv[1:]
 folder = args[args.index("-d") + 1]
 model = args[args.index("-m") + 1]
-open(os.path.join(folder, "args"), "w").write(" ".join(args))
+open(os.path.join(folder, "args"), "w", encoding="utf-8").write(" ".join(args))
 print("INFO:piper:loading " + model, file=sys.stderr, flush=True)
-for n, line in enumerate(sys.stdin):
+for n, line in enumerate(sys.stdin.buffer):  # UTF-8, like the real Piper, whatever the locale
+    line = line.decode("utf-8")
     text = line.strip()
     if text == "crash":
         print("RuntimeError: boom", file=sys.stderr, flush=True)
@@ -137,7 +138,7 @@ for n, line in enumerate(sys.stdin):
 @pytest.fixture
 def fake_piper(tmp_path, monkeypatch):
     script = tmp_path / "fake_piper.py"
-    script.write_text(FAKE_PIPER)
+    script.write_text(FAKE_PIPER, encoding="utf-8")
     monkeypatch.setattr(speech, "piper_command", lambda: [sys.executable, str(script)])
     voices = tmp_path / "voices"
     voices.mkdir()
