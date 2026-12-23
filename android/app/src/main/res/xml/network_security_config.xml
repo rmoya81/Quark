@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- `quark web` is reached through `tailscale serve` (HTTPS) or, at home, at http://<pc>:8765.
+     Plain HTTP stays allowed for that second case (inside a Tailscale network it is encrypted
+     anyway); the app warns before pairing over it. Only the system's certificates are trusted. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

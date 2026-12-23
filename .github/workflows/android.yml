@@ -1,0 +1,94 @@
+name: Android app
+
+on:
+  push:
+    paths:
+      - "android/**"
+      - "pyproject.toml"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths:
+      - "android/**"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag to attach the APK and its update manifest to.
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests, lint and a debug build
+        run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
+
+      # The release key: ANDROID_KEYSTORE_BASE64 (the .jks file, base64), ANDROID_KEYSTORE_PASSWORD,
+      # ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD. Without them only the debug build is made.
+      - name: Signed release build
+        id: release
+        if: inputs.tag
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          QUARK_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          QUARK_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          QUARK_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: the release gets no Android app."
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export QUARK_ANDROID_KEYSTORE="$RUNNER_TEMP/release.jks"
+          ./gradlew --no-daemon testReleaseUnitTest assembleRelease
+          rm -f "$RUNNER_TEMP/release.jks"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Attach the APK and quark-android.json to the release
+        if: inputs.tag && steps.release.outputs.built == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${{ inputs.tag }}"
+          version="${tag#v}"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/quark-android.apk
+          awk -v ver="$version" '
+            $0 ~ "^## \\[" ver "\\]" { found=1; next }
+            found && $0 ~ /^## \[/ { exit }
+            found { print }
+          ' ../CHANGELOG.md > notes.md
+          python3 scripts/update_manifest.py out/quark-android.apk --version "$version" \
+            --url "https://github.com/${{ github.repository }}/releases/download/$tag/quark-android.apk" \
+            --notes notes.md > out/quark-android.json
+          (cd out && sha256sum quark-android.apk > quark-android.apk.sha256)
+          gh release upload "$tag" --repo "${{ github.repository }}" out/* --clobber
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quark-android
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
