@@ -168,3 +168,57 @@ def _locations(result: Any) -> list[tuple[Path, int, int]]:
             seen.add(key)
             out.append(key)
     return out
+
+
+class InstallServerTool(Tool):
+    """Installs a language server for the user with their own package manager, after asking.
+    Only offered for languages the project uses that have no server installed."""
+
+    name = "install_language_server"
+    approval_question = "Install this language server for your user?"
+    parameters = {
+        "type": "object",
+        "properties": {"language": {"type": "string", "description": "One of the languages listed above."}},
+        "required": ["language"],
+    }
+
+    def __init__(self, manager: LspManager, languages: list[str], on_installed=None):
+        from ..tools.approval import stdin_approver
+
+        self.manager = manager
+        self.languages = languages
+        self.on_installed = on_installed
+        self.confirm = stdin_approver(self.approval_question, "quark lsp install")
+        self._refresh()
+
+    def _refresh(self) -> None:
+        from .install import LANGUAGE_LABELS
+
+        names = ", ".join(f"{key} ({LANGUAGE_LABELS.get(key, key)})" for key in self.languages)
+        self.description = (
+            "Install a language server so edits get checked for errors. The user is asked first. "
+            f"Languages: {names}."
+        )
+
+    def run(self, language: str) -> str:
+        from .install import LANGUAGE_LABELS, MANUAL, recipe_for, run_install
+
+        key = str(language).strip().lower()
+        aliases = {"py": "python", "ts": "typescript", "js": "typescript", "javascript": "typescript", "rs": "rust", "golang": "go", "cpp": "c", "c++": "c"}
+        key = aliases.get(key, key)
+        if key not in self.languages:
+            return f"Error: no server to install for '{language}' here; choose one of: {', '.join(self.languages) or 'none'}"
+        recipe = recipe_for(key)
+        if recipe is None:
+            return f"Quark can't install one for {LANGUAGE_LABELS.get(key, key)} by itself. Tell the user to install {MANUAL.get(key, 'a language server')}."
+        if not self.confirm(recipe.text()):
+            return "The user declined; nothing was installed. Don't offer it again in this conversation."
+        ok, output = run_install(recipe)
+        if not ok:
+            return f"Installing failed ({recipe.text()}):\n{output}\nTell the user; they can also install {MANUAL.get(key, recipe.server)} themselves."
+        self.languages = [other for other in self.languages if other != key]
+        self._refresh()
+        self.manager.forget_failures()
+        if self.on_installed is not None:
+            self.on_installed(self)
+        return f"Installed {recipe.server} ({recipe.text()}). Edits to {LANGUAGE_LABELS.get(key, key)} files are checked from now on."
