@@ -26,11 +26,13 @@ Needs JDK 17+ and the Android SDK (platform 36, build-tools 36).
 
 ```sh
 cd android
-./gradlew testDebugUnitTest assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+./gradlew testGithubDebugUnitTest assembleGithubDebug   # app/build/outputs/apk/github/debug/app-github-debug.apk
+adb install -r app/build/outputs/apk/github/debug/app-github-debug.apk
 ```
 
-The debug build installs beside a release one (`io.github.rmoya81.quark.debug`). The app's
+There are two builds (flavors) of the same app: `github`, the one on GitHub Releases, and
+`fdroid`, the one F-Droid builds (see "F-Droid" below); swap `Github` for `Fdroid` in the task
+names for the other. The debug build installs beside a release one (`io.github.rmoya81.quark.debug`). The app's
 version is Quark's (`pyproject.toml`): 0.11.2 → version code 1102.
 
 To try it against a `quark web` on the same computer from the emulator, set
@@ -64,7 +66,7 @@ uninstall and install again). It is never committed (`*.jks` and `keystore.prope
    keyPassword=…
    ```
 
-   then `./gradlew assembleRelease`.
+   then `./gradlew assembleGithubRelease`.
 
 3. Releases on GitHub: add four repository secrets (Settings → Secrets and variables → Actions):
 
@@ -96,3 +98,21 @@ The APK must come from `https://github.com/rmoya81/Quark/releases/download/`. Be
 installing, the app checks the SHA-256, that it is this app with that higher version code, and
 that every signer of the APK is a signer of the installed app (and the manifest's `cert`).
 [Obtainium](https://github.com/ImranR98/Obtainium) can also follow the releases.
+
+## F-Droid
+
+F-Droid builds the app from source and signs it with its own key. It takes no library that
+talks to Google's services and no app that updates itself, so it builds the `fdroid` flavor:
+
+| | `github` (GitHub Releases) | `fdroid` (F-Droid) |
+| --- | --- | --- |
+| Notices | Built-in distributor (Google's push), or a UnifiedPush app | A UnifiedPush app such as [ntfy](https://f-droid.org/packages/io.heckel.ntfy/); the app offers to get it |
+| Updates | Itself, from GitHub Releases | F-Droid |
+| Permissions it doesn't have | | `c2dm.RECEIVE`, `REQUEST_INSTALL_PACKAGES` |
+
+The flavor's extras live in `app/src/github/` and in `githubImplementation(...)`; the code asks
+`BuildConfig.SELF_UPDATE`. CI builds, tests and lints both and checks that the F-Droid APK has
+neither the Google library nor those permissions. Store texts and pictures (English, Spanish)
+are in `fastlane/metadata/android/`, where F-Droid reads them. The `fdroiddata` metadata and how
+to submit it: `packaging/README.md`, "F-Droid".
+

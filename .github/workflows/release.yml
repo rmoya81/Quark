@@ -81,9 +81,12 @@ jobs:
     if: needs.release.outputs.tag != ''
     permissions:
       contents: write
+      actions: read  # SignPath reads the job and its artifact (packaging/signpath/README.md)
     uses: ./.github/workflows/windows-exe.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+    # SIGNPATH_API_TOKEN, for signing quark-windows-x64.exe. Without it the exe stays unsigned.
+    secrets: inherit
 
   desktop:
     needs: release

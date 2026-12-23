@@ -15,6 +15,7 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      actions: read  # SignPath reads this job and its artifact
     steps:
       - uses: actions/checkout@v4
         with:
@@ -66,6 +67,52 @@ jobs:
             dist/quark-windows-x64.exe
             dist/quark-windows-x64.exe.sha256
             dist/THIRD-PARTY-LICENSES.txt
+
+      # Code signing through SignPath (docs: packaging/signpath/README.md). Off until the
+      # repository variable SIGNPATH_ORGANIZATION_ID and the secret SIGNPATH_API_TOKEN exist;
+      # only release builds are signed, and each request waits for a person to approve it in
+      # SignPath. If signing fails or times out, the release still gets the unsigned exe.
+      - name: Upload the exe for signing
+        id: unsigned
+        if: inputs.tag && vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: quark-windows-x64-unsigned
+          path: dist/quark-windows-x64.exe
+          if-no-files-found: error
+
+      - name: Sign with SignPath
+        id: sign
+        if: steps.unsigned.outcome == 'success'
+        continue-on-error: true
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'quark' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG || 'quark-exe' }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: signed
+
+      - name: Use the signed exe
+        if: steps.sign.outcome == 'success'
+        run: |
+          $sig = Get-AuthenticodeSignature signed\quark-windows-x64.exe
+          if ($sig.Status -ne "Valid") { throw "The signed exe's signature is $($sig.Status): $($sig.StatusMessage)" }
+          "Signed by: $($sig.SignerCertificate.Subject)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $reported = & signed\quark-windows-x64.exe --version
+          if ($LASTEXITCODE -ne 0 -or -not $reported) { throw "The signed exe doesn't run" }
+          Copy-Item -Force signed\quark-windows-x64.exe dist\quark-windows-x64.exe
+          # The published hash is the signed file's (install.ps1 and winget check it).
+          $hash = (Get-FileHash -Algorithm SHA256 dist\quark-windows-x64.exe).Hash.ToLowerInvariant()
+          Set-Content -NoNewline -Encoding ascii dist\quark-windows-x64.exe.sha256 "$hash  quark-windows-x64.exe"
+
+      - name: Say the exe is unsigned
+        if: steps.unsigned.outcome == 'success' && steps.sign.outcome != 'success'
+        run: echo "::warning::SignPath signing failed or was not approved in time; the release gets the unsigned exe. Re-run this job once it is approved."
 
       - name: Attach to the release
         if: inputs.tag
