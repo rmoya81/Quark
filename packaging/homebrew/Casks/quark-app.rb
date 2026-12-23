@@ -1,9 +1,9 @@
 cask "quark-app" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.11.1"
-  sha256 arm:   "76bd1ec8788170e774e6c7880488c2f61dd127c9bc5a100358a2aef03888fcf4",
-         intel: "040ce3c213223ba2baa64cd5fc840c655bbd474241e8b010e65367c96d8571bd"
+  version "0.12.0"
+  sha256 arm:   "03af545dc7a9d197782440576289954bc7aa943970f925be91158f6f5e30676f",
+         intel: "6284ae1cf936227bce1138a3561d6933613bf85b5ee2cb02a7d439f25157f0a1"
 
   url "https://github.com/rmoya81/Quark/releases/download/v#{version}/Quark-#{version}-macos-#{arch}.dmg"
   name "Quark"
