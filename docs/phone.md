@@ -132,6 +132,9 @@ loginctl enable-linger "$USER"     # keeps it running when you're logged out
 
 While it runs, `quark web` also runs your [scheduled tasks and webhooks](schedule.md).
 
+To use Quark with the computer off, run it on a VPS or a Raspberry Pi instead: see
+[Quark on a server](server.md).
+
 ## For app developers
 
 Everything the page does goes through a documented HTTP API: pairing, the event stream with

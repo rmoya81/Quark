@@ -8,7 +8,8 @@ relay **can't read or change anything**: the phone and the computer talk TLS 1.3
 through it.
 
 The relay is off unless you turn it on, and Quark runs no public relay: you host your own (a
-small VPS, a Raspberry Pi with a domain, anything that can take a WebSocket).
+small VPS, a Raspberry Pi with a domain, anything that can take a WebSocket). [Quark on a server](server.md)
+packages one, with Caddy for HTTPS, next to a server's `quark web`.
 
 ```
  phone ── WebSocket ──► relay ◄── WebSocket ── computer (quark web)

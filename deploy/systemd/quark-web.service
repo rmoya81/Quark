@@ -1,0 +1,48 @@
+# Quark on a server as a systemd service (installed by deploy/systemd/install.sh; see
+# docs/server.md). Settings: /etc/quark/quark.env. Logs: journalctl -u quark-web
+[Unit]
+Description=Quark web (the coding agent, for your phone)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=quark
+Group=quark
+WorkingDirectory=/var/lib/quark
+Environment=HOME=/var/lib/quark
+Environment=PATH=/opt/quark/bin:/usr/local/bin:/usr/bin:/bin
+Environment=QUARK_WORKSPACE=/var/lib/quark/projects
+Environment="QUARK_UPDATE_COMMAND=sudo /opt/quark/install.sh --update"
+EnvironmentFile=-/etc/quark/quark.env
+ExecStart=/opt/quark/bin/quark-server
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+
+# Safe defaults: quark web listens on 127.0.0.1 only (quark-server), the service may write
+# only its own folder, and holds no privileges. run_shell's bubblewrap sandbox still works:
+# it needs user namespaces and a /proc it can mount, so RestrictNamespaces, ProtectProc and
+# ProtectKernelTunables (which hide parts of /proc) stay off, and so does RestrictSUIDSGID
+# (its filter also blocks a call bwrap makes; NoNewPrivileges already voids set-uid bits).
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/var/lib/quark
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

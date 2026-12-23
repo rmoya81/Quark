@@ -60,6 +60,7 @@ nav:
       - Desktop app: desktop.md
       - From your phone: phone.md
       - Phone without Tailscale (relay): relay.md
+      - On a server (computer off): server.md
       - Telegram: telegram.md
       - The team (/equipo): team.md
       - Editors (VS Code, Zed, JetBrains, Neovim): editors.md
