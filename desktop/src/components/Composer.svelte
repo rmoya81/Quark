@@ -4,6 +4,7 @@
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
+  import Talk from "./Talk.svelte";
   import { android, onShared, tellAndroid } from "../lib/android.js";
 
   const MAX_IMAGES = 4;
@@ -429,7 +430,7 @@
       <button class="icon-btn" title="Attach images, PDFs or text files" onclick={() => attach.click()}><Icon name="paperclip" /></button>
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
-      {#if webBoot?.voice}<Mic />{/if}
+      {#if webBoot?.voice}<Mic /><Talk />{/if}
       {#if !app.narrow && app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported

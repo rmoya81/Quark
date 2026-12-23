@@ -21,6 +21,7 @@ Configuration lives in ~/.quark/telegram.json (written by `quark telegram pair`,
       "shell_timeout": 90,
       "notify_start": true,               # say hello when the bot comes online
       "mirror": false,                    # also send here the replies given in `quark tui`/`web`
+      "voice_replies": "auto",            # answer a voice note with a voice note too; "always", "off"
       "web_url": "https://pc.example.net",  # where `quark web` is reached from the phone, for /web
       "web_local": "http://localhost:8765",  # and from this computer (this is the default)
       "web_start": "systemctl --user start quark-web",  # optional: /web turns it on with this
@@ -1758,6 +1759,8 @@ class TelegramBridge(ProfilesFlow, Server):
             self.send(turn.chat, pieces[0], html=html)
         for piece in pieces[1:]:
             self.send(turn.chat, piece, html=html)
+        if not error:
+            self.voice_notes.reply_aloud(turn.chat, turn.user_text, data.get("text") or "")
 
     # -- mirror: replies given in the TUI / web UI ----------------------------------------
 

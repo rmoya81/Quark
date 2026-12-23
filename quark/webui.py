@@ -54,6 +54,7 @@ from . import __version__, config
 from . import webpush
 from .devices import PAIR_MINUTES, Devices, Pairing, describe, device_name
 from .schedule import Scheduler
+from .speech import where as speech_where
 from .voice import ready as voice_ready
 from .updates import WebUpdates, check_in_background as check_for_updates, restart as restart_after_update
 
@@ -118,7 +119,7 @@ NO_FRAMES = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancest
 # whatever the model put in its address. Same rules as the desktop app (tauri.conf.json).
 APP_CSP = (
     "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
+    "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; media-src 'self' blob:; "
     "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -1267,6 +1268,15 @@ class Handler(BaseHTTPRequestHandler):
             except voice.VoiceError as exc:
                 return self._reply(422, str(exc).encode("utf-8"))
             return self._reply(200, json.dumps(heard).encode("utf-8"), "application/json; charset=utf-8")
+        if path == "/api/speak":  # Quark's answer read aloud, in the spoken conversation (speech.py)
+            from . import speech
+            from .voice import VoiceError
+
+            try:
+                spoken = speech.speak_request(body)
+            except VoiceError as exc:
+                return self._reply(422, str(exc).encode("utf-8"))
+            return self._reply(200, spoken.audio, spoken.mime, {"Cache-Control": "no-store"})
         client = self._query().get("client", "")
         if not client:
             return self._reply(400, b"Missing client id.")
@@ -1412,6 +1422,7 @@ class Handler(BaseHTTPRequestHandler):
             "phone": self._phone_url() is not None,
             "maxAnswering": self.server.max_answering,
             "voice": voice_ready(),
+            "speech": speech_where(),
         }
         boot = json.dumps(boot)
         nonce = secrets.token_urlsafe(16)

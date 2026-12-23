@@ -396,6 +396,33 @@ Instead of the local engine you can use any OpenAI-compatible transcription endp
 
 `engine` is `auto` (local if installed, otherwise the endpoint if it has a key), `local`, `api` or `off` (voice notes stay plain files, as before). `model` is a whisper.cpp model name (`tiny`, `base`, `small`, `medium`, `large-v3-turbo-q5_0`, `large-v3-turbo`) or the path of a ggml `.bin` file. Without `language`, a note is transcribed in the chat's language (Telegram's, or `"language"` in `telegram.json`) or the browser's; with `"language": "auto"` whisper detects it every time, which takes about twice as long. The key for `api.openai.com` and `api.groq.com` is also read from `OPENAI_API_KEY` and `GROQ_API_KEY`. The microphone in `quark web` needs HTTPS or `localhost` (`tailscale serve` gives HTTPS); it only appears when an engine is available, Esc cancels a recording, and a recording stops by itself after 5 minutes.
 
+### Talking with Quark
+
+Voice notes go one way; a spoken conversation goes both. In `quark web` the 〰 button next to the microphone starts it: Quark listens, notices when you stop talking, transcribes what you said on the computer, sends it, reads the answer aloud and listens again, until you press "End" or say "adiós" / "goodbye". Tap the bar to interrupt Quark while it speaks, or to say "I'm done" without waiting for the pause. When Quark asks for permission, it says what for ("Necesito tu permiso para: git status. ¿Sí o no?") and you answer out loud: "sí", "vale", "adelante" allow it, "no" or "cancela" deny it, and anything unclear makes it ask again (the card on screen still works). Code, tables and links aren't read aloud: Quark says they are on screen, and a long answer is read up to about 1,500 characters.
+
+On Telegram, a voice note gets its answer twice: as text and as a voice note (`"voice_replies"` in `~/.quark/telegram.json`: `"auto"` answers voice with voice, `"always"` does it for typed messages too, `"off"` never).
+
+Quark's voice can stay on the computer too, with [Piper](https://github.com/OHF-Voice/piper1-gpl):
+
+```bash
+pipx inject quark-ai piper-tts     # or: pip install piper-tts
+quark voice setup                  # also downloads the voice (es_ES-davefx-medium, 63 MB)
+quark voice say "Hola, soy Quark." # writes quark-says.wav
+```
+
+Piper runs as its own process, kept open while it's used: the first sentence takes a second or two, the next ones about 0.15 s each on a 4-core CPU. Without Piper the web page speaks with the browser's own voices (on Android, Google's, which work offline once downloaded) and Telegram answers in text only. Or use any OpenAI-compatible `/audio/speech` endpoint, such as a local Kokoro-FastAPI server or OpenAI (which costs money, so it's only used when you set it):
+
+```json
+{
+  "voice": {
+    "language": "es",
+    "speech": {"engine": "auto", "voice": "es_ES-davefx-medium", "speed": 1.0}
+  }
+}
+```
+
+`speech.engine` is `auto` (Piper if installed, then the endpoint if `api_base` is set, otherwise the browser), `piper`, `api`, `browser` or `off`. `voice` is a [Piper voice](https://huggingface.co/rhasspy/piper-voices) name or the path of an `.onnx` file; without it each language gets a default one (Spanish, English, Catalan, French, German, Italian, Portuguese). For an endpoint: `api_base`, `api_key`, `api_model` (default `tts-1`) and `api_voice` (default `alloy`). `speed` goes from 0.5 to 2.0. `quark voice status` shows which voice Quark uses.
+
 ### Local models and every OpenAI-compatible provider
 
 ```bash

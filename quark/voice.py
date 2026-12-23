@@ -453,16 +453,21 @@ def enabled(settings: VoiceSettings | None = None) -> bool:
 def add_parser(subparsers) -> None:
     parser = subparsers.add_parser(
         "voice",
-        help="Voice notes: see which speech-to-text engine Quark uses, download its model, "
-        "or transcribe a recording.",
+        help="Voice: see which speech-to-text and text-to-speech engines Quark uses, download "
+        "their models, transcribe a recording or say a text.",
     )
     sub = parser.add_subparsers(dest="voice_command")
     sub.add_parser("status", help="Show the engine, the model and what is missing (the default).")
     setup = sub.add_parser("setup", help="Download the local whisper.cpp model (once).")
     setup.add_argument("--model", default=None, help=f"Model name ({', '.join(MODELS)}). Default: {DEFAULT_MODEL}.")
+    setup.add_argument("--voice", default=None, help="Piper voice for Quark to speak with, e.g. es_ES-davefx-medium.")
     test = sub.add_parser("transcribe", help="Transcribe an audio file and show how long it took.")
     test.add_argument("file", help="ogg, opus, webm, m4a, mp3, wav...")
     test.add_argument("--language", default=None, help="Language code, e.g. es. Default: detect it.")
+    say = sub.add_parser("say", help="Say a text with Quark's voice (Piper or the speech endpoint) into a WAV file.")
+    say.add_argument("text", help="What to say. Markdown is read as Quark reads its answers.")
+    say.add_argument("-o", "--output", default="quark-says.wav", help="WAV file to write (default quark-says.wav).")
+    say.add_argument("--language", default=None, help="Language code, e.g. es (picks the default voice).")
 
 
 def run(args) -> int:
@@ -470,7 +475,14 @@ def run(args) -> int:
         settings = load_settings()
         command = getattr(args, "voice_command", None) or "status"
         if command == "setup":
-            return _run_setup(settings, args.model)
+            return _run_setup(settings, args.model, args.voice)
+        if command == "say":
+            from . import speech
+
+            spoken = speech.say_answer(args.text, language=args.language)
+            Path(args.output).write_bytes(spoken.audio)
+            print(f"{args.output} [{spoken.engine}: {spoken.seconds:.1f} s]")
+            return 0
         if command == "transcribe":
             result = transcribe(args.file, settings, language=args.language)
             print(result.text or "(no speech heard)")
@@ -492,21 +504,45 @@ def _run_status(settings: VoiceSettings) -> int:
     print(f"Audio:    {info['decoder'] or 'nothing to read audio with: install ffmpeg'}")
     print(f"Language: {info['language']}")
     print(f"Endpoint: {info['api_base']} ({'with' if info['api_key'] else 'no'} key)")
+    from . import speech
+
+    try:
+        spoken = speech.load_settings()
+        engine = speech.choose_engine(spoken)
+        voice = spoken.voice_path(settings.language)
+        detail = {
+            "piper": f"Piper, voice {voice} ({'downloaded' if voice and voice.is_file() else 'downloaded on first use'})",
+            "api": f"{spoken.api_base} ({spoken.api_model}, {spoken.api_voice})",
+            "browser": "the browser's own voices (install Piper for a local one: `pipx inject quark-ai piper-tts`)",
+            "off": "off",
+        }[engine]
+    except VoiceError as exc:
+        detail = f"not working: {exc}"
+    print(f"Speech:   {detail}")
     if info["problem"]:
         print(f"\n{info['problem']}")
     return 0 if info["problem"] is None else 1
 
 
-def _run_setup(settings: VoiceSettings, model: str | None) -> int:
+def _run_setup(settings: VoiceSettings, model: str | None, voice: str | None = None) -> int:
+    from . import speech
+
+    spoken = speech.load_settings()
+    if voice:
+        spoken.voice = voice
+    has_piper = speech.piper_command() is not None
+    if has_piper:
+        path = speech.download_voice(spoken, settings.language if settings.language != "auto" else None)
+        print(f"Quark's voice: {path}")
     if model:
         settings.model = model
     if not local_available():
         print(
-            'The local engine isn\'t installed. Run `pip install "quark-ai[voice]"` (or, with pipx, '
-            '`pipx inject quark-ai pywhispercpp`) and then this command again.',
+            'The local speech-to-text engine isn\'t installed. Run `pip install "quark-ai[voice]"` (or, with pipx, '
+            '`pipx inject quark-ai pywhispercpp numpy`) and then this command again.',
             file=sys.stderr,
         )
-        return 1
+        return 0 if has_piper else 1
     if settings.model_path.is_file():
         print(f"The model is already there: {settings.model_path}")
         return 0
