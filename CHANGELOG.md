@@ -30,6 +30,11 @@ All notable changes to this project are documented here. Format loosely follows
   turned on.
 
 ### Fixed
+- A sandboxed command that used `/tmp` (Linux) now hears that it has an empty `/tmp` of its own,
+  thrown away when it ends, and that `write_paths` opens a folder under the real one. Before,
+  writing to `/tmp/x/file` failed with "Directory nonexistent" and `/tmp/file` was lost unsaid.
+- `/share` hides your user and computer names where a shell prompt shows them (`you@pc:~$`),
+  as `user@host`. Each name alone is left as it is, since it can be an ordinary word.
 - Momentum mode reuses the server's prompt cache like Build mode. The goal note went at the end
   of each request and was dropped from the next one, so Ollama re-read everything after the first
   note (55% of the input cached against 89% in Build, measured with glm-5.3-flash). The goal now
