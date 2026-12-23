@@ -346,6 +346,22 @@ def test_step_records_provider_usage_on_the_session(tmp_path, monkeypatch):
     assert session.usage["fake/fake"] == {"input": 150, "output": 15, "requests": 2}
 
 
+def test_step_records_prompt_cache_hits_and_they_survive_a_reload(tmp_path, monkeypatch):
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(
+        [
+            CompletionResult(content="a", usage={"input": 100, "output": 10}),
+            CompletionResult(content="b", usage={"input": 150, "output": 5, "cache_read": 90}),
+        ]
+    )
+    agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
+    agent.step("one")
+    agent.step("two")
+    assert session.usage["fake/fake"] == {"input": 250, "output": 15, "requests": 2, "cache_read": 90}
+    session.save()
+    assert Session(session.name).usage["fake/fake"]["cache_read"] == 90
+
+
 class ServerContextProvider(FakeProvider):
     def __init__(self, responses, window):
         super().__init__(responses)
