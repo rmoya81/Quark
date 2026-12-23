@@ -1,28 +1,33 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
-PackageIdentifier: rmoya81.Quark.Desktop
-PackageVersion: 0.11.1
+PackageIdentifier: rmoya81.Quark
+PackageVersion: 0.12.0
 PackageLocale: en-US
 Publisher: rmoya81
 PublisherUrl: https://github.com/rmoya81
 PublisherSupportUrl: https://github.com/rmoya81/Quark/issues
 Author: Rubén Moya Morata
-PackageName: Quark Desktop
+PackageName: Quark
 PackageUrl: https://github.com/rmoya81/Quark
 License: MIT
 LicenseUrl: https://github.com/rmoya81/Quark/blob/main/LICENSE
 Copyright: Copyright (c) rmoya81
-ShortDescription: Desktop app for the Quark AI coding agent.
+ShortDescription: Lightweight AI coding agent for the terminal.
 Description: |-
-  Native desktop app (Tauri) for Quark, a lightweight AI coding agent. It bundles the Quark core,
-  so no Python install is needed. Works with cloud providers and local models through Ollama.
+  Quark is a small, fast AI coding agent for the terminal. It works with Anthropic, OpenAI,
+  Gemini, OpenRouter, Bedrock, Vertex and local models through Ollama or any OpenAI-compatible
+  server. It edits files, runs commands with approval, delegates to subagents and supports
+  MCP servers, skills, hooks and plugins. `quark web` serves the same agent to a browser or phone.
+Moniker: quark
 Tags:
 - ai
 - agent
 - coding-assistant
+- cli
 - llm
 - ollama
-ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.11.1
+- mcp
+ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.12.0
 Documentations:
 - DocumentLabel: Documentation
   DocumentUrl: https://rmoya81.github.io/Quark/

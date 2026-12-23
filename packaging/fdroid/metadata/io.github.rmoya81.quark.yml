@@ -20,6 +20,8 @@ Builds:
     subdir: android/app
     gradle:
       - fdroid
+    rm:
+      - editors/vscode
 
 AutoUpdateMode: Version v%v
 UpdateCheckMode: HTTP
