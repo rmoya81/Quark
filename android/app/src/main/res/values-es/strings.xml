@@ -80,4 +80,30 @@
     <string name="key_lost_text">El almacén de claves de Android la perdió (por ejemplo, tras restablecer el bloqueo de pantalla). Vuelve a emparejar el móvil.</string>
     <string name="page_crashed_title">La página se cerró</string>
     <string name="page_crashed_text">Su proceso de dibujo se cerró de forma inesperada. La conversación sigue en el ordenador: toca Reintentar.</string>
+    <string name="notice_deny">Denegar</string>
+    <string name="notice_tell">Decirle qué hacer</string>
+    <string name="notice_tell_hint">¿Qué debe hacer en su lugar?</string>
+    <string name="notice_denied">Denegado.</string>
+    <string name="notice_denied_told">Denegado, con lo que debe hacer en su lugar.</string>
+    <string name="notice_already_answered">Ya estaba respondido.</string>
+    <string name="notice_gone">Esa conversación ya no está en marcha.</string>
+    <string name="notice_deny_failed">No se pudo denegar (%1$s). Abre la conversación.</string>
+
+    <string name="switch_computer">Cambiar de ordenador</string>
+    <string name="open_settings">Ordenadores y ajustes…</string>
+
+    <string name="widget_description">Lo que espera tu permiso en cada ordenador</string>
+    <string name="widget_refresh">Actualizar</string>
+    <string name="widget_not_paired">Aún no está emparejado con ningún ordenador.</string>
+    <string name="widget_unknown">…</string>
+    <string name="widget_unreachable">no responde</string>
+    <string name="widget_idle">nada pendiente</string>
+    <plurals name="widget_waiting">
+        <item quantity="one">%d espera tu permiso</item>
+        <item quantity="other">%d esperan tu permiso</item>
+    </plurals>
+    <plurals name="widget_working">
+        <item quantity="one">%d trabajando</item>
+        <item quantity="other">%d trabajando</item>
+    </plurals>
 </resources>

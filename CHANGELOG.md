@@ -13,6 +13,11 @@ All notable changes to this project are documented here. Format loosely follows
   paired computers, and updates from GitHub Releases that install only an APK signed with the
   app's own key. Releases attach `quark-android.apk` and its update manifest when the signing
   secrets are set (see `android/README.md`).
+- Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
+  without opening the app (`POST /api/answer`; Web Push notices carry the ids it needs). A
+  home screen widget with what waits for your OK and what is working on each paired computer.
+  The phone button of the page switches between paired computers, and the launcher's long press
+  lists them too.
 - MCP: images a tool returns (screenshots, charts) reach the model when it accepts images,
   instead of `[image omitted]`; text-only models get a note. Also in `--mcp-code-mode`.
 - `/equipo` checks the result after the reviewer: changed Python files must compile and the

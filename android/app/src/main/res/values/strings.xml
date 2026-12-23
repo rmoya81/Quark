@@ -81,4 +81,30 @@
     <string name="key_lost_text">Android\'s keystore lost it (after a reset of the screen lock, for example). Pair the phone again.</string>
     <string name="page_crashed_title">The page stopped</string>
     <string name="page_crashed_text">Its display process closed unexpectedly. Your conversation goes on on the computer: tap Try again.</string>
+    <string name="notice_deny">Deny</string>
+    <string name="notice_tell">Tell it what to do</string>
+    <string name="notice_tell_hint">What should it do instead?</string>
+    <string name="notice_denied">Denied.</string>
+    <string name="notice_denied_told">Denied, with what to do instead.</string>
+    <string name="notice_already_answered">It was already answered.</string>
+    <string name="notice_gone">That conversation is no longer running.</string>
+    <string name="notice_deny_failed">Couldn\'t deny it (%1$s). Open the conversation.</string>
+
+    <string name="switch_computer">Switch computer</string>
+    <string name="open_settings">Computers and settings…</string>
+
+    <string name="widget_description">What waits for your OK on each computer</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_not_paired">Not paired with a computer yet.</string>
+    <string name="widget_unknown">…</string>
+    <string name="widget_unreachable">can\'t be reached</string>
+    <string name="widget_idle">nothing waiting</string>
+    <plurals name="widget_waiting">
+        <item quantity="one">%d waits for your OK</item>
+        <item quantity="other">%d wait for your OK</item>
+    </plurals>
+    <plurals name="widget_working">
+        <item quantity="one">%d working</item>
+        <item quantity="other">%d working</item>
+    </plurals>
 </resources>

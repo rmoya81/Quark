@@ -74,7 +74,7 @@ fine. It ties together that client's requests, its event stream and the replies 
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/state` | `{"pages", "busy", "api": 2, "version"}`: how many cores are running and whether any is working. |
-| `GET /api/cores` | `{"cores": [{"core", "workspace", "session", "busy", "approvals", "pages", "running"}]}`: what's running, to show a list or attach to one. |
+| `GET /api/cores` | `{"cores": [{"core", "workspace", "session", "busy", "approvals", "waiting", "pages", "running"}]}`: what's running, to show a list or attach to one. `waiting` is the id of the newest permission waiting (or `null`), for `POST /api/answer`. |
 | `GET /api/me` | `{"device": {...} or null, "computer": bool}`: who this credential is. |
 | `POST /api/start?client=C` | Starts a new core for `C`, with body `{"workspace": "/path"}` (optional; default: the one `quark web` serves). |
 | `POST /api/attach?client=C` | Body `{"core": "<id>"}`: `C` follows an existing core and sees what its other clients see. Reply: `{"core", "since", "busy", "session"}`. **410** if that core has stopped. |
@@ -82,6 +82,7 @@ fine. It ties together that client's requests, its event stream and the replies 
 | `POST /api/send?client=C` | One request line for the core: `{"id": 1, "method": "send", "params": {"text": "hi"}}`. |
 | `POST /api/visible?client=C` | Body `{"visible": true/false}`: whether `C` is on screen. Push notices go out only when nothing that shows the core is. |
 | `POST /api/stop?client=C` | `C` leaves its core. The core stops if nobody else follows it and it isn't working. Add `&force=1` to stop it even while working. |
+| `POST /api/answer` | Body `{"core", "approval", "approved": false, "note"?}`: refuses a permission waiting in that core without following it (a notice's **Deny** button). Only refusing: **400** for `"approved": true`, **409** if it was already answered, **410** if the core has stopped. |
 | `POST /api/phone` | A pairing link (above). Computer only. |
 | `POST /api/pair` | Uses a pairing code (above). No credential needed. |
 | `GET /api/devices` | `{"devices": [{"id", "name", "created", "last_used"}]}`. Computer only (access token). |
@@ -188,7 +189,8 @@ the folder and the scheduled task or webhook, and carry the full signed link ins
 The page installed as an app (below) can get notices without the ntfy app: the bell at the bottom
 of the sidebar turns them on for that browser. They're the same notices, under the same rules, and
 tapping one opens the conversation in the app. Since only your browser can read them, they
-always name the folder and the task. They travel through the browser's push service
+always name the folder and the task. A notice of a permission waiting also carries `core` and
+`approval`, for a **Deny** button (`POST /api/answer`); Quark for Android shows one. They travel through the browser's push service
 (Google's for Chrome), encrypted so that only that browser can read them (RFC 8291), and signed
 with a key of this computer (VAPID, RFC 8292, kept in `~/.quark/web-push.json`).
 

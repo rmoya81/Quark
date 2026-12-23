@@ -127,6 +127,11 @@ class MainActivity : ComponentActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        Widget.refresh(this) // what you answered or started shows on the home screen
+    }
+
     /** The WebView, made at start and again after its renderer process died. */
     @SuppressLint("SetJavaScriptEnabled")
     private fun newWebView() {
@@ -225,6 +230,24 @@ class MainActivity : ComponentActivity() {
 
     private fun openSettings() = startActivity(Intent(this, SettingsActivity::class.java))
 
+    /** The page's phone button: with several computers, a quick switch first. */
+    private fun chooseComputer() {
+        val list = servers.all()
+        if (list.size < 2) return openSettings()
+        val current = server?.id
+        val names = list.map { if (it.id == current) "✓ ${it.name}" else it.name } + getString(R.string.open_settings)
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.switch_computer)
+            .setItems(names.toTypedArray()) { _, which ->
+                if (which == list.size) openSettings()
+                else if (list[which].id != current) {
+                    servers.currentId = list[which].id
+                    handle(Intent(), fresh = true)
+                }
+            }
+            .show()
+    }
+
     private fun showUpdate(update: Update?) {
         val bar = findViewById<View>(R.id.update_bar)
         if (update == null) {
@@ -251,7 +274,7 @@ class MainActivity : ComponentActivity() {
                 return@addWebMessageListener
             }
             when (data.optString("type")) {
-                "settings" -> openSettings()
+                "settings" -> chooseComputer()
                 "confirm" -> {
                     val id = data.optInt("id")
                     Biometric.confirm(this) { ok ->

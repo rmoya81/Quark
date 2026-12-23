@@ -8,9 +8,13 @@ mkdir -p "$out"
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 link=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
-echo "Pairing link: ${link%%=*}=…"
+# A second "computer": the same quark web reached at 127.0.0.1 through adb reverse.
+adb reverse tcp:8765 tcp:8765
+link2=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
+link2="http://127.0.0.1:8765/?${link2#*\?}"
+echo "Pairing links: ${link%%=*}=… ${link2%%=*}=…"
 adb logcat -c
-adb shell am instrument -w -e pairLink "$link" -e class io.github.rmoya81.quark.EndToEndTest \
+adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e class io.github.rmoya81.quark.EndToEndTest \
     io.github.rmoya81.quark.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
 adb pull /sdcard/Android/data/io.github.rmoya81.quark.debug/files/e2e "$out/" || true
 adb logcat -d > "$out/logcat.txt" || true

@@ -163,7 +163,7 @@ def test_cores_lists_what_is_running(server, scripted):
     (found,) = json.loads(res.read())["cores"]
     assert found == {
         "core": core.id, "workspace": core.workspace, "session": "chat-1", "busy": True,
-        "approvals": 1, "pages": 1, "running": True,
+        "approvals": 1, "waiting": "x1", "pages": 1, "running": True,
     }
 
 
