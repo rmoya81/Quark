@@ -184,9 +184,50 @@ def test_check_not_rerun_when_nothing_changed_since_it_passed(tmp_path, monkeypa
         ],
         tools=[shell],
     )
-    agent.step("go")
-    # The model ran it itself (1) and Quark ran it before finishing (2): nothing ran a third time.
+    reply = agent.step("go")
+    # The model ran the check itself and nothing changed after: its result counts, Quark doesn't repeat it.
+    assert shell.commands == ["make test"]
+    assert "check `make test` passed" in reply
+
+
+def test_a_failed_check_is_not_rerun_until_something_changes(tmp_path, monkeypatch):
+    shell = FakeShell(["FAILED\n[exit code 1]", "ok\n[exit code 0]"])
+    write = WriteTool()
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["works"], check="make test"),
+            call("goal", 2, done=[1]),
+            text("Done."),  # Quark runs the check: fails
+            text("I will now fix it."),  # only words: no rerun, a nudge instead
+            call("write_file", 3, path="x"),
+            text("Fixed."),  # something changed: Quark runs it again, it passes
+        ],
+        tools=[shell, write],
+    )
+    reply = agent.step("go")
     assert shell.commands == ["make test", "make test"]
+    assert any("nothing has changed since" in t for t in user_texts(agent))
+    assert "check `make test` passed" in reply
+
+
+def test_a_shell_command_counts_as_a_change_for_the_check(tmp_path, monkeypatch):
+    shell = FakeShell(["ok\n[exit code 0]", "", "ok\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["works"], check="make test"),
+            call("run_shell", 2, command="make test"),
+            call("run_shell", 3, command="sed -i s/a/b/ x.py"),
+            call("goal", 4, done=[1]),
+            text("Done."),
+        ],
+        tools=[shell],
+    )
+    agent.step("go")
+    assert shell.commands == ["make test", "sed -i s/a/b/ x.py", "make test"]
 
 
 def test_a_refused_call_is_never_retried_in_the_same_task(tmp_path, monkeypatch):

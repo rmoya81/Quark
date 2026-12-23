@@ -573,14 +573,25 @@ class Agent:
             first = goal.criteria[still_open[0] - 1]
             return (
                 f"[{momentum.NAME}] Not finished: criteria {', '.join(map(str, still_open))} are still open "
-                f"(next: {first}). Do the next step now. If one is already met, mark it with "
+                f"(next: {first}). Do the next step now, with a tool call. If one is already met, mark it with "
                 f"{momentum.TOOL} done=[n]; if only the user can unblock you, call {momentum.TOOL} with blocked."
             )
         if goal.check and (goal.check_result != "passed" or run.dirty) and not (cancel is not None and cancel.is_set()):
+            if goal.check_result == "failed" and not run.dirty:
+                # Nothing changed since it failed: running it again would only fail again.
+                if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
+                    run.stop_reason = "the check still fails"
+                    return None
+                run.idle_nudges += 1
+                return (
+                    f"[{momentum.NAME}] The check `{goal.check}` failed and nothing has changed since. "
+                    "Don't describe what you will do: make the fix now with a tool call."
+                )
             if run.checks >= momentum.MAX_CHECKS:
                 run.stop_reason = "the check still fails"
                 return None
             run.checks += 1
+            run.dirty = False  # from here on, a change means the check must run again
             output = self._momentum_check(goal.check, on_tool)
             goal = store.load() or goal
             if output is None or momentum.refused(output):
