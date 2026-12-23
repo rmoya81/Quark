@@ -79,4 +79,6 @@
     <string name="refused_text">Start `quark web` with --allow-host for the name this phone uses (for example the one of `tailscale serve`).</string>
     <string name="key_lost_title">This phone\'s key can\'t be read</string>
     <string name="key_lost_text">Android\'s keystore lost it (after a reset of the screen lock, for example). Pair the phone again.</string>
+    <string name="page_crashed_title">The page stopped</string>
+    <string name="page_crashed_text">Its display process closed unexpectedly. Your conversation goes on on the computer: tap Try again.</string>
 </resources>

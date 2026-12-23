@@ -109,6 +109,7 @@ object Updater {
                 file.parentFile?.mkdirs()
                 file.writeBytes(bytes)
                 val refused = verify(app, file, update)
+                if (refused != null) Log.w(TAG, "Refused ${update.version}: $refused") else Log.i(TAG, "Installing ${update.version}")
                 if (refused == null) commit(app, file) else file.delete()
                 refused
             } catch (e: Exception) {
