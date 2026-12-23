@@ -1,6 +1,9 @@
 package io.github.rmoya81.quark
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -11,6 +14,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.UserManager
+import android.security.advancedprotection.AdvancedProtectionManager
 import android.provider.Settings
 import android.util.Log
 import android.widget.Toast
@@ -30,6 +35,10 @@ import java.security.MessageDigest
  *      `cert`, when given). An APK signed with any other key is refused here, before Android
  *      would refuse it too.
  * 4. Android shows its own confirmation ("Do you want to update this app?").
+ *
+ * Where the phone doesn't let apps install apps (Android's Advanced Protection, or a device
+ * administrator's rule), the app says so and what does work instead of sending you to a
+ * setting that can't be turned on: see [blocked].
  */
 object Updater {
     private const val TAG = "QuarkUpdate"
@@ -90,12 +99,65 @@ object Updater {
         }.start()
     }
 
+    enum class Block { NONE, ADVANCED_PROTECTION, ADMIN }
+
+    /** For the device test: an emulator can't turn Advanced Protection on. */
+    @androidx.annotation.VisibleForTesting
+    var forceBlock: Block? = null
+
+    /**
+     * Whether this phone lets the app install its updates at all. Advanced Protection (Android
+     * 16, Settings > Security & privacy) turns off installing apps from outside the Play Store
+     * for every app, this one included, and its "Install unknown apps" switch stays greyed out.
+     */
+    fun blocked(context: Context): Block {
+        forceBlock?.let { return it }
+        if (Build.VERSION.SDK_INT >= 36) {
+            val on = try {
+                context.getSystemService(AdvancedProtectionManager::class.java)?.isAdvancedProtectionEnabled == true
+            } catch (_: Exception) {
+                false // SecurityException or a build without the feature
+            }
+            if (on) return Block.ADVANCED_PROTECTION
+        }
+        val users = context.getSystemService(UserManager::class.java)
+        val restricted = users?.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES) == true ||
+            (Build.VERSION.SDK_INT >= 29 && users?.hasUserRestriction(UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY) == true)
+        return if (restricted) Block.ADMIN else Block.NONE
+    }
+
+    /** Why the update can't be installed here, and what works. Null when it can. */
+    fun blockedText(context: Context): String? = when (blocked(context)) {
+        Block.ADVANCED_PROTECTION -> context.getString(R.string.update_blocked_protection)
+        Block.ADMIN -> context.getString(R.string.update_blocked_admin)
+        Block.NONE -> null
+    }
+
+    /** The commands that install `update` from a computer with USB or wireless debugging. */
+    fun adbCommand(update: Update): String = "curl -L -o quark-android.apk \"${update.apk}\" && adb install -r quark-android.apk"
+
+    /** Copies [adbCommand] for the computer. */
+    fun copyCommand(context: Context, update: Update) {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("Quark", adbCommand(update)))
+        Toast.makeText(context, R.string.update_command_copied, Toast.LENGTH_SHORT).show()
+    }
+
     /** Downloads, checks and installs the version [known] has. */
     fun install(activity: Activity) {
         if (!BuildConfig.SELF_UPDATE) return
         val update = known(activity) ?: return
         if (busy) return
         val app = activity.applicationContext
+        blockedText(app)?.let { why ->
+            AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.update_available, update.version))
+                .setMessage(why)
+                .setPositiveButton(R.string.update_copy_command) { _, _ -> copyCommand(activity, update) }
+                .setNegativeButton(android.R.string.ok, null)
+                .show()
+            return
+        }
         if (!app.packageManager.canRequestPackageInstalls()) {
             // Android asks once: "Allow from this source".
             Toast.makeText(activity, R.string.update_allow_installs, Toast.LENGTH_LONG).show()
