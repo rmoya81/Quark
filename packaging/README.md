@@ -76,8 +76,9 @@ winget validate --manifest $v
 winget validate --manifest Desktop\$v
 # Submit: opens a pull request on microsoft/winget-pkgs from your account (a fork is made for you)
 wingetcreate submit --token <a GitHub token with public_repo> $v
-wingetcreate submit --token <a GitHub token with public_repo> Desktop\$v
 ```
+
+**Submit only `rmoya81.Quark` for now.** In the Packaging workflow the desktop installer installs silently on its own (and registers the Apps & features entry its manifest names), but through `winget install --manifest` on GitHub's Windows runner it never finishes. Until that is understood, `rmoya81.Quark.Desktop` stays here unsubmitted; try `winget install --manifest Desktop\$v` on your own PC (with `winget settings --enable LocalManifestFiles` as admin) and tell me what happens.
 
 Microsoft's pipeline scans each installer. Unsigned binaries are accepted, but a SmartScreen or Defender flag on a new, unsigned file can delay the review; reply on the pull request if a moderator asks.
 

@@ -144,8 +144,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "winget uninstall failed ($LASTEXITCODE)" }
           if (Test-Path (Join-Path $links "quark.exe")) { throw "quark.exe is still linked after uninstall" }
 
-      # The desktop installer once hung here in silent mode: run it by hand first, with a time
-      # limit, and say which processes it was waiting on if it doesn't finish.
+      # The installer on its own, silent, as winget runs it: it must finish and register the
+      # Apps & features entry the manifest names (Quark, by rmoya81).
       - name: Desktop - the installer alone, silent
         timeout-minutes: 8
         run: |
@@ -163,11 +163,19 @@ jobs:
           "setup.exe /S exit code: $($p.ExitCode)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
           $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" | Where-Object DisplayName -eq "Quark"
           $entry | Select-Object PSChildName, DisplayName, DisplayVersion, Publisher, InstallLocation, UninstallString, QuietUninstallString | Format-List
-          if ($entry.QuietUninstallString) { cmd /c $entry.QuietUninstallString } elseif ($entry.UninstallString) { cmd /c "$($entry.UninstallString) /S" }
-          Start-Sleep 10
+          if ($entry.PSChildName -ne "Quark" -or $entry.DisplayVersion -ne $manifest.Name -or $entry.Publisher -ne "rmoya81") {
+            throw "Apps & features entry doesn't match the manifest's AppsAndFeaturesEntries"
+          }
+          $u = Start-Process $entry.UninstallString.Trim('"') -ArgumentList "/S" -PassThru
+          if (-not $u.WaitForExit(120000)) { throw "The uninstaller didn't finish" }
+          Start-Sleep 5
 
+      # Known problem (December 2026): through winget the same installer never finishes on the
+      # runner, while run directly (step above) it does. Until that is understood, this step
+      # reports but doesn't fail the workflow, and rmoya81.Quark.Desktop isn't submitted.
       - name: Desktop (rmoya81.Quark.Desktop) - install, check Apps & features, uninstall
         timeout-minutes: 10
+        continue-on-error: true
         run: |
           $manifest = (Get-ChildItem "packaging\winget\manifests\r\rmoya81\Quark\Desktop" -Directory)[0]
           $version = $manifest.Name
