@@ -1,11 +1,13 @@
 """More side agents at once (--max-agents), within the disk, and nothing lost on the merge
 back (front 3 of the 2026-12-23 plan)."""
 
+import shutil
 import subprocess
 import threading
 import time
 import traceback
 from collections import namedtuple
+from pathlib import Path
 
 import pytest
 
@@ -260,3 +262,25 @@ def test_a_deletion_that_loses_to_a_workspace_change_is_said(tmp_path):
     assert workspace_file.read_text() == "the user changed it\n"
     assert "the side agent deleted it, but it changed in the workspace meanwhile" in result
     assert "conflict markers" not in result
+
+
+def test_a_file_that_cant_be_read_doesnt_stop_the_side_agent(tmp_path, monkeypatch):
+    # On Windows a file another program holds open (the conversation's own lock file, when it
+    # lives in the project) can't be copied; the side agent starts without it and says so.
+    _repo(tmp_path)
+    (tmp_path / "busy.lock").write_text("held")
+    copy = shutil.copy2
+
+    def copy2(source, target, *args, **kwargs):
+        if Path(source).name == "busy.lock":
+            raise PermissionError(13, "Permission denied")
+        return copy(source, target, *args, **kwargs)
+
+    monkeypatch.setattr(shutil, "copy2", copy2)
+    provider = LineEditor()
+    provider.delay = 0
+    spawn = _traced(SpawnAgentTool(tmp_path, provider, confirm=approve_all))
+    answer = spawn.run("line 3")
+    assert "changed by line 3\n" in (tmp_path / "lines.txt").read_text(), answer
+    assert "couldn't be read: busy.lock" in answer
+    assert (tmp_path / "busy.lock").read_text() == "held"

@@ -417,7 +417,8 @@ class SpawnAgentTool(Tool):
         # the same subdirectory of its copy, never above it.
         prefix = _run_git(["rev-parse", "--show-prefix"], self.workspace).stdout.strip()
         with self._workspace_lock:
-            error = self._prepare_worktree(top, isolated)
+            unreadable: list[str] = []
+            error = self._prepare_worktree(top, isolated, unreadable)
         if error is None:
             # Committing the snapshot only touches the side agent's own worktree.
             error = self._commit_snapshot(top, isolated)
@@ -429,6 +430,12 @@ class SpawnAgentTool(Tool):
         answer = self._run_side_agent(isolated / prefix, task, definition)
 
         notes: list[str] = []
+        if unreadable:
+            # A file another program holds open (Windows locks it), or one we may not read: the
+            # side agent works without its uncommitted changes rather than not at all.
+            shown = ", ".join(unreadable[:MAX_IGNORED_LISTED])
+            more = f" and {len(unreadable) - MAX_IGNORED_LISTED} more" if len(unreadable) > MAX_IGNORED_LISTED else ""
+            notes.append(f"the side agent didn't see the uncommitted state of these files, which couldn't be read: {shown}{more}")
         # What the side agent changed is read from its own worktree, outside the lock, so other
         # side agents can merge meanwhile; only writing into the workspace is serialized.
         items = self._merge_items(top, isolated, base_commit, prefix)
@@ -494,7 +501,7 @@ class SpawnAgentTool(Tool):
         return _summary(answer, merged, conflicted, unmerged, kept, notes)
 
     @staticmethod
-    def _prepare_worktree(top: Path, isolated: Path) -> str | None:
+    def _prepare_worktree(top: Path, isolated: Path, unreadable: list[str] | None = None) -> str | None:
         """A detached worktree of HEAD, then the real workspace's uncommitted state
         (modified, new and deleted files, not ignored ones) copied on top and committed
         there as the snapshot the side agent starts from — so it sees what the main
@@ -512,7 +519,11 @@ class SpawnAgentTool(Tool):
             source, target = top / name, isolated / name
             if source.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(source, target)
+                try:
+                    shutil.copy2(source, target)
+                except OSError:  # held open by another program (Windows), or not ours to read
+                    if unreadable is not None:
+                        unreadable.append(name)
             elif target.is_file():
                 target.unlink()
         return None
