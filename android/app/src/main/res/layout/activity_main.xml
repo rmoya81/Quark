@@ -43,14 +43,12 @@
     </LinearLayout>
 
     <FrameLayout
+        android:id="@+id/stage"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <WebView
-            android:id="@+id/web"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent" />
+        <!-- The WebView is added here by MainActivity (and made again if its renderer dies). -->
 
         <!-- The computer can't be reached, or it signed this phone out. -->
         <LinearLayout

@@ -64,6 +64,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         render()
+        Updater.check(this) { if (!isFinishing) render() } // at most every 6 hours
     }
 
     private fun render() {
