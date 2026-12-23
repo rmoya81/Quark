@@ -10,11 +10,59 @@ import java.net.URLDecoder
  */
 object Links {
 
-    /** A pairing link: the address of `quark web` and the one-time code. */
-    data class Pairing(val origin: String, val code: String) {
-        val secure: Boolean get() = origin.startsWith("https://")
+    /**
+     * A pairing link: the address of `quark web` and the one-time code. Through a relay
+     * (docs/relay.md) [relay] says where, and [origin] is the relay's address until the
+     * phone's tunnel gives the local one.
+     */
+    data class Pairing(val origin: String, val code: String, val relay: Relay? = null) {
+        /** HTTPS, or the relay's tunnel: TLS 1.3 to the computer, checked by its pin. */
+        val secure: Boolean get() = relay != null || origin.startsWith("https://")
         val host: String get() = URI(origin).host ?: origin
     }
+
+    /**
+     * A computer reached through a relay: the relay's address (ws:// or wss://), the room the
+     * computer waits in, and the SHA-256 of the computer's public key, which the tunnel checks
+     * before it sends anything (RelayTunnel.kt; quark/relay.py on the computer).
+     */
+    data class Relay(val url: String, val room: String, val pin: String) {
+        val host: String get() = URI(url).host ?: url
+
+        fun toJson(): org.json.JSONObject = org.json.JSONObject().put("url", url).put("room", room).put("pin", pin)
+
+        companion object {
+            fun fromJson(o: org.json.JSONObject?): Relay? {
+                if (o == null) return null
+                val url = o.optString("url")
+                val room = o.optString("room")
+                val pin = o.optString("pin")
+                return if (relayUrl(url) != null && KEY.matches(room) && KEY.matches(pin)) Relay(url, room, pin) else null
+            }
+        }
+    }
+
+    const val RELAY_PREFIX = "quark://relay?"
+    private val KEY = Regex("[A-Za-z0-9_-]{43}")
+
+    /** `ws://` or `wss://` with a host and maybe a path; never a user, query or fragment. */
+    fun relayUrl(text: String): String? {
+        val uri = try {
+            URI(text.trim())
+        } catch (_: Exception) {
+            return null
+        }
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "ws" && scheme != "wss") return null
+        val host = uri.host ?: return null
+        if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) return null
+        val port = if (uri.port == -1) "" else ":${uri.port}"
+        return "$scheme://${host.lowercase()}$port${(uri.rawPath ?: "").trimEnd('/')}"
+    }
+
+    /** The pin of a public key as the tunnel compares it: SHA-256 of its SubjectPublicKeyInfo, base64url. */
+    fun spkiPin(spki: ByteArray): String = java.util.Base64.getUrlEncoder().withoutPadding()
+        .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(spki))
 
     /**
      * `https://pc.tailnet.ts.net:8444/?pair=CODE` (the QR of "Open on your phone", or
@@ -23,6 +71,7 @@ object Links {
      */
     fun parsePairing(text: String): Pairing? {
         val trimmed = text.trim()
+        if (trimmed.startsWith(RELAY_PREFIX)) return parseRelay(trimmed)
         val uri = try {
             URI(trimmed)
         } catch (_: Exception) {
@@ -38,6 +87,16 @@ object Links {
     }
 
     private val CODE = Regex("[A-Za-z0-9_-]{8,128}")
+
+    /** `quark://relay?url=wss%3A…&room=…&pin=…&pair=…` (`quark web --pair` with a relay). */
+    private fun parseRelay(text: String): Pairing? {
+        val params = query(text.substring(RELAY_PREFIX.length))
+        val url = relayUrl(params["url"] ?: return null) ?: return null
+        val room = params["room"]?.takeIf { KEY.matches(it) } ?: return null
+        val pin = params["pin"]?.takeIf { KEY.matches(it) } ?: return null
+        val code = params["pair"]?.takeIf { CODE.matches(it) } ?: return null
+        return Pairing(url, code, Relay(url, room, pin))
+    }
 
     fun query(raw: String?): Map<String, String> {
         if (raw.isNullOrEmpty()) return emptyMap()

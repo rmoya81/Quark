@@ -25,10 +25,16 @@ data class Server(
     /** The device key, encrypted with a key of the Android Keystore. */
     val sealedKey: String,
     val added: Long,
+    /** Reached through a relay (docs/relay.md): [origin] is then this phone's tunnel, http://127.0.0.1:PORT. */
+    val relay: Links.Relay? = null,
 ) {
+    /** What to show as this computer's address. */
+    val address: String get() = relay?.let { "${it.url} (relay)" } ?: origin
+
     fun toJson(): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("origin", origin).put("cookie", cookie)
         .put("device", device).put("key", sealedKey).put("added", added)
+        .also { o -> relay?.let { o.put("relay", it.toJson()) } }
 
     companion object {
         fun fromJson(o: JSONObject) = Server(
@@ -39,6 +45,7 @@ data class Server(
             device = o.optString("device"),
             sealedKey = o.getString("key"),
             added = o.optLong("added"),
+            relay = Links.Relay.fromJson(o.optJSONObject("relay")),
         )
     }
 }
@@ -70,11 +77,12 @@ class Servers(private val context: Context) {
     fun current(): Server? = get(currentId)
 
     /** Adds (or replaces, for the same address) a paired computer and makes it the current one. */
-    fun add(name: String, origin: String, cookie: String, device: String, key: String): Server {
+    fun add(name: String, origin: String, cookie: String, device: String, key: String, relay: Links.Relay? = null): Server {
+        val same = all().firstOrNull { if (relay != null) it.relay?.room == relay.room else it.origin == origin && it.relay == null }
         val server = Server(
-            id = all().firstOrNull { it.origin == origin }?.id ?: UUID.randomUUID().toString(),
-            name = name, origin = origin, cookie = cookie, device = device,
-            sealedKey = Vault.seal(key), added = System.currentTimeMillis(),
+            id = same?.id ?: UUID.randomUUID().toString(),
+            name = same?.name ?: name, origin = origin, cookie = cookie, device = device,
+            sealedKey = Vault.seal(key), added = System.currentTimeMillis(), relay = relay,
         )
         save(all().filter { it.id != server.id } + server)
         currentId = server.id
@@ -84,6 +92,7 @@ class Servers(private val context: Context) {
     fun rename(id: String, name: String) = save(all().map { if (it.id == id) it.copy(name = name) else it })
 
     fun remove(id: String) {
+        get(id)?.relay?.let { Relays.stop(it) }
         save(all().filter { it.id != id })
         if (prefs.getString("current", null) == id) prefs.edit().remove("current").apply()
     }

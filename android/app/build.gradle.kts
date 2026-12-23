@@ -115,6 +115,8 @@ dependencies {
     implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.5.3")
+    // The relay's WebSocket (RelayTunnel.kt); TLS inside it is the platform's.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")

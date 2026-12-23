@@ -16,10 +16,24 @@ object Pairing {
     fun pair(context: Context, link: Links.Pairing): Server {
         val name = context.getString(R.string.device_name, Build.MODEL ?: "Android")
         val body = JSONObject().put("code", link.code).put("name", name).put("key", true).toString()
+        // Through a relay, everything goes to this phone's tunnel for that computer.
+        val tunnel = link.relay?.let { relay ->
+            val known = Servers(context).all().firstOrNull { it.relay?.room == relay.room }?.origin
+            try {
+                Relays.forPairing(relay, known?.let { java.net.URI(it).port })
+            } catch (e: Exception) {
+                throw Failure(context.getString(R.string.pair_unreachable_relay, link.host, e.message ?: e.javaClass.simpleName))
+            }
+        }
+        val origin = tunnel?.let { "http://127.0.0.1:${it.port}" } ?: link.origin
         val answer = try {
-            Http.request("${link.origin}/api/pair", "POST", body)
+            Http.request("$origin/api/pair", "POST", body)
         } catch (e: Exception) {
-            throw Failure(context.getString(R.string.pair_unreachable, link.host, e.message ?: e.javaClass.simpleName))
+            val why = tunnel?.lastError ?: e.message ?: e.javaClass.simpleName
+            throw Failure(
+                if (tunnel != null) context.getString(R.string.pair_unreachable_relay, link.host, why)
+                else context.getString(R.string.pair_unreachable, link.host, why),
+            )
         }
         when (answer.code) {
             200 -> Unit
@@ -36,8 +50,9 @@ object Pairing {
         val device = json.optJSONObject("device")?.optString("id") ?: ""
         val cookie = answer.header("Set-Cookie").firstNotNullOfOrNull { Links.cookieName(it) } ?: "quark_web_token"
         // The key works: ask who we are now.
-        val me = Http.request("${link.origin}/api/me", bearer = key)
+        val me = Http.request("$origin/api/me", bearer = key)
         if (!me.ok) throw Failure(context.getString(R.string.pair_failed, me.code, me.body.take(200)))
-        return Servers(context).add(shortName(link.host), link.origin, cookie, device, key)
+        val label = if (link.relay != null) context.getString(R.string.relay_name, shortName(link.host)) else shortName(link.host)
+        return Servers(context).add(label, origin, cookie, device, key, link.relay)
     }
 }

@@ -59,7 +59,8 @@ All notable changes to this project are documented here. Format loosely follows
   opened on the computer. The phone and the computer talk TLS 1.3 through it, and the phone checks
   the computer's public key (carried by the pairing QR), so the relay can't read, change or answer
   anything. `quark relay connect` is the tunnel for a laptop's browser; the Android app reads the
-  `quark://relay` QR. Off by default; Tailscale stays the recommended way. Needs the `relay` extra.
+  `quark://relay` QR (Android 10 or newer) and keeps a tunnel per computer on 127.0.0.1, so the
+  page, notices and the widget work through it. Off by default; Tailscale stays the recommended way. Needs the `relay` extra.
   See docs/relay.md.
 - A VS Code extension (`editors/vscode`), a thin client for `quark acp`: chat in the side bar,
   edits through VS Code's open editors (unsaved changes kept) with a diff for each change,
