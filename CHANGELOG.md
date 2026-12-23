@@ -102,6 +102,14 @@ All notable changes to this project are documented here. Format loosely follows
   once, 3 by default (each is a process of about 35-40 MB).
 
 ### Changed
+- `quark web` on a phone: the conversation gets the screen. The header keeps only the
+  conversation's name and the context meter; the mode, the model and the effort are small chips
+  on one line above the message box, which is now a single line (attach, text, microphone, send).
+  An approval shows Deny and Allow, with the other answers one tap away, and when it's out of
+  sight (scrolled past, or under the keyboard) a line above the box brings it back. Notices come
+  down from under the header instead of covering the box, and "Also open on another screen" is
+  now a quiet icon beside the conversation's name instead of a notice. The text follows the
+  phone's own font size, as before. The desktop layout doesn't change.
 - The docs site is now built with [Zensical](https://zensical.org/), the successor of Material for
   MkDocs (which reaches end of life in May 2027), in its `classic` look: same pages, URLs and
   anchors. The deploy job also fails on any broken internal link or anchor

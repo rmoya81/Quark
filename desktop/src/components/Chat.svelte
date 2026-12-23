@@ -11,10 +11,30 @@
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
 
   let scroller;
+  let sharedOpen = $state(false);
   let pinned = $state(true);
 
   function onScroll() {
     pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    findWaiting();
+  }
+
+  // On a phone a question waiting for an answer is easily out of sight (scrolled past, or under
+  // the keyboard): a line above the message box says so and brings it back.
+  let waiting = $state(null); // the question of the first pending approval that isn't in view
+  function findWaiting() {
+    if (!app.narrow || !scroller) return (waiting = null);
+    const card = scroller.querySelector(".approval.pending");
+    if (!card) return (waiting = null);
+    const box = scroller.getBoundingClientRect();
+    const at = card.getBoundingClientRect();
+    // In view = its buttons are: the bottom of the card is what has to be reachable.
+    const seen = at.bottom <= box.bottom + 1 && at.bottom - 40 >= box.top;
+    waiting = seen ? null : card.getAttribute("aria-label") || "Quark is waiting for you";
+  }
+  function showWaiting() {
+    const card = scroller?.querySelector(".approval.pending");
+    card?.scrollIntoView({ block: "end", behavior: "smooth" });
   }
 
   // Follow the stream while the user is at the bottom; leave them alone once they scroll up.
@@ -23,8 +43,11 @@
     if (!column) return;
     const observer = new ResizeObserver(() => {
       if (pinned) scroller.scrollTop = scroller.scrollHeight;
+      findWaiting();
     });
     observer.observe(column);
+    // A phone's keyboard shrinks the conversation: stay at the latest if that's where you were.
+    if (app.narrow) observer.observe(scroller);
     return () => observer.disconnect();
   });
 
@@ -66,21 +89,20 @@
     {/if}
     <div class="title" data-tauri-drag-region>
       <h1 class="session" title={app.sessionsCurrent}>{app.sessionsCurrent ? currentSessionLabel() : "…"}</h1>
+      {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
+        <button class="shared" class:open={sharedOpen} onclick={() => (sharedOpen = !sharedOpen)}
+          title="Also open on another screen: both show it live" aria-label="Also open on another screen" aria-expanded={sharedOpen}>
+          <Icon name="monitor" size={14} />
+        </button>
+        {#if sharedOpen}
+          <button class="shared-note" onclick={() => (sharedOpen = false)}>Also open on another screen: both show it live, and either can answer.</button>
+        {/if}
+      {/if}
       <span class="sep">·</span>
       <span class="ws" title={app.workspace}>{baseName(app.workspace)}</span>
     </div>
     <div class="spacer" data-tauri-drag-region></div>
-    {#if app.narrow}
-      <!-- A phone has room for one line: Build/Plan as one switch, and the provider inside the
-           model's list (its first line). -->
-      {@const modes = modeList()}
-      {@const next = modes[(modes.findIndex((m) => m.id === app.status.mode) + 1) % modes.length]}
-      <button class="mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
-        onclick={toggleMode}
-        aria-label="Mode: {modeName(app.status.mode)}. Tap to switch to {next.name}">
-        {#if isMomentum(app.status.mode)}<Icon name="momentum" size={13} />{/if}{modeName(app.status.mode)}
-      </button>
-    {:else}
+    {#if !app.narrow}
     <div class="modes" role="radiogroup" aria-label="Mode">
       {#each modeList() as m (m.id)}
         <button role="radio" aria-checked={app.status.mode === m.id} class:on={app.status.mode === m.id}
@@ -93,7 +115,6 @@
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
       <Icon name="down" size={13} />
     </button>
-    {/if}
     <button class="model" onclick={() => (app.modelPicker = true)}
       title={app.status.duo ? `Duo: ${app.status.duo.worker_model} does the work, ${app.status.duo.expert_model} takes hard turns and reviews (/duo)` : "Switch model"}>
       {#if app.status.duo}
@@ -103,6 +124,8 @@
       {/if}
       <Icon name="down" size={13} />
     </button>
+    {/if}
+    <!-- On a phone the mode and the model sit above the message box (Composer.svelte). -->
     <ContextMeter />
     {#if app.sidebar && !app.narrow}
       <button class="icon-btn" title="Hide sidebar" onclick={() => (app.sidebar = false)}><Icon name="sidebar" /></button>
@@ -167,9 +190,14 @@
   </div>
 
   {#if !pinned}
-    <button class="jump" onclick={toBottom} title="Jump to the latest"><Icon name="down" size={16} /></button>
+    <button class="jump" class:lifted={waiting} onclick={toBottom} title="Jump to the latest"><Icon name="down" size={16} /></button>
   {/if}
 
+  {#if waiting}
+    <button class="waiting" onclick={showWaiting}>
+      <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">Answer</span>
+    </button>
+  {/if}
   <Composer />
   {#if webBoot}<PullReload />{/if}
 </main>
@@ -438,5 +466,80 @@
     display: grid;
     place-items: center;
     color: var(--text-2);
+  }
+  .title {
+    position: relative;
+  }
+  .shared {
+    flex: none;
+    align-self: center;
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+  }
+  .shared:hover,
+  .shared.open {
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .shared-note {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    z-index: 20;
+    width: max-content;
+    max-width: min(320px, 80vw);
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--bg-elev);
+    box-shadow: var(--shadow);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 400;
+    white-space: normal;
+    text-align: left;
+  }
+  /* Phones only (see findWaiting). */
+  .waiting {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left));
+    min-height: 40px;
+    padding: 6px 12px;
+    border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warn) 12%, var(--bg-elev));
+    color: var(--text);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    animation: fade-up 0.16s var(--ease);
+  }
+  .waiting :global(svg) {
+    flex: none;
+    color: var(--warn);
+  }
+  .wq {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 600;
+  }
+  .wgo {
+    flex: none;
+    color: var(--warn);
+    font-weight: 650;
   }
 </style>

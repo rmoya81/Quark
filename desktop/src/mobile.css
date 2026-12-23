@@ -42,20 +42,19 @@
   }
 }
 
-/* ---- header: one line, portrait or landscape. The sidebar button, the session's name (what's
-   left), Build/Plan as one switch, the model (the provider is the first line of its list) and the
-   context meter. */
+/* ---- header: the sidebar button, the conversation's name (all the room that's left) and the
+   context meter. The mode, the model and the effort are on the line above the message box. */
 
 [data-narrow] .chat .bar {
   height: auto;
-  min-height: 52px;
+  min-height: 48px;
   gap: 6px;
-  padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px
-    calc(6px + env(safe-area-inset-left));
+  padding: calc(2px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 2px
+    calc(4px + env(safe-area-inset-left));
 }
 [data-narrow] .chat .bar .title {
   flex: 1;
-  min-width: min(26vw, 120px); /* the conversation's name keeps a few letters beside a long model */
+  min-width: 0;
   font-size: 16px;
 }
 [data-narrow] .chat .bar .title .session {
@@ -68,36 +67,6 @@
 [data-narrow] .chat .bar .spacer,
 [data-narrow] .chat .bar .cost {
   display: none;
-}
-[data-narrow] .chat .bar .mode-switch {
-  flex: none;
-  height: 34px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-elev);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-}
-[data-narrow] .chat .bar .mode-switch.plan {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-[data-narrow] .chat .bar .model {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 32vw;
-  padding: 0 8px;
-}
-[data-narrow] .chat .bar .mname {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
 }
 [data-narrow] .chat .bar .meter {
   padding: 0 2px;
@@ -135,11 +104,28 @@
 [data-narrow] .md td {
   overflow-wrap: normal;
 }
+/* An approval: Deny and Allow side by side, the other answers on a quieter line under them. */
 [data-narrow] .approval .buttons {
   flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 2px;
 }
-[data-narrow] .approval .buttons .btn {
-  flex: 1 1 auto;
+[data-narrow] .approval .buttons .deny,
+[data-narrow] .approval .buttons .allow {
+  order: -1;
+  flex: 1 1 40%;
+}
+[data-narrow] .approval .buttons .more {
+  flex: 0 1 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
 }
 
 /* ---- message box */
@@ -148,11 +134,41 @@
   padding: 0 calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
     calc(10px + env(safe-area-inset-left));
 }
+/* One line: attach, the text, the microphone and send; it grows as you write. */
+[data-narrow] .composer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 22px;
+}
+[data-narrow] .composer > .row {
+  display: contents;
+}
 [data-narrow] .composer textarea {
+  order: 1;
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
   max-height: 35dvh;
+  padding: 9px 4px;
+}
+[data-narrow] .composer .mic {
+  order: 2;
+}
+[data-narrow] .composer .send {
+  order: 3;
+  border-radius: 50%;
 }
 [data-narrow] .composer .hint {
-  visibility: hidden;
+  display: none;
+}
+[data-narrow] .composer > .images,
+[data-narrow] .composer > .files {
+  flex: 1 1 100%;
+  margin: 6px 6px 4px;
+  padding: 0;
 }
 [data-narrow] .composer .menu {
   left: 0;
@@ -277,11 +293,24 @@
   padding: 6px 12px;
   font-size: 14px;
 }
-[data-narrow] .chat .bar .mode-switch.momentum {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+[data-narrow] .chat .jump {
+  bottom: 104px;
+}
+[data-narrow] .chat .jump.lifted {
+  bottom: 152px;
+}
+
+/* Notices and errors come down from under the header, not over the message box. */
+[data-narrow] body .toast {
+  top: calc(54px + env(safe-area-inset-top));
+  bottom: auto;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  animation: fade-down 0.2s var(--ease);
+}
+@keyframes fade-down {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
 }

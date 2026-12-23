@@ -113,6 +113,8 @@
   }
 
   let card = $state();
+  // A phone shows Deny and Allow; the other answers are one tap further.
+  let others = $state(false);
 
   function onWindowKeydown(e) {
     if (block.state !== "pending" || !card || !isFirstPending(card) || telling || remembering) return;
@@ -175,14 +177,18 @@
       <p class="expires">Refused by itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} if nobody answers.</p>
     {/if}
     <div class="buttons">
-      <button class="btn" onclick={(e) => answer(false, e)}>Deny {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
-      <button class="btn" onclick={startTelling} title="Deny, and tell the model what to do instead">Tell it what to do…</button>
-      <button class="btn" onclick={(e) => answer(true, e, true)}
-        title="Allow this and every request like it ({block.question.replace(/\?$/, "").toLowerCase()}) until the end of this conversation">Always in this chat</button>
-      {#if block.rule}
-        <button class="btn" onclick={startRemembering} title="Allow it, and save a rule so requests like it aren't asked again in this project">Always in this project…</button>
+      <button class="btn deny" onclick={(e) => answer(false, e)}>Deny {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
+      {#if app.narrow && !others}
+        <button class="btn more" onclick={() => (others = true)} aria-expanded="false">Other answers…</button>
+      {:else}
+        <button class="btn more" onclick={startTelling} title="Deny, and tell the model what to do instead">Tell it what to do…</button>
+        <button class="btn more" onclick={(e) => answer(true, e, true)}
+          title="Allow this and every request like it ({block.question.replace(/\?$/, "").toLowerCase()}) until the end of this conversation">Always in this chat</button>
+        {#if block.rule}
+          <button class="btn more" onclick={startRemembering} title="Allow it, and save a rule so requests like it aren't asked again in this project">Always in this project…</button>
+        {/if}
       {/if}
-      <button class="btn primary" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
+      <button class="btn primary allow" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
         Allow {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
       </button>
     </div>
