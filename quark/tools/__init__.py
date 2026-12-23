@@ -97,11 +97,13 @@ def default_registry(
                 "files",
                 "write_file, edit_file, delete_file, delete_directory — create, change or delete files/directories.",
                 lambda: _mutating_tools(workspace, evidence, edit_mode),
+                ("write_file", "edit_file", "delete_file", "delete_directory"),
             ),
             ToolTopic(
                 "web",
                 "web_search, web_fetch — search the web and read a page.",
                 lambda: [WebSearchTool(), WebFetchTool()],
+                ("web_search", "web_fetch"),
             ),
         ]
         if allow_shell:
@@ -110,6 +112,7 @@ def default_registry(
                     "shell",
                     "run_shell — run a shell command.",
                     lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains)],
+                    ("run_shell",),
                 )
             )
         if subagents_mode != "off":
@@ -122,6 +125,7 @@ def default_registry(
                             workspace, provider, subagents_mode, confirm=subagent_confirm, user_dir=user_dir
                         )
                     ),
+                    ("spawn_agent",),
                 )
             )
         if skills_mode != "off":
@@ -130,6 +134,7 @@ def default_registry(
                     "skills",
                     "load_skill — load a bundled skill's own instructions/files.",
                     lambda: _as_list(build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)),
+                    ("load_skill",),
                 )
             )
         if plugins_mode != "off":

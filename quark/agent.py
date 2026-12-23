@@ -174,6 +174,38 @@ class Agent:
             prompt += f"\n\nProject context:\n{context}"
         return prompt
 
+    def _restore_tools(self) -> None:
+        """With --progressive-tools, a new process starts with every topic locked: unlock again
+        the ones this conversation already used, so reopening it (or answering from another
+        front end) doesn't take tools away from the model mid-conversation."""
+        index = getattr(self.tools, "tool_index", None)
+        if index is not None:
+            try:
+                index.restore(self.session.messages)
+            except Exception:  # noqa: BLE001 - a topic that fails to build stays locked, as before
+                pass
+
+    def _stale_tools_note(self) -> str:
+        """When earlier results in this conversation said a tool was unknown or locked, the
+        model tends to believe it for good ("I have no shell"). Tell it what it has now."""
+        stale = ("Error: unknown tool '", "Unknown topic '")
+        if not any(
+            m.role == "tool" and (m.content.startswith(stale) or "\nUnknown topic '" in m.content)
+            for m in self.session.messages
+        ):
+            return ""
+        names = sorted(spec.name for spec in self.tools.specs())
+        index = getattr(self.tools, "tool_index", None)
+        locked = list(getattr(index, "_topics", {}) or {}) if index is not None else []
+        note = (
+            "\n\nTools you have right now: " + ", ".join(names) + "."
+            + (f" More unlock with request_tools: {', '.join(locked)}." if locked else "")
+            + " Earlier messages in this conversation may say a tool was unknown, locked or "
+            "unavailable: that was a temporary problem and no longer holds. Go by this list, "
+            "and call the tool when the user asks for something it does."
+        )
+        return note
+
     def _model_line(self) -> str:
         """Which provider and model are answering, read on every request so a /model switch
         shows up in the next turn. Lets the model answer "which model are you?" directly
@@ -934,7 +966,8 @@ class Agent:
         # Captured once so switching modes mid-turn only affects the next message.
         plan = (self.running_mode or self.mode) == "plan"
         run = self._momentum = self._start_momentum(user_input) if (self.running_mode or self.mode) == momentum.MODE else None
-        system = self.full_system_prompt()
+        self._restore_tools()
+        system = self.full_system_prompt() + self._stale_tools_note()
         if plan:
             system = f"{system}\n\n{PLAN_PROMPT}"
 
@@ -972,7 +1005,7 @@ class Agent:
             if self._role != role_seen:
                 # The expert took over: tell it which model it is now.
                 role_seen = self._role
-                system = self.full_system_prompt() + (f"\n\n{PLAN_PROMPT}" if plan else "")
+                system = self.full_system_prompt() + self._stale_tools_note() + (f"\n\n{PLAN_PROMPT}" if plan else "")
             if self.compact_threshold > 0:
                 last_assistant = max(
                     i for i, m in enumerate(self.session.messages) if m.role != "tool"

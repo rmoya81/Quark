@@ -114,6 +114,9 @@ class ToolRegistry:
         self.plugins: list = []
         # quark.permissions.Rules for the project, set by default_registry(); None: no rules.
         self.rules = None
+        # quark.tools.meta.RequestToolsTool with --progressive-tools: unlocks a tool's topic
+        # when the model calls a tool it hasn't unlocked yet; None otherwise.
+        self.tool_index = None
         self._tools: dict[str, Tool] = {}
         # Called after every tool run with (name, arguments, result); each returns the result
         # to pass on, e.g. quark.lsp appends the language server's diagnostics to an edit.
@@ -138,8 +141,15 @@ class ToolRegistry:
 
     def execute(self, name: str, arguments: dict[str, Any]) -> str:
         tool = self.get(name)
+        index = self.tool_index
+        if tool is None and index is not None:
+            if name == index.name:  # the index removed itself once everything was unlocked
+                return index.run(**(arguments if isinstance(arguments, dict) else {}))
+            if index.prepare_call(name):
+                tool = self.get(name)
         if tool is None:
-            return f"Error: unknown tool '{name}'"
+            available = ", ".join(sorted(self._tools))
+            return f"Error: unknown tool '{name}'. The tools available now are: {available}"
         _take_denial()
         decision = self._decide(tool, arguments)
         if decision is not None and decision[0] == "deny":
