@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
+  without opening the app (`POST /api/answer`; Web Push notices carry the ids it needs). A
+  home screen widget with what waits for your OK and what is working on each paired computer.
+  The phone button of the page switches between paired computers, and the launcher's long press
+  lists them too.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed
