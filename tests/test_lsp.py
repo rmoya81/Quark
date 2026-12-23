@@ -198,6 +198,46 @@ def test_rust_analyzer_does_not_run_project_code_by_default():
     assert spec.initialization_options["checkOnSave"] is False
 
 
+def test_typescript_server_never_runs_the_projects_own_typescript(tmp_path, monkeypatch):
+    """typescript-language-server would run node_modules/typescript of the project (code the
+    repository brings, unasked and outside the sandbox): it gets the user's TypeScript, or
+    doesn't start."""
+    from quark.lsp import servers
+
+    spec = next(spec for spec in configured_servers({}) if spec.name == "typescript-language-server")
+    (tmp_path / "node_modules" / "typescript" / "lib").mkdir(parents=True)
+    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    assert servers.initialization_options(spec, tmp_path) is None
+    assert "node_modules" in servers.project_code_note(spec, tmp_path)
+
+    user_ts = tmp_path / "global" / "typescript"
+    (user_ts / "lib").mkdir(parents=True)
+    (user_ts / "lib" / "tsserver.js").write_text("")
+    (user_ts / "bin").mkdir()
+    (user_ts / "bin" / "tsc").write_text("")
+    monkeypatch.setattr(servers.shutil, "which", lambda name: str(user_ts / "bin" / "tsc") if name == "tsc" else None)
+    assert servers.project_code_note(spec, tmp_path) is None
+    assert servers.initialization_options(spec, tmp_path) == {"tsserver": {"path": str((user_ts / "lib").resolve())}}
+
+    # A project without its own TypeScript: nothing to refuse.
+    other = tmp_path / "plain"
+    other.mkdir()
+    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    assert servers.project_code_note(spec, other) is None
+
+
+def test_manager_skips_a_server_that_would_run_project_code(tmp_path, monkeypatch):
+    from quark.lsp import servers
+
+    spec = ServerSpec("typescript-language-server", [sys.executable, FAKE, "push"], {".ts": "typescript"})
+    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    (tmp_path / "node_modules" / "typescript").mkdir(parents=True)
+    (tmp_path / "a.ts").write_text("x")
+    manager = LspManager(tmp_path, [spec])
+    with pytest.raises(lsp.LspError, match="node_modules"):
+        manager.client_for(tmp_path / "a.ts")
+
+
 def test_utf16_columns():
     line = "s = '😀' + nombre"
     index = line.index("nombre")
