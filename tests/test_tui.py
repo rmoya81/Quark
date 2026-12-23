@@ -425,6 +425,17 @@ async def test_tui_asks_before_running_shell_commands(tmp_path, monkeypatch):
     assert not (tmp_path / "made.txt").exists()
 
 
+def test_tui_routes_approvals_of_tools_unlocked_later(tmp_path, monkeypatch):
+    from quark.tools import default_registry
+    from quark.tui import QuarkTUI
+
+    tools = default_registry(workspace=tmp_path, allow_shell=True, progressive=True)
+    agent = Agent(provider=FakeProvider([]), tools=tools, session=make_session(tmp_path, monkeypatch))
+    app = QuarkTUI(agent=agent, provider_label="fake/fake-model")
+    tools.get("request_tools").run("shell")
+    assert tools.get("run_shell").confirm.func == app._confirm
+
+
 @pytest.mark.asyncio
 async def test_tui_tab_toggles_plan_mode(tmp_path, monkeypatch):
     app = make_app(tmp_path, monkeypatch)

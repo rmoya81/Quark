@@ -162,6 +162,10 @@ All notable changes to this project are documented here. Format loosely follows
   conversation name is the page heading; the duplicate Build/Plan button in the message box is gone.
 - `quark web`: the cookie is `Secure` behind an HTTPS proxy; `HEAD` on the event stream is refused.
 - Docs: a broken link to the worker/expert section, and contrast of the site's colors.
+- `/equipo` with progressive tools (`"tool_mode": "progressive"`): the roles had no shell, and the
+  list of roles said it was off, until the model had used it. They now get it from the start, with
+  the same approvals.
+- `--profile NAME --model MODEL` ignored the model without saying so.
 - On a phone, the session's name sat alone under the buttons and looked like a label of one of them.
   It's now at the top, beside the sidebar button, with the folder; the buttons go under it.
 - `quark web`: closing the browser (a phone does it by itself) lost the access and asked for the URL
