@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Quark vs pi benchmark.
+"""Run the Quark vs pi vs OpenCode benchmark.
 
 Each run copies a task's seed workspace into a fresh temporary git repository, gives
 the agent the task's prompt once (non-interactive, every tool auto-approved), then
@@ -7,9 +7,13 @@ grades the result with hidden tests the agent never sees. The same model must be
 used for every agent you compare; only the harness should change.
 
     python bench/run.py --self-check
-    python bench/run.py --agent quark --agent pi --reps 3 \\
+    python bench/run.py --reps 3 --home bench-home/ \\
         --quark-args "--provider ollama --model qwen3-coder:30b" \\
-        --pi-args "--provider ollama --model qwen3-coder:30b"
+        --pi-args "--provider ollama --model qwen3-coder:30b" \\
+        --opencode-args "--model ollama/qwen3-coder:30b"
+
+Agents: quark (Build mode, the default), quark-momentum (the same Quark in Momentum mode),
+pi and opencode. `bench/e2e_fake.py` runs the whole harness against a scripted fake model.
 
 See bench/README.md for the setup and what each number means.
 """
@@ -24,6 +28,7 @@ import platform
 import re
 import shlex
 import shutil
+import signal
 import statistics
 import subprocess
 import sys
@@ -64,6 +69,10 @@ class RunResult:
     solved: bool = False
     tools: dict[str, int] = field(default_factory=dict)
     log: str = ""
+    momentum: dict | None = None  # quark-momentum: criteria, met, check result, from the goal file
+
+
+AGENTS = ("quark", "quark-momentum", "pi", "opencode")
 
 
 def list_tasks() -> list[str]:
@@ -81,6 +90,29 @@ def prepare_workspace(task: str, parent: Path) -> Path:
     ):
         subprocess.run(cmd, cwd=workspace, env=env, check=True)
     return workspace
+
+
+def prepare_home(template: Path | None, parent: Path) -> Path | None:
+    """A fresh copy of the template home for one run, so no run sees another's settings or history."""
+    if template is None:
+        return None
+    home = parent / "home"
+    shutil.copytree(template, home, symlinks=True)
+    return home
+
+
+def agent_env(home: Path | None) -> dict[str, str]:
+    env = dict(os.environ)
+    if home is not None:
+        env.update(
+            HOME=str(home),
+            USERPROFILE=str(home),
+            XDG_CONFIG_HOME=str(home / ".config"),
+            XDG_DATA_HOME=str(home / ".local" / "share"),
+            XDG_STATE_HOME=str(home / ".local" / "state"),
+            XDG_CACHE_HOME=str(home / ".cache"),
+        )
+    return env
 
 
 _PYTEST_COUNTS = re.compile(r"(\d+) (passed|failed|error|errors)")
@@ -120,18 +152,19 @@ def grade(task: str, workspace: Path, result: RunResult) -> None:
 # --- Quark -------------------------------------------------------------------------
 
 
-def quark_session_file(workspace: Path) -> Path:
+def quark_session_file(workspace: Path, home: Path | None = None) -> Path:
     """Same layout as quark.session.workspace_dir()."""
     resolved = workspace.expanduser().resolve()
     slug = re.sub(r"[^A-Za-z0-9._-]", "_", resolved.name)[:40] or "root"
     digest = hashlib.sha256(str(resolved).encode()).hexdigest()[:10]
-    return Path.home() / ".quark" / "sessions" / f"{slug}-{digest}" / f"{SESSION_NAME}.json"
+    return (home or Path.home()) / ".quark" / "sessions" / f"{slug}-{digest}" / f"{SESSION_NAME}.json"
 
 
-def quark_command(args: argparse.Namespace, workspace: Path, prompt: str) -> list[str]:
+def quark_command(args: argparse.Namespace, workspace: Path, prompt: str, momentum: bool = False) -> list[str]:
     return [
         *shlex.split(args.quark_cmd),
         *shlex.split(args.quark_args),
+        *(["--momentum", *shlex.split(args.momentum_args)] if momentum else []),
         "--workspace", str(workspace),
         "--session", SESSION_NAME,
         "--shell-mode", "auto",
@@ -142,8 +175,22 @@ def quark_command(args: argparse.Namespace, workspace: Path, prompt: str) -> lis
     ]
 
 
-def quark_metrics(workspace: Path, result: RunResult, transcript: Path) -> None:
-    path = quark_session_file(workspace)
+def quark_metrics(workspace: Path, result: RunResult, transcript: Path, home: Path | None = None) -> None:
+    path = quark_session_file(workspace, home)
+    goal_file = path.parent / f".{SESSION_NAME}.goal.json"
+    if goal_file.is_file():
+        try:
+            goal = json.loads(goal_file.read_text(encoding="utf-8"))
+            result.momentum = {
+                "criteria": len(goal.get("criteria") or []),
+                "met": len(goal.get("done") or []),
+                "check": goal.get("check") or "",
+                "check_result": goal.get("check_result") or "",
+                "blocked": goal.get("blocked") or "",
+            }
+            shutil.copyfile(goal_file, transcript.with_name(transcript.name.replace(".session.json", ".goal.json")))
+        except (OSError, ValueError):
+            pass
     if not path.is_file():
         return
     # Keep the full conversation (every tool call and result) next to pi's JSONL log.
@@ -201,6 +248,48 @@ def pi_metrics(stdout: str, result: RunResult) -> None:
     result.cache_read_tokens = totals["cacheRead"]
 
 
+# --- OpenCode ------------------------------------------------------------------------
+
+
+def opencode_command(args: argparse.Namespace, workspace: Path, prompt: str) -> list[str]:
+    # --standalone: a private server for this run, not the shared background service, so the
+    # run starts in the workspace and leaves nothing running. --auto approves every permission
+    # that isn't explicitly denied, like the other agents' unattended modes.
+    return [*shlex.split(args.opencode_cmd), "run", *shlex.split(args.opencode_args), "--standalone", "--auto", "--format", "json", prompt]
+
+
+def opencode_metrics(stdout: str, result: RunResult) -> None:
+    """From `opencode run --format json`: one step_finish per model request, one tool_use per call."""
+    requests = 0
+    tools: dict[str, int] = {}
+    totals = {"input": 0, "output": 0, "cache_read": 0}
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        part = event.get("part") or {}
+        if event.get("type") == "step_finish":
+            requests += 1
+            tokens = part.get("tokens") or {}
+            totals["input"] += int(tokens.get("input") or 0)
+            # Reasoning is output the model generated; Quark and pi count it in their output too.
+            totals["output"] += int(tokens.get("output") or 0) + int(tokens.get("reasoning") or 0)
+            totals["cache_read"] += int((tokens.get("cache") or {}).get("read") or 0)
+        elif event.get("type") == "tool_use":
+            name = part.get("tool", "?")
+            tools[name] = tools.get(name, 0) + 1
+    result.requests = requests
+    result.tools = tools
+    result.tool_calls = sum(tools.values())
+    result.input_tokens = totals["input"]
+    result.output_tokens = totals["output"]
+    result.cache_read_tokens = totals["cache_read"]
+
+
 # --- runner ------------------------------------------------------------------------
 
 
@@ -208,20 +297,18 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
     prompt = (TASKS_DIR / task / "prompt.md").read_text(encoding="utf-8").strip()
     parent = Path(tempfile.mkdtemp(prefix=f"bench-{agent}-{task}-"))
     workspace = prepare_workspace(task, parent)
-    build = quark_command if agent == "quark" else pi_command
-    command = build(args, workspace, prompt)
+    home = prepare_home(Path(args.home) if args.home else None, parent)
+    if agent == "quark":
+        command = quark_command(args, workspace, prompt)
+    elif agent == "quark-momentum":
+        command = quark_command(args, workspace, prompt, momentum=True)
+    elif agent == "pi":
+        command = pi_command(args, workspace, prompt)
+    else:
+        command = opencode_command(args, workspace, prompt)
 
     started = time.monotonic()
-    timed_out = False
-    try:
-        proc = subprocess.run(
-            command, cwd=workspace, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=args.timeout
-        )
-        exit_code, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
-    except subprocess.TimeoutExpired as exc:
-        timed_out, exit_code = True, None
-        stdout = exc.stdout.decode() if isinstance(exc.stdout, bytes) else (exc.stdout or "")
-        stderr = exc.stderr.decode() if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+    exit_code, stdout, stderr, timed_out = run_process(command, workspace, agent_env(home), args.timeout)
     seconds = round(time.monotonic() - started, 1)
 
     log = out_dir / "logs" / f"{agent}-{task}-{rep}.log"
@@ -229,10 +316,12 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
     log.write_text(f"$ {shlex.join(command[:-1])} <prompt>\n\n--- stdout\n{stdout}\n--- stderr\n{stderr}\n", encoding="utf-8")
 
     result = RunResult(agent, task, rep, exit_code, timed_out, seconds, log=str(log.relative_to(out_dir)))
-    if agent == "quark":
-        quark_metrics(workspace, result, log.with_suffix(".session.json"))
-    else:
+    if agent.startswith("quark"):
+        quark_metrics(workspace, result, log.with_suffix(".session.json"), home)
+    elif agent == "pi":
         pi_metrics(stdout, result)
+    else:
+        opencode_metrics(stdout, result)
     grade(task, workspace, result)
 
     subprocess.run(["git", "add", "-A"], cwd=workspace)
@@ -244,6 +333,36 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
     else:
         shutil.rmtree(parent, ignore_errors=True)
     return result
+
+
+def run_process(command: list[str], cwd: Path, env: dict, timeout: int) -> tuple[int | None, str, str, bool]:
+    """Run an agent; on timeout stop it and everything it started (OpenCode's server, shells)."""
+    proc = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,  # pi waits for stdin when it isn't a terminal
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=os.name != "nt",
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return proc.returncode, stdout, stderr, False
+    except subprocess.TimeoutExpired:
+        if os.name != "nt":
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
+        else:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True)
+        proc.kill()
+        stdout, stderr = proc.communicate()
+        return None, stdout or "", stderr or "", True
 
 
 def tool_version(command: str) -> str:
@@ -270,9 +389,11 @@ def summarize(results: list[RunResult], meta: dict) -> str:
         f"- Platform: {meta['platform']}, Python {meta['python']}",
         *(f"- {name}: `{version}` — args `{meta['args'][name]}`" for name, version in meta["versions"].items()),
         f"- Repetitions per agent and task: {meta['reps']}",
+        *([f"- Each run's home: a fresh copy of `{meta['home']}`"] if meta.get("home") else []),
         "",
         "Means per agent and task. *Solved* = every hidden test and every test in the workspace passes.",
-        "*Requests* = model round-trips of the main agent (subagent work is not included for either agent).",
+        "*Requests* = model round-trips of the main agent (subagent work is not included for any agent).",
+        "*Input tok* for pi and OpenCode excludes cache reads (next column); Quark reports one input count.",
         "",
         "| Task | Agent | Solved | Requests | Tool calls | Input tok | Cache-read tok | Output tok | Seconds |",
         "|---|---|---|---|---|---|---|---|---|",
@@ -289,12 +410,34 @@ def summarize(results: list[RunResult], meta: dict) -> str:
                 f"{_mean([r.cache_read_tokens for r in rs])} | {_mean([r.output_tokens for r in rs])} | "
                 f"{_mean([r.seconds for r in rs])} |"
             )
+    agents = sorted({r.agent for r in results})
+    lines += ["", "| Agent | Solved overall | Timeouts |", "|---|---|---|"]
+    for agent in agents:
+        rs = [r for r in results if r.agent == agent]
+        lines.append(f"| {agent} | {sum(r.solved for r in rs)}/{len(rs)} | {sum(r.timed_out for r in rs)} |")
+    momentum = [r for r in results if r.momentum]
+    if momentum:
+        lines += [
+            "",
+            "Momentum runs: criteria the model set and marked met, and Quark's own run of the model's check.",
+            "",
+            "| Task | Runs with a goal | Criteria met | Check passed |",
+            "|---|---|---|---|",
+        ]
+        for task in sorted({r.task for r in momentum}):
+            rs = [r for r in momentum if r.task == task]
+            met = sum(r.momentum["met"] for r in rs)
+            total = sum(r.momentum["criteria"] for r in rs)
+            passed = sum(r.momentum["check_result"] == "passed" for r in rs)
+            lines.append(f"| {task} | {len(rs)} | {met}/{total} | {passed}/{len(rs)} |")
     lines += ["", "Per-run data: `results.jsonl`; agent output: `logs/` (Quark's full conversation in `logs/*.session.json`); final changes: `diffs/`."]
     return "\n".join(lines) + "\n"
 
 
 def self_check(tasks: list[str]) -> int:
-    """Every seed must pass its own tests and fail its hidden ones, so a solved run means a real fix."""
+    """Every seed must pass its own tests and fail its hidden ones, so a solved run means a real
+    fix; and the task's reference solution (`solution/`, copied over the seed) must solve it, so
+    the task is possible and its hidden tests aren't wrong."""
     ok = True
     for task in tasks:
         parent = Path(tempfile.mkdtemp(prefix=f"bench-check-{task}-"))
@@ -303,11 +446,21 @@ def self_check(tasks: list[str]) -> int:
             result = RunResult("seed", task, 0, 0, False, 0.0)
             grade(task, workspace, result)
             good = result.own_tests_failed == 0 and result.own_tests_passed > 0 and result.hidden_failed > 0
-            ok &= good
-            print(
-                f"{'ok  ' if good else 'FAIL'} {task}: seed tests {result.own_tests_passed} passed / "
-                f"{result.own_tests_failed} failed; hidden {result.hidden_passed} passed / {result.hidden_failed} failed"
+            line = (
+                f"seed tests {result.own_tests_passed} passed / {result.own_tests_failed} failed; "
+                f"hidden {result.hidden_passed} passed / {result.hidden_failed} failed"
             )
+            solution = TASKS_DIR / task / "solution"
+            if solution.is_dir():
+                shutil.copytree(solution, workspace, dirs_exist_ok=True)
+                solved = RunResult("solution", task, 0, 0, False, 0.0)
+                grade(task, workspace, solved)
+                good &= solved.solved
+                line += f"; reference solution: {'solves it' if solved.solved else 'DOES NOT SOLVE IT'} ({solved.hidden_passed} hidden passed)"
+            else:
+                line += "; no reference solution"
+            ok &= good
+            print(f"{'ok  ' if good else 'FAIL'} {task}: {line}")
         finally:
             shutil.rmtree(parent, ignore_errors=True)
     return 0 if ok else 1
@@ -315,13 +468,26 @@ def self_check(tasks: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--agent", action="append", choices=["quark", "pi"], help="Agent to run (repeatable). Default: both.")
+    parser.add_argument("--agent", action="append", choices=list(AGENTS), help="Agent to run (repeatable). Default: all four.")
     parser.add_argument("--task", action="append", choices=list_tasks(), help="Task to run (repeatable). Default: all.")
     parser.add_argument("--reps", type=int, default=3, help="Repetitions per agent and task (default 3).")
     parser.add_argument("--quark-cmd", default="quark", help="Command that starts Quark (default: quark).")
     parser.add_argument("--quark-args", default="", help="Extra Quark arguments, e.g. \"--provider ollama --model X\".")
     parser.add_argument("--pi-cmd", default="pi", help="Command that starts pi (default: pi).")
     parser.add_argument("--pi-args", default="", help="Extra pi arguments, e.g. \"--provider ollama --model X\".")
+    parser.add_argument("--opencode-cmd", default="opencode", help="Command that starts OpenCode (default: opencode).")
+    parser.add_argument("--opencode-args", default="", help="Extra `opencode run` arguments, e.g. \"--model ollama/X\".")
+    parser.add_argument(
+        "--momentum-args",
+        default="",
+        help="Extra arguments for quark-momentum on top of --quark-args, e.g. \"--momentum-minutes 30\".",
+    )
+    parser.add_argument(
+        "--home",
+        default=None,
+        help="Template home directory: each run gets a fresh copy as HOME (and XDG dirs), so only the "
+        "settings in it apply and no run sees another's history. See bench/README.md.",
+    )
     parser.add_argument("--timeout", type=int, default=1800, help="Seconds before a run is stopped (default 1800).")
     parser.add_argument("--out", default=None, help="Results directory (default: bench/results/<timestamp>).")
     parser.add_argument("--keep-workspaces", action="store_true", help="Keep each run's workspace for inspection.")
@@ -332,8 +498,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_check:
         return self_check(tasks)
 
-    agents = args.agent or ["quark", "pi"]
-    commands = {"quark": args.quark_cmd, "pi": args.pi_cmd}
+    agents = args.agent or list(AGENTS)
+    commands = {"quark": args.quark_cmd, "quark-momentum": args.quark_cmd, "pi": args.pi_cmd, "opencode": args.opencode_cmd}
+    if args.home and not Path(args.home).is_dir():
+        parser.error(f"--home {args.home!r} is not a directory")
     for agent in agents:
         if not shutil.which(shlex.split(commands[agent])[0]):
             parser.error(f"{agent}: command {commands[agent]!r} not found on PATH (see --{agent}-cmd)")
@@ -347,7 +515,13 @@ def main(argv: list[str] | None = None) -> int:
         "python": platform.python_version(),
         "reps": args.reps,
         "versions": {agent: tool_version(commands[agent]) for agent in agents},
-        "args": {"quark": args.quark_args, "pi": args.pi_args},
+        "args": {
+            "quark": args.quark_args,
+            "quark-momentum": f"{args.quark_args} --momentum {args.momentum_args}".strip(),
+            "pi": args.pi_args,
+            "opencode": args.opencode_args,
+        },
+        "home": str(Path(args.home).resolve()) if args.home else None,
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
@@ -358,7 +532,7 @@ def main(argv: list[str] | None = None) -> int:
         for rep in range(1, args.reps + 1):
             for task in tasks:
                 for agent in agents:
-                    print(f"[{rep}/{args.reps}] {agent:5} {task} ...", flush=True)
+                    print(f"[{rep}/{args.reps}] {agent:14} {task} ...", flush=True)
                     result = run_one(args, agent, task, rep, out_dir)
                     results.append(result)
                     jsonl.write(json.dumps(asdict(result)) + "\n")

@@ -4,6 +4,7 @@ import contextvars
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 if TYPE_CHECKING:
@@ -583,7 +584,8 @@ class Agent:
             except (TypeError, ValueError) as exc:
                 self.momentum_limits = momentum.Limits()
                 self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
-        return momentum.Run(tool.store, self.momentum_limits, self.session_cost)
+        root = Path(self.workspace) if self.workspace else None
+        return momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
 
     def _momentum_system(self, system: str) -> str:
         """The mode's short instructions and, rebuilt for every request, the goal itself: it is
@@ -645,6 +647,10 @@ class Agent:
                 f"(next: {first}). Do the next step now, with a tool call. If one is already met, mark it with "
                 f"{momentum.TOOL} done=[n]; if only the user can unblock you, call {momentum.TOOL} with blocked."
             )
+        if not goal.changes and not run.changes and self.tools.get("write_file") is not None and run.changed_on_disk():
+            # The model changed files with run_shell (sed, a script, git apply): that counts.
+            goal.changes += 1
+            store.save(goal)
         if not goal.changes and not run.changes and self.tools.get("write_file") is not None:
             # Seen with small models: every edit failed, yet all criteria were marked met and the
             # untouched project's tests passed. Criteria are only set for work that changes files.

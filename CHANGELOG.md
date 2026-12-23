@@ -6,6 +6,18 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- The benchmark (`bench/`) now compares Quark, Quark in Momentum mode, pi and OpenCode on eight
+  tasks, four of them new and harder (trace a cent-rounding bug from its symptoms, an API
+  migration across six modules, an LRU cache with TTL, an expression evaluator with exact error
+  positions). Every task has a reference solution that `--self-check` verifies. `--home` gives
+  every run a fresh copy of the same home directory. `bench/e2e_fake.py` checks the whole
+  harness against a scripted fake model at no cost, and `bench/estimate.py` estimates a full
+  run's tokens before any are spent.
+
+### Fixed
+- Momentum mode no longer says "no file has been changed" when the model changed files with
+  `run_shell` (sed, a script, `git apply`): it compares the workspace with how it was when the
+  turn started. Before, such a run got three needless nudges and ended as stopped.
 - Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
   without opening the app (`POST /api/answer`; Web Push notices carry the ids it needs). A
   home screen widget with what waits for your OK and what is working on each paired computer.
