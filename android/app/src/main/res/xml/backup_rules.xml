@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. The paired computers and their (sealed) keys never go to a backup:
+     the Keystore key that opens them stays on this phone anyway. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="servers.xml" />
+    <exclude domain="sharedpref" path="push.xml" />
+    <exclude domain="sharedpref" path="unifiedpush.connector.xml" />
+    <exclude domain="database" path="unifiedpush-connector" />
+    <exclude domain="database" path="unifiedpush-connector-journal" />
+    <exclude domain="root" path="app_webview" />
+</full-backup-content>

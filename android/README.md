@@ -1,0 +1,96 @@
+# Quark for Android
+
+A remote control for the Quark running on your computer. The app doesn't run a model or the
+agent: it shows the interface of your computer's `quark web` (the same one its browser shows),
+signed in with a key of this phone's own, and adds what a browser tab can't do:
+
+| | |
+| --- | --- |
+| **Pairing** | Scan the QR of **Open on your phone** (or paste the link `quark web --pair` prints). The app gets a device key (`POST /api/pair` with `"key": true`) and keeps it sealed with a key of the Android Keystore. Several computers can be paired; long-press one to rename or forget it. |
+| **Notices** | Through [UnifiedPush](https://unifiedpush.org), without Google: install [ntfy](https://f-droid.org/packages/io.heckel.ntfy/) and tap **Turn on notices**. The app subscribes to `quark web`'s Web Push with ntfy's endpoint (`POST /api/push/subscribe`); notices arrive encrypted for this phone only and open the conversation when tapped. Needs `cryptography` on the computer (`pipx inject quark-ai cryptography`). |
+| **Approvals with fingerprint** | Optional: allowing a step asks for the fingerprint, face or screen lock first. Refusing never does. |
+| **Share → Quark** | Text, links, photos, PDFs and text files shared from any app go into the composer of the conversation on screen. Nothing is sent by itself. |
+| **Voice notes, photos, files** | The page's microphone and attach buttons work as in Chrome (the app asks for the microphone the first time). |
+| **Updates** | The app checks GitHub Releases (at most every 6 hours) and offers a newer version in a bar above the page. It installs it only if the APK's SHA-256 matches the manifest **and it is signed with the same key as the app installed**. Android then asks to confirm. |
+
+Why a native shell around the server's own page, and not Tauri 2 for Android as first planned:
+the interface comes from the computer, so it is always the version that matches the computer's
+`quark web` and its API (no app/server version skew), there is one interface for browser,
+desktop and phone, and the app is under 1 MB with no Rust or NDK build. What needs Android
+itself (Keystore, UnifiedPush, the camera, the fingerprint, installing updates, Share) is a
+few small Kotlin classes.
+
+## Build
+
+Needs JDK 17+ and the Android SDK (platform 36, build-tools 36).
+
+```sh
+cd android
+./gradlew testDebugUnitTest assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+The debug build installs beside a release one (`io.github.rmoya81.quark.debug`). The app's
+version is Quark's (`pyproject.toml`): 0.11.2 → version code 1102.
+
+To try it against a `quark web` on the same computer from the emulator, set
+`"web_url": "http://10.0.2.2:8765/"` and `"web_allow_hosts": ["10.0.2.2"]` in
+`~/.quark/config.json`, then `quark web --pair` prints a link the emulator can use.
+
+## Signing key
+
+Android only installs an update signed with the **same key** as the installed app, and this
+app checks it too before installing. So the release key is created once, by the maintainer,
+and kept safe: **if it is lost, installed apps can't be updated any more** (everyone has to
+uninstall and install again). It is never committed (`*.jks` and `keystore.properties` are in
+`.gitignore`).
+
+1. Create it (on your own computer, once):
+
+   ```sh
+   keytool -genkeypair -keystore ~/.android-keys/quark-release.jks -alias quark \
+           -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Quark"
+   ```
+
+   Keep a copy of the `.jks` file and its password somewhere safe (a password manager, an
+   encrypted USB stick), like the desktop updater key.
+
+2. Local release builds: create `android/keystore.properties` (ignored by git):
+
+   ```properties
+   storeFile=/home/you/.android-keys/quark-release.jks
+   storePassword=…
+   keyAlias=quark
+   keyPassword=…
+   ```
+
+   then `./gradlew assembleRelease`.
+
+3. Releases on GitHub: add four repository secrets (Settings → Secrets and variables → Actions):
+
+   | Secret | Value |
+   | --- | --- |
+   | `ANDROID_KEYSTORE_BASE64` | `base64 -w0 ~/.android-keys/quark-release.jks` |
+   | `ANDROID_KEYSTORE_PASSWORD` | the store password |
+   | `ANDROID_KEY_ALIAS` | `quark` |
+   | `ANDROID_KEY_PASSWORD` | the key password |
+
+   On a version bump, `release.yml` calls `android.yml`, which builds the signed APK and
+   attaches `quark-android.apk`, `quark-android.apk.sha256` and `quark-android.json` (the update
+   manifest, `scripts/update_manifest.py`) to the release. Without the secrets the release
+   simply has no APK.
+
+## Updates
+
+The app reads `https://github.com/rmoya81/Quark/releases/latest/download/quark-android.json`:
+
+```json
+{"version": "0.11.0", "versionCode": 1100,
+ "apk": "https://github.com/rmoya81/Quark/releases/download/v0.11.0/quark-android.apk",
+ "sha256": "…", "cert": "…", "notes": "…", "minSdk": 28}
+```
+
+The APK must come from `https://github.com/rmoya81/Quark/releases/download/`. Before
+installing, the app checks the SHA-256, that it is this app with that higher version code, and
+that every signer of the APK is a signer of the installed app (and the manifest's `cert`).
+[Obtainium](https://github.com/ImranR98/Obtainium) can also follow the releases.

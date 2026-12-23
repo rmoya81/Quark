@@ -1,6 +1,7 @@
 // App state and the actions that change it. Components read `app` and call the exported
 // functions; everything the core reports arrives through the event handlers below.
 
+import { confirmOnPhone } from "./android.js";
 import { core, isTauri, manyCores, webBoot } from "./core.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
@@ -834,6 +835,8 @@ export async function cancel() {
 // conversation, until Quark restarts.
 // `note` with a refusal: what to do instead, which the model gets with it.
 export async function approve(id, approved, always = false, note = null, rule = null) {
+  // In the Android app, allowing may need the phone's fingerprint first (lib/android.js).
+  if (approved && !(await confirmOnPhone())) return null;
   const params = { id, approved, always };
   if (note) params.note = note;
   if (rule) params.rule = rule;

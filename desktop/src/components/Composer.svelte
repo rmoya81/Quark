@@ -4,6 +4,7 @@
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
+  import { android, onShared, tellAndroid } from "../lib/android.js";
 
   const MAX_IMAGES = 4;
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -283,6 +284,18 @@
       else toast(`${path} is outside this project; Quark can only read files inside it.`, "error");
     }
   }
+
+  // Text, photos or files shared into Quark from another app of the phone (Quark for Android).
+  onMount(() => {
+    if (!android) return;
+    const off = onShared(async (text, files) => {
+      if (text) app.composer.text = app.composer.text ? `${app.composer.text}\n${text}` : text;
+      if (files.length) await addFiles(files);
+      app.composerFocus++;
+    });
+    tellAndroid("ready");
+    return off;
+  });
 
   onMount(() => {
     if (!isTauri) return;

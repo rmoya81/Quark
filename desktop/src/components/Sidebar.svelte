@@ -4,6 +4,7 @@
     loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
+  import { android, tellAndroid } from "../lib/android.js";
   import { pwa, install, togglePush } from "../lib/pwa.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
@@ -297,6 +298,9 @@
     {/if}
     {#if pwa.canInstall}
       <button class="icon-btn" title="Install Quark as an app" aria-label="Install Quark as an app" onclick={install}><Icon name="install" /></button>
+    {/if}
+    {#if android}
+      <button class="icon-btn" title="Phone app: computers, notices, updates" aria-label="Phone app settings" onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /></button>
     {/if}
     {#if webBoot?.phone}
       <button class="icon-btn" title="Open on your phone" aria-label="Open on your phone" onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
