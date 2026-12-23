@@ -214,6 +214,7 @@ def test_webhook_puts_the_event_in_its_conversation_and_tells_the_phone(ntfy, ho
     assert [r["method"] for r in seen] == ["open_session", "send"]
     assert seen[0]["params"] == {"name": "webhook-ci"}
     assert seen[1]["params"]["mode"] == "plan"  # read-only unless added with --mode build
+    assert seen[1]["params"]["untrusted"] is True  # no memory changes, no "Always" answers
     assert '"status": "failed"' in seen[1]["params"]["text"] and "X-GitHub-Event: workflow_run" in seen[1]["params"]["text"]
     wait_until(lambda: len(FakeNtfy.got) >= 1)
     sent = FakeNtfy.got[-1]

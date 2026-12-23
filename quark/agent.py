@@ -25,6 +25,7 @@ from .compact import (
 )
 from .attachments import expand_with_images
 from .hooks import MAX_STOP_CONTINUATIONS, Hooks, current_hooks
+from .memory import MEMORY_TOOLS
 from .message import Message
 from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
@@ -119,6 +120,7 @@ class Agent:
         self.checkpoints = checkpoints
         self._checkpoint_warned = False
         self.running_mode: str | None = None
+        self.running_untrusted = False  # this turn carries outside data (see step())
         # Messages for the user (not the model), e.g. a context window mismatch; see pop_notices().
         self.notices: list[str] = []
         # Set by a front end to show a notice the moment it happens instead of after the turn.
@@ -622,17 +624,24 @@ class Agent:
         cancel: threading.Event | None = None,
         on_reasoning: OnDelta | None = None,
         mode: str | None = None,
+        untrusted: bool = False,
     ) -> str:
         """Runs one user turn. `mode` overrides the current mode for this turn only, so a queued
         message keeps the mode it was sent in. Another Quark answering in the same session
-        (the TUI, the web, Telegram) is waited for first, so neither overwrites the other."""
-        turn = getattr(self.session, "turn", None)
-        if turn is None:
-            return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
-        with turn(waiting=lambda: self._notify(WAITING_TEXT), cancel=cancel) as ready:
-            if not ready:
-                return CANCELLED_TEXT
-            return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+        (the TUI, the web, Telegram) is waited for first, so neither overwrites the other.
+        `untrusted`: the message carries what someone else wrote (a webhook's request), so this
+        turn can't change the memory, which every later session reads as the user's own facts."""
+        self.running_untrusted = bool(untrusted)
+        try:
+            turn = getattr(self.session, "turn", None)
+            if turn is None:
+                return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+            with turn(waiting=lambda: self._notify(WAITING_TEXT), cancel=cancel) as ready:
+                if not ready:
+                    return CANCELLED_TEXT
+                return self._turn(user_input, on_delta, on_tool, cancel, on_reasoning, mode)
+        finally:
+            self.running_untrusted = False
 
     def _turn(self, user_input, on_delta, on_tool, cancel, on_reasoning, mode) -> str:
         # Reload messages added to the on-disk session by other Quark instances
@@ -792,6 +801,8 @@ class Agent:
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
+            if self.running_untrusted:
+                specs = [spec for spec in specs if spec.name not in MEMORY_TOOLS]
             if not self._worker_active():
                 from .routing import ESCALATE_TOOL
 
@@ -894,6 +905,11 @@ class Agent:
                     )
                 elif plan and tool_call.name not in READ_ONLY_TOOLS:
                     output = f"Error: {tool_call.name} is not available in Plan mode"
+                elif self.running_untrusted and tool_call.name in MEMORY_TOOLS:
+                    output = (
+                        f"Error: {tool_call.name} is not available while handling data from another "
+                        "service (a webhook): the memory only changes on the user's own messages"
+                    )
                 elif tool_call.id in parallel:
                     # Already run, alongside the other side agents of this response.
                     output = parallel[tool_call.id]
