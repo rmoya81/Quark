@@ -1126,6 +1126,7 @@ class Server:
         if not path.is_file():
             raise RequestError(f"No session named '{name}'.")
         path.unlink()
+        Session.remove_companions(agent.session.directory, name)
         Session.set_mark(agent.session.directory, name, None)
         return self.m_sessions()
 
