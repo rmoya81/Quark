@@ -138,7 +138,7 @@ def test_the_goal_is_in_every_request_and_survives_compaction(tmp_path, monkeypa
     )
     agent.momentum_limits.steps = 2
     agent.step("fix the tests")
-    assert "1. [ ] tests pass" in provider.last_messages[-1][-1]
+    assert any("1. [ ] tests pass" in m for m in provider.last_messages[-1])
     # The goal lives beside the session, not in its messages: dropping every message keeps it.
     agent.session.messages = []
     agent.session.save()
@@ -146,10 +146,12 @@ def test_the_goal_is_in_every_request_and_survives_compaction(tmp_path, monkeypa
     again.momentum_limits = momentum.Limits(steps=5, minutes=None)
     provider._responses = [text("ok")]
     again.step("continue")
-    assert "1. [ ] tests pass" in provider.last_messages[-1][-1]
-    assert "check: pytest -q" in provider.last_messages[-1][-1]
-    # Not in the saved conversation: it's rebuilt for each request from the goal file.
-    assert not any("1. [ ] tests pass" in (m.content or "") for m in again.session.messages)
+    # Compaction (here: every message gone) dropped it from the conversation; it comes back
+    # from the goal file as a note, once.
+    sent = provider.last_messages[-1]
+    notes = [m for m in sent if m.startswith(f"[{momentum.NAME}] Current")]
+    assert len(notes) == 1
+    assert "1. [ ] tests pass" in notes[0] and "check: pytest -q" in notes[0]
 
 
 def test_the_system_prompt_stays_the_same_while_the_goal_changes(tmp_path, monkeypatch):
@@ -169,11 +171,37 @@ def test_the_system_prompt_stays_the_same_while_the_goal_changes(tmp_path, monke
     )
     agent.step("make a.py")
     assert len(set(provider.systems)) == 1
-    # Each request starts with exactly the previous one's messages (minus its goal note).
+    # Requests only grow at the end: each one starts with all of the previous one, which is
+    # what a server's prompt cache can reuse (Ollama re-read everything otherwise).
     sent = provider.last_messages
     for before, after in zip(sent, sent[1:]):
-        kept = before[:-1] if before[-1].startswith(f"[{momentum.NAME}]") else before
-        assert after[: len(kept)] == kept
+        assert after[: len(before)] == before
+
+
+def test_a_goal_from_an_earlier_turn_is_shown_once_and_kept(tmp_path, monkeypatch):
+    write = WriteTool()
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["a.py exists", "b.py exists"]),
+            call("write_file", 2, path="a.py"),
+            call("goal", 3, done=[1]),
+            text("a.py done, b.py next time."),
+        ],
+        tools=[write],
+    )
+    agent.momentum_limits.steps = 4
+    agent.step("make a.py and b.py")
+    provider._responses = [call("write_file", 4, path="b.py"), call("goal", 5, done=[2]), text("Both done.")]
+    agent.momentum_limits.steps = 40
+    agent.step("go on")
+    sent = provider.last_messages
+    first_of_turn = next(i for i, msgs in enumerate(sent) if "go on" in msgs)
+    for before, after in zip(sent[first_of_turn:], sent[first_of_turn + 1 :]):
+        assert after[: len(before)] == before
+    notes = [m for m in sent[-1] if m.startswith(f"[{momentum.NAME}] Current")]
+    assert len(notes) <= 1
 
 
 def test_quark_runs_the_check_and_hands_back_a_failure(tmp_path, monkeypatch):
