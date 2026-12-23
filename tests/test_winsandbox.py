@@ -429,3 +429,92 @@ def test_real_run_shell_timeout_stops_the_sandboxed_command(workspace):
     assert time.monotonic() - started < 30
     time.sleep(6)
     assert not marker.exists()  # the job ended the command, not just the launcher
+
+
+# --- write_paths: one approved path outside the workspace, on real Windows ------------------
+
+
+def sandboxed_with(workspace: Path, grants: list, code: str, timeout: int = 60) -> subprocess.CompletedProcess:
+    argv = launcher_argv(workspace, [sys.executable, "-c", code], [str(g) for g in grants])
+    return subprocess.run(argv, cwd=workspace, capture_output=True, text=True, timeout=timeout)
+
+
+def _label(path: Path) -> str:
+    from quark.tools.winsandbox import _Windows
+
+    win = _Windows()
+    return win.sddl(str(path), win.LABEL_SECURITY_INFORMATION)
+
+
+@windows
+def test_real_grant_opens_only_that_folder_and_only_for_that_command(workspace, tmp_path):
+    from quark.tools.winsandbox import has_low_label
+
+    granted = tmp_path / "cache"
+    granted.mkdir()
+    (granted / "old.txt").write_text("old")
+    sibling = tmp_path / "sibling"
+    sibling.mkdir()
+    before = _label(granted)
+    result = sandboxed_with(workspace, [granted], write_code(granted / "new.txt"))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (granted / "new.txt").read_text() == "x"
+    result = sandboxed_with(workspace, [granted], f"open({str(granted / 'old.txt')!r}, 'w').write('changed')")
+    assert result.returncode == 0, result.stderr
+    assert (granted / "old.txt").read_text() == "changed"
+    result = sandboxed_with(workspace, [granted], write_code(sibling / "no.txt"))
+    assert result.returncode == 3 and not (sibling / "no.txt").exists()
+    # Afterwards the folder is closed again: its low label is gone.
+    assert not has_low_label(_label(granted)), (before, _label(granted))
+    result = sandboxed(workspace, write_code(granted / "later.txt"))
+    assert result.returncode == 3, result.stdout + result.stderr
+    assert not (granted / "later.txt").exists()
+
+
+@windows
+def test_real_grant_of_a_junction_is_refused(workspace, tmp_path):
+    target = tmp_path / "target"
+    target.mkdir()
+    junction = tmp_path / "junction"
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(target)], check=True, capture_output=True)
+    result = sandboxed_with(workspace, [junction], write_code(target / "x.txt"))
+    assert result.returncode == 125, result.stdout + result.stderr
+    assert "link or junction" in result.stderr
+    assert not (target / "x.txt").exists()
+
+
+@windows
+def test_real_grant_whose_name_now_leads_elsewhere_is_refused(workspace, tmp_path):
+    from quark.tools.winsandbox import _Windows, SandboxError
+
+    approved = tmp_path / "approved"
+    other = tmp_path / "other"
+    other.mkdir()
+    approved.mkdir()
+    win = _Windows()
+    handle = win.pin(str(approved))  # still the approved folder: fine
+    win.api["CloseHandle"](handle)
+    os.rmdir(approved)
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(approved), str(other)], check=True, capture_output=True)
+    with pytest.raises(SandboxError):
+        win.pin(str(approved))
+
+
+@windows
+def test_real_run_shell_write_paths_end_to_end(workspace, tmp_path):
+    from quark.tools.approval import approve_all
+    from quark.tools.shell import RunShellTool
+
+    granted = tmp_path / "out"
+    asked = []
+    tool = RunShellTool(workspace, confirm=approve_all, sandbox=True)
+    tool.path_approver = lambda question, detail: asked.append(question) or True
+    assert "write_paths" in tool.parameters["properties"]
+    (workspace / "w.py").write_text(f"open(r'{granted / 'made.txt'}', 'w').write('ok')\n")
+    command = f"{sys.executable.replace(chr(92), '/')} w.py"  # forward slashes: fine in every shell
+    output = tool.run(command, write_paths=[str(granted)])
+    assert asked and str(granted) in asked[0]
+    assert (granted / "made.txt").read_text() == "ok", output
+    tool.path_approver = lambda question, detail: False
+    output = tool.run(command, write_paths=[str(granted)])
+    assert "did not allow" in output

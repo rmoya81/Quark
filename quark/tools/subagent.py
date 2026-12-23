@@ -567,15 +567,17 @@ class SpawnAgentTool(Tool):
 
                 # Only for a subagent that asks for it, and only when the main agent has a
                 # shell: same approval (ask/auto), sandbox and network rules, in its own copy.
-                side_tools.register(
-                    RunShellTool(
-                        isolated,
-                        confirm=shell.confirm,
-                        sandbox=shell.sandbox,
-                        network=shell.network,
-                        windows_shell=shell.windows_shell,
-                    )
+                side_shell = RunShellTool(
+                    isolated,
+                    confirm=shell.confirm,
+                    sandbox=shell.sandbox,
+                    network=shell.network,
+                    windows_shell=shell.windows_shell,
+                    allow_domains=shell.allow_domains,
+                    allow_paths=shell.allow_paths,
                 )
+                side_shell.path_approver = shell.path_approver  # the main agent's front end asks
+                side_tools.register(side_shell)
             available = [tool.name for tool in side_tools.all()]
             allowed, unknown = definition.allowed_tools(available)
             for name in available:

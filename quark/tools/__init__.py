@@ -66,6 +66,7 @@ def default_registry(
     shell_sandbox: bool = False,
     shell_network: bool = True,
     shell_allow_domains: list[str] | None = None,
+    shell_allow_paths: list[str] | None = None,
     plugins: list | None = None,
     edit_mode: str = "auto",
 ) -> ToolRegistry:
@@ -111,7 +112,7 @@ def default_registry(
                 ToolTopic(
                     "shell",
                     "run_shell — run a shell command.",
-                    lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains)],
+                    lambda: [RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains, allow_paths=shell_allow_paths)],
                     ("run_shell",),
                 )
             )
@@ -167,7 +168,7 @@ def default_registry(
         ]
 
     if allow_shell:
-        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains))
+        tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains, allow_paths=shell_allow_paths))
     registry = ToolRegistry(tools, evidence, roots)
     registry.rules = Rules(workspace)
     _register_extensions(

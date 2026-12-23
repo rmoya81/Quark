@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Opening one path outside the project for one sandboxed command.** `run_shell` takes
+  `write_paths` when the sandbox is on: the user approves each path on a card of its own
+  (terminal, web, phone, Telegram, editors), even with `--shell-mode auto`, and "always" there
+  covers that path only. The real path is shown (links and `..` resolved) and checked again
+  right before the run; on Linux the approved folder's open descriptor is what bubblewrap
+  mounts, on Windows it's held open and labelled only for that command. Credentials, Quark's
+  own folder, shell startup files and other places that run code later, the code Quark runs
+  from and system folders are never offered. `--shell-allow-path` (also
+  `QUARK_SHELL_ALLOW_PATHS`, `shell_allow_paths`) opens a path for every command. A command
+  that fails on a write outside the project now says so and mentions `write_paths`.
 - The Android app in two builds: the one on GitHub Releases, as before, and one for F-Droid with no
   Google library and no self-update (notices through a UnifiedPush app such as ntfy; F-Droid
   updates it). Store texts in English and Spanish (`android/fastlane/`), and the F-Droid metadata

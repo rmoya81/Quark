@@ -13,6 +13,8 @@ from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
+from . import pathgrants
+from .base import _rules_state
 from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
 from .sandbox import (
     NETWORK_UNAVAILABLE_ERROR,
@@ -72,8 +74,15 @@ class RunShellTool(Tool):
         windows_shell: WindowsShell | None = None,
         network: bool = True,
         allow_domains: list[str] | None = None,
+        allow_paths: list[str] | None = None,
     ):
         self.workspace = workspace
+        # Paths outside the workspace the user opened in their own settings
+        # (--shell-allow-path): writable for every sandboxed command, without asking.
+        self.allow_paths = list(allow_paths or [])
+        # Asks about one path a command wants to write to (pathgrants.py): (question, detail).
+        # Front ends replace it, as they replace confirm, so it shows on their own approval card.
+        self.path_approver = _ask_path_on_terminal
         self.confirm = confirm if confirm is not None else stdin_approver(SHELL_QUESTION, "--shell-mode auto")
         # Cutting the network, or limiting it to some domains, needs the sandbox to enforce it.
         # A cut network wins over a domain list.
@@ -92,6 +101,23 @@ class RunShellTool(Tool):
                 self.description += " No network access."
             elif self.allow_domains:
                 self.description += describe_domains(self.allow_domains)
+            if sandbox[0] in ("bwrap", "seatbelt", "windows"):
+                self.description += (
+                    " If a command must write outside the workspace (a cache, a folder next to the "
+                    "project), name that path in write_paths: the user approves that one path for that "
+                    "one command. Credentials, Quark's own folder and system folders are never opened."
+                )
+                self.parameters = {
+                    **self.parameters,
+                    "properties": {
+                        **self.parameters["properties"],
+                        "write_paths": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "Paths outside the workspace this command must write to (each needs the user's approval).",
+                        },
+                    },
+                }
         self.windows_shell = windows_shell
         if self.windows_shell is None and os.name == "nt":
             self.windows_shell = find_windows_shell()
@@ -114,7 +140,9 @@ class RunShellTool(Tool):
             return nullcontext(None)
         return DomainProxy(self.allow_domains)
 
-    def _argv(self, command: str, proxy: DomainProxy | None = None) -> tuple[list[str] | str, bool] | None:
+    def _argv(
+        self, command: str, proxy: DomainProxy | None = None, grants: list | None = None
+    ) -> tuple[list[str] | str, bool] | None:
         """The Popen target for `command`, and whether it needs shell=True. None
         when the network must be cut, or limited to some domains, but there's no
         sandbox to enforce it (or, for a domain list, no running proxy)."""
@@ -126,9 +154,12 @@ class RunShellTool(Tool):
                 if not self.network:
                     return None  # only writes can be confined on Windows
                 shell = self.windows_shell or find_windows_shell()
-                return launcher_argv(self.workspace, shell.argv(command)), False
+                paths = [str(grant.path) for grant in grants or []]
+                return launcher_argv(self.workspace, shell.argv(command), *([paths] if paths else [])), False
             if sandbox is not None:
                 extra = {"proxy": proxy} if proxy is not None else {}
+                if grants:
+                    extra["grants"] = grants
                 return sandbox_argv(sandbox, command, self.workspace, network=self.network, **extra), False
             if not self.network:
                 return None
@@ -140,22 +171,78 @@ class RunShellTool(Tool):
             return argv, isinstance(argv, str)
         return command, True
 
-    def run(self, command: str, timeout: int | None = None) -> str:
+    @property
+    def confines_writes(self) -> bool:
+        """Whether commands run in a sandbox that confines writes (so write_paths means something)."""
+        return self.sandbox and find_sandbox() is not None
+
+    def trusted_grants(self) -> list:
+        """Grants for the paths the user opened in their settings (--shell-allow-path). Ones
+        that can't be opened (credentials, Quark's folder…) are skipped with a warning."""
+        if not self.allow_paths or not self.confines_writes:
+            return []
+        grants, refused = pathgrants.check_requests(self.allow_paths, self.workspace, trusted=True)
+        for reason in refused:
+            print(f"Warning: --shell-allow-path: {reason}; not opened.", file=sys.stderr)
+        return grants
+
+    def _ask_path(self, grant, command: str) -> bool:
+        """The user's answer for one path. Asked with no permission rule attached: a rule made
+        from this card would allow the command, not the path."""
+        saved_call = getattr(_rules_state, "call", None)
+        _rules_state.call = None
+        try:
+            return bool(self.path_approver(grant.question, grant.describe(command)))
+        finally:
+            _rules_state.call = saved_call
+
+    def run(self, command: str, timeout: int | None = None, write_paths: list[str] | None = None) -> str:
         timeout = int(timeout or DEFAULT_TIMEOUT)
+        grants: list = []
+        if write_paths and self.confines_writes:
+            grants, refused = pathgrants.check_requests(write_paths, self.workspace)
+            if refused:
+                return (
+                    "Error: command not run: write_paths can't open " + "; ".join(refused) + ". Nothing was "
+                    "asked. Run it without those paths, or write inside the workspace instead."
+                )
         if not self.ask(command):
             return f"Error: command rejected by user: {command}"
+        for grant in grants:
+            if is_cancelled():
+                break
+            if not self._ask_path(grant, command):
+                return (
+                    f"Error: command not run: the user did not allow writing to {grant.path}. "
+                    "Don't ask for it again; work inside the workspace or ask the user."
+                )
 
         if is_cancelled():
             return "Error: command not run: stopped by the user"
 
+        grants = self.trusted_grants() + grants
         with self.network_filter() as proxy:
-            return self._run(command, timeout, proxy)
+            return self._run(command, timeout, proxy, grants)
 
-    def _run(self, command: str, timeout: int, proxy: DomainProxy | None) -> str:
-        target = self._argv(command, proxy)
+    def _run(self, command: str, timeout: int, proxy: DomainProxy | None, grants: list | None = None) -> str:
+        grants = grants or []
+        sandbox = find_sandbox() if self.sandbox else None
+        try:
+            pathgrants.pin(grants, keep_fds=bool(sandbox and sandbox[0] == "bwrap"))
+        except (pathgrants.PathChanged, OSError) as exc:
+            pathgrants.release(grants)
+            return f"Error: command not run: an approved path changed before it ran ({exc}). Nothing was run."
+        try:
+            return self._run_pinned(command, timeout, proxy, grants)
+        finally:
+            pathgrants.release(grants)
+
+    def _run_pinned(self, command: str, timeout: int, proxy: DomainProxy | None, grants: list) -> str:
+        target = self._argv(command, proxy, grants)
         if target is None:
             return self.unavailable_error
         argv, use_shell = target
+        fds = [fd for grant in grants for fd in grant.fds]
 
         # A command can change any file, so nothing read before it can be trusted.
         self.evidence.clear()
@@ -172,6 +259,7 @@ class RunShellTool(Tool):
             encoding="utf-8",
             errors="replace",
             env=subprocess_env(),
+            **({"pass_fds": fds} if fds else {}),
             **_NEW_GROUP,
         )
 
@@ -200,5 +288,19 @@ class RunShellTool(Tool):
             output += ("\n" if output else "") + note
         if failure:
             return f"Error: command {failure}" + (f"\n{output.strip()}" if output.strip() else "")
+        if process.returncode and self.confines_writes:
+            hint = pathgrants.blocked_hint(output, can_grant="write_paths" in self.parameters["properties"])
+            if hint:
+                output += ("\n" if output else "") + hint
         output += f"\n[exit code {process.returncode}]"
         return output.strip()
+
+
+def _ask_path_on_terminal(question: str, detail: str) -> bool:
+    """The path approval when no front end took it over: on a terminal, ask; otherwise refuse
+    (there's nobody to ask, and a path is never opened without a yes)."""
+    if not sys.stdin.isatty():
+        print(f"{question}\n{detail}\nNo terminal to approve it; refused.", file=sys.stderr)
+        return False
+    answer = input(f"{question}\n{detail}\n[y/N] ").strip().lower()
+    return answer in ("y", "yes")

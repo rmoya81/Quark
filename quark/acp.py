@@ -859,6 +859,8 @@ class AcpServer:
         question = getattr(tool, "approval_question", None)
         if question and getattr(tool, "confirm", approve_all) is not approve_all:
             tool.confirm = functools.partial(self._ask_permission, session, question, tool.name)
+        if hasattr(tool, "path_approver"):
+            tool.path_approver = lambda question, detail, name=tool.name: self._ask_permission(session, question, name, detail)
 
     def _ask_permission(self, session: AcpSession, question: str, tool_name: str, detail: str) -> bool:
         """Runs on the prompt's thread; blocks it until the client answers."""
