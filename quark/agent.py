@@ -671,20 +671,27 @@ class Agent:
 
     def _momentum_system(self, system: str) -> str:
         """The mode's short instructions. They never change within a conversation, so the
-        server's prompt cache keeps working; the goal itself goes in _momentum_note()."""
+        server's prompt cache keeps working; the goal itself is kept by _momentum_note()."""
         return f"{system}\n\n{momentum.PROMPT}"
 
-    def _momentum_note(self) -> "Message | None":
-        """The goal, rebuilt for every request and sent as the last message: it is read from its
-        own file, so compaction can't drop it, and being last it changes nothing earlier in the
-        prompt (in the system prompt, every update made the server re-read the whole history)."""
+    def _momentum_note(self) -> None:
+        """Keep the current goal in front of the model. Each goal call already returns the
+        checklist; when the model can't see the current one (a new turn on an old goal, Quark's
+        own check changed it, compaction dropped it), the goal goes into the conversation as a
+        note. It stays there: requests only ever grow at the end, which is what a server's
+        prompt cache can reuse. (A note sent last and dropped from the next request made Ollama
+        re-read everything after the first one: 55% cached against 89% in Build mode.)"""
         goal = self._goal_tool.store.load() if self._goal_tool else None
         if goal is None or not goal.criteria:
-            return None
-        text = f"[{momentum.NAME}] {goal.summary()}"
+            return
+        summary = goal.summary()
+        if any(summary in (m.content or "") for m in self.session.messages):
+            return
+        text = f"[{momentum.NAME}] {summary}"
         if goal.request and not goal.finished:
             text += f"\nThe request these criteria are for: {goal.request}"
-        return Message(role="user", content=text)
+        self.session.append(Message(role="user", content=text))
+        self.session.save()
 
     def _momentum_unfinished(self, run: "momentum.Run", on_tool, cancel) -> str | None:
         """The model wants to end the turn. Returns what to tell it if the work isn't done
@@ -1138,10 +1145,9 @@ class Agent:
                 from .routing import ESCALATE_TOOL
 
                 specs = [spec for spec in specs if spec.name != ESCALATE_TOOL]
+            if run is not None:
+                self._momentum_note()
             model_messages = self._messages_for_model(specs)
-            note = self._momentum_note() if run is not None else None
-            if note is not None:
-                model_messages = [*model_messages, note]
             request = run_before_request_hooks(self.tools.plugins, model_messages, specs, request_system)
             try:
                 result = self._complete(request, on_chunk, cancel)
