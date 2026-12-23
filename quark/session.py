@@ -516,9 +516,32 @@ class Session:
             self.parent["summary"] = summary
             self.save()
 
+    # Files that belong to one conversation and live beside it as `.NAME<suffix>`: Momentum's
+    # goal. They follow a rename and go with a delete or /clear, or a new conversation under
+    # the old name would inherit them.
+    COMPANIONS = (".goal.json",)
+
+    def _move_companions(self, old_name: str, new_name: str) -> None:
+        for suffix in self.COMPANIONS:
+            source = self.directory / f".{old_name}{suffix}"
+            if source.is_file():
+                try:
+                    os.replace(source, self.directory / f".{new_name}{suffix}")
+                except OSError:
+                    pass
+
+    @classmethod
+    def remove_companions(cls, directory: Path, name: str) -> None:
+        for suffix in cls.COMPANIONS:
+            try:
+                (Path(directory) / f".{name}{suffix}").unlink()
+            except OSError:
+                pass
+
     def clear(self) -> None:
         self.messages = []
         self.usage = {}
+        self.remove_companions(self.directory, self.name)
         if self.path.is_file():
             self.path.unlink()
         self._on_disk = self._deleted = False
@@ -581,6 +604,7 @@ class Session:
                 if self.path.is_file():
                     os.replace(self.path, target)
                     self.name, self.path, self._on_disk = new_name, target, True
+                    self._move_companions(old_name, new_name)
                 else:  # never saved: the new name is created now, so it shows up in the list
                     self.name, self.path = new_name, target
                     self._write()

@@ -590,3 +590,18 @@ def test_a_blocker_without_any_refusal_is_questioned_once(tmp_path, monkeypatch)
          call("goal", 3, blocked="need the API key"), text("still blocked: I need the API key")],
     )
     assert agent2.step("go").startswith("still blocked")
+
+
+def test_the_goal_follows_a_rename_and_goes_with_clear(tmp_path, monkeypatch):
+    # The goal lives beside the conversation as .NAME.goal.json: renaming it used to leave the
+    # goal behind (lost), and /clear kept it, so the next conversation got the old criteria.
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+    session = Session("tarea")
+    session.save()
+    momentum.GoalStore(session).save(momentum.Goal(request="fix login", criteria=["tests pass"]))
+    session.rename("login")
+    assert momentum.GoalStore(session).load().criteria == ["tests pass"]
+    assert not (tmp_path / ".tarea.goal.json").exists()
+    session.clear()
+    assert momentum.GoalStore(session).load() is None
+    assert not (tmp_path / ".login.goal.json").exists()
