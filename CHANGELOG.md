@@ -56,6 +56,13 @@ All notable changes to this project are documented here. Format loosely follows
 - Momentum mode no longer says "no file has been changed" when the model changed files with
   `run_shell` (sed, a script, `git apply`): it compares the workspace with how it was when the
   turn started. Before, such a run got three needless nudges and ended as stopped.
+- Momentum mode keeps the server's prompt cache working: the goal now goes as a note after the
+  conversation instead of in the system prompt, where every update made the server re-read the
+  whole history (measured with the benchmark: 65-80% of each request reused instead of 100%).
+
+### Changed
+- Quark records the prompt-cache hits that OpenAI-compatible servers report (OpenAI, Ollama,
+  vLLM, DeepSeek) in the session's usage, as `cache_read` (still part of the input count).
 - Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
   without opening the app (`POST /api/answer`; Web Push notices carry the ids it needs). A
   home screen widget with what waits for your OK and what is working on each paired computer.

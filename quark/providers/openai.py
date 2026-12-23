@@ -151,6 +151,14 @@ class OpenAIProvider(Provider):
                         "input": int(reported.get("prompt_tokens") or 0),
                         "output": int(reported.get("completion_tokens") or 0),
                     }
+                    # Part of the input the server served from its prompt cache (OpenAI, Ollama,
+                    # vLLM, DeepSeek...). Still counted in "input", which is everything sent.
+                    details = reported.get("prompt_tokens_details") or {}
+                    cached = details.get("cached_tokens") if isinstance(details, dict) else None
+                    if cached is None:
+                        cached = reported.get("prompt_cache_hit_tokens") or reported.get("cached_tokens")
+                    if cached:
+                        usage["cache_read"] = int(cached)
                 if not data.get("choices"):
                     continue
                 choice = data["choices"][0]

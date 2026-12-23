@@ -241,7 +241,8 @@ class Session:
         self.path = self.directory / f"{name}.json"
         self.messages: list[Message] = []
         # Cumulative token usage for this session, keyed "provider/model" (a session can
-        # switch models with /model), as {"input": N, "output": N, "requests": N}.
+        # switch models with /model), as {"input": N, "output": N, "requests": N}, plus
+        # "cache_read": N once the server has reported prompt-cache hits (part of "input").
         self.usage: dict[str, dict[str, int]] = {}
         # Where this session came from, if it was created by fork()/clone():
         # {"name": parent session name, "relation": "fork" | "clone", "at": message count
@@ -280,6 +281,7 @@ class Session:
                     "input": int(entry.get("input", 0)),
                     "output": int(entry.get("output", 0)),
                     "requests": int(entry.get("requests", 0)),
+                    **({"cache_read": int(entry["cache_read"])} if entry.get("cache_read") else {}),
                 }
                 for key, entry in data.get("usage", {}).items()
             }
@@ -293,11 +295,13 @@ class Session:
             self.messages = []
             print(f"Session {self.name!r} couldn't be read ({exc}); moved it to {backup}.", file=sys.stderr)
 
-    def record_usage(self, key: str, input_tokens: int, output_tokens: int) -> None:
+    def record_usage(self, key: str, input_tokens: int, output_tokens: int, cache_read: int = 0) -> None:
         entry = self.usage.setdefault(key, {"input": 0, "output": 0, "requests": 0})
         entry["input"] += input_tokens
         entry["output"] += output_tokens
         entry["requests"] += 1
+        if cache_read:
+            entry["cache_read"] = entry.get("cache_read", 0) + cache_read
 
     def save(self) -> None:
         self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -382,8 +386,10 @@ class Session:
             for key, entry in self.usage.items():
                 old = before.get(key, {})
                 into = usage.setdefault(key, {"input": 0, "output": 0, "requests": 0})
-                for field in ("input", "output", "requests"):
-                    into[field] = int(into.get(field, 0)) + max(0, int(entry.get(field, 0)) - int(old.get(field, 0)))
+                for field in ("input", "output", "requests", "cache_read"):
+                    added_count = max(0, int(entry.get(field, 0)) - int(old.get(field, 0)))
+                    if field in into or added_count:
+                        into[field] = int(into.get(field, 0)) + added_count
             self.usage = usage
             return
         backup = self.directory / f".{self.name}.conflict-{time.strftime('%Y%m%d-%H%M%S')}.json"

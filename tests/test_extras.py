@@ -63,6 +63,16 @@ def test_openai_reports_usage_and_reasoning(monkeypatch):
     assert seen["payload"]["stream_options"] == {"include_usage": True}
 
 
+def test_openai_reports_prompt_cache_hits(monkeypatch):
+    lines = _sse(
+        {"choices": [{"delta": {"content": "hi"}, "finish_reason": "stop"}]},
+        {"choices": [], "usage": {"prompt_tokens": 1000, "completion_tokens": 7, "prompt_tokens_details": {"cached_tokens": 800}}},
+    )
+    monkeypatch.setattr("httpx.Client.stream", lambda self, *a, **k: _Stream(lines))
+    result = OpenAIProvider("k", "m").complete([Message(role="user", content="x")], [], "sys")
+    assert result.usage == {"input": 1000, "output": 7, "cache_read": 800}
+
+
 def test_anthropic_reports_usage(monkeypatch):
     class Anthropic(_Stream):
         def iter_lines(self):

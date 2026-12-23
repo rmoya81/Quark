@@ -26,7 +26,7 @@ For every run it records:
 | **Solved** | Every hidden test passes **and** every test in the workspace (the seed tests plus the ones the agent wrote) passes. |
 | **Requests** | Model round-trips of the main agent: one per assistant message. This is the "turns" number. Subagent requests are **not** included for any agent. |
 | **Tool calls** | Tool calls made by the main agent, by tool name in `results.jsonl`. |
-| **Input / cache-read / output tokens** | As each agent reports them. pi and OpenCode report cache reads separately (OpenCode's reasoning tokens are added to output); Quark doesn't, so its input count already includes everything it sent. Add the input and cache-read columns to compare the total context sent. |
+| **Input / cache-read / output tokens** | As each agent reports them, with the part the server served from its prompt cache in its own column for every agent (Quark records it from 0.11.2; OpenCode's reasoning tokens are added to output). Add the input and cache-read columns to compare the total context sent. |
 | **Seconds** | Wall-clock time of the agent process. |
 
 For `quark-momentum` it also records the criteria the model set and marked met, and whether Quark's own run of the model's check passed.
@@ -124,7 +124,7 @@ The run prints one line per run and ends with the summary table, also saved as `
 python bench/e2e_fake.py                    # all agents and tasks, about 2 minutes
 ```
 
-It leaves `requests.jsonl`, every request each agent sent. `bench/estimate.py` reads it to estimate a full run's tokens before you spend any:
+It leaves `requests.jsonl`, every request each agent sent, with `prefix_kept`: how much of the previous request of the same conversation it repeats from the start (1.0 means a prompt cache can reuse all of it). The fake server reports that part as cached, like a real server with a prompt cache. `bench/estimate.py` reads it to estimate a full run's tokens before you spend any:
 
 ```bash
 python bench/estimate.py --requests <results dir>/requests.jsonl --reps 3
