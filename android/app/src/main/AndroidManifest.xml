@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Notices through Google Play services (the built-in UnifiedPush distributor) -->
+    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
     <!-- Voice notes (the page's microphone button), asked for the first time it's used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Scanning the pairing QR code. -->

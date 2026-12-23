@@ -108,16 +108,17 @@ class SettingsActivity : ComponentActivity() {
             text(noticesText(server))
             if (Push.state(this, server) != Push.State.ON) {
                 button(getString(R.string.notices_turn_on)) {
-                    UnifiedPush.tryUseCurrentOrDefaultDistributor(this) { found ->
-                        if (!found && UnifiedPush.getDistributors(this).isEmpty()) {
-                            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK)))
-                        } else {
-                            Push.ensure(this, server, force = true)
-                            column.postDelayed({ render() }, 1500)
-                        }
+                    if (!Push.pickDistributor(this)) {
+                        // No Google services and no distributor app: ntfy does it.
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK)))
+                    } else {
+                        Push.ensure(this, server, force = true)
+                        column.postDelayed({ render() }, 1500)
                     }
                 }
             }
+            small(getString(R.string.notices_other_app_hint)).also { column.addView(it) }
+            button(getString(R.string.notices_other_app)) { chooseDistributor() }
         }
 
         // Approvals
@@ -166,6 +167,39 @@ class SettingsActivity : ComponentActivity() {
         if (list.isNotEmpty()) button(getString(R.string.back_to_quark)) { openMain() }
     }
 
+    /** Through what the notices travel, in a line. */
+    private fun distributorText(): String =
+        if (Push.usingBuiltIn(this)) getString(R.string.notices_via_google)
+        else getString(R.string.notices_via_app, appLabel(UnifiedPush.getSavedDistributor(this) ?: ""))
+
+    private fun appLabel(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+    }.getOrDefault(pkg)
+
+    /** Advanced: notices through a distributor app (ntfy…) instead of the built-in one, or back. */
+    private fun chooseDistributor() {
+        val options = mutableListOf<Pair<String, () -> Unit>>()
+        val current = UnifiedPush.getSavedDistributor(this)
+        fun mark(pkg: String, label: String) = if (pkg == current) "✓ $label" else label
+        if (Push.builtInAvailable(this)) {
+            options += mark(packageName, getString(R.string.notices_builtin)) to { Push.useDistributor(this, packageName) }
+        }
+        Push.otherDistributors(this).forEach { pkg ->
+            options += mark(pkg, appLabel(pkg)) to { Push.useDistributor(this, pkg) }
+        }
+        if (Push.otherDistributors(this).isEmpty()) {
+            options += getString(R.string.notices_get_ntfy) to { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK))) }
+        }
+        AlertDialog.Builder(this)
+            .setTitle(R.string.notices_other_app)
+            .setItems(options.map { it.first }.toTypedArray()) { _, which ->
+                options[which].second()
+                column.postDelayed({ render() }, 1500)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     private fun pushLine(server: Server) = when (Push.state(this, server)) {
         Push.State.ON -> getString(R.string.push_on)
         Push.State.WAITING -> getString(R.string.push_waiting)
@@ -173,7 +207,7 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun noticesText(server: Server): String = when (Push.state(this, server)) {
-        Push.State.ON -> getString(R.string.notices_on, server.name)
+        Push.State.ON -> getString(R.string.notices_on, server.name) + "\n\n" + distributorText()
         Push.State.WAITING -> getString(R.string.push_waiting)
         Push.State.NO_DISTRIBUTOR -> getString(R.string.notices_no_distributor)
         Push.State.SERVER_CANT -> getString(R.string.notices_server_cant)

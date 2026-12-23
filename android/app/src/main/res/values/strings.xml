@@ -37,7 +37,13 @@
     <string name="notices_on">%1$s tells this phone when a task needs your OK, finishes or fails, while you aren\'t looking at it.</string>
     <string name="notices_off">Not turned on yet.</string>
     <string name="notices_turn_on">Turn on notices</string>
-    <string name="notices_no_distributor">Notices travel through UnifiedPush, without Google. Install the ntfy app (from F-Droid or Google Play) and tap Turn on notices again.</string>
+    <string name="notices_no_distributor">This phone has no Google Play services, so notices need an app that brings them: install ntfy (from F-Droid) and tap Turn on notices again.</string>
+    <string name="notices_via_google">They travel through Google\'s push service, like a browser\'s, encrypted for this phone only: Google sees neither the text nor the conversation.</string>
+    <string name="notices_via_app">They travel through %1$s, encrypted for this phone only.</string>
+    <string name="notices_other_app">Another app for notices…</string>
+    <string name="notices_other_app_hint">Advanced: on a phone without Google, or if you prefer it, notices can come through a UnifiedPush app such as ntfy.</string>
+    <string name="notices_builtin">Built into Quark (Google\'s push service)</string>
+    <string name="notices_get_ntfy">Get ntfy…</string>
     <string name="notices_server_cant">The computer can\'t send them yet: on it, run `pipx inject quark-ai cryptography` and restart `quark web`.</string>
     <string name="notices_failed">They couldn\'t be turned on: %1$s</string>
     <string name="channel_approvals">Needs your OK</string>

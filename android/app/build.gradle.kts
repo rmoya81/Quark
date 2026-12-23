@@ -110,6 +110,9 @@ dependencies {
     implementation("androidx.activity:activity-ktx:1.11.0")
     implementation("androidx.webkit:webkit:1.14.0")
     implementation("org.unifiedpush.android:connector:3.3.6")
+    // Notices with nothing else to install: Web Push through the phone's Google Play services
+    // (no Firebase project or SDK; LGPL, no proprietary code). ntfy & co. stay as an option.
+    implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")
     implementation("com.journeyapps:zxing-android-embedded:4.3.0") { isTransitive = false }
     implementation("com.google.zxing:core:3.5.3")
 
