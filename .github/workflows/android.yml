@@ -10,6 +10,11 @@ on:
     paths:
       - "android/**"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach the APK to (empty: just a test build)."
+        type: string
+        required: false
   workflow_call:
     inputs:
       tag:
@@ -64,6 +69,20 @@ jobs:
           rm -f "$RUNNER_TEMP/release.jks"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
+      # The manifest script comes from the commit running this workflow, not from the tag, so a
+      # fixed script can attach the APK to a release that's already out (Actions → Android app →
+      # Run workflow, with the tag).
+      - uses: actions/checkout@v4
+        if: inputs.tag && steps.release.outputs.built == 'true'
+        with:
+          path: ci-scripts
+          sparse-checkout: android/scripts
+
+      - name: Keep the manifest script outside the workspace
+        if: inputs.tag && steps.release.outputs.built == 'true'
+        working-directory: .
+        run: mkdir -p "$RUNNER_TEMP/ci" && mv ci-scripts/android "$RUNNER_TEMP/ci/" && rm -rf ci-scripts
+
       - name: Attach the APK and quark-android.json to the release
         if: inputs.tag && steps.release.outputs.built == 'true'
         env:
@@ -78,7 +97,7 @@ jobs:
             found && $0 ~ /^## \[/ { exit }
             found { print }
           ' ../CHANGELOG.md > notes.md
-          python3 scripts/update_manifest.py out/quark-android.apk --version "$version" \
+          python3 "$RUNNER_TEMP/ci/android/scripts/update_manifest.py" out/quark-android.apk --version "$version" \
             --url "https://github.com/${{ github.repository }}/releases/download/$tag/quark-android.apk" \
             --notes notes.md > out/quark-android.json
           (cd out && sha256sum quark-android.apk > quark-android.apk.sha256)
