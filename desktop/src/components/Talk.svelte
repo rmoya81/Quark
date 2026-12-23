@@ -13,7 +13,9 @@
   const MAX_UTTERANCE_MS = 60_000;
   const RESTART_IDLE_MS = 20_000; // nobody spoke: start a fresh recording, so it stays small
   const MAX_SPOKEN_CHARS = 1500;
-  // A spoken answer to an approval: yes or no anywhere in it, but not both ("no, adelante" asks again).
+  // A spoken answer to an approval. "No" anywhere denies (the safe side). "Yes" only counts as a
+  // short answer of its own ("sí", "vale, adelante"): a TV or someone else talking in a longer
+  // sentence doesn't approve anything. Both, or neither, asks again; twice, then it's the screen.
   const word = (list) => new RegExp(`(?<!\\p{L})(${list})(?!\\p{L})`, "iu");
   const YES = word("s[ií]|vale|adelante|hazlo|dale|perm[ií]te(lo)?|permitir|claro|ok|okay|de acuerdo|yes|yeah|yep|go ahead|allow|do it");
   const NO = word("no|deni[eé]ga(lo)?|denegar|cancela|cancelar|para|nope|deny|don't|stop");
@@ -22,9 +24,11 @@
   const WORDS = {
     es: { code: "Te dejo el código en pantalla.", table: "Hay una tabla en pantalla.", rest: "El resto lo tienes en pantalla.",
           approval: "Necesito tu permiso para", ask: "¿Sí o no?", again: "Dime sí o no, o contesta en pantalla.",
+          screen: "Necesito tu permiso para algo que tienes que revisar en pantalla.", screenNow: "No te he entendido. Contesta en pantalla.",
           error: "Ha habido un error. Lo tienes en pantalla." },
     en: { code: "The code is on screen.", table: "There is a table on screen.", rest: "The rest is on screen.",
           approval: "I need your permission to", ask: "Yes or no?", again: "Say yes or no, or answer on screen.",
+          screen: "I need your permission for something you should check on screen.", screenNow: "I didn't get that. Please answer on screen.",
           error: "Something went wrong. It's on screen." },
   };
   const words = WORDS[lang] || WORDS.en;
@@ -42,6 +46,7 @@
   let sentAt = $state(-1); // timeline index where our message went in
   let spokenApproval = null;
   let answering = $state(null); // the approval a spoken yes or no would answer
+  let tries = 0;
   let discard = false; // drop what is being recorded (the approval was answered on screen)
 
   const pickType = () =>
@@ -124,7 +129,7 @@
         floor = (floor * samples + value) / ++samples;
         return;
       }
-      const threshold = Math.max(START_LEVEL, floor * 3);
+      const threshold = Math.max(START_LEVEL, Math.min(floor * 3, 0.06)); // calibrated mid-speech: not deaf for long
       if (!spokeAt) {
         if (value > threshold) {
           spokeAt = now;
@@ -142,6 +147,7 @@
   }
 
   async function hear(blob) {
+    const asked = answering; // what this recording answers, if anything
     phase = "transcribing";
     let text = "";
     try {
@@ -162,14 +168,24 @@
       toast(`Couldn't transcribe it: ${e?.message || e}`, "error");
     }
     if (phase === "off") return;
-    if (answering) {
-      const id = answering;
+    if (asked) {
+      if (answering !== asked) { // answered on screen meanwhile: this was for nothing
+        phase = "waiting";
+        return;
+      }
+      const id = asked;
       if (!text) return listen();
       if (ENDINGS.test(text)) return end();
       const yes = YES.test(text);
       const no = NO.test(text);
-      const verdict = yes !== no ? yes : null;
-      if (verdict === null) return speak(words.again, true);
+      const short = text.split(/\s+/).filter(Boolean).length <= 4;
+      const verdict = no && !yes ? false : yes && !no && short ? true : null;
+      if (verdict === null) {
+        if (++tries < 2) return speak(words.again, true, true);
+        answering = null; // the screen it is
+        phase = "approval";
+        return speak(words.screenNow, false, true);
+      }
       answering = null;
       phase = "waiting";
       await approve(id, verdict);
@@ -195,9 +211,19 @@
   $effect(() => {
     if (phase === "off" || (!answering && phase !== "waiting" && phase !== "approval")) return;
     if (pendingApproval && spokenApproval !== pendingApproval.id) {
-      spokenApproval = answering = pendingApproval.id;
+      spokenApproval = pendingApproval.id;
       phase = "approval";
-      speak(`${words.approval}: ${whatFor(pendingApproval)}. ${words.ask}`, true);
+      if (pendingApproval.spoken) {
+        // Read whole and word for word: the server only offers short, plain, harmless commands.
+        answering = pendingApproval.id;
+        tries = 0;
+        speak(`${words.approval}: ${pendingApproval.spoken}. ${words.ask}`, true, true);
+      } else {
+        speak(words.screen, false, true);
+      }
+    } else if (!pendingApproval && phase === "approval" && !answering) {
+      stopSpeaking();
+      phase = "waiting";
     } else if (!pendingApproval && answering) {
       answering = null; // answered on screen (or it expired)
       if (recorder?.state === "recording") {
@@ -219,12 +245,6 @@
       else listen();
     }
   });
-
-  // What the approval is for, short enough to say: the command, or the file to edit.
-  function whatFor(approval) {
-    const first = (approval.detail || approval.question || "").split("\n")[0].replace(/:$/, "");
-    return first.length > 140 ? `${first.slice(0, 140)}…` : first;
-  }
 
   // -- speaking ---------------------------------------------------------------------------
 
@@ -304,9 +324,9 @@
     });
   }
 
-  async function speak(text, thenListen = true) {
+  async function speak(text, thenListen = true, raw = false) {
     const token = ++speakToken;
-    const pieces = sentences(speakable(text));
+    const pieces = sentences(raw ? text : speakable(text));
     phase = phase === "approval" ? "approval" : "speaking";
     const server = webBoot?.speech === "server";
     if (webBoot?.speech !== "off") {
@@ -329,7 +349,9 @@
       }
     }
     if (token !== speakToken || phase === "off") return;
-    if (thenListen) listen();
+    if (!thenListen) return;
+    await new Promise((r) => setTimeout(r, 350)); // let the speaker's echo die out first
+    if (token === speakToken && phase !== "off") listen();
   }
 
   function stopSpeaking() {
@@ -358,7 +380,7 @@
     transcribing: "Transcribing…",
     waiting: "Quark is working…",
     speaking: "Speaking · tap to interrupt",
-    approval: "Quark asks for permission: say yes or no",
+    approval: "Quark needs your permission: answer above",
   };
 </script>
 
