@@ -248,7 +248,7 @@ class TlsOverPipe(private val engine: SSLEngine, private val pipe: WsPipe) {
         while (true) {
             when (engine.handshakeStatus) {
                 SSLEngineResult.HandshakeStatus.NEED_WRAP -> wrap(ByteBuffer.allocate(0))
-                SSLEngineResult.HandshakeStatus.NEED_UNWRAP, SSLEngineResult.HandshakeStatus.NEED_UNWRAP_AGAIN -> {
+                SSLEngineResult.HandshakeStatus.NEED_UNWRAP -> {
                     val left = until - System.currentTimeMillis()
                     if (left <= 0) throw IOException("TLS handshake through the relay took too long")
                     if (!unwrapSome(left)) throw IOException(pipe.failure ?: "The relay closed the connection during the handshake")
