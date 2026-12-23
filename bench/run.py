@@ -206,9 +206,13 @@ def quark_metrics(workspace: Path, result: RunResult, transcript: Path, home: Pa
     result.tool_calls = sum(tools.values())
     usage = data.get("usage") or {}
     if usage:
-        result.input_tokens = sum(int(u.get("input", 0)) for u in usage.values())
+        total_in = sum(int(u.get("input", 0)) for u in usage.values())
+        cached = sum(int(u.get("cache_read", 0)) for u in usage.values())
         result.output_tokens = sum(int(u.get("output", 0)) for u in usage.values())
-    result.cache_read_tokens = None  # Quark doesn't report cache reads separately.
+        # Quark's "input" is everything sent; split out the cache hits (Quark 0.11.2+ records
+        # them) so the columns mean the same as pi's and OpenCode's.
+        result.input_tokens = total_in - cached
+        result.cache_read_tokens = cached if any("cache_read" in u for u in usage.values()) or cached else None
     shutil.rmtree(path.parent, ignore_errors=True)
 
 
@@ -405,7 +409,7 @@ def summarize(results: list[RunResult], meta: dict) -> str:
         "",
         "Means per agent and task. *Solved* = every hidden test and every test in the workspace passes.",
         "*Requests* = model round-trips of the main agent (subagent work is not included for any agent).",
-        "*Input tok* for pi and OpenCode excludes cache reads (next column); Quark reports one input count.",
+        "*Input tok* excludes the tokens the server served from its prompt cache (next column); '–' = not reported.",
         "",
         "| Task | Agent | Solved | Requests | Tool calls | Input tok | Cache-read tok | Output tok | Seconds |",
         "|---|---|---|---|---|---|---|---|---|",

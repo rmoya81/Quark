@@ -565,7 +565,9 @@ class Agent:
             duo.stats["reviews"] += 1
             usage = getattr(reply, "usage", None)
             if usage:
-                self.session.record_usage(f"{expert.name}/{expert.model}", usage["input"], usage["output"])
+                self.session.record_usage(
+                    f"{expert.name}/{expert.model}", usage["input"], usage["output"], usage.get("cache_read", 0)
+                )
                 self.session.save()
             approved, body = parse_review(reply.content)
             if approved:
@@ -656,15 +658,21 @@ class Agent:
         return momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
 
     def _momentum_system(self, system: str) -> str:
-        """The mode's short instructions and, rebuilt for every request, the goal itself: it is
-        read from its own file, so compaction can't drop it."""
-        system = f"{system}\n\n{momentum.PROMPT}"
+        """The mode's short instructions. They never change within a conversation, so the
+        server's prompt cache keeps working; the goal itself goes in _momentum_note()."""
+        return f"{system}\n\n{momentum.PROMPT}"
+
+    def _momentum_note(self) -> "Message | None":
+        """The goal, rebuilt for every request and sent as the last message: it is read from its
+        own file, so compaction can't drop it, and being last it changes nothing earlier in the
+        prompt (in the system prompt, every update made the server re-read the whole history)."""
         goal = self._goal_tool.store.load() if self._goal_tool else None
-        if goal is not None and goal.criteria:
-            system += f"\n\n{goal.summary()}"
-            if goal.request and not goal.finished:
-                system += f"\nThe request these criteria are for: {goal.request}"
-        return system
+        if goal is None or not goal.criteria:
+            return None
+        text = f"[{momentum.NAME}] {goal.summary()}"
+        if goal.request and not goal.finished:
+            text += f"\nThe request these criteria are for: {goal.request}"
+        return Message(role="user", content=text)
 
     def _momentum_unfinished(self, run: "momentum.Run", on_tool, cancel) -> str | None:
         """The model wants to end the turn. Returns what to tell it if the work isn't done
@@ -1118,7 +1126,11 @@ class Agent:
                 from .routing import ESCALATE_TOOL
 
                 specs = [spec for spec in specs if spec.name != ESCALATE_TOOL]
-            request = run_before_request_hooks(self.tools.plugins, self._messages_for_model(specs), specs, request_system)
+            model_messages = self._messages_for_model(specs)
+            note = self._momentum_note() if run is not None else None
+            if note is not None:
+                model_messages = [*model_messages, note]
+            request = run_before_request_hooks(self.tools.plugins, model_messages, specs, request_system)
             try:
                 result = self._complete(request, on_chunk, cancel)
             except momentum.OutOfTime:
@@ -1144,7 +1156,10 @@ class Agent:
                 self._reported_tokens = usage["input"] + usage["output"]
                 self._reported_len = len(self.session.messages)
                 self.session.record_usage(
-                    f"{self.provider.name}/{self.provider.model}", usage["input"], usage["output"]
+                    f"{self.provider.name}/{self.provider.model}",
+                    usage["input"],
+                    usage["output"],
+                    usage.get("cache_read", 0),
                 )
 
             truncated = getattr(result, "stop_reason", None) in TRUNCATED_STOP_REASONS

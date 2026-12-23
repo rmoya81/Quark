@@ -125,9 +125,29 @@ def calls_made(messages: list[dict]) -> int:
     return sum(len(m.get("tool_calls") or []) for m in messages if m.get("role") == "assistant")
 
 
+def prompt_text(request: dict) -> str:
+    """The request as a prompt cache sees it: tools first, then the messages, in order."""
+    tools = json.dumps(request.get("tools") or [], sort_keys=True)
+    return tools + "".join(json.dumps(m, sort_keys=True) for m in request.get("messages") or [])
+
+
+def common_prefix(a: str, b: str) -> int:
+    n = min(len(a), len(b))
+    i = 0
+    step = 4096
+    while i < n and a[i : i + step] == b[i : i + step]:
+        i += step
+    while i < n and a[i] == b[i]:
+        i += 1
+    return min(i, n)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "fake-model/1"
     tasks: dict[str, dict] = {}
+    # Previous request of each conversation (model + first user message), to act like a prompt
+    # cache: the part of a request that repeats the previous one exactly is reported as cached.
+    previous: dict[str, str] = {}
     log_path: Path | None = None
     lock = threading.Lock()
 
@@ -170,6 +190,14 @@ class Handler(BaseHTTPRequestHandler):
 
         system = sum(len(_text(m.get("content"))) for m in messages if m.get("role") in ("system", "developer"))
         prompt_tokens = max(1, len(raw) // 4)
+        first_user = next((_text(m.get("content"))[:200] for m in messages if m.get("role") == "user"), "")
+        key = f"{request.get('model')}|{len(tools)}|{first_user}"
+        text_now = prompt_text(request)
+        with self.lock:
+            before = self.previous.get(key)
+            self.previous[key] = text_now
+        kept = common_prefix(before, text_now) if before else 0
+        cached_tokens = min(prompt_tokens, kept // 4)
         completion_tokens = 20 if isinstance(step, str) else max(5, len(json.dumps(step[1])) // 4)
         self._log(
             {
@@ -184,10 +212,18 @@ class Handler(BaseHTTPRequestHandler):
                 "stream": bool(request.get("stream")),
                 "max_tokens": request.get("max_tokens") or request.get("max_completion_tokens"),
                 "answer": "text" if isinstance(step, str) else step[0],
+                # Share of the previous request this one repeats from the start (1.0 = a prompt
+                # cache can reuse all of it; lower = something early in the prompt changed).
+                "prefix_kept": round(kept / len(before), 3) if before else None,
             }
         )
 
-        usage = {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "total_tokens": prompt_tokens + completion_tokens}
+        usage = {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": prompt_tokens + completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": cached_tokens},
+        }
         if isinstance(step, str):
             message = {"role": "assistant", "content": step}
             finish = "stop"

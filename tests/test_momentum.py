@@ -22,9 +22,11 @@ class ScriptedProvider(Provider):
         self._responses = list(responses)
         self.systems: list[str] = []
         self.tools_seen: list[list[str]] = []
+        self.last_messages: list[list[str]] = []  # contents of the messages sent, per request
 
     def complete(self, messages, tools, system, on_delta=None):
         self.systems.append(system)
+        self.last_messages.append([m.content for m in messages])
         self.tools_seen.append([t.name for t in tools])
         result = self._responses.pop(0) if self._responses else CompletionResult(content="(out of script)")
         if on_delta and result.content:
@@ -136,7 +138,7 @@ def test_the_goal_is_in_every_request_and_survives_compaction(tmp_path, monkeypa
     )
     agent.momentum_limits.steps = 2
     agent.step("fix the tests")
-    assert "1. [ ] tests pass" in provider.systems[-1]
+    assert "1. [ ] tests pass" in provider.last_messages[-1][-1]
     # The goal lives beside the session, not in its messages: dropping every message keeps it.
     agent.session.messages = []
     agent.session.save()
@@ -144,8 +146,34 @@ def test_the_goal_is_in_every_request_and_survives_compaction(tmp_path, monkeypa
     again.momentum_limits = momentum.Limits(steps=5, minutes=None)
     provider._responses = [text("ok")]
     again.step("continue")
-    assert "1. [ ] tests pass" in provider.systems[-1]
-    assert "check: pytest -q" in provider.systems[-1]
+    assert "1. [ ] tests pass" in provider.last_messages[-1][-1]
+    assert "check: pytest -q" in provider.last_messages[-1][-1]
+    # Not in the saved conversation: it's rebuilt for each request from the goal file.
+    assert not any("1. [ ] tests pass" in (m.content or "") for m in again.session.messages)
+
+
+def test_the_system_prompt_stays_the_same_while_the_goal_changes(tmp_path, monkeypatch):
+    # The goal changes every few steps; in the system prompt that made the server re-read the
+    # whole history each time instead of reusing its prompt cache.
+    write = WriteTool()
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["a.py exists"]),
+            call("write_file", 2, path="a.py"),
+            call("goal", 3, done=[1]),
+            text("Done."),
+        ],
+        tools=[write],
+    )
+    agent.step("make a.py")
+    assert len(set(provider.systems)) == 1
+    # Each request starts with exactly the previous one's messages (minus its goal note).
+    sent = provider.last_messages
+    for before, after in zip(sent, sent[1:]):
+        kept = before[:-1] if before[-1].startswith(f"[{momentum.NAME}]") else before
+        assert after[: len(kept)] == kept
 
 
 def test_quark_runs_the_check_and_hands_back_a_failure(tmp_path, monkeypatch):
