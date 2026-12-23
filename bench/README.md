@@ -1,10 +1,10 @@
-# Quark vs pi benchmark
+# Quark vs pi vs OpenCode benchmark
 
-A small, reproducible comparison of two terminal coding agents, [Quark](https://github.com/rmoya81/Quark) and [pi](https://github.com/earendil-works/pi), **with the same model**. Only the harness changes: the system prompt, the tools and the agent loop. Anyone can rerun it with their own model and get their own numbers.
+A small, reproducible comparison of terminal coding agents, [Quark](https://github.com/rmoya81/Quark), [pi](https://github.com/earendil-works/pi) and [OpenCode](https://opencode.ai), **with the same model**. Only the harness changes: the system prompt, the tools and the agent loop. Quark runs twice, in its default Build mode and in Momentum mode (it keeps working until its own criteria hold and its check passes), to see what Momentum buys. Anyone can rerun it with their own model and get their own numbers, including when Quark loses.
 
 ## What it measures
 
-Four tasks, each a small Python project with real bugs. The agent gets the prompt once, in non-interactive mode with every tool auto-approved, and works until it stops. Then the runner grades the result with **hidden tests** the agent never saw.
+Eight tasks, each a small Python project with real bugs or a missing feature. The agent gets the prompt once, in non-interactive mode with every tool auto-approved, and works until it stops. Then the runner grades the result with **hidden tests** the agent never saw.
 
 | Task | What the agent has to do | Hidden tests |
 |---|---|---|
@@ -12,43 +12,55 @@ Four tasks, each a small Python project with real bugs. The agent gets the promp
 | `library` | Fix a due-date calculation (month/year rollover, Sundays) and an availability check that ignores loaned copies; add tests. | 5 |
 | `job-queue` | Reproduce a race condition in a threaded job queue with a *deterministic* test, fix it, add priorities (FIFO within a priority), refactor, and show 5 green runs in a row. | 4 |
 | `four-modules` | Fix four independent bugs in four modules, delegating each to its own subagent, then check the merged result. | 4 |
+| `invoice-trace` | Only symptoms are given ("some totals are one cent off", "tax on the undiscounted price"): find three causes in three files (float price parsing, banker's rounding, discount after tax) against a written spec. | 6 |
+| `api-migration` | Rename an API across six modules and the tests, replace `try`/`except KeyError` with a default, keep the old name as a deprecated alias. | 5 |
+| `lru-ttl` | Fix two LRU bugs (wrong entry evicted, reads don't refresh) and add a TTL with an injectable clock, with exact semantics for expired entries. | 7 |
+| `expr-eval` | Rewrite a left-to-right evaluator into one with precedence, right-associative `^`, unary minus, int/float results and errors with exact positions. | 25 |
+
+The first four are the original set (Quark and pi both solved 10–11 of 12 runs, so they no longer separate agents well). The last four are harder: they need reading several files, tracing a cause from a symptom, or implementing a precise spec, and they have more hidden tests. Every task has a reference solution in `solution/`, which `--self-check` verifies solves it.
 
 For every run it records:
 
 | Column | Meaning |
 |---|---|
 | **Solved** | Every hidden test passes **and** every test in the workspace (the seed tests plus the ones the agent wrote) passes. |
-| **Requests** | Model round-trips of the main agent: one per assistant message. This is the "turns" number. Subagent requests are **not** included for either agent. |
+| **Requests** | Model round-trips of the main agent: one per assistant message. This is the "turns" number. Subagent requests are **not** included for any agent. |
 | **Tool calls** | Tool calls made by the main agent, by tool name in `results.jsonl`. |
-| **Input / cache-read / output tokens** | As each agent reports them. pi reports cache reads separately; Quark doesn't, so its input count already includes everything it sent. Add pi's input and cache-read columns to compare the total context sent. |
+| **Input / cache-read / output tokens** | As each agent reports them. pi and OpenCode report cache reads separately (OpenCode's reasoning tokens are added to output); Quark doesn't, so its input count already includes everything it sent. Add the input and cache-read columns to compare the total context sent. |
 | **Seconds** | Wall-clock time of the agent process. |
+
+For `quark-momentum` it also records the criteria the model set and marked met, and whether Quark's own run of the model's check passed.
 
 `bench/results/<timestamp>/` keeps everything needed to check a number: `SUMMARY.md`, `results.jsonl` (one line per run), `logs/` (each agent's full output: JSONL events for pi, the saved session with every tool call and result for Quark) and `diffs/` (each run's final changes).
 
 ## Fairness rules
 
-- **Same model, same server, same settings** for both agents in a comparison. Use a local model (Ollama, llama.cpp, vLLM…) if you want runs that cost nothing and aren't affected by a provider's load.
+- **Same model, same server, same settings** for every agent in a comparison. Use a local model (Ollama, llama.cpp, vLLM…) if you want runs that cost nothing and aren't affected by a provider's load.
 - Each run starts from a **fresh copy** of the seed in a new temporary git repository, so no run sees another run's files.
-- `pytest` must already be on `PATH` for both agents, so neither spends turns installing it.
-- Agents run alternately within each repetition (`quark shop`, `pi shop`, `quark library`, …), so drift in server load affects both alike.
-- Both agents run with their defaults plus what's needed to work unattended: Quark gets `--shell-mode auto --subagents-mode auto --skills-mode auto`; pi runs in `--mode json`, which runs its tools without asking. Quark's built-in skills (such as `concurrency-testing`) are part of its harness and are allowed.
-- `four-modules` asks for subagents. Quark has them built in (`spawn_agent`); pi needs the [`pi-subagents`](https://www.npmjs.com/package/pi-subagents) extension (`pi install npm:pi-subagents`). Without it, pi will do the four fixes itself, which is allowed: the task is graded on the result.
+- `pytest` must already be on `PATH` for every agent, so none spends turns installing it.
+- Agents run alternately within each repetition (`quark shop`, `quark-momentum shop`, `pi shop`, `opencode shop`, `quark library`, …), so drift in server load affects all alike.
+- Every agent runs with its defaults plus what's needed to work unattended: Quark gets `--shell-mode auto --subagents-mode auto --skills-mode auto`; pi runs in `--mode json`, which runs its tools without asking; OpenCode runs `opencode run --standalone --auto --format json` (a private server per run, every permission not explicitly denied approved). Built-in skills and agents (Quark's `concurrency-testing`, OpenCode's subagents) are part of each harness and are allowed.
+- `quark-momentum` is the same Quark with `--momentum` and its default limits (120 steps, 60 minutes); `--momentum-args` changes them. The run's timeout still applies.
+- `four-modules` asks for subagents. Quark and OpenCode have them built in; pi needs the [`pi-subagents`](https://www.npmjs.com/package/pi-subagents) extension (`pi install npm:pi-subagents`). Without it, pi will do the four fixes itself, which is allowed: the task is graded on the result.
+- Use `--home DIR` so every run gets a fresh copy of the same home directory (as `HOME` and the XDG directories): no user settings, `AGENTS.md`, extensions or history leak in, and no run sees another's. Put each agent's endpoint config in it (below).
+- OpenCode also sends one short request per run to title the session; it isn't counted in *Requests*.
 
 ## Run it
 
-1. Install both agents and check that both can reach the model you want to use:
+1. Install the agents and check that each can reach the model you want to use:
 
    ```bash
    pipx install quark-ai                                   # or: pip install quark-ai
    curl -fsSL https://pi.dev/install.sh | sh               # pi, see pi.dev for other options
    pi install npm:pi-subagents                             # optional, for four-modules
+   curl -fsSL https://opencode.ai/install | bash           # OpenCode
    python -m pip install pytest                            # needed by the tasks and the grader
    ```
 
-2. Point both agents at the same model. For example, with Ollama and `qwen3-coder:30b`:
+2. Point every agent at the same model. Make a home directory for the benchmark (for example `bench-home/`) and pass it as `--home`. For example, with Ollama and `qwen3-coder:30b`:
 
    - Quark needs nothing else: `--provider ollama --model qwen3-coder:30b`.
-   - pi needs the model in `~/.pi/agent/models.json`:
+   - pi needs the model in `bench-home/.pi/agent/models.json`:
 
      ```json
      {
@@ -63,9 +75,27 @@ For every run it records:
      }
      ```
 
-   For a cloud model, set each agent's API key the usual way and pass the provider and model names each agent uses.
+   - OpenCode finds Ollama by itself (`--model ollama/qwen3-coder:30b`). For another OpenAI-compatible server, add it to `bench-home/.config/opencode/opencode.json`:
 
-3. Check the task fixtures (no model needed): every seed's own tests must pass and its hidden tests must fail.
+     ```json
+     {
+       "$schema": "https://opencode.ai/config.json",
+       "providers": {
+         "local": {
+           "name": "Local",
+           "package": "@opencode/ai/providers/openai-compatible",
+           "settings": { "baseURL": "http://localhost:8080/v1", "apiKey": "none" },
+           "models": { "qwen4-35b-a3b": { "limit": { "context": 32768, "output": 16384 } } }
+         }
+       }
+     }
+     ```
+
+     and pass `--opencode-args "--model local/qwen4-35b-a3b"`.
+
+   For a cloud model, set each agent's API key the usual way and pass the provider and model names each agent uses. Before spending a paid quota, estimate the tokens (see *Checking the harness*).
+
+3. Check the task fixtures (no model needed): every seed's own tests must pass, its hidden tests must fail, and its reference solution must solve it.
 
    ```bash
    python bench/run.py --self-check
@@ -74,14 +104,31 @@ For every run it records:
 4. Run the benchmark:
 
    ```bash
-   python bench/run.py --reps 3 \
+   python bench/run.py --reps 3 --home bench-home/ \
      --quark-args "--provider ollama --model qwen3-coder:30b" \
-     --pi-args "--provider ollama --model qwen3-coder:30b"
+     --pi-args "--provider ollama --model qwen3-coder:30b" \
+     --opencode-args "--model ollama/qwen3-coder:30b"
    ```
 
-   Useful options: `--agent quark` or `--agent pi` to run one agent, `--task shop` (repeatable) to run some tasks, `--timeout 1800` per run, `--keep-workspaces` to inspect what each agent left behind, `--quark-cmd`/`--pi-cmd` for a different binary (for example `--quark-cmd "python -m quark"` from a checkout).
+   Useful options: `--agent quark` (repeatable; `quark`, `quark-momentum`, `pi`, `opencode`) to run some agents, `--task shop` (repeatable) to run some tasks, `--timeout 1800` per run, `--keep-workspaces` to inspect what each agent left behind, `--quark-cmd`/`--pi-cmd`/`--opencode-cmd` for a different binary (for example `--quark-cmd "python -m quark"` from a checkout).
 
-The run prints one line per run and ends with the summary table, also saved as `SUMMARY.md`. **Please include the model, its quantization, the server and both agents' versions when you share numbers**; `SUMMARY.md` records the agent versions and arguments for you.
+The run prints one line per run and ends with the summary table, also saved as `SUMMARY.md`. **Please include the model, its quantization, the server and every agent's version when you share numbers**; `SUMMARY.md` records the agent versions and arguments for you.
+
+## Checking the harness
+
+`bench/e2e_fake.py` runs the whole benchmark against `bench/fake_model.py`, a scripted OpenAI-compatible server that needs no GPU and costs nothing: it recognises the task from its prompt, applies the reference solution through the agent's own shell tool, runs the tests and answers (and in Momentum mode, sets and completes a goal). Every run must come out solved with its metrics read, which checks each agent's command line, its endpoint config, the metrics parsing and the grader in one go. Run it after changing the harness, a task or an agent version:
+
+```bash
+python bench/e2e_fake.py                    # all agents and tasks, about 2 minutes
+```
+
+It leaves `requests.jsonl`, every request each agent sent. `bench/estimate.py` reads it to estimate a full run's tokens before you spend any:
+
+```bash
+python bench/estimate.py --requests <results dir>/requests.jsonl --reps 3
+```
+
+With Quark 0.11.1, pi 1.11.0 and OpenCode 2.6.7, the fixed part of every request (system prompt and tool definitions) was about 2,900 tokens for Quark (3,300 in Momentum), 1,600 for pi and 6,700 for OpenCode.
 
 ## Results
 
