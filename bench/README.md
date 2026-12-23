@@ -110,6 +110,8 @@ For `quark-momentum` it also records the criteria the model set and marked met, 
      --opencode-args "--model ollama/qwen3-coder:30b"
    ```
 
+   With a paid model, add `--price IN,OUT[,CACHE]` (dollars per million tokens) to print the running cost and `--stop-at-cost DOLLARS` to start no new run past that amount (rough: subagent tokens aren't counted).
+
    Useful options: `--agent quark` (repeatable; `quark`, `quark-momentum`, `pi`, `opencode`) to run some agents, `--task shop` (repeatable) to run some tasks, `--timeout 1800` per run, `--keep-workspaces` to inspect what each agent left behind, `--quark-cmd`/`--pi-cmd`/`--opencode-cmd` for a different binary (for example `--quark-cmd "python -m quark"` from a checkout).
 
 The run prints one line per run and ends with the summary table, also saved as `SUMMARY.md`. **Please include the model, its quantization, the server and every agent's version when you share numbers**; `SUMMARY.md` records the agent versions and arguments for you.
