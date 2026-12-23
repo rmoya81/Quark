@@ -115,7 +115,8 @@
         "quark.path": {
           "type": "string",
           "default": "quark",
-          "markdownDescription": "The `quark` command. Give the full path (from `which quark`, or `where quark` on Windows) if VS Code can't find it."
+          "markdownDescription": "The `quark` command. Give the full path (from `which quark`, or `where quark` on Windows) if VS Code can't find it. Only in your user settings: a project's own `.vscode/settings.json` can't change which program runs.",
+          "scope": "machine"
         },
         "quark.args": {
           "type": "array",
@@ -123,7 +124,8 @@
             "type": "string"
           },
           "default": [],
-          "markdownDescription": "Extra options placed before `acp`, e.g. `[\"--profile\", \"local\"]` or `[\"--shell-mode\", \"ask\"]`."
+          "markdownDescription": "Extra options placed before `acp`, e.g. `[\"--profile\", \"local\"]` or `[\"--shell-mode\", \"ask\"]`. Only in your user settings, so a project you open can't turn approvals off or point Quark at another server.",
+          "scope": "machine"
         },
         "quark.openDiffs": {
           "type": "boolean",
@@ -136,5 +138,12 @@
   "scripts": {
     "check": "node --check extension.js && node --check media/chat.js && node --test test/unit/*.test.js",
     "package": "npx --yes @vscode/vsce@3 package --no-dependencies --allow-missing-repository"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Quark reads, changes and runs code in the folder; trust the folder first."
+    },
+    "virtualWorkspaces": false
   }
 }
