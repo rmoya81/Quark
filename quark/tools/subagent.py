@@ -26,6 +26,12 @@ MAX_DIFF_IN_RESULT = 4000
 # Caches a side agent leaves behind when it runs code or tests (in a repository without a
 # .gitignore for them): never merged back into the workspace.
 CACHE_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache"})
+# Side agents that may run at the same time (config.resolve_max_agents sets it per run).
+DEFAULT_MAX_PARALLEL = 4
+# Free disk space left untouched when deciding how many copies of the project fit.
+DISK_RESERVE_BYTES = 256 * 1024 * 1024
+# How many files ignored by .gitignore are named when a side agent leaves some.
+MAX_IGNORED_LISTED = 20
 
 SIDE_AGENT_SYSTEM_PROMPT = (
     "You are a short-lived side agent working alone in an isolated copy of a project, spawned "
@@ -82,6 +88,33 @@ def _too_big_to_copy(workspace: Path) -> str | None:
     return None
 
 
+def _workspace_bytes(workspace: Path) -> int:
+    """About how much disk one side agent's copy of the workspace takes: the files git
+    checks out into a worktree, or (outside git) the files a plain copy takes, twice
+    (the copy and the base it is merged against)."""
+    if _is_git_repo(workspace):
+        listed = _run_git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], workspace)
+        total = 0
+        top = Path(_run_git(["rev-parse", "--show-toplevel"], workspace).stdout.strip() or workspace)
+        prefix = _run_git(["rev-parse", "--show-prefix"], workspace).stdout.strip()
+        for name in listed.stdout.split("\0"):
+            if name:
+                try:
+                    total += (top / prefix / name).lstat().st_size
+                except OSError:
+                    pass
+        return total
+    total = 0
+    for directory, dirnames, filenames in os.walk(workspace):
+        dirnames[:] = [name for name in dirnames if not _is_skipped_dir(name)]
+        for filename in filenames:
+            try:
+                total += (Path(directory) / filename).lstat().st_size
+            except OSError:
+                pass
+    return 2 * total
+
+
 def _tree_files(root: Path) -> dict[str, Path]:
     """Every regular file under `root`, by its '/'-separated relative path, skipping the
     same directories `_copy_workspace` does."""
@@ -95,8 +128,52 @@ def _tree_files(root: Path) -> dict[str, Path]:
     return files
 
 
+MAX_LINE_MERGE_LINES = 20_000
+
+
+def _line_changes(base: list[str], other: list[str]) -> list[tuple[int, int, list[str]]]:
+    """The changes from `base` to `other` as (start, end, new lines) over base's lines."""
+    from difflib import SequenceMatcher
+
+    matcher = SequenceMatcher(None, base, other, autojunk=False)
+    return [(i1, i2, other[j1:j2]) for tag, i1, i2, j1, j2 in matcher.get_opcodes() if tag != "equal"]
+
+
+def _merge_side_by_side(base: bytes, ours: bytes, theirs: bytes) -> bytes | None:
+    """A text merge for what `git merge-file` calls a conflict only because the two changes
+    touch neighbouring lines (two side agents editing lines 1 and 2): when no line of the
+    original was changed by both, apply both. None when they really overlap, or for text
+    that isn't UTF-8 or is too long to compare."""
+    try:
+        texts = [data.decode("utf-8") for data in (base, ours, theirs)]
+    except UnicodeDecodeError:
+        return None
+    base_lines, ours_lines, theirs_lines = (text.splitlines(keepends=True) for text in texts)
+    if max(len(base_lines), len(ours_lines), len(theirs_lines)) > MAX_LINE_MERGE_LINES:
+        return None
+    changes = sorted(
+        [(*change, 0) for change in _line_changes(base_lines, ours_lines)]
+        + [(*change, 1) for change in _line_changes(base_lines, theirs_lines)],
+        key=lambda change: (change[0], change[1]),
+    )
+    for previous, current in zip(changes, changes[1:]):
+        if previous[3] == current[3]:
+            continue
+        p_start, p_end, c_start, c_end = previous[0], previous[1], current[0], current[1]
+        if c_start < p_end or (c_start == p_start and (p_start == p_end or c_start == c_end)):
+            return None  # the same lines, or two insertions at one place
+    merged: list[str] = []
+    position = 0
+    for start, end, lines, _ in changes:
+        merged.extend(base_lines[position:start])
+        merged.extend(lines)
+        position = end
+    merged.extend(base_lines[position:])
+    return "".join(merged).encode("utf-8")
+
+
 def _merge_files(
-    items: list[tuple[str, Path, Path, bytes | None]], cwd: Path
+    items: list[tuple[str, Path, Path, bytes | None]], cwd: Path, notes: list[str] | None = None
 ) -> tuple[list[str], list[str], list[str]]:
     """3-way merges each (label, ours_path, theirs_path, base_bytes) into ours_path with
     `git merge-file` on file content — no repository or clean index needed, binary-safe
@@ -119,8 +196,15 @@ def _merge_files(
                     ours_path.unlink()
                     merged.append(label)
                 else:
-                    # Changed in the workspace meanwhile: keep that, don't guess.
-                    conflicted.append(label)
+                    # Changed in the workspace meanwhile: keep that, don't guess, and say so (a
+                    # deletion has no conflict markers to show it).
+                    if notes is not None:
+                        notes.append(
+                            f"{label}: the side agent deleted it, but it changed in the workspace "
+                            "meanwhile, so the workspace's version was kept"
+                        )
+                    else:
+                        conflicted.append(label)
                 continue
 
             theirs_bytes = theirs_path.read_bytes()
@@ -157,12 +241,27 @@ def _merge_files(
                 # merge, so writing it would wipe the workspace's copy.
                 unmerged.append(label)
                 continue
+            if result.returncode != 0:
+                side_by_side = _merge_side_by_side(base_bytes or b"", ours_bytes, theirs_bytes)
+                if side_by_side is not None:
+                    ours_path.write_bytes(side_by_side)
+                    merged.append(label)
+                    continue
             ours_path.write_bytes(result.stdout)
             (merged if result.returncode == 0 else conflicted).append(label)
     return merged, conflicted, unmerged
 
 
-def _summary(answer: str, merged: list[str], conflicted: list[str], unmerged: list[str], kept: str) -> str:
+def _summary(
+    answer: str, merged: list[str], conflicted: list[str], unmerged: list[str], kept: str, notes: list[str] | None = None
+) -> str:
+    text = _summary_text(answer, merged, conflicted, unmerged, kept)
+    if notes:
+        text += "\n[Also: " + "; ".join(notes) + ".]"
+    return text
+
+
+def _summary_text(answer: str, merged: list[str], conflicted: list[str], unmerged: list[str], kept: str) -> str:
     if unmerged:
         return (
             f"{answer}\n\n[Side agent finished. Merged into the workspace: "
@@ -248,6 +347,43 @@ class SpawnAgentTool(Tool):
                 "enum": [agent.name for agent in self.agents.values()],
                 "description": "Optional: the named subagent to run the task with.",
             }
+        self.set_max_parallel(self.max_parallel)
+
+    max_parallel = DEFAULT_MAX_PARALLEL
+    PARALLEL_NOTE = (
+        " Several spawn_agent calls in one response run at the same time (up to {n}), each in "
+        "its own copy, so split independent work into separate calls."
+    )
+
+    def set_max_parallel(self, limit: int) -> None:
+        """How many side agents may run at once; the model is told when they run in parallel."""
+        self.max_parallel = max(1, int(limit))
+        self.description = self.description.split(" Several spawn_agent calls")[0]
+        if self.parallel_safe and self.max_parallel > 1:
+            base, sep, rest = self.description.partition(" Pass `agent`")
+            self.description = base + self.PARALLEL_NOTE.format(n=self.max_parallel) + sep + rest
+
+    def parallel_limit(self, wanted: int) -> tuple[int, str | None]:
+        """How many of `wanted` side agents to start at once: the configured limit, lowered
+        when the disk can't hold that many copies of the project. Returns it with a note for
+        the user when it had to be lowered."""
+        limit = max(1, min(wanted, self.max_parallel))
+        if limit == 1:
+            return 1, None
+        try:
+            each = _workspace_bytes(self.workspace)
+            free = shutil.disk_usage(tempfile.gettempdir()).free - DISK_RESERVE_BYTES
+        except OSError:
+            return limit, None
+        if each <= 0:
+            return limit, None
+        fits = max(1, int(free // each))
+        if fits >= limit:
+            return limit, None
+        return fits, (
+            f"Running {fits} side agent(s) at a time instead of {limit}: each needs a copy of the "
+            f"project (about {each // 1024 // 1024 + 1} MB) and the disk has room for {fits}."
+        )
 
     @property
     def parallel_safe(self) -> bool:
@@ -282,6 +418,9 @@ class SpawnAgentTool(Tool):
         prefix = _run_git(["rev-parse", "--show-prefix"], self.workspace).stdout.strip()
         with self._workspace_lock:
             error = self._prepare_worktree(top, isolated)
+        if error is None:
+            # Committing the snapshot only touches the side agent's own worktree.
+            error = self._commit_snapshot(top, isolated)
         if error:
             shutil.rmtree(isolated, ignore_errors=True)
             return f"Error: could not create an isolated worktree: {error}"
@@ -289,16 +428,29 @@ class SpawnAgentTool(Tool):
 
         answer = self._run_side_agent(isolated / prefix, task, definition)
 
+        notes: list[str] = []
+        # What the side agent changed is read from its own worktree, outside the lock, so other
+        # side agents can merge meanwhile; only writing into the workspace is serialized.
+        items = self._merge_items(top, isolated, base_commit, prefix)
+        diff = self._diff(isolated, base_commit, prefix)
+        ignored = self._ignored_files(isolated, prefix)
         with self._workspace_lock:
-            merged, conflicted, unmerged = self._merge_back(top, isolated, base_commit, prefix)
-            diff = self._diff(isolated, base_commit, prefix)
+            merged, conflicted, unmerged = _merge_files(items, top, notes)
             kept = (
                 f"its isolated worktree at {isolated} (remove it afterwards with "
                 f"`git -C {top} worktree remove --force {isolated}`)"
             )
-            if not unmerged:
+            if ignored:
+                # Files .gitignore hides from the merge (an .env, a local config...): never
+                # dropped silently; the worktree stays so they can be copied over.
+                shown = ", ".join(ignored[:MAX_IGNORED_LISTED])
+                more = f" and {len(ignored) - MAX_IGNORED_LISTED} more" if len(ignored) > MAX_IGNORED_LISTED else ""
+                notes.append(
+                    f"files ignored by .gitignore aren't merged, so these stay in {kept}: {shown}{more}"
+                )
+            if not unmerged and not ignored:
                 self._discard_worktree(top, isolated)
-        return _summary(answer, merged, conflicted, unmerged, kept) + diff
+        return _summary(answer, merged, conflicted, unmerged, kept, notes) + diff
 
     def _run_without_git(self, isolated: Path, task: str, definition: AgentDefinition | None = None) -> str:
         """Outside a git repository: the same merge back, with a second copy of the
@@ -331,14 +483,15 @@ class SpawnAgentTool(Tool):
                 theirs_bytes = after[name].read_bytes() if name in after else None
                 if base_bytes != theirs_bytes:
                     items.append((name, self.workspace / name, isolated / name, base_bytes))
+            notes: list[str] = []
             with self._workspace_lock:
-                merged, conflicted, unmerged = _merge_files(items, self.workspace)
+                merged, conflicted, unmerged = _merge_files(items, self.workspace, notes)
         finally:
             shutil.rmtree(base, ignore_errors=True)
         kept = f"its isolated copy at {isolated} (delete it yourself afterwards)"
         if not unmerged:
             shutil.rmtree(isolated, ignore_errors=True)
-        return _summary(answer, merged, conflicted, unmerged, kept)
+        return _summary(answer, merged, conflicted, unmerged, kept, notes)
 
     @staticmethod
     def _prepare_worktree(top: Path, isolated: Path) -> str | None:
@@ -362,6 +515,9 @@ class SpawnAgentTool(Tool):
                 shutil.copy2(source, target)
             elif target.is_file():
                 target.unlink()
+        return None
+
+    def _commit_snapshot(self, top: Path, isolated: Path) -> str | None:
         _run_git(["add", "-A"], isolated)
         snapshot = _run_git(
             [
@@ -371,7 +527,8 @@ class SpawnAgentTool(Tool):
             isolated,
         )
         if snapshot.returncode != 0:
-            _run_git(["worktree", "remove", "--force", str(isolated)], top)
+            with self._workspace_lock:
+                _run_git(["worktree", "remove", "--force", str(isolated)], top)
             return snapshot.stderr.strip() or snapshot.stdout.strip()
         return None
 
@@ -487,22 +644,46 @@ class SpawnAgentTool(Tool):
             name for name in diff.stdout.split("\0") if name and not CACHE_DIRS.intersection(name.split("/"))
         ]
 
-    def _merge_back(
+    @staticmethod
+    def _ignored_files(isolated: Path, prefix: str) -> list[str]:
+        """Files the side agent left that .gitignore hides (so `git add -A` skips them),
+        apart from caches and build/dependency folders, workspace-relative."""
+        listed = _run_git(
+            ["status", "--porcelain=v1", "-z", "--ignored=matching", "-uall", "--", prefix or "."], isolated
+        )
+        found = []
+        for entry in listed.stdout.split("\0"):
+            if not entry.startswith("!! "):
+                continue
+            name = entry[3:].rstrip("/")
+            parts = name.split("/")
+            if CACHE_DIRS.intersection(parts) or any(_is_skipped_dir(part) for part in parts[:-1]):
+                continue
+            if name.endswith((".pyc", ".pyo")):
+                continue
+            found.append(name[len(prefix):])
+        return found
+
+    def _merge_items(
         self, top: Path, isolated: Path, base_commit: str, prefix: str
-    ) -> tuple[list[str], list[str], list[str]]:
-        """The git case: every file changed since the snapshot commit, merged into `top`."""
+    ) -> list[tuple[str, Path, Path, bytes | None]]:
+        """The git case: every file changed since the snapshot commit, with its content at
+        the snapshot, ready for _merge_files into `top`."""
 
         def base_of(name: str) -> bytes | None:
             shown = _run_git_bytes(["show", f"{base_commit}:{name}"], isolated)
             return shown.stdout if shown.returncode == 0 else None
 
-        return _merge_files(
-            [
-                (name[len(prefix):], top / name, isolated / name, base_of(name))
-                for name in self._changed_files(isolated, base_commit, prefix)
-            ],
-            top,
-        )
+        return [
+            (name[len(prefix):], top / name, isolated / name, base_of(name))
+            for name in self._changed_files(isolated, base_commit, prefix)
+        ]
+
+    def _merge_back(
+        self, top: Path, isolated: Path, base_commit: str, prefix: str, notes: list[str] | None = None
+    ) -> tuple[list[str], list[str], list[str]]:
+        """Every file changed since the snapshot commit, merged into `top`."""
+        return _merge_files(self._merge_items(top, isolated, base_commit, prefix), top, notes)
 
     @staticmethod
     def _discard_worktree(top: Path, isolated: Path) -> None:

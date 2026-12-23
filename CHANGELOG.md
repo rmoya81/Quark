@@ -5,6 +5,17 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `--max-agents N` (`QUARK_MAX_AGENTS`, `max_agents`): up to 64 side agents at the same time,
+  instead of a fixed 4. Fewer start when the disk can't hold that many copies of the project.
+
+### Fixed
+- Side agents: nothing is lost on the merge back. Changes to neighbouring lines (two agents
+  editing lines 1 and 2) are both applied instead of ending in conflict markers; files ignored by
+  `.gitignore` are named and kept instead of dropped silently; a deletion that loses to a change
+  in the workspace is reported instead of being called a conflict. Reading what a side agent
+  changed no longer holds up the others, so 64 at once take 15 s instead of 34 s.
+
 ## [0.11.1] - 2026-12-23
 
 ### Fixed

@@ -342,6 +342,14 @@ class Agent:
             note += " [one more identical call with the same result ends the turn]"
         return f"{output}\n{note}", None
 
+    def _max_calls(self, calls: list) -> int:
+        """Tool calls allowed in one response: more when they are all side agents and more
+        than the usual cap may run at once (--max-agents)."""
+        tool = self.tools.get("spawn_agent")
+        if tool is not None and calls and all(tc.name == "spawn_agent" for tc in calls):
+            return max(MAX_TOOL_CALLS_PER_RESPONSE, int(getattr(tool, "max_parallel", 0) or 0))
+        return MAX_TOOL_CALLS_PER_RESPONSE
+
     def _run_side_agents_in_parallel(self, calls: list, on_tool: "OnTool | None") -> dict[str, str]:
         """When a response asks for two or more side agents (and nothing else that could
         change files in between), runs them at the same time instead of one after another:
@@ -368,7 +376,11 @@ class Agent:
             output = head_and_tail(self._execute(tool_call.name, intercepted), MAX_TOOL_OUTPUT_CHARS)
             return self._post_tool(tool_call, intercepted["arguments"], output)
 
-        with ThreadPoolExecutor(max_workers=min(len(jobs), MAX_PARALLEL_SIDE_AGENTS)) as pool:
+        limit_of = getattr(tool, "parallel_limit", None)
+        workers, note = limit_of(len(jobs)) if callable(limit_of) else (min(len(jobs), MAX_PARALLEL_SIDE_AGENTS), None)
+        if note:
+            self._notify(note)
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
             # Each thread gets a copy of this one's context, so the turn's cancel flag reaches it.
             futures = [pool.submit(contextvars.copy_context().run, run, job) for job in jobs]
             return {job[0].id: future.result() for job, future in zip(jobs, futures)}
@@ -1129,7 +1141,7 @@ class Agent:
                 if invalid_rounds > MAX_INVALID_ROUNDS:
                     return self._finish("Stopped: the model's replies kept hitting the output token limit.")
                 continue
-            too_many = len(calls) > MAX_TOOL_CALLS_PER_RESPONSE
+            too_many = len(calls) > self._max_calls(calls)
             if not too_many and not plan:
                 self._checkpoint(calls)
             if too_many or any(tc.invalid_arguments is not None for tc in calls):
@@ -1146,7 +1158,7 @@ class Agent:
                 if too_many:
                     output = (
                         f"Error: {len(calls)} tool calls in one response; at most "
-                        f"{MAX_TOOL_CALLS_PER_RESPONSE} are allowed, so none were run"
+                        f"{self._max_calls(calls)} are allowed, so none were run"
                     )
                 elif tool_call.invalid_arguments is not None:
                     output = (
