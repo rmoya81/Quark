@@ -322,7 +322,8 @@ def test_a_voice_note_is_answered_with_text_and_a_voice_note(tmp_path, monkeypat
     bridge.poll_once(timeout=0)
     bridge.voice_notes.wait()
     run_until(bridge, api, lambda: any("cinco" in e for e in api.edits()))
-    bridge.voice_notes.wait()
+    # The text can show before the turn's end hands the answer to the voice queue.
+    run_until(bridge, api, lambda: bridge.voice_notes.wait() or len(sent_voice) == 1)
     assert len(sent_voice) == 1
     chat, ogg = sent_voice[0]
     assert ogg.startswith(b"OggS") and b"Son las cinco." in ogg and b"**" not in ogg
@@ -340,7 +341,7 @@ def test_typed_messages_get_text_only_unless_always(tmp_path, monkeypatch, fake_
                                           settings={"voice_replies": "always"})
     api2.push_text("hola")
     run_until(bridge2, api2, lambda: any("Hola" == e for e in api2.edits()))
-    bridge2.voice_notes.wait()
+    run_until(bridge2, api2, lambda: bridge2.voice_notes.wait() or len(sent2) == 1)
     assert len(sent2) == 1
 
 
