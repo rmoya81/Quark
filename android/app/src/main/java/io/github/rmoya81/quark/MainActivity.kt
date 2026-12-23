@@ -41,7 +41,8 @@ import org.json.JSONObject
  * screen when the computer can't be reached.
  */
 class MainActivity : ComponentActivity() {
-    private lateinit var web: WebView
+    /** The page (the device test in androidTest drives it). */
+    internal lateinit var web: WebView
     private lateinit var servers: Servers
     private var server: Server? = null
     private var mainFrameFailed = false
