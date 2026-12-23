@@ -82,9 +82,9 @@ class EndToEndTest {
 
         // Notices turn on by themselves, with nothing else installed: the built-in distributor
         // registers with Google Play services and the computer gets an fcm.googleapis.com endpoint.
-        val pushBy = System.currentTimeMillis() + 120_000
-        while (System.currentTimeMillis() < pushBy && Push.state(context, server) != Push.State.ON &&
-            Push.state(context, server) != Push.State.FAILED) {
+        // Play services may refuse at first and the app tries again (15 s, 30 s, 1 min…).
+        val pushBy = System.currentTimeMillis() + 300_000
+        while (System.currentTimeMillis() < pushBy && Push.state(context, server) != Push.State.ON) {
             Thread.sleep(1000)
         }
         val endpoint = context.getSharedPreferences("push", 0).getString("endpoint.${server.id}", "")!!
