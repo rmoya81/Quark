@@ -3,6 +3,7 @@ Claude Code's format, with project hooks only running once the user approves the
 
 import json
 import shlex
+import subprocess
 import sys
 
 from quark import config
@@ -21,6 +22,8 @@ def script(tmp_path, name: str, body: str) -> str:
     """A hook command: a Python script (portable, unlike sh) that gets the JSON on stdin."""
     path = tmp_path / f"{name}.py"
     path.write_text("import json, sys\ndata = json.load(sys.stdin)\n" + body)
+    if sys.platform == "win32":  # hooks run through cmd.exe there, which doesn't read '…' quotes
+        return subprocess.list2cmdline([sys.executable, str(path)])
     return f"{shlex.quote(sys.executable)} {shlex.quote(str(path))}"
 
 

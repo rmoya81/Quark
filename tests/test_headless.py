@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from quark import cli, headless
 from quark.agent import Agent
 from quark.message import ToolCall
@@ -314,6 +316,7 @@ def test_plan_works_before_and_after_chat():
     assert parse(["chat", "x"]).plan is False
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="a socket isn't a file descriptor on Windows")
 def test_an_open_socket_on_stdin_is_not_read_when_the_message_is_on_the_command_line(tmp_path):
     """A harness that leaves a socket on stdin (it never ends) must not hang `quark chat --json "hi"`."""
     import socket

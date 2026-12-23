@@ -26,6 +26,10 @@ from quark.tools.netfilter import (
 from quark.tools.sandbox import build_sandboxed_argv, build_seatbelt_argv, seatbelt_profile
 from quark.tools.shell import RunShellTool
 
+# The domain filter works inside bwrap (Linux) or Seatbelt (macOS) through a Unix socket;
+# on Windows run_shell has no sandbox, so --shell-allow-domain refuses commands there.
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="no shell sandbox on Windows")
+
 
 # -- the domain list --------------------------------------------------------------------------
 

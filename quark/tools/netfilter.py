@@ -257,6 +257,11 @@ class DomainProxy:
             # A private folder of its own; bound into the sandbox, so not under /tmp's tmpfs
             # concerns (the bind goes on top), and nobody else on the machine can connect.
             self._dir = tempfile.mkdtemp(prefix="quark-net-")
+            if len(os.path.join(self._dir, "proxy.sock")) > 100 and os.path.isdir("/tmp"):
+                # A Unix socket's path can't be longer than about 104 bytes (macOS), and a
+                # long TMPDIR goes past it: /tmp is short.
+                os.rmdir(self._dir)
+                self._dir = tempfile.mkdtemp(prefix="quark-net-", dir="/tmp")
             os.chmod(self._dir, 0o700)
             self.socket_path = os.path.join(self._dir, "proxy.sock")
             server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
