@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import getpass
 import re
+import socket
 
 REDACTED = "[redacted]"
 
@@ -169,17 +171,31 @@ _PUBLIC_API_HOST = re.compile(
 )
 
 
+def _user_name() -> str | None:
+    try:
+        return getpass.getuser()
+    except Exception:  # noqa: BLE001 - no name to hide, then
+        return None
+
+
 class ShareRedactor:
     """Hides what a conversation must not carry when it leaves your machine: anything that
     looks like a key or token, the values you really configured (whatever their shape), your
-    home folder's path and the addresses of your private servers. Counts what it hid."""
+    home folder's path, your user and computer names as a shell prompt shows them ("you@pc")
+    and the addresses of your private servers. Counts what it hid."""
 
-    def __init__(self, secrets=(), hosts=(), home: str | None = None):
+    def __init__(self, secrets=(), hosts=(), home: str | None = None, user: str | None = None,
+                 machine: str | None = None):
         # Longest first, so a value that contains another one is hidden whole.
         self.secrets = sorted({s for s in secrets if s}, key=len, reverse=True)
         self.hosts = sorted({h for h in hosts if h}, key=len, reverse=True)
         self.home = home.rstrip("/\\") if home and len(home.rstrip("/\\")) > 1 else None
         self.hidden = 0
+        # Only the pair, never either name alone: "ubuntu" or "dev" also turn up as plain words.
+        self.prompt = None
+        if user and machine:
+            short = re.escape(machine.split(".")[0])
+            self.prompt = re.compile(rf"(?<![\w.@-]){re.escape(user)}@{short}(?:\.[\w-]+)*(?![\w@-])", re.I)
 
     @classmethod
     def for_machine(cls, workspace=None) -> "ShareRedactor":
@@ -191,6 +207,8 @@ class ShareRedactor:
             known_secrets(config.CONFIG_DIR, workspace),
             configured_hosts(config.CONFIG_DIR),
             str(Path.home()),
+            _user_name(),
+            socket.gethostname(),
         )
 
     def _sub(self, pattern, replacement, text: str) -> str:
@@ -210,6 +228,8 @@ class ShareRedactor:
         text = self._sub(_ASSIGNMENT, lambda m: m.group(1) + REDACTED, text)
         for host in self.hosts:
             text = self._sub(re.compile(re.escape(host), re.I), "<private-host>", text)
+        if self.prompt is not None:
+            text = self._sub(self.prompt, "user@host", text)
         text = self._sub(_TAILNET_HOST, "<private-host>", text)
         text = self._sub(_PRIVATE_IP, "<private-ip>", text)
         if self.home:
