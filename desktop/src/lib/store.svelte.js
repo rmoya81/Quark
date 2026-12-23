@@ -27,6 +27,9 @@ export const app = $state({
   // waiting (for a permission) | done | error}. The last two, until they're opened.
   others: {},
   opening: null, // the conversation on its way to the screen, while another core starts for it
+  // The conversation this page follows from another page's core (attachTo): the header says so
+  // with a quiet icon instead of a notice over the message box.
+  sharedWith: null,
   error: null,
   crash: null,
   toast: null,
@@ -683,7 +686,7 @@ async function attachTo(coreId, name) {
     });
     core.catchUp();
     refreshSessions();
-    toast("Also open on another screen: both show it live.");
+    app.sharedWith = result.session;
     return true;
   } catch (err) {
     if (link) core.drop(link);

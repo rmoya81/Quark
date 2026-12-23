@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName } from "../lib/store.svelte.js";
+  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList } from "../lib/store.svelte.js";
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
@@ -55,13 +55,13 @@
     textarea.style.overflowY = textarea.scrollHeight > 280 ? "auto" : "hidden";
   }
 
-  // On a phone the hint fits one line.
+  // On a phone the hint fits one line (the mode is on the chip above the box).
   let placeholder = $derived(
     app.status.mode === "plan"
-      ? app.narrow ? "Plan: Quark proposes, changes nothing…" : "Plan mode: Quark reads and proposes, changes nothing…"
+      ? app.narrow ? "Ask for a plan…" : "Plan mode: Quark reads and proposes, changes nothing…"
       : isMomentum(app.status.mode)
         ? app.narrow
-          ? `${modeName(app.status.mode)}: the result you want…`
+          ? "The result you want…"
           : `${modeName(app.status.mode)}: describe the result you want; Quark works until it's done and checked…`
         : app.narrow ? "Ask Quark anything…" : "Ask Quark to build, fix or explain something…",
   );
@@ -334,6 +334,30 @@
 </script>
 
 <div class="composer-wrap">
+  {#if app.narrow}
+    <!-- A phone: what the next message goes with (mode, model, effort) is one small line above
+         the box, so the header keeps the conversation's name and the box is one line. -->
+    {@const modes = modeList()}
+    {@const next = modes[(modes.findIndex((m) => m.id === app.status.mode) + 1) % modes.length]}
+    <div class="strip">
+      <button class="chip mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
+        onclick={toggleMode} aria-label="Mode: {modeName(app.status.mode)}. Tap to switch to {next.name}">
+        {#if isMomentum(app.status.mode)}<Icon name="momentum" size={13} />{/if}{modeName(app.status.mode)}
+      </button>
+      <button class="chip model" onclick={() => (app.modelPicker = true)}
+        aria-label="Model: {app.status.duo ? `${app.status.duo.worker_model} and ${app.status.duo.expert_model}` : app.status.model}. Tap to switch">
+        <span class="mname">{app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}</span>
+        <Icon name="down" size={12} />
+      </button>
+      {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+        <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
+          aria-label="Reasoning effort: {app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}. Tap to change">
+          <Icon name="gauge" size={12} />{app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+        </button>
+      {/if}
+      {#if app.busy && app.queued.length}<span class="queued">{app.queued.length} queued</span>{/if}
+    </div>
+  {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="composer"
@@ -406,7 +430,7 @@
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
       {#if webBoot?.voice}<Mic />{/if}
-      {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+      {#if !app.narrow && app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
             ? "Reasoning effort: how hard the model thinks before answering. Click to change (Auto = the model's default)."
@@ -674,5 +698,68 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  /* Phones only: the line above the box. */
+  .strip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 2px 6px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    min-width: 0;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--bg-elev);
+    color: var(--text-2);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 560;
+    white-space: nowrap;
+  }
+  .chip.mode-switch {
+    color: var(--text);
+    font-weight: 620;
+  }
+  .chip.mode-switch.plan {
+    border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
+    background: color-mix(in srgb, var(--warn) 13%, var(--bg-elev));
+    color: var(--warn);
+  }
+  .chip.mode-switch.momentum {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: #fff;
+  }
+  .chip.model {
+    flex: 0 1 auto;
+    color: var(--muted);
+  }
+  .chip.model .mname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .chip.effort {
+    color: var(--muted);
+  }
+  .chip.effort.set {
+    color: var(--text-2);
+    border-color: var(--accent);
+  }
+  .queued {
+    flex: none;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--muted);
   }
 </style>
