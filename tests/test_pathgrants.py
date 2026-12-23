@@ -156,6 +156,17 @@ def test_check_requests_drops_duplicates_and_nested_paths(home):
     assert "at most" in refused[-1]
 
 
+
+def test_check_requests_takes_paths_out_of_a_list_sent_as_text(home):
+    # Small models (Qwen 2.5 3B) send ["[/x]"] or '["/x"]' instead of ["/x"].
+    out = str(home / "outside")
+    for sent in (f'["{out}"]', [f"[{out}]"], [f'"{out}"'], f"[{out}]", out, [Path(out).as_uri()]):
+        grants, refused = check_requests(sent, home / "proj", home=home, config_dir=home / ".quark")
+        assert [g.path for g in grants] == [home.resolve() / "outside"], sent
+        assert refused == []
+    grants, refused = check_requests(["[~/.ssh]"], home / "proj", home=home, config_dir=home / ".quark")
+    assert grants == [] and refused  # unwrapped, then refused like any other credentials folder
+
 # -- pinning, right before the run -------------------------------------------------------------
 
 

@@ -32,6 +32,7 @@ stay hidden and can't be granted), and the network rules don't change.
 
 from __future__ import annotations
 
+import json
 import os
 import stat
 import sys
@@ -215,10 +216,41 @@ def check_request(
     return PathGrant(raw, real, given=given, identity=(info.st_dev, info.st_ino), is_dir=stat.S_ISDIR(info.st_mode))
 
 
+def _unwrap(raws) -> list:
+    """Small models often send the list as text ('["/tmp/x"]') or wrap one path in it
+    ('[/tmp/x]') or a file URI. Takes the paths out; each is still checked and approved as it is."""
+    if isinstance(raws, str):
+        text = raws.strip()
+        if text.startswith("["):
+            try:
+                parsed = json.loads(text)
+            except ValueError:
+                parsed = None
+            if isinstance(parsed, list):
+                raws = parsed
+        if isinstance(raws, str):
+            raws = [raws]
+    paths = []
+    for raw in list(raws or []):
+        if isinstance(raw, str):
+            raw = raw.strip()
+            while len(raw) >= 2 and (raw[0], raw[-1]) in (("[", "]"), ('"', '"'), ("'", "'")):
+                raw = raw[1:-1].strip()
+            if raw.startswith("file://"):  # a file URI names a local path
+                from urllib.parse import unquote, urlparse
+
+                uri = urlparse(raw)
+                if uri.netloc in ("", "localhost"):
+                    raw = unquote(uri.path)
+                    if os.name == "nt" and len(raw) > 2 and raw[0] == "/" and raw[2] == ":":
+                        raw = raw[1:]  # file:///C:/x
+        paths.append(raw)
+    return paths
+
+
 def check_requests(raws, workspace: Path, trusted: bool = False, **kwargs) -> tuple[list[PathGrant], list[str]]:
     """Grants for a list of requested paths, and the reasons for the ones refused."""
-    if isinstance(raws, str):
-        raws = [raws]
+    raws = _unwrap(raws)
     grants: list[PathGrant] = []
     refused: list[str] = []
     for raw in list(raws or [])[: MAX_GRANTS + 1]:
