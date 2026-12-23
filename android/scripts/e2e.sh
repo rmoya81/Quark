@@ -23,7 +23,7 @@ relay=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | sed -n 2
 echo "Pairing links: ${link%%=*}=… ${link2%%=*}=… ${relay%%\?*}?…"
 adb logcat -c
 adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" \
-    -e class io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest \
+    -e class io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest \
     io.github.rmoya81.quark.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
 adb pull /sdcard/Android/data/io.github.rmoya81.quark.debug/files/e2e "$out/" || true
 adb logcat -d > "$out/logcat.txt" || true
