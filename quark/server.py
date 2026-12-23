@@ -47,6 +47,7 @@ from .documents import DocumentError, attach_files, split_attached_files
 from .commands import apply_model, parse_clone_argument, parse_fork_argument, read_dir_command
 from .permissions import user_path as permissions_file
 from .session import Session, validate_name
+from .speech import voice_approval
 from .tools.base import deny_with
 
 PROTOCOL_VERSION = 1
@@ -414,7 +415,7 @@ class Server:
             self._approval_rules[approval_id] = rule
         self.emit(
             "approval_request", id=approval_id, question=question, detail=detail,
-            expires_in=deny_after or None, rule=rule,
+            expires_in=deny_after or None, rule=rule, spoken=voice_approval(question, detail),
         )
         cancel = self._cancel
         started = time.monotonic()

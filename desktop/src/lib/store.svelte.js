@@ -379,9 +379,10 @@ core.on("tool_end", ({ turn, call, output, error }) => {
 
 // An approval belongs to the tool call that's waiting on it (tool_start comes first); if
 // there's none (e.g. an MCP server at start-up), it's shown on its own.
-core.on("approval_request", ({ id, question, detail, expires_in, rule }) => {
+core.on("approval_request", ({ id, question, detail, expires_in, rule, spoken }) => {
   const expires = expires_in ? Date.now() + expires_in * 1000 : null;
-  const approval = { type: "approval", id, question, detail, state: "pending", expires, note: null, rule: rule || null };
+  // spoken: the command read aloud when it may be answered by voice (quark/speech.py), else null.
+  const approval = { type: "approval", id, question, detail, state: "pending", expires, note: null, rule: rule || null, spoken: spoken || null };
   const item = app.timeline.findLast((i) => i.kind === "assistant" && !i.done);
   const tool = item?.blocks.findLast((b) => b.type === "tool" && b.running);
   if (tool) tool.approval = approval;

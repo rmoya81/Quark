@@ -7,8 +7,9 @@ All notable changes to this project are documented here. Format loosely follows
 
 ### Added
 - Spoken conversation in `quark web`: the new 〰 button listens, notices when you stop talking,
-  sends what you said, reads the answer aloud and listens again. Permissions can be answered out
-  loud ("sí" / "no"), and Quark says what they are for. Tap to interrupt; "End" or "adiós" stops it.
+  sends what you said, reads the answer aloud and listens again. A short, plain, harmless command
+  can be approved out loud (it is read whole; a short "sí" allows, "no" denies); edits, MCP calls
+  and long, chained or destructive commands need the screen. Tap to interrupt; "End" or "adiós" stops it.
 - Quark's own voice, on your computer: Piper (`pipx inject quark-ai piper-tts`, voice downloaded
   by `quark voice setup`), an OpenAI-compatible `/audio/speech` endpoint, or the browser's voices.
   `quark voice say "…"` tries it.
