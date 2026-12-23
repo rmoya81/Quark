@@ -229,7 +229,9 @@ def test_a_push_when_nobody_is_looking(ntfy, scripted, monkeypatch):
     emit(ntfy, "a", ("turn_end", {"turn": "t2", "text": "ok"}))
     wait_until(lambda: len(FakeNtfy.got) == 3)
     time.sleep(0.3)
-    assert [g["Title"] for g in FakeNtfy.got] == ["Quark needs your OK", "Quark stopped", "Quark finished"]
+    # each push goes out on its own thread, so the last two can arrive in either order
+    assert FakeNtfy.got[0]["Title"] == "Quark needs your OK"
+    assert sorted(g["Title"] for g in FakeNtfy.got[1:]) == ["Quark finished", "Quark stopped"]
     assert core.id
 
 
