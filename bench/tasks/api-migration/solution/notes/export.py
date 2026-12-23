@@ -3,6 +3,8 @@ from .storage import Store
 
 def to_markdown(store: Store, key: str) -> str:
     note = store.fetch(key)
+    if note is None:
+        raise KeyError(key)  # as before the migration
     lines = [f"# {note.title}", ""]
     if note.body:
         lines += [note.body, ""]

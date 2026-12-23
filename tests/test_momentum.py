@@ -495,6 +495,28 @@ def test_files_changed_with_run_shell_count_as_changes(tmp_path, monkeypatch):
     assert "check `pytest -q` passed" in reply
 
 
+def test_a_cut_off_reply_does_not_end_the_task(tmp_path, monkeypatch):
+    # Even when the reply has text and the overthinking retries are spent, criteria still open
+    # mean the work goes on (seen: 0/5 criteria met, check not run, turn over).
+    long_text = "I'll explain the plan in detail. " * 400
+    write = WriteTool()
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, criteria=["a.py exists"]),
+            CompletionResult(content=long_text, stop_reason="length", usage={"input": 10, "output": 3000}),
+            call("write_file", 2, path="a.py"),
+            call("goal", 3, done=[1]),
+            text("Done."),
+        ],
+        tools=[write],
+    )
+    reply = agent.step("make a.py")
+    assert write.calls == 1
+    assert "1/1 criteria met" in reply
+
+
 def test_workspace_fingerprint(tmp_path):
     (tmp_path / "a.py").write_text("x")
     (tmp_path / ".git").mkdir()

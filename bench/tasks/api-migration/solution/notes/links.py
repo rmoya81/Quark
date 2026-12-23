@@ -4,6 +4,8 @@ from .storage import Store
 def resolve_links(store: Store, key: str) -> list[str]:
     """Titles of the notes `key` links to; broken links are shown as '(missing: k)'."""
     note = store.fetch(key)
+    if note is None:
+        raise KeyError(key)  # as before the migration
     titles = []
     for target in note.links:
         linked = store.fetch(target)

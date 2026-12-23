@@ -24,16 +24,22 @@ from calc import CalcError, evaluate
 def test_values(text, expected):
     result = evaluate(text)
     assert result == expected
-    assert type(result) is type(expected)
+    if "/" in text:
+        # Rule 4 is about division: a whole quotient is an int, otherwise a float.
+        assert type(result) is type(expected)
 
 
-def test_whole_results_are_int():
+def test_whole_division_results_are_int():
     assert type(evaluate("6 / 3")) is int
-    assert type(evaluate("1.5 + 1.5")) is int
+    assert type(evaluate("100 / 10 / 5")) is int
+    assert type(evaluate("7 / 2")) is float
 
 
 def test_variables():
     assert evaluate("rate * (base + 2)", {"rate": 3, "base": 4}) == 18
+
+
+DIVISION_BY_ZERO = {"1 / 0": 4, "5 % (2 - 2)": 4}
 
 
 @pytest.mark.parametrize(
@@ -54,4 +60,9 @@ def test_variables():
 def test_errors(text, position):
     with pytest.raises(CalcError) as info:
         evaluate(text)
-    assert info.value.position == position
+    accepted = {position}
+    if text in DIVISION_BY_ZERO:
+        # Earlier wording didn't say which token a division by zero points at: the operator
+        # (what the prompt now asks) or the start of the divisor are both accepted.
+        accepted.add(DIVISION_BY_ZERO[text])
+    assert info.value.position in accepted

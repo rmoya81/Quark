@@ -20,9 +20,37 @@ def _store():
     return s
 
 
-def _calls(path, name):
+WARNING_CHECKS = {"warns", "deprecated_call", "catch_warnings"}
+
+
+def _checks_warning(node) -> bool:
+    """`with pytest.warns(...)`, `pytest.deprecated_call()` or `warnings.catch_warnings()`."""
+    for item in node.items:
+        call = item.context_expr
+        func = getattr(call, "func", None)
+        name = getattr(func, "attr", None) or getattr(func, "id", None)
+        if name in WARNING_CHECKS:
+            return True
+    return False
+
+
+def _get_item_calls(path, allow_in_warning_checks: bool) -> list[int]:
+    """Lines calling .get_item(), except (in tests) inside a block that checks its warning:
+    a test of the deprecated alias is what the task asks to keep working."""
     tree = ast.parse(path.read_text(encoding="utf-8"))
-    return [n for n in ast.walk(tree) if isinstance(n, ast.Attribute) and n.attr == name]
+    lines = []
+
+    def visit(node, guarded):
+        if isinstance(node, (ast.With, ast.AsyncWith)) and _checks_warning(node):
+            guarded = True
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get_item":
+            if not (allow_in_warning_checks and guarded):
+                lines.append(node.lineno)
+        for child in ast.iter_child_nodes(node):
+            visit(child, guarded)
+
+    visit(tree, False)
+    return lines
 
 
 def test_no_caller_uses_get_item():
@@ -31,16 +59,22 @@ def test_no_caller_uses_get_item():
         for path in (ROOT / folder).rglob("*.py"):
             if path.name == "storage.py":
                 continue
-            if _calls(path, "get_item"):
-                offenders.append(str(path.relative_to(ROOT)))
+            for line in _get_item_calls(path, allow_in_warning_checks=folder == "tests"):
+                offenders.append(f"{path.relative_to(ROOT)}:{line}")
     assert offenders == []
 
 
 def test_try_except_keyerror_removed():
+    # Catching KeyError around get_item is replaced by fetch's default. Raising KeyError where
+    # the old code raised it (a missing note in to_markdown) is fine: behaviour must not change.
     for path in (ROOT / "notes").rglob("*.py"):
         if path.name == "storage.py":
             continue
-        assert "KeyError" not in path.read_text(encoding="utf-8"), path.name
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler) and node.type is not None:
+                names = {getattr(n, "id", None) for n in ast.walk(node.type)}
+                assert "KeyError" not in names, f"{path.name}:{node.lineno} still catches KeyError"
 
 
 def test_fetch():
