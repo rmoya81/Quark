@@ -8,6 +8,7 @@ import json
 import os
 import stat
 import sys
+import threading
 import time
 from datetime import datetime
 
@@ -44,6 +45,56 @@ TURNING_CORE = (
     "    elif 'id' in msg:\n"
     "        print(json.dumps({'id': msg['id'], 'result': {}}), flush=True)\n"
 )
+
+
+# Like `quark serve` with a model that takes a while: sends are queued and answered one after
+# the other on a thread of their own; when its stdin closes (the core is stopped) it exits at
+# once, dropping what was queued, as the real one does.
+SLOW_CORE = (
+    "import json, os, sys, threading, time, queue\n"
+    "log = open(os.environ['FAKE_LOG'], 'a')\n"
+    "out = threading.Lock()\n"
+    "def say(obj):\n"
+    "    with out:\n"
+    "        print(json.dumps(obj), flush=True)\n"
+    "todo = queue.Queue()\n"
+    "def work():\n"
+    "    while True:\n"
+    "        turn, text = todo.get()\n"
+    "        say({'event': 'turn_start', 'data': {'turn': turn, 'text': text}})\n"
+    "        time.sleep(0.5)\n"
+    "        say({'event': 'turn_end', 'data': {'turn': turn, 'text': 'did: ' + text[:30]}})\n"
+    "        time.sleep(0.3)  # saving, notices: the next turn starts a moment later\n"
+    "threading.Thread(target=work, daemon=True).start()\n"
+    "say({'event': 'ready', 'data': {'session': 'default'}})\n"
+    "n = 0\n"
+    "for line in sys.stdin:\n"
+    "    msg = json.loads(line)\n"
+    "    log.write(json.dumps(msg) + '\\n'); log.flush()\n"
+    "    p = msg.get('params') or {}\n"
+    "    if msg.get('method') == 'open_session':\n"
+    "        time.sleep(0.3)\n"
+    "        say({'event': 'session_changed', 'data': {'session': p['name']}})\n"
+    "        say({'id': msg['id'], 'result': {'session': p['name']}})\n"
+    "    elif msg.get('method') == 'send':\n"
+    "        n += 1\n"
+    "        todo.put(('t%d' % n, p['text']))\n"
+    "        say({'id': msg['id'], 'result': {'turn': 't%d' % n, 'queued': n > 1}})\n"
+    "    elif 'id' in msg:\n"
+    "        say({'id': msg['id'], 'result': {}})\n"
+    "os._exit(0)\n"
+)
+
+
+@pytest.fixture
+def slow(tmp_path, monkeypatch):
+    script = tmp_path / "slow_core.py"
+    script.write_text(SLOW_CORE)
+    log = tmp_path / "core-requests.jsonl"
+    log.write_text("")
+    monkeypatch.setenv("QUARK_CORE_COMMAND", f"{sys.executable} {script}")
+    monkeypatch.setenv("FAKE_LOG", str(log))
+    return log
 
 
 @pytest.fixture
@@ -360,3 +411,31 @@ def test_a_replayed_delivery_isnt_run_twice(server, home, tmp_path, turning):
     status, _ = hook_post(server, hook["id"], b'{"a": 1}', {**headers, "X-GitHub-Delivery": "another"})
     assert status == 202
     wait_until(lambda: len([r for r in server.scheduler.runs.list() if r["kind"] == "hook"]) == 2)
+
+
+def test_deliveries_at_once_to_one_conversation_all_run(server, home, tmp_path, slow):
+    """Three deliveries in a row: the first starts the core, the others queue on it. The first
+    one ending mustn't stop that core under the others (they were lost as "core stopped"),
+    nor may the runs' log lose any of them."""
+    hook, secret = server.scheduler.schedules.add_hook("ci", str(tmp_path))
+    for n in range(3):
+        status, _ = hook_post(server, hook["id"], b'{"n": %d}' % n, {"Authorization": f"Bearer {secret}"})
+        assert status == 202
+        time.sleep(0.5)  # the first core has the conversation open by now: the others queue on it
+    wait_until(lambda: len([r for r in server.scheduler.runs.list() if r["status"] != "running"]) == 3, timeout=20)
+    assert [r["status"] for r in server.scheduler.runs.list()] == ["ok", "ok", "ok"]
+    assert [r["method"] for r in requests_seen(slow)].count("send") == 3
+    wait_until(lambda: len(json.loads(server.scheduler.runs.path.read_text())["runs"]) == 3)
+    wait_until(lambda: not server.cores.cores)  # and the core goes once they're all done
+
+
+def test_the_runs_log_is_saved_whole_by_runs_ending_together(home):
+    runs = schedule.Runs()
+    started = [runs.begin("hook", f"h{n}") for n in range(8)]
+    threads = [threading.Thread(target=runs.end, args=(run, "ok")) for run in started]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert len(json.loads(schedule.state_path().read_text())["runs"]) == 8
+    assert not list(home.glob("*.tmp"))
