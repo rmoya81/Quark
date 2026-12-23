@@ -381,6 +381,7 @@ class Core:
         self._working = False
         self._turn_seq = 0  # the log entry the task in progress started at
         self._approvals: set[str] = set()
+        self.last_approval: str | None = None  # the newest permission waiting (for a notice's Deny)
         self._asked: dict[tuple[str, str], str] = {}  # (client, request id) -> method
         self._text: tuple[str, str, list[str]] | None = None  # (event, turn, pieces) not logged yet
         self.turn: str | None = None  # the last turn that started
@@ -498,8 +499,11 @@ class Core:
             self.last_seen = time.monotonic()  # the grace period starts when the work ends
         elif event == "approval_request":
             self._approvals.add(str(data.get("id")))
+            self.last_approval = str(data.get("id"))
         elif event == "approval_done":
             self._approvals.discard(str(data.get("id")))
+            if self.last_approval not in self._approvals:
+                self.last_approval = next(iter(self._approvals), None)
         if self.on_event and event in ("approval_request", "turn_end", "job_end"):
             self.on_event(self, event, data)
         if event in ("ready", "session_changed", "status"):
@@ -635,7 +639,7 @@ class Cores:
         return [
             {
                 "core": core.id, "workspace": core.workspace, "session": core.session, "busy": core.busy,
-                "approvals": len(core._approvals), "pages": len(core.clients),
+                "approvals": len(core._approvals), "waiting": core.last_approval, "pages": len(core.clients),
                 "running": core.process.poll() is None,
             }
             for core in cores
@@ -761,6 +765,9 @@ NOTIFY_GAP = 15.0  # seconds: at most one push of each kind per core in this tim
 LEFT_GRACE = 10.0  # seconds after a page leaves with a permission waiting before the phone is told
 
 
+NOTICE_CLIENT = "notice"  # the client id requests from a notice's buttons go with (POST /api/answer)
+
+
 class Notifier:
     """Pushes to the phone through ntfy (https://ntfy.sh or a server of your own): "web_notify"
     in ~/.quark/config.json is the topic's URL, "web_notify_token" an optional access token for
@@ -818,6 +825,11 @@ class Notifier:
                 "url": self.page_link(core) if self.page_link else "/",
                 "urgent": kind == "approval",
             }
+            if kind == "approval" and core.last_approval:
+                # For a Deny button on the notice (POST /api/answer). Web Push only: it's
+                # encrypted for your own devices, unlike a public ntfy topic.
+                notice["core"] = core.id
+                notice["approval"] = core.last_approval
             threading.Thread(target=self.push.send, args=(notice, self.alive), daemon=True).start()
 
     def _post(self, body: str, headers: dict[str, str]) -> None:
@@ -1247,6 +1259,8 @@ class Handler(BaseHTTPRequestHandler):
             code = self.server.pairing.new()
             link = {"url": f"{address}?{urlencode({'pair': code})}", "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
             return self._json(200, link)
+        if path == "/api/answer":
+            return self._answer(body)
         if path in ("/api/push/subscribe", "/api/push/unsubscribe"):
             return self._push(path, body)
         if path == "/api/devices/revoke":
@@ -1310,6 +1324,33 @@ class Handler(BaseHTTPRequestHandler):
         self._reply(204)
 
     # -- endpoints
+
+    def _answer(self, body: str) -> None:
+        """Denies a permission from outside any page: the Deny button of a phone notice.
+        {"core", "approval", "approved": false, "note"?}. Only refusing: allowing needs the
+        conversation on screen (and, in the Android app, the fingerprint if it's turned on)."""
+        try:
+            options = json.loads(body or "{}")
+        except ValueError:
+            options = None
+        if not isinstance(options, dict) or not isinstance(options.get("core"), str) or not isinstance(options.get("approval"), str):
+            return self._reply(400, b"The request body must be an object with the core and the approval.")
+        if options.get("approved") is not False:
+            return self._reply(400, b"Only denying is possible here: open the conversation to allow.")
+        note = options.get("note")
+        if note is not None and not isinstance(note, str):
+            return self._reply(400, b"The note must be text.")
+        with self.server.cores.lock:
+            core = self.server.cores.cores.get(options["core"])
+        if core is None or core.process.poll() is not None:
+            return self._reply(410, b"That conversation is no longer running.")
+        if options["approval"] not in core._approvals:
+            return self._reply(409, b"That permission was already answered.")
+        params = {"id": options["approval"], "approved": False}
+        if note and note.strip():
+            params["note"] = note.strip()[:2000]
+        core.send(NOTICE_CLIENT, json.dumps({"id": secrets.token_hex(8), "method": "approve", "params": params}))
+        return self._json(200, {"denied": True})
 
     def _push(self, path: str, body: str) -> None:
         """Turns Web Push on (the page's PushSubscription) or off (its endpoint) for this browser."""

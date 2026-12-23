@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Quark for Android: **Deny** and **Tell it what to do** right on the "needs your OK" notice,
+  without opening the app (`POST /api/answer`; Web Push notices carry the ids it needs). A
+  home screen widget with what waits for your OK and what is working on each paired computer.
+  The phone button of the page switches between paired computers, and the launcher's long press
+  lists them too.
 - A VS Code extension (`editors/vscode`), a thin client for `quark acp`: chat in the side bar,
   edits through VS Code's open editors (unsaved changes kept) with a diff for each change,
   approvals in the chat, mode and model pickers, earlier conversations, and "Ask About
