@@ -8,6 +8,9 @@
     <div class="toast {app.toast.tone}" role="status">
       <Icon name={app.toast.tone === "error" ? "alert" : "check"} size={15} />
       <span class="selectable">{app.toast.text}</span>
+      {#if app.toast.action}
+        <button class="btn primary act" onclick={() => { const run = app.toast.action.run; app.toast = null; run(); }}>{app.toast.action.label}</button>
+      {/if}
       <button class="icon-btn" onclick={() => (app.toast = null)} title="Dismiss"><Icon name="x" size={13} /></button>
     </div>
   {/key}
@@ -39,5 +42,10 @@
   .icon-btn {
     width: 24px;
     height: 24px;
+  }
+  .act {
+    flex: none;
+    padding: 4px 10px;
+    font-size: 12px;
   }
 </style>

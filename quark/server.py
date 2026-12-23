@@ -55,6 +55,21 @@ MAX_HISTORY_TOOL_OUTPUT = 4000
 SESSION_WATCH_INTERVAL = 2.0  # seconds between looks at the session file for changes made elsewhere
 
 
+MAX_PANEL_ARGS = 64 * 1024
+MAX_PANEL_RESULT = 512 * 1024
+
+
+def _panel_json(value: Any, what: str) -> Any:
+    """`value` as it will travel to a panel: plain JSON, and not too large."""
+    try:
+        text = json.dumps(value, ensure_ascii=False)
+    except (TypeError, ValueError) as exc:
+        raise RequestError(f"The panel's action {what} something that isn't JSON: {exc}") from exc
+    if len(text) > MAX_PANEL_RESULT:
+        raise RequestError(f"The panel's action {what} {len(text)} bytes; at most {MAX_PANEL_RESULT}.")
+    return json.loads(text)
+
+
 class RequestError(Exception):
     """A request that can't be served; its message goes back to the client as is."""
 
@@ -236,6 +251,7 @@ class Server:
         self._mention_index: list[str] | None = None
         self._closed = threading.Event()
         self._search_stale = threading.Event()  # set to make the running search give up
+        self._panels: dict[tuple[str, str], tuple[Any, Any]] = {}  # the plugins' panels, see _attach_panels
 
     # -- wire -----------------------------------------------------------------------------
 
@@ -391,6 +407,30 @@ class Server:
             original_register(tool)
 
         registry.register = register
+        self._attach_panels(agent)
+
+    def _attach_panels(self, agent: Agent) -> None:
+        """The plugins' panels (see quark.plugins.Panel), each wired to emit `panel_push`."""
+        from .plugins import panels_from_plugins
+
+        for _plugin, panel in self._panels.values():
+            panel._listeners = [f for f in panel._listeners if getattr(f, "server", None) is not self]
+        plugins = getattr(agent.tools, "plugins", None) or []
+        self._panels = panels_from_plugins(plugins, self.workspace or Path.cwd()) if plugins else {}
+        for (plugin_name, panel_id), (_plugin, panel) in self._panels.items():
+
+            def listener(data, plugin_name=plugin_name, panel_id=panel_id):
+                self.emit("panel_push", plugin=plugin_name, panel=panel_id, data=_panel_json(data, "pushed"))
+
+            listener.server = self
+            panel._listeners.append(listener)
+
+    def _panel(self, plugin: str, panel: str):
+        self._require_agent()
+        found = self._panels.get((plugin, panel)) if isinstance(plugin, str) and isinstance(panel, str) else None
+        if found is None:
+            raise RequestError(f"No panel '{panel}' in plugin '{plugin}'.")
+        return found[1]
 
     def _route_approval(self, tool) -> None:
         from .tools.approval import approve_all
@@ -589,6 +629,10 @@ class Server:
                     {"name": c.name, "description": c.description} for c in agent.user_commands.values()
                 ],
                 "status": self.status(),
+                "panels": [
+                    {"plugin": plugin, "id": panel.id, "title": panel.title, "icon": panel.icon}
+                    for (plugin, _), (_, panel) in self._panels.items()
+                ],
             }
         )
         return data
@@ -1309,6 +1353,34 @@ class Server:
             self._mention_index = index_workspace(read_file.workspace)
         return {"matches": rank_mentions(fragment, self._mention_index, limit=MAX_MENTIONS)}
 
+    def m_panel_page(self, plugin: str, panel: str) -> dict:
+        """A plugin panel's page, for the client to show in its sandboxed frame."""
+        found = self._panel(plugin, panel)
+        try:
+            return {"html": found.page()}
+        except Exception as exc:  # noqa: BLE001 - the plugin's fault, told to the client
+            raise RequestError(f"Panel '{panel}' couldn't be opened: {exc}") from exc
+
+    def m_panel_call(self, plugin: str, panel: str, action: str, args: dict | None = None) -> Callable[[], dict]:
+        """Runs one of a panel's actions (on its own thread: a slow one holds up nothing)."""
+        found = self._panel(plugin, panel)
+        handler = found.actions.get(action) if isinstance(action, str) else None
+        if handler is None:
+            raise RequestError(f"Panel '{panel}' has no action '{action}'.")
+        args = {} if args is None else args
+        if not isinstance(args, dict) or len(json.dumps(args, default=str)) > MAX_PANEL_ARGS:
+            raise RequestError(f"An action's arguments must be an object of at most {MAX_PANEL_ARGS} bytes.")
+
+        def run() -> dict:
+            try:
+                result = handler(args)
+            except Exception as exc:  # noqa: BLE001 - the plugin's fault, told to the panel
+                traceback.print_exc(file=sys.stderr)
+                raise RequestError(f"{type(exc).__name__}: {exc}") from exc
+            return {"result": _panel_json(result, "returned")}
+
+        return run
+
     def m_shutdown(self) -> dict:
         self._closed.set()
         return {}
@@ -1358,6 +1430,8 @@ class Server:
         "read_dir": m_read_dir,
         "mentions": m_mentions,
         "shutdown": m_shutdown,
+        "panel_page": m_panel_page,
+        "panel_call": m_panel_call,
     }
 
     # -- turns ----------------------------------------------------------------------------

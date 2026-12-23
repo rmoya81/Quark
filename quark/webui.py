@@ -119,7 +119,18 @@ NO_FRAMES = {"X-Frame-Options": "DENY", "Content-Security-Policy": "frame-ancest
 APP_CSP = (
     "default-src 'self'; script-src 'self' 'nonce-{nonce}'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; "
-    "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+
+
+# The frame a plugin's panel runs in (desktop/web/panel-frame.html; see quark.plugins.Panel): an
+# origin of its own (sandbox), so it can't read the cookie, storage or the page around it, and no
+# network, so it can't reach the API or send what it shows anywhere. Same as the desktop app's.
+PANEL_FRAME = "panel-frame.html"
+PANEL_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+    "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; "
+    "form-action 'none'; base-uri 'none'; frame-ancestors 'self'"
 )
 
 
@@ -1393,6 +1404,8 @@ class Handler(BaseHTTPRequestHandler):
         headers = {"Cache-Control": "no-cache", "ETag": etag, "Vary": "Accept-Encoding"}
         if target.name == "sw.js":
             headers["Service-Worker-Allowed"] = "/"
+        if target.name == PANEL_FRAME:
+            headers["Content-Security-Policy"] = PANEL_CSP
         if etag in (self.headers.get("If-None-Match") or ""):
             return self._reply(304, b"", content_type, headers)
         if packed is not None and accepts_gzip(self.headers.get("Accept-Encoding")):

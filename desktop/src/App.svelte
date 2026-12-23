@@ -12,6 +12,7 @@
   import ModelPicker from "./components/ModelPicker.svelte";
   import ProviderPicker from "./components/ProviderPicker.svelte";
   import Phone from "./components/Phone.svelte";
+  import PluginPanel from "./components/PluginPanel.svelte";
   import Toast from "./components/Toast.svelte";
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { startUpdateChecks } from "./lib/updater.svelte.js";
@@ -71,6 +72,11 @@
       e.preventDefault();
       closeSetup();
     } else if (e.key === "Escape" && inChat && !app.palette && !app.modelPicker && !app.providerPicker && !app.phone) {
+      if (app.panel) {
+        e.preventDefault();
+        app.panel = null;
+        return;
+      }
       if (app.narrow && app.drawer) {
         e.preventDefault();
         app.drawer = false;
@@ -109,7 +115,7 @@
     </div>
   </div>
 {:else}
-  <div class="shell" class:collapsed={app.narrow || !app.sidebar}>
+  <div class="shell" class:collapsed={app.narrow || !app.sidebar} class:with-panel={!!app.panel && !app.narrow}>
     {#if app.narrow ? app.drawer : app.sidebar}
       {#if app.narrow}
         <button class="scrim" aria-label="Close the sidebar" onclick={() => (app.drawer = false)}></button>
@@ -117,6 +123,11 @@
       <Sidebar />
     {/if}
     <Chat />
+    {#if app.panel}
+      {#key `${app.panel.plugin}/${app.panel.id}`}
+        <div class="panel-slot" class:over={app.narrow}><PluginPanel panel={app.panel} /></div>
+      {/key}
+    {/if}
   </div>
   {#if app.palette}
     <Palette />
@@ -143,6 +154,22 @@
   }
   .shell.collapsed {
     grid-template-columns: 1fr;
+  }
+  .shell.with-panel {
+    grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--plugin-panel-w, min(420px, 38vw));
+  }
+  .shell.collapsed.with-panel {
+    grid-template-columns: minmax(0, 1fr) var(--plugin-panel-w, min(420px, 38vw));
+  }
+  .panel-slot {
+    min-width: 0;
+    height: 100%;
+  }
+  /* On a phone the panel covers the conversation; Back or its X closes it. */
+  .panel-slot.over {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
   }
   .center {
     height: 100%;

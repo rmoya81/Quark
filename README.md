@@ -794,6 +794,34 @@ class AcmeProvider(Plugin):
 PLUGIN = AcmeProvider()
 ```
 
+### Plugin panels in quark web and the desktop app
+
+A plugin can also show a page of its own beside the conversation, in `quark web` (computer and phone) and the desktop app: a list, a dashboard, a form. Override `panels(self, workspace)` to return `Panel`s; each appears under **Panels** in the sidebar. A panel's `actions` are Python functions its page calls with `await quark.call("name", {...})`; `quark.on("turn_end", fn)` reloads it after each answer, and `quark.suggest(text)` offers text for the message box (the user still sends it):
+
+```python
+from quark.plugins import Panel, Plugin
+
+PAGE = """<ul id="list"></ul>
+<script>
+  quark.call("files").then((names) => names.forEach((n) => {
+    const li = document.createElement("li"); li.textContent = n; list.append(li);
+  }));
+</script>"""
+
+class Files(Plugin):
+    name = "files"
+
+    def tools(self, workspace):
+        return []
+
+    def panels(self, workspace):
+        return [Panel("files", "Files", PAGE, actions={"files": lambda args: sorted(p.name for p in workspace.iterdir())})]
+
+PLUGIN = Files()
+```
+
+The page runs isolated, in a sandboxed frame with an origin of its own and no network: it can't read the page around it, the sign-in cookie, a phone's key or anything stored by Quark, can't reach Quark's API or any other server, can't open windows, move the app's page, show dialogs or approve anything. It can only call its own panel's actions (never another plugin's, never a Quark method; at most 8 at a time and 240 a minute, 64 KB of arguments each), and only offer text for the message box right after the user clicked in it. That matters because a panel usually shows what its plugin read from files or the web, which may have been written to attack it. The plugin's Python, including the actions, is as trusted as any plugin (see above). [`examples/plugins/todo_board.py`](examples/plugins/todo_board.py) is a complete one: a board of the project's TODO/FIXME/HACK notes, with an "Ask Quark" button on each and a `find_todos` tool for the model. `quark web` and the desktop app can't ask before importing plugins, so they need `--plugins-mode auto` (or `"plugins_mode": "auto"` in `~/.quark/config.json`).
+
 ### Standard MCP servers from a built-in catalog
 
 Hand-writing `~/.quark/mcp.json` entries works, but `quark mcp list` and `quark mcp add <name> [path]` make the common case — one of the official [reference MCP servers](https://github.com/modelcontextprotocol/servers) — a one-liner: `quark mcp add fetch`, or `quark mcp add filesystem ~/code` for one that needs a directory/repository path. It writes the same `mcpServers` entry you'd otherwise type by hand; starting it is still `--mcp-mode ask`/`auto` as usual. `--force` overwrites an entry that's already configured under that name; without it, `mcp add` leaves an existing entry alone.
