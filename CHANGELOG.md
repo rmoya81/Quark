@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- Quark for Android: on a phone with Android's Advanced Protection on (or a device rule against
+  installing apps), the update says why it can't install itself and offers the command to update
+  from a computer with wireless debugging, instead of sending you to a setting that can't be
+  turned on.
+
 ## [0.12.0] - 2026-12-23
 
 ### Added

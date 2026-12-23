@@ -152,7 +152,13 @@ class SettingsActivity : ComponentActivity() {
         } else if (update != null) {
             text(getString(R.string.update_available, update.version), muted = false)
             if (update.notes.isNotBlank()) text(update.notes)
-            button(getString(R.string.update_now), primary = true) { Updater.install(this) }
+            val why = Updater.blockedText(this)
+            if (why == null) {
+                button(getString(R.string.update_now), primary = true) { Updater.install(this) }
+            } else {
+                text(why, muted = false)
+                button(getString(R.string.update_copy_command), primary = true) { Updater.copyCommand(this, update) }
+            }
         } else {
             val checked = Updater.lastChecked(this)
             val line = when {
