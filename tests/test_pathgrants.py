@@ -226,6 +226,7 @@ def test_bwrap_binds_the_pinned_descriptor(home):
     assert argv.index("--bind-fd") < argv.index("--die-with-parent")
 
 
+@posix_only
 def test_seatbelt_allows_writes_to_the_grant_only(home):
     folder = _check(str(home / "outside"), home)
     (home / "outside" / "f.txt").write_text("")
@@ -594,3 +595,13 @@ def test_real_seatbelt_swap_to_a_link_after_pin_writes_nowhere_else(home, monkey
     tool.run(command=f"echo planted > {home}/outside/x; true", write_paths=[str(home / "outside")])
     # Seatbelt checks the real path written to (victim), which was never approved.
     assert not (home / "victim" / "x").exists()
+
+
+@needs_seatbelt
+def test_real_seatbelt_a_link_inside_the_project_does_not_lead_out(home):
+    """The plain sandbox, no grants: a link made inside the project that points outside it
+    must not let a write through."""
+    (home / "victim").mkdir()
+    tool = _real_tool(home, [])
+    out = tool.run(command=f"ln -s {home}/victim link && echo planted > link/x; true")
+    assert not (home / "victim" / "x").exists(), out
