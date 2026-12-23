@@ -71,8 +71,9 @@ ALREADY_REFUSED = (
     "Error: this exact call was already refused in this task, so Quark didn't run or ask it again. "
     "Don't work around it: do something else or report it as blocked."
 )
-# How many times per turn Quark runs the check itself before it lets the turn end.
-MAX_CHECKS = 4
+# How many times per turn Quark runs the check itself (only after something changed) before it
+# lets the turn end.
+MAX_CHECKS = 6
 CHECK_OUTPUT_CHARS = 3000
 
 
@@ -333,6 +334,16 @@ class Run:
 
         if refused(output):
             self.note_refusal(call_key(name, arguments))
+        elif name == "run_shell" and isinstance(arguments, dict):
+            goal = self.store.load()
+            command = str(arguments.get("command") or "").strip()
+            if goal is not None and goal.check and command == goal.check:
+                # The model ran the check itself: that result counts, Quark needn't repeat it.
+                goal.check_result = "passed" if check_passed(output) else "failed"
+                self.store.save(goal)
+                self.dirty = False
+            else:
+                self.dirty = True  # a command can change files the edit tools never saw
         elif name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
             self.dirty = True
             self.progress()
