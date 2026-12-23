@@ -322,3 +322,23 @@ def test_restating_the_same_criteria_is_not_progress(tmp_path, monkeypatch):
     assert momentum.GoalStore(agent.session).load().notes == ["first"]
     tool.run(done=[1])
     assert tool.touched
+
+
+def test_server_accepts_momentum_and_lists_the_modes(tmp_path, monkeypatch):
+    from test_server import call, make_server
+
+    server, out, agent = make_server(tmp_path, monkeypatch, [])
+    assert call(server, out, "set_mode", mode=M)["result"]["mode"] == M
+    assert agent.mode == M
+    assert server.info()["modes"] == [{"id": "build", "name": "Build"}, {"id": "plan", "name": "Plan"}, {"id": M, "name": momentum.NAME}]
+
+
+def test_telegram_momentum_command(tmp_path, monkeypatch):
+    from test_telegram import make_bridge, run_until
+
+    bridge, api, agent = make_bridge(tmp_path, monkeypatch, [])
+    api.push_text(f"/{M}")
+    run_until(bridge, api, lambda: agent.mode == M and any(momentum.EMOJI in t for t in api.sent()))
+    bridge._prepare_bot()
+    menu = next(p for m, p in api.calls if m == "setMyCommands")["commands"]
+    assert any(c["command"] == M and momentum.NAME in c["description"] for c in menu)
