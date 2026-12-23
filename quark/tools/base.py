@@ -61,16 +61,25 @@ class ToolOutput(str):
     to the tool result for models that accept images."""
 
     images: list[dict[str, str]]
+    audio: list[dict[str, str]]
 
-    def __new__(cls, text: str, images: list[dict[str, str]] | None = None) -> "ToolOutput":
+    def __new__(
+        cls, text: str, images: list[dict[str, str]] | None = None, audio: list[dict[str, str]] | None = None
+    ) -> "ToolOutput":
         obj = super().__new__(cls, text)
         obj.images = list(images or [])
+        obj.audio = list(audio or [])
         return obj
 
 
 def output_images(output: object) -> list[dict[str, str]]:
     """Images carried by a tool's output, if any ({"media_type", "data" base64})."""
     return list(getattr(output, "images", None) or [])
+
+
+def output_audio(output: object) -> list[dict[str, str]]:
+    """Audio clips carried by a tool's output, if any ({"media_type", "data" base64})."""
+    return list(getattr(output, "audio", None) or [])
 
 
 class Tool(ABC):

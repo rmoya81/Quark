@@ -9,6 +9,7 @@ TOOLS = [
     {"name": "echo", "description": "Echo text.", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}},
     {"name": "fail", "description": "Always fails.", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "picture", "description": "Returns an image.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "speak", "description": "Returns a sound.", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 
@@ -31,5 +32,7 @@ for line in sys.stdin:
             reply(message_id, {"content": [{"type": "text", "text": "echo: " + args.get("text", "")}]})
         elif name == "fail":
             reply(message_id, {"content": [{"type": "text", "text": "it broke"}], "isError": True})
+        elif name == "speak":
+            reply(message_id, {"content": [{"type": "text", "text": "a greeting"}, {"type": "audio", "data": "UklGRiQAAABXQVZF", "mimeType": "audio/wav"}]})
         else:
             reply(message_id, {"content": [{"type": "text", "text": "a red square"}, {"type": "image", "data": PNG, "mimeType": "image/png"}]})

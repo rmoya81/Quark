@@ -24,6 +24,7 @@ SUMMARY_SYSTEM_PROMPT = (
 
 # Images cost roughly this many tokens each, whatever their file size.
 IMAGE_TOKENS = 1500
+AUDIO_TOKENS = 1500  # a clip of a minute or so, roughly what audio models charge for it
 
 
 def threshold_for_window(context_window: int) -> int:
@@ -111,6 +112,7 @@ def estimate_tokens(messages: list[Message]) -> int:
     total_chars = 0
     for msg in messages:
         total_chars += len(msg.content) + IMAGE_TOKENS * CHARS_PER_TOKEN * len(msg.images)
+        total_chars += AUDIO_TOKENS * CHARS_PER_TOKEN * len(msg.audio)
         for tc in msg.tool_calls:
             total_chars += len(tc.name) + len(str(tc.arguments))
     return total_chars // CHARS_PER_TOKEN

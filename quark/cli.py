@@ -117,6 +117,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="The model is text-only: don't send @image attachments (also QUARK_IMAGES=0, or images: false in ~/.quark/config.json).",
     )
+    parser.add_argument(
+        "--audio",
+        choices=["on", "off", "auto"],
+        default=None,
+        help=(
+            "Whether the model hears audio that MCP tools return (OpenAI-compatible servers only; "
+            "also QUARK_AUDIO, or audio in ~/.quark/config.json). auto (default): on for models "
+            "named *audio*/*omni* and Gemini. Otherwise audio is transcribed with the voice-note "
+            "engine when one is set up, or the model is told it wasn't heard."
+        ),
+    )
     parser.add_argument("--session", default="default", help="Session name for persistent history.")
     parser.add_argument("--system", default=None, help="Custom system prompt.")
     parser.add_argument(
@@ -776,6 +787,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
         provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
         provider.set_effort(getattr(args, "effort", None))
         provider.supports_images = config.resolve_images(getattr(args, "images", None))
+        from .providers.openai import OpenAIProvider
+
+        provider.supports_audio = config.resolve_audio(
+            getattr(args, "audio", None),
+            provider.model,
+            isinstance(provider, OpenAIProvider) and not getattr(provider, "is_ollama", False),
+        )
     session = Session(args.session, workspace=workspace)
     shell_mode = config.resolve_shell_mode(args.shell_mode, args.allow_shell)
     progressive_tools = config.resolve_progressive_tools(args.progressive_tools)
