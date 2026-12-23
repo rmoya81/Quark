@@ -6,6 +6,13 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Quark for Android** (`android/`): a remote control for the `quark web` on your computer. Pair
+  it with the QR of Open on your phone; its device key is kept in the Android Keystore. It shows
+  the same interface as the browser and adds notices through UnifiedPush (ntfy, no Google),
+  Share → Quark into the composer, an optional fingerprint before allowing a step, several
+  paired computers, and updates from GitHub Releases that install only an APK signed with the
+  app's own key. Releases attach `quark-android.apk` and its update manifest when the signing
+  secrets are set (see `android/README.md`).
 - MCP: images a tool returns (screenshots, charts) reach the model when it accepts images,
   instead of `[image omitted]`; text-only models get a note. Also in `--mcp-code-mode`.
 - `/equipo` checks the result after the reviewer: changed Python files must compile and the
