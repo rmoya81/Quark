@@ -206,6 +206,19 @@ class Agent:
         )
         return note
 
+    def _messages_for_model(self, specs) -> list[Message]:
+        """The history as sent to the model: old "unknown tool" failures for tools it has now
+        are replaced, and a note goes with the user's message (see quark/stale_tools.py).
+        The conversation file keeps what really happened."""
+        from .stale_tools import repair_history
+
+        index = getattr(self.tools, "tool_index", None)
+        topics = dict(getattr(index, "unlocked", {}) or {}) if index is not None else {}
+        try:
+            return repair_history(self.session.messages, {spec.name for spec in specs}, topics)
+        except Exception:  # noqa: BLE001 - never lose a turn over this repair
+            return self.session.messages
+
     def _model_line(self) -> str:
         """Which provider and model are answering, read on every request so a /model switch
         shows up in the next turn. Lets the model answer "which model are you?" directly
@@ -1031,7 +1044,7 @@ class Agent:
                 from .routing import ESCALATE_TOOL
 
                 specs = [spec for spec in specs if spec.name != ESCALATE_TOOL]
-            request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, request_system)
+            request = run_before_request_hooks(self.tools.plugins, self._messages_for_model(specs), specs, request_system)
             try:
                 result = self._complete(request, on_chunk, cancel)
             except momentum.OutOfTime:
