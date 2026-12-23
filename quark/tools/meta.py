@@ -44,10 +44,21 @@ class RequestToolsTool(Tool):
         self._topics[topic.name] = topic
         self._refresh_description()
 
+    def offers(self, topic: str) -> bool:
+        return topic in self._topics
+
     def run(self, topic: str) -> str:
+        tools = self.unlock(topic)
+        if tools is None:
+            return f"Unknown topic '{topic}'. Available: {', '.join(self._topics) or '(none left — everything is unlocked)'}"
+        names = ", ".join(tool.name for tool in tools)
+        return f"Unlocked ({topic}): {names}. They're available now — proceed with the task."
+
+    def unlock(self, topic: str) -> list[Tool] | None:
+        """Registers the topic's tools and returns them; None if it isn't in the index."""
         found = self._topics.pop(topic, None)
         if found is None:
-            return f"Unknown topic '{topic}'. Available: {', '.join(self._topics) or '(none left — everything is unlocked)'}"
+            return None
         tools = found.build()
         for tool in tools:
             self._registry.register(tool)
@@ -55,5 +66,4 @@ class RequestToolsTool(Tool):
             self._refresh_description()
         else:
             self._registry.unregister(self.name)
-        names = ", ".join(tool.name for tool in tools)
-        return f"Unlocked ({topic}): {names}. They're available now — proceed with the task."
+        return tools
