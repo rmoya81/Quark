@@ -39,7 +39,9 @@ def test_variables():
     assert evaluate("rate * (base + 2)", {"rate": 3, "base": 4}) == 18
 
 
-DIVISION_BY_ZERO = {"1 / 0": 4, "5 % (2 - 2)": 4}
+# Positions earlier wordings of the prompt left open, also accepted: the divisor's start for a
+# division by zero, and the unmatched "(" for a parenthesis never closed.
+ALSO_ACCEPTED = {"1 / 0": 4, "5 % (2 - 2)": 4, "(1 + 2": 0}
 
 
 @pytest.mark.parametrize(
@@ -61,8 +63,6 @@ def test_errors(text, position):
     with pytest.raises(CalcError) as info:
         evaluate(text)
     accepted = {position}
-    if text in DIVISION_BY_ZERO:
-        # Earlier wording didn't say which token a division by zero points at: the operator
-        # (what the prompt now asks) or the start of the divisor are both accepted.
-        accepted.add(DIVISION_BY_ZERO[text])
+    if text in ALSO_ACCEPTED:
+        accepted.add(ALSO_ACCEPTED[text])
     assert info.value.position in accepted
