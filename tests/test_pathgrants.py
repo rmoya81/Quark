@@ -106,6 +106,32 @@ def test_paths_that_are_never_offered(home, raw, why):
         _check(raw, home)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "~/.local/lib/python3.12/site-packages",  # a .pth file there runs in every Python
+        "~/.config/nvim", "~/.vim/plugin", "~/.emacs.d/lisp", "~/.ipython/profile_default/startup",
+        "~/.config/Code/User", "~/.gradle/init.d", "~/.gradle", "~/.m2/settings.xml",
+        "~/.cargo/config.toml", "~/.config/pip", "~/other/.git/hooks", "~/other",
+    ],
+)
+@posix_only
+def test_code_other_programs_load_later_is_never_offered(home, raw):
+    # Not credentials, but the same harm: what is written there runs outside the sandbox the
+    # next time Python, an editor, a build tool or git starts. Another repository's .git too.
+    (home / "other" / ".git" / "hooks").mkdir(parents=True)
+    with pytest.raises(GrantRefused, match="runs|Python loads|git"):
+        _check(raw, home)
+
+
+@posix_only
+def test_build_caches_and_a_folder_inside_another_repository_are_still_offered(home):
+    (home / "other" / ".git").mkdir(parents=True)
+    (home / "other" / "build").mkdir()
+    for raw in ("~/.gradle/caches", "~/.m2/repository", "~/.cargo/registry", "~/.cache/pip", "~/other/build"):
+        assert _check(raw, home).path.name in raw
+
+
 @posix_only
 def test_system_folders_are_refused_unless_the_user_listed_them(home):
     with pytest.raises(GrantRefused, match="system folder"):

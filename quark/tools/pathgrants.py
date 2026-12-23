@@ -14,7 +14,8 @@ The path goes through three steps:
    folder itself or anything above the workspace, credentials (~/.ssh, ~/.aws, …) and Quark's
    own folder (~/.quark, with its keys, hooks and plugins), places whose contents run later
    outside the sandbox (~/.bashrc, ~/.local/bin, autostart and launch agents, git's own
-   config), the code Quark itself runs from, and system folders.
+   config, Python's user packages, editors' plugins, build tools' init scripts, another
+   repository or its .git), the code Quark itself runs from, and system folders.
 2. **Approval**, a question of its own for each path ("Let this command write to …?"), so
    "always" in a front end means that path for the conversation, never any path.
 3. **pin**, right before the command starts: the path is resolved again and must still be
@@ -56,6 +57,14 @@ RUNS_LATER = (
     "AppData/Roaming/Microsoft/Windows/Start Menu",
     ".cargo/bin", "go/bin", ".deno/bin", ".bun/bin", ".npm-global/bin", ".pyenv/shims",
     ".local/share/applications", ".vscode", ".cursor", ".claude", ".codex", ".agents", ".config/opencode", ".pi",
+    # Code or settings that other programs load when they start: Python's user packages (a .pth
+    # file there runs in every Python), editors' plugins and init files, build tools' init
+    # scripts and the settings that pick a compiler wrapper or a package index.
+    ".local/lib", "Library/Python", "AppData/Roaming/Python", ".ipython", ".jupyter",
+    ".vim", ".config/nvim", ".local/share/nvim", ".emacs.d", ".config/emacs", ".config/Code", ".config/Cursor",
+    "AppData/Roaming/Code", "Library/Application Support/Code", ".gradle/init.d", ".gradle/init.gradle",
+    ".gradle/init.gradle.kts", ".gradle/gradle.properties", ".m2/settings.xml", ".cargo/config",
+    ".cargo/config.toml", ".config/pip", ".pip", "AppData/Roaming/pip", ".config/direnv", ".config/tmux",
 )
 # Folders under the home folder that may hold anything: only a folder inside them can be granted.
 HOME_CONTAINERS = (".cache", ".config", ".local", ".local/share", "AppData", "AppData/Roaming", "AppData/Local",
@@ -175,6 +184,20 @@ def check_request(
     for name in (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".quark", ".password-store"):
         if name in lowered:
             raise GrantRefused(f"{shown} is inside a credentials folder ({name})")
+    if ".git" in lowered:
+        raise GrantRefused(f"{shown} is inside a git repository's own folder (.git): its hooks and config run at the next commit")
+    if (real / ".git").exists():
+        raise GrantRefused(
+            f"{shown} is a git repository: what is in its .git runs at the next commit; ask for the folder inside it that the command writes to"
+        )
+    try:
+        import site
+
+        user_site = site.getusersitepackages()
+    except (AttributeError, TypeError, ValueError):
+        user_site = None
+    if user_site and _inside(real, _real(Path(user_site))):
+        raise GrantRefused(f"{shown}: Python loads what is there each time it starts ({user_site})")
     for name in RUNS_LATER:
         later = _real(home / name)
         if _inside(real, later) or _inside(later, real):
