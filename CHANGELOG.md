@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-23
+
 ### Added
 - **Momentum mode**, next to Build and Plan: the model writes down checkable criteria and a check
   command with the new `goal` tool, and Quark keeps it working until every criterion is met and
