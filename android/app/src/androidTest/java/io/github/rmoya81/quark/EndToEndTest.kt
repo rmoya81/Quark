@@ -80,6 +80,15 @@ class EndToEndTest {
         throw AssertionError("No button $selector in the page's left column")
     }
 
+    /** Closes the notification shade (the accessibility action alone doesn't, on some images). */
+    private fun collapseShade() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+        }
+        instrumentation.uiAutomation.executeShellCommand("cmd statusbar collapse").close()
+        Thread.sleep(1500)
+    }
+
     /** Taps what shows [text] on screen (a dialog's item), through accessibility. */
     private fun tapText(text: String, seconds: Int = 20) {
         val until = System.currentTimeMillis() + seconds * 1000L
@@ -170,11 +179,7 @@ class EndToEndTest {
         Thread.sleep(1500)
         shot("6-aviso-denegado")
         assertTrue("The notice didn't say $denied", notices().any { it.notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == denied })
-        if (Build.VERSION.SDK_INT >= 31) {
-            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-        } else {
-            instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        }
+        collapseShade()
         waitFor(scenario, "card denied", 60, "!document.querySelector('.approval.pending') && document.body.innerText.includes('rejected by user')")
         shot("7-denegado-en-la-pagina")
 
@@ -184,6 +189,7 @@ class EndToEndTest {
         val second = Pairing.pair(context, Links.parsePairing(link2)!!)
         assertTrue(second.origin != server.origin)
         assertEquals(2, ShortcutManagerCompat.getDynamicShortcuts(context).size)
+        collapseShade()
         clickInSidebar(scenario, "button[aria-label=\"Phone app settings\"]")
         Thread.sleep(1500)
         shot("8-elegir-ordenador")
