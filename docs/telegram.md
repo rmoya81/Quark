@@ -41,6 +41,7 @@ share.
 | `/status` | Model, conversation, context and cost |
 | `/new [name]`, `/sessions`, `/rename` | Start, switch or rename a conversation |
 | `/undo`, `/diff`, `/export` | Take back the last turn, see what it changed, get the conversation as a file |
+| `/share` | The conversation as one web page to forward to someone, keys and tokens hidden |
 | `/plan`, `/build` | Read-only mode, and back |
 | `/provider`, `/duo`, `/expert`, `/context` | Models, as in the terminal |
 | `/equipo TASK` | [The team](team.md) works on a task |

@@ -6,6 +6,16 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Share a conversation: `/share` (terminal, `quark web`, Telegram) writes it as one web page that
+  opens in any browser, phone included, with nothing to install and nothing fetched from the
+  internet (styles and images inside; the page allows no scripts). `/export html` and
+  `quark sessions export --format html` do the same. In `quark web` every conversation's menu has
+  "Share"; in the Android app it opens the phone's share sheet.
+- What leaves your machine is cleaned first: keys and tokens, the values you actually configured
+  (Quark's config and .env files, the project's .env, environment variables named like secrets,
+  the Telegram and quark web tokens), your private servers' addresses and your home folder's path.
+  The page and the Markdown export say how many were hidden. JSON exports keep everything, as
+  before, and now say they are not for sharing.
 - Spoken conversation in `quark web`: the new 〰 button listens, notices when you stop talking,
   sends what you said, reads the answer aloud and listens again. Permissions can be answered out
   loud ("sí" / "no"), and Quark says what they are for. Tap to interrupt; "End" or "adiós" stops it.

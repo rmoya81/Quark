@@ -587,6 +587,15 @@ def export_command(agent, argument: str = "") -> str:
     return write_export(agent.session, argument, Path(getattr(agent, "workspace", None) or Path.cwd()))
 
 
+def share_command(agent, argument: str = "") -> str:
+    """/share [PATH]: the conversation as one web page to send to someone, secrets hidden."""
+    from pathlib import Path
+
+    from .export import export_command as write_export
+
+    return write_export(agent.session, argument, Path(getattr(agent, "workspace", None) or Path.cwd()), "html")
+
+
 BUILTIN_COMMANDS = {
     "context": context_command,
     "hooks": hooks_command,
@@ -600,6 +609,7 @@ BUILTIN_COMMANDS = {
     "diff": diff_command,
     "mcp": mcp_command,
     "export": export_command,
+    "share": share_command,
 }
 
 

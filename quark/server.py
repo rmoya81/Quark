@@ -839,18 +839,33 @@ class Server:
         self._emit_status()
         return {"status": self.status()}
 
-    def m_export(self, format: str = "md") -> dict:
-        """The current conversation as Markdown or JSON, for the front end to download."""
-        from .export import FORMATS, export_filename, export_text
+    def m_export(self, format: str = "md", name: str | None = None) -> dict:
+        """A conversation (the open one, or `name` of this folder) as a web page (html),
+        Markdown or JSON, for the front end to download or share. html and md hide keys and
+        tokens; `note` says how many."""
+        from .export import FORMATS, export_filename, export_text, hidden_note, saved_session
+        from .secrets import ShareRedactor
 
         agent = self._require_agent()
         if format not in FORMATS:
-            raise RequestError(f"Unknown format {format!r}: use md or json")
-        mime = "text/markdown" if format == "md" else "application/json"
+            raise RequestError(f"Unknown format {format!r}: use html, md or json")
+        session = agent.session
+        if name and name != session.name:
+            try:
+                session = saved_session(session.directory, name)
+            except (OSError, ValueError) as exc:
+                raise RequestError(str(exc)) from exc
+        if not session.messages:
+            raise RequestError("Nothing to export: the conversation is empty.")
+        mime = {"html": "text/html", "md": "text/markdown", "json": "application/json"}[format]
+        redactor = ShareRedactor.for_machine(getattr(agent, "workspace", None))
+        content = export_text(session, format, redactor)
         return {
-            "filename": export_filename(agent.session, format),
+            "filename": export_filename(session, format),
             "mime": mime,
-            "content": export_text(agent.session, format),
+            "content": content,
+            "hidden": redactor.hidden,
+            "note": hidden_note(redactor, format),
         }
 
     def m_builtin(self, name: str, argument: str = "") -> dict:
