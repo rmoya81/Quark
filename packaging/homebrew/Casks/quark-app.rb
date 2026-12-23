@@ -1,9 +1,9 @@
 cask "quark-app" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.10.0"
-  sha256 arm:   "8235237c9ad74f91e42c400f57e5d9a84eefa80f4e7a5d893605acfb220e5b4f",
-         intel: "d1b5b1f5569716f18ad8298cbb85a76291ca17df16277e1f940c38a87e55ad81"
+  version "0.11.0"
+  sha256 arm:   "507d589db282fee407b6a9123aa469495e41670286481f1400ce8d3ad448f4a4",
+         intel: "1e82dfd3307164b0f144b749a83d9d26236071086c59cfea8eb272a7925142ee"
 
   url "https://github.com/rmoya81/Quark/releases/download/v#{version}/Quark-#{version}-macos-#{arch}.dmg"
   name "Quark"
@@ -15,7 +15,7 @@ cask "quark-app" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :big_sur"
+  depends_on macos: :big_sur
 
   app "Quark.app"
 
