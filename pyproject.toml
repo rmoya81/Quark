@@ -39,6 +39,11 @@ quark = "quark.cli:main"
 push = [
     "cryptography>=42",
 ]
+# The optional relay for reaching `quark web` without Tailscale (quark/relay.py, docs/relay.md).
+relay = [
+    "cryptography>=42",
+    "websockets>=14",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
