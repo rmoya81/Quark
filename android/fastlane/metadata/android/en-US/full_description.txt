@@ -1,0 +1,13 @@
+<p>Quark is a lightweight, open source AI coding agent that runs on your computer, with cloud models or local ones (Ollama, llama.cpp or any OpenAI-compatible server). This app is its remote control: it shows your computer's <code>quark web</code> on the phone, so you can follow a task, answer its questions and approve or deny commands from anywhere.</p>
+
+<p>The app runs no model and no agent. The agent, your files and your API keys stay on your computer.</p>
+
+<ul>
+<li><b>Pairing:</b> scan the QR code that <code>quark web</code> shows (or paste its link). The phone gets a key of its own, sealed with the Android Keystore. Several computers can be paired.</li>
+<li><b>Notices:</b> when Quark needs your OK or finishes, through a UnifiedPush distributor such as ntfy. They are end-to-end encrypted for this phone (Web Push, RFC 8291).</li>
+<li><b>Approvals with fingerprint</b> (optional).</li>
+<li><b>Share to Quark:</b> text, links, photos and files from other apps go into the message box.</li>
+<li><b>Voice notes, photos and files</b> from the page's buttons.</li>
+</ul>
+
+<p>You need Quark 0.11 or later on the computer (<code>pipx install quark-ai</code>), and a way for the phone to reach it, such as the same Wi-Fi network or a VPN like Tailscale.</p>

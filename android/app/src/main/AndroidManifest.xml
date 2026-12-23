@@ -4,15 +4,13 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Notices through Google Play services (the built-in UnifiedPush distributor) -->
-    <uses-permission android:name="com.google.android.c2dm.permission.RECEIVE" />
     <!-- Voice notes (the page's microphone button), asked for the first time it's used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Scanning the pairing QR code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
-    <!-- Updating itself from GitHub Releases (Android still asks the user each time). -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Notices through Google Play services and updating itself: only the GitHub build
+         (src/github/AndroidManifest.xml). -->
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />

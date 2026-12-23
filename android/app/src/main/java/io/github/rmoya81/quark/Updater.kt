@@ -43,6 +43,7 @@ object Updater {
 
     /** The newer version found by the last check, if any (and not dismissed). */
     fun known(context: Context): Update? {
+        if (!BuildConfig.SELF_UPDATE) return null
         val raw = prefs(context).getString("found", null) ?: return null
         val update = Update.parse(raw, BuildConfig.UPDATE_PREFIX) ?: return null
         val snoozed = prefs(context).getInt("snoozed", 0)
@@ -60,6 +61,8 @@ object Updater {
 
     /** Looks for a newer version (now if `force`), then calls `done` on the main thread. */
     fun check(context: Context, force: Boolean = false, done: (Update?) -> Unit) {
+        // The F-Droid build never looks: F-Droid updates it.
+        if (!BuildConfig.SELF_UPDATE) return done(null)
         val app = context.applicationContext
         val due = System.currentTimeMillis() - lastChecked(app) > EVERY_MS
         if (!force && !due) return done(known(app))
@@ -89,6 +92,7 @@ object Updater {
 
     /** Downloads, checks and installs the version [known] has. */
     fun install(activity: Activity) {
+        if (!BuildConfig.SELF_UPDATE) return
         val update = known(activity) ?: return
         if (busy) return
         val app = activity.applicationContext
