@@ -320,6 +320,7 @@ class Run:
         # Files changed since the check last passed: the check has to run again before the end.
         self.dirty = False
         self.changes = 0  # file changes that succeeded in this turn
+        self.attempts = 0  # calls that tried to change files, whatever came of them
         self.stop_reason: str | None = None
         self.expired = False
 
@@ -334,6 +335,8 @@ class Run:
         """Bookkeeping after each tool call the model made."""
         from .agent import STATE_CHANGING_TOOLS  # noqa: PLC0415 - agent imports this module
 
+        if name in STATE_CHANGING_TOOLS:
+            self.attempts += 1
         if refused(output):
             self.note_refusal(call_key(name, arguments))
         elif name == "run_shell" and isinstance(arguments, dict):
