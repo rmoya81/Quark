@@ -632,6 +632,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     checkpoints_restore.add_argument("id", help="Snapshot id (or a prefix of it), from 'quark checkpoints list'.")
 
+    lsp_parser = subparsers.add_parser(
+        "lsp",
+        help="Language servers: which the project needs, which are installed, and install the missing ones.",
+    )
+    lsp_sub = lsp_parser.add_subparsers(dest="lsp_command")
+    lsp_install = lsp_sub.add_parser(
+        "install",
+        help="Install the language server for the project's languages (or the one named), asking first.",
+    )
+    lsp_install.add_argument("language", nargs="?", help="python, typescript, rust or go. Default: all the project needs.")
+    lsp_install.add_argument("-y", "--yes", action="store_true", help="Don't ask (for scripts).")
+
     permissions_parser = subparsers.add_parser(
         "permissions",
         help="Rules that allow or refuse what the agent asks, per project, without asking you.",
@@ -1791,6 +1803,10 @@ def main(argv: list[str] | None = None) -> int:
             return run_sessions(args)
         if args.command == "checkpoints":
             return run_checkpoints(args)
+        if args.command == "lsp":
+            from .lsp.command import run_lsp_command
+
+            return run_lsp_command(args)
         if args.command == "relay":
             from .relay import run as run_relay
 

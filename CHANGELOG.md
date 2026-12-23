@@ -8,6 +8,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [0.12.0] - 2026-12-23
 
 ### Added
+- Language servers without the setup: when the project uses Python, TypeScript/JavaScript, Rust or Go and
+  no server for it is installed, Quark says so on the first edit and offers to install one
+  (`install_language_server`), asking first on the permission card with the exact command (`pipx`/`uv`/
+  `npm`/`rustup`/`go`). It installs for your user from a temporary folder, never anything from the
+  project, and works without restarting. `quark lsp` shows what the project needs; `quark lsp install`
+  installs it from the terminal.
 - **Quark on a server, for the phone with the computer off.** `deploy/` runs `quark web` on a
   VPS or a Raspberry Pi: with Docker (`deploy/compose.yaml`) or as a systemd service
   (`deploy/systemd/install.sh`). Safe defaults: it listens on the server's 127.0.0.1 only, runs
