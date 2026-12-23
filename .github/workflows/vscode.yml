@@ -1,0 +1,53 @@
+name: VS Code extension
+
+on:
+  push:
+    paths:
+      - "editors/vscode/**"
+      - "quark/acp.py"
+      - ".github/workflows/vscode.yml"
+  pull_request:
+    paths:
+      - "editors/vscode/**"
+      - "quark/acp.py"
+  workflow_dispatch:
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Syntax and protocol tests
+        run: npm run check
+      - name: Package
+        run: npm run package
+      - name: Install Quark from this commit
+        working-directory: .
+        run: pip install -e .
+      - name: Download VS Code and Playwright
+        run: |
+          curl -sSL -o /tmp/vscode.tgz https://update.code.visualstudio.com/latest/linux-x64/stable
+          tar -xzf /tmp/vscode.tgz -C /tmp
+          npm install --no-save --no-package-lock playwright@1
+      - name: End-to-end test in VS Code (installed from the .vsix)
+        run: |
+          VSIX=$(ls quark-vscode-*.vsix) VSCODE=/tmp/VSCode-linux-x64/code QUARK=$(which quark) \
+            xvfb-run -a -s "-screen 0 1400x860x24" node test/e2e/run.js "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: quark-vscode
+          path: |
+            editors/vscode/*.vsix
+            ${{ runner.temp }}/*.png
+          if-no-files-found: ignore
