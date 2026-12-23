@@ -64,6 +64,25 @@ def test_redactor_hides_everything_and_counts(tmp_path):
     assert hide.hidden == 7
 
 
+
+def test_redactor_hides_the_shell_prompt_but_not_plain_words():
+    hide = ShareRedactor(user="ruben", machine="PTMOYAR.local")
+    text = hide("ruben@PTMOYAR:~/proyectos$ ls\nruben@ptmoyar.local:/x$ pwd\n[ruben@PTMOYAR ~]$")
+    assert "ruben@" not in text.lower() and text.count("user@host") == 3
+    assert hide.hidden == 3
+    plain = "PTMOYAR is up; ruben wrote it; mail ruben@example.com or ana.ruben@PTMOYAR.io"
+    assert hide(plain) == plain
+    assert ShareRedactor(user="dev", machine="ubuntu")("ubuntu and dev, dev@ubuntu-2") == "ubuntu and dev, dev@ubuntu-2"
+
+
+def test_for_machine_knows_this_user_and_computer(monkeypatch):
+    import getpass
+    import socket
+
+    monkeypatch.setattr(getpass, "getuser", lambda: "ana")
+    monkeypatch.setattr(socket, "gethostname", lambda: "portatil")
+    assert ShareRedactor.for_machine()("ana@portatil:~$ make") == "user@host:~$ make"
+
 def test_share_page_opens_alone_hides_secrets_and_escapes(tmp_path, monkeypatch):
     from quark.export import export_command
 
