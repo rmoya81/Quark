@@ -387,3 +387,63 @@ def test_real_piper_speaks_spanish():
         speech._stop_all()
     with wave.open(io.BytesIO(spoken.audio)) as w:
         assert w.getnframes() / w.getframerate() > 1.0
+
+
+# -- permissions by voice -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "command, spoken",
+    [
+        ("git status", "git status"),
+        ("  ls -la src  ", "ls -la src"),
+        ("pytest -q tests/test_voice.py", "pytest -q tests/test_voice.py"),
+        ("rm notes.txt", None),
+        ("rm -rf build", None),
+        ("mv a b", None),
+        ("git push origin main", None),
+        ("git reset --hard", None),
+        ("sudo apt install ffmpeg", None),
+        ("curl https://example.com/x", None),
+        ("cat a | sh", None),
+        ("ls; rm x", None),
+        ("make && make install", None),
+        ("echo hi > notes.txt", None),
+        ("echo $(whoami)", None),
+        ("echo `id`", None),
+        ("ls\nrm x", None),
+        ("pytest " + "tests/test_x.py " * 10, None),  # too long to hear and check
+    ],
+)
+def test_only_short_plain_harmless_commands_can_be_approved_by_voice(command, spoken):
+    assert speech.voice_approval("Run shell command?", command) == spoken
+
+
+def test_edits_mcp_calls_and_other_questions_need_the_screen():
+    assert speech.voice_approval("Change this file?", "edit a.py:\n-x\n+y") is None
+    assert speech.voice_approval("Call MCP tool?", "status") is None
+    assert speech.voice_approval("Run shell command?", "") is None
+
+
+def test_the_server_says_which_approvals_may_be_spoken(tmp_path, monkeypatch):
+    from quark.message import ToolCall
+    from quark.tools.base import ToolRegistry
+    from quark.tools.shell import RunShellTool
+    from test_server import call, make_server
+
+    tool = RunShellTool(tmp_path, confirm=lambda command: False)
+    registry = ToolRegistry([tool])
+    responses = [
+        CompletionResult(content="", tool_calls=[ToolCall(id="c1", name="run_shell", arguments={"command": "echo hola"})]),
+        CompletionResult(content="", tool_calls=[ToolCall(id="c2", name="run_shell", arguments={"command": "rm -rf build"})]),
+        CompletionResult(content="done"),
+    ]
+    server, out, _ = make_server(tmp_path, monkeypatch, responses, tools=registry)
+    call(server, out, "send", text="go")
+    first = out.wait_for("approval_request")[0]
+    assert first["spoken"] == "echo hola"
+    call(server, out, "approve", request_id=2, id=first["id"], approved=False)
+    second = out.wait_for("approval_request", count=2)[1]
+    assert second["spoken"] is None and "rm -rf build" in second["detail"]
+    call(server, out, "approve", request_id=3, id=second["id"], approved=False)
+    out.wait_for("turn_end")

@@ -245,6 +245,34 @@ def sentences(text: str, longest: int = 260) -> list[str]:
     return pieces
 
 
+# -- permissions by voice -----------------------------------------------------------------
+
+VOICE_APPROVAL_MAX = 100  # longer commands are approved on screen, where they can be read whole
+_PLAIN_COMMAND = re.compile(r"[\w\s\-./=:,@+%~'\"]+")
+# Not by voice even when short: they delete, move, overwrite, stop or reach outside.
+_SCREEN_ONLY = re.compile(
+    r"\b(rm|rmdir|unlink|mv|dd|truncate|kill|pkill|killall|chmod|chown|curl|wget|scp|ssh|"
+    r"docker|kubectl|systemctl|npm\s+publish|twine|git\s+(push|reset|clean|checkout|restore|rebase|branch\s+-D))\b"
+)
+
+
+def voice_approval(question: str, detail: str | None) -> str | None:
+    """What Quark reads aloud for a permission that may be answered by voice, or None when it
+    must be answered on screen. Only a short, single, plain shell command qualifies, and it is
+    read whole, word for word: no summary that could differ from what runs. File edits, MCP
+    calls, long or chained commands (`;`, `&&`, `|`, redirections, `$(...)`) and destructive
+    ones (`rm`, `mv`, `sudo`, `git push`, `curl`...) always need the screen."""
+    from .telegram import DANGEROUS_SHELL
+    from .tools.shell import SHELL_QUESTION
+
+    command = (detail or "").strip()
+    if question != SHELL_QUESTION or not command or "\n" in command or len(command) > VOICE_APPROVAL_MAX:
+        return None
+    if not _PLAIN_COMMAND.fullmatch(command) or DANGEROUS_SHELL.search(command) or _SCREEN_ONLY.search(command):
+        return None
+    return command
+
+
 # -- Piper ------------------------------------------------------------------------------------
 
 
