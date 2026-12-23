@@ -142,8 +142,14 @@ def fake_piper(tmp_path, monkeypatch):
     monkeypatch.setattr(speech, "piper_command", lambda: [sys.executable, str(script)])
     voices = tmp_path / "voices"
     voices.mkdir()
-    (voices / "es_ES-davefx-medium.onnx").write_bytes(b"onnx")
-    (voices / "es_ES-davefx-medium.onnx.json").write_text("{}")
+    for name in speech.DEFAULT_VOICES.values():  # else a test would download the real voice
+        (voices / f"{name}.onnx").write_bytes(b"onnx")
+        (voices / f"{name}.onnx.json").write_text("{}")
+
+    def no_network(*a, **k):
+        raise AssertionError("a test tried to download a voice")
+
+    monkeypatch.setattr(speech.httpx, "stream", no_network)
     yield speech.load_settings({"voice": {"speech": {"engine": "piper", "voices_dir": str(voices)}}}, env={})
     speech._stop_all()
 
@@ -295,6 +301,13 @@ def test_the_web_speaks_for_its_owner_only(server, monkeypatch, fake_piper):  # 
 # -- Telegram -----------------------------------------------------------------------------
 
 
+def settle(bridge, api):
+    """Until the turn is over and its spoken reply dealt with: the text shows while the answer
+    streams, before the turn's end hands it to the voice queue."""
+    run_until(bridge, api, lambda: not bridge.turns)
+    bridge.voice_notes.wait()
+
+
 def talk_bridge(tmp_path, monkeypatch, responses, fake_piper, settings=None):
     monkeypatch.chdir(tmp_path)
     heard = voice.load_settings({"voice": {"engine": "api", "api_key": "k"}}, env={})
@@ -322,8 +335,7 @@ def test_a_voice_note_is_answered_with_text_and_a_voice_note(tmp_path, monkeypat
     bridge.poll_once(timeout=0)
     bridge.voice_notes.wait()
     run_until(bridge, api, lambda: any("cinco" in e for e in api.edits()))
-    # The text can show before the turn's end hands the answer to the voice queue.
-    run_until(bridge, api, lambda: bridge.voice_notes.wait() or len(sent_voice) == 1)
+    settle(bridge, api)
     assert len(sent_voice) == 1
     chat, ogg = sent_voice[0]
     assert ogg.startswith(b"OggS") and b"Son las cinco." in ogg and b"**" not in ogg
@@ -333,7 +345,7 @@ def test_typed_messages_get_text_only_unless_always(tmp_path, monkeypatch, fake_
     bridge, api, agent, sent_voice = talk_bridge(tmp_path, monkeypatch, [CompletionResult(content="Hola")], fake_piper)
     api.push_text("hola")
     run_until(bridge, api, lambda: any("Hola" == e for e in api.edits()))
-    bridge.voice_notes.wait()
+    settle(bridge, api)
     assert sent_voice == []
 
     (tmp_path / "b").mkdir()
@@ -341,7 +353,7 @@ def test_typed_messages_get_text_only_unless_always(tmp_path, monkeypatch, fake_
                                           settings={"voice_replies": "always"})
     api2.push_text("hola")
     run_until(bridge2, api2, lambda: any("Hola" == e for e in api2.edits()))
-    run_until(bridge2, api2, lambda: bridge2.voice_notes.wait() or len(sent2) == 1)
+    settle(bridge2, api2)
     assert len(sent2) == 1
 
 
@@ -352,7 +364,7 @@ def test_voice_replies_off_and_a_browser_only_voice_send_text(tmp_path, monkeypa
     bridge.poll_once(timeout=0)
     bridge.voice_notes.wait()
     run_until(bridge, api, lambda: any("Vale" == e for e in api.edits()))
-    bridge.voice_notes.wait()
+    settle(bridge, api)
     assert sent_voice == []
     monkeypatch.setattr(speech, "load_settings", lambda *a, **k: speech.SpeechSettings(engine="browser"))
     assert not bridge.voice_notes.wants_voice_reply("x")
@@ -371,7 +383,7 @@ def test_a_failed_voice_reply_is_said_once_and_the_text_stays(tmp_path, monkeypa
     for text, reply in (("uno", "Uno"), ("dos", "Dos")):
         api.push_text(text)
         run_until(bridge, api, lambda r=reply: any(r == e for e in api.edits()))
-        bridge.voice_notes.wait()
+        settle(bridge, api)
     assert sent_voice == [] and sum("no ffmpeg" in s for s in api.sent()) == 1
 
 
