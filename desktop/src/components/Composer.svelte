@@ -51,14 +51,19 @@
     if (!textarea) return;
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 280)}px`;
+    // A scroll bar only once the text is taller than the box can grow (not for a wrapped hint).
+    textarea.style.overflowY = textarea.scrollHeight > 280 ? "auto" : "hidden";
   }
 
+  // On a phone the hint fits one line.
   let placeholder = $derived(
     app.status.mode === "plan"
-      ? "Plan mode: Quark reads and proposes, changes nothing…"
+      ? app.narrow ? "Plan: Quark proposes, changes nothing…" : "Plan mode: Quark reads and proposes, changes nothing…"
       : isMomentum(app.status.mode)
-        ? `${modeName(app.status.mode)}: describe the result you want; Quark works until it's done and checked…`
-        : "Ask Quark to build, fix or explain something…",
+        ? app.narrow
+          ? `${modeName(app.status.mode)}: the result you want…`
+          : `${modeName(app.status.mode)}: describe the result you want; Quark works until it's done and checked…`
+        : app.narrow ? "Ask Quark anything…" : "Ask Quark to build, fix or explain something…",
   );
 
   async function submit() {
@@ -475,6 +480,9 @@
   }
   textarea::placeholder {
     color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .row {
     display: flex;

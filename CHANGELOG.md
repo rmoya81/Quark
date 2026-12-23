@@ -164,6 +164,11 @@ All notable changes to this project are documented here. Format loosely follows
   screens is one agent both follow live, instead of two that overwrote each other's messages.
 
 ### Fixed
+- `quark web`: a page left open while `quark web` restarted, or whose conversation the server let go
+  while the phone slept, said "No core for this page; start one first." and didn't send the message.
+  It now starts the conversation again by itself and sends the message, once.
+- `quark web` on a phone: the conversation's name keeps room beside a long model name, and the empty
+  message box shows a one-line hint without a scroll bar.
 - `quark web` no longer reads a large request body before the request shows it's signed in: a
   stranger who can reach the address (a pairing code, a webhook) gets 413 over 1 MB, instead of
   making the server hold up to 64 MB each.
