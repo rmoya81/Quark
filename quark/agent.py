@@ -482,7 +482,8 @@ class Agent:
                 messages=request["messages"], tools=request["tools"], system=request["system"], on_delta=on_chunk
             )
 
-        if cancel is None:
+        run_limits = self._momentum
+        if cancel is None and run_limits is None:
             return call()
         done = threading.Event()
         outcome: dict = {}
@@ -498,8 +499,12 @@ class Agent:
         # A copy of this context, so the turn's cancel flag (current_cancel) reaches the provider.
         threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True).start()
         while not done.wait(0.1):
-            if cancel.is_set():
+            if cancel is not None and cancel.is_set():
                 raise Cancelled
+            if run_limits is not None and run_limits.out_of_time():
+                # A local model can spend many minutes on one reply (reading, or a runaway
+                # answer): Momentum's time limit holds in the middle of a request too.
+                raise momentum.OutOfTime
         if "error" in outcome:
             raise outcome["error"]
         return outcome["result"]
@@ -887,7 +892,7 @@ class Agent:
         role_seen = self._role
 
         def on_chunk(text: str) -> None:
-            if cancel is not None and cancel.is_set():
+            if (cancel is not None and cancel.is_set()) or (run is not None and run.expired):
                 raise Cancelled
             partial.append(text)
             if on_delta:
@@ -940,6 +945,9 @@ class Agent:
             request = run_before_request_hooks(self.tools.plugins, self.session.messages, specs, request_system)
             try:
                 result = self._complete(request, on_chunk, cancel)
+            except momentum.OutOfTime:
+                run.stop_reason = run.limit_reached() or "the time limit"
+                return self._finish(f"Stopped at {run.stop_reason} in the middle of a reply, before the work was finished.")
             except Cancelled:
                 return self._finish(f"{''.join(partial).rstrip()}\n{CANCELLED_TEXT}".lstrip())
             except Exception as exc:  # noqa: BLE001 - the expert can take over a failed worker

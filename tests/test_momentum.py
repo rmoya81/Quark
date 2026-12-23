@@ -342,3 +342,24 @@ def test_telegram_momentum_command(tmp_path, monkeypatch):
     bridge._prepare_bot()
     menu = next(p for m, p in api.calls if m == "setMyCommands")["commands"]
     assert any(c["command"] == M and momentum.NAME in c["description"] for c in menu)
+
+
+def test_the_time_limit_holds_in_the_middle_of_a_long_reply(tmp_path, monkeypatch):
+    import time as _time
+
+    agent, provider = make(tmp_path, monkeypatch, [call("goal", 1, criteria=["x"])])
+    real = provider.complete
+
+    def complete(messages, tools, system, on_delta=None):
+        if len(provider.systems) >= 1:
+            for _ in range(200):  # a runaway answer: streams for far longer than the limit
+                _time.sleep(0.02)
+                on_delta("blah ")
+        return real(messages, tools, system, on_delta)
+
+    provider.complete = complete
+    agent.momentum_limits = momentum.Limits(steps=50, minutes=0.5 / 60)
+    started = _time.monotonic()
+    reply = agent.step("do x")
+    assert _time.monotonic() - started < 2.5
+    assert "time limit" in reply and "middle of a reply" in reply

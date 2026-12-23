@@ -266,6 +266,10 @@ class GoalTool(Tool):
         return f"{goal.summary()}\n{tail}"
 
 
+class OutOfTime(Exception):
+    """The time limit passed while the model was still answering."""
+
+
 @dataclass
 class Limits:
     steps: int = DEFAULT_STEPS
@@ -314,6 +318,7 @@ class Run:
         # Files changed since the check last passed: the check has to run again before the end.
         self.dirty = False
         self.stop_reason: str | None = None
+        self.expired = False
 
     # -- progress -----------------------------------------------------------------------
 
@@ -368,6 +373,12 @@ class Run:
             if now is not None and now - self.cost_start >= self.limits.cost:
                 return f"the cost limit (${self.limits.cost:g})"
         return None
+
+    def out_of_time(self) -> bool:
+        """Checked while a request runs; once true, the request's stream is dropped."""
+        if self.limits.minutes and time.monotonic() - self.started >= self.limits.minutes * 60:
+            self.expired = True
+        return self.expired
 
     def elapsed(self) -> str:
         seconds = int(time.monotonic() - self.started)
