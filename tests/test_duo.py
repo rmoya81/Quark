@@ -369,6 +369,12 @@ def test_build_agent_with_profiles_and_duo_from_the_config(tmp_path, monkeypatch
     assert agent.provider.model == "glm-5.3-flash:cloud" and agent.context_window == 128000
     assert agent.provider.profile == "cloud"
 
+    # An explicit --model replaces the profile's, for this run only.
+    agent = build_agent(_args(argv=["--workspace", str(tmp_path), "--profile", "cloud", "--model", "other:cloud", "--duo", "off"]))
+    assert agent.provider.model == "other:cloud" and agent.provider.profile == "cloud"
+    assert agent.profiles.get("cloud") is agent.provider
+    assert load_profiles()["cloud"]["model"] == "glm-5.3-flash:cloud"
+
     with pytest.raises(ValueError):
         build_agent(_args(argv=["--workspace", str(tmp_path), "--profile", "missing"]))
 

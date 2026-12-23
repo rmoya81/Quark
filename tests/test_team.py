@@ -85,14 +85,14 @@ def init_git_repo(path) -> None:
     run("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init")
 
 
-def make_agent(tmp_path, monkeypatch, provider, shell=True, checkpoints=False):
+def make_agent(tmp_path, monkeypatch, provider, shell=True, checkpoints=False, **registry):
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
     monkeypatch.setattr("quark.config.CONFIG_DIR", tmp_path / "home" / ".quark")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     workspace = tmp_path / "ws"
     workspace.mkdir()
     init_git_repo(workspace)
-    tools = default_registry(workspace=workspace, allow_shell=shell, shell_auto=True)
+    tools = default_registry(workspace=workspace, allow_shell=shell, **{"shell_auto": True, **registry})
     agent = Agent(
         provider=provider,
         tools=tools,
@@ -216,6 +216,30 @@ def test_a_failed_junior_is_said_even_when_the_reviewer_approves(tmp_path, monke
     reply = agent.step("/equipo do it")
     assert "Reviewer: approved." in reply
     assert "The junior failed, so the change has no new tests." in reply
+
+
+def test_team_gets_the_shell_that_progressive_tools_keep_locked(tmp_path, monkeypatch):
+    provider = TeamProvider()
+    asked = []
+    agent, _ = make_agent(
+        tmp_path, monkeypatch, provider, progressive=True, shell_auto=False,
+        shell_confirm=lambda command: asked.append(command) or True,
+    )
+    listing = run_builtin_command(agent, "/equipo")
+    assert "shell is off" not in listing and "run_shell" in listing
+    assert agent.tools.get("run_shell") is None  # listing the roles doesn't unlock it
+
+    assert "Reviewer: approved." in agent.step("/equipo add calc")
+    assert any("run_shell" in names for _, _, names in provider.calls)
+    assert asked and "pytest" in asked[0]  # approved by the user's own callback, not skipped
+
+
+def test_progressive_team_without_shell_stays_without_it(tmp_path, monkeypatch):
+    provider = TeamProvider()
+    agent, _ = make_agent(tmp_path, monkeypatch, provider, shell=False, progressive=True)
+    assert "shell is off" in run_builtin_command(agent, "/equipo")
+    agent.step("/equipo add calc")
+    assert all("run_shell" not in names for _, _, names in provider.calls)
 
 
 def test_team_without_shell_and_in_plan_mode(tmp_path, monkeypatch):

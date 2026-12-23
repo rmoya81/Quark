@@ -326,7 +326,8 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=(
             "Start on a named provider profile from \"profiles\" in ~/.quark/config.json instead of "
-            "--provider/--model/--base-url. Switch later with /provider NAME."
+            "--provider/--base-url; --model, if given, replaces the profile's model for this run. "
+            "Switch later with /provider NAME."
         ),
     )
     parser.add_argument(
@@ -717,7 +718,10 @@ def build_agent(args: argparse.Namespace) -> Agent:
         api_key = config.resolve_api_key(provider_name, args.api_key)
     base_url = config.resolve_base_url(args.base_url)
     if profile_name:
-        provider = build_profile_provider(profile_name, profile_specs[profile_name], provider_specs)
+        spec = dict(profile_specs[profile_name])
+        if args.model:  # an explicit --model wins over the profile's, for this run
+            spec["model"] = args.model
+        provider = build_profile_provider(profile_name, spec, provider_specs)
     else:
         provider = get_provider(
             provider_name,

@@ -149,6 +149,22 @@ def _workspace(agent: "Agent") -> Path:
     return Path(getattr(read_file, "workspace", None) or Path.cwd())
 
 
+def _has_shell(agent: "Agent") -> bool:
+    """Whether this run has a shell, including one still locked behind request_tools."""
+    index = agent.tools.get("request_tools")
+    return agent.tools.get("run_shell") is not None or (index is not None and index.offers("shell"))
+
+
+def _shell(agent: "Agent"):
+    """The main agent's run_shell, or None when the shell is off. With progressive tools it may
+    not be loaded yet: unlocking it as the model would registers it, so the front end routes its
+    approvals like any other tool's."""
+    index = agent.tools.get("request_tools")
+    if agent.tools.get("run_shell") is None and index is not None:
+        index.unlock("shell")
+    return agent.tools.get("run_shell")
+
+
 def _profiles(agent: "Agent"):
     try:
         from .commands import _profiles as load
@@ -175,7 +191,7 @@ def roster(agent: "Agent") -> str:
     workspace = _workspace(agent)
     roles = resolve_roles(workspace)
     profiles = _profiles(agent)
-    shell = agent.tools.get("run_shell") is not None
+    shell = _has_shell(agent)
     lines = ["The team (/equipo TASK runs arquitecto -> senior -> junior -> reviewer):\n"]
     for name in ROLES:
         definition = roles.get(name)
@@ -398,7 +414,7 @@ def run_team(
     profiles = _profiles(agent)
     tool = SpawnAgentTool(workspace, provider, confirm=approve_all, agents=[roles[name] for name in CHAIN])
     tool.profiles = profiles
-    tool.shell_template = agent.tools.get("run_shell")
+    tool.shell_template = _shell(agent)
 
     if agent.checkpoints is not None and agent.checkpoints.enabled:
         try:
