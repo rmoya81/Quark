@@ -1,17 +1,17 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: rmoya81.Quark.Desktop
-PackageVersion: 0.10.0
+PackageVersion: 0.11.0
 PackageLocale: en-US
 Publisher: rmoya81
 PublisherUrl: https://github.com/rmoya81
 PublisherSupportUrl: https://github.com/rmoya81/Quark/issues
+Author: Rubén Moya Morata
+PackageName: Quark Desktop
+PackageUrl: https://github.com/rmoya81/Quark
 License: MIT
 LicenseUrl: https://github.com/rmoya81/Quark/blob/main/LICENSE
 Copyright: Copyright (c) rmoya81
-PackageUrl: https://github.com/rmoya81/Quark
-ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.10.0
-PackageName: Quark Desktop
 ShortDescription: Desktop app for the Quark AI coding agent.
 Description: |-
   Native desktop app (Tauri) for Quark, a lightweight AI coding agent. It bundles the Quark core,
@@ -22,5 +22,9 @@ Tags:
 - coding-assistant
 - llm
 - ollama
+ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.11.0
+Documentations:
+- DocumentLabel: Documentation
+  DocumentUrl: https://rmoya81.github.io/Quark/
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0
