@@ -427,6 +427,31 @@ def test_real_piper_speaks_spanish():
         ("echo `id`", None),
         ("ls\nrm x", None),
         ("pytest " + "tests/test_x.py " * 10, None),  # too long to hear and check
+        # Quotes split a word for the eye, not for the shell: r''m is rm.
+        ("r''m notes.txt", None),
+        ('cu"rl" example.com', None),
+        ("g''it pu''sh", None),
+        # Letters that look like Latin ones but aren't: not read aloud as what they look like.
+        ("ls \u0455rc", None),
+        # Overwrite, link, or hand the command to something else to run.
+        ("tee notes.txt", None),
+        ("ln -sf /etc/passwd x", None),
+        ("sed -i s/a/b/ config.py", None),
+        ("find . -name x -delete", None),
+        ("find . -exec touch x +", None),
+        ("rsync -a --delete src dst", None),
+        ("perl -e 'unlink q.x.'", None),
+        ("ruby -e 'File.delete \"x\"'", None),
+        ("bash -c 'echo hi'", None),
+        ("python3 -c 'import this'", None),
+        ("cmd /c del x", None),
+        ("su -", None),
+        ("crontab -r", None),
+        ("git stash drop", None),
+        # Still fine: ordinary options that happen to be -c or -e elsewhere.
+        ("grep -c TODO notes.txt", "grep -c TODO notes.txt"),
+        ("python manage.py test", "python manage.py test"),
+        ("python /home/x/check.py", "python /home/x/check.py"),
     ],
 )
 def test_only_short_plain_harmless_commands_can_be_approved_by_voice(command, spoken):
