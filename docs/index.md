@@ -81,7 +81,7 @@ pipx install quark-ai
 
     ---
 
-    `quark acp` runs Quark inside Zed, JetBrains IDEs and Neovim through the Agent Client Protocol, with diffs and the editor's own approval prompts.
+    A VS Code extension, and `quark acp` for Zed, JetBrains IDEs and Neovim through the Agent Client Protocol, with diffs and the editor's own approval prompts.
 
     [:octicons-arrow-right-24: Editors](editors.md)
 

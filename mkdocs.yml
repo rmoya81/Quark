@@ -61,7 +61,7 @@ nav:
       - From your phone: phone.md
       - Telegram: telegram.md
       - The team (/equipo): team.md
-      - Editors (Zed, JetBrains, Neovim): editors.md
+      - Editors (VS Code, Zed, JetBrains, Neovim): editors.md
       - Remote API (phone, scripts): remote-api.md
       - Scheduled tasks and webhooks: schedule.md
       - Scripts and CI (JSON, GitHub Action): scripting.md

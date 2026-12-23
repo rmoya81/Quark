@@ -1,0 +1,140 @@
+{
+  "name": "quark-vscode",
+  "displayName": "Quark",
+  "description": "Chat with the Quark coding agent inside VS Code: it edits your files, shows the changes and asks before running commands.",
+  "version": "0.11.1",
+  "publisher": "rmoya81",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rmoya81/Quark",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://rmoya81.github.io/Quark/editors/",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Chat"
+  ],
+  "keywords": [
+    "quark",
+    "agent",
+    "acp",
+    "local models"
+  ],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "quark",
+          "title": "Quark",
+          "icon": "media/quark.svg"
+        }
+      ]
+    },
+    "views": {
+      "quark": [
+        {
+          "type": "webview",
+          "id": "quark.chat",
+          "name": "Chat"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "quark.newConversation",
+        "title": "New Conversation",
+        "category": "Quark",
+        "icon": "$(add)"
+      },
+      {
+        "command": "quark.openConversation",
+        "title": "Open Previous Conversation…",
+        "category": "Quark",
+        "icon": "$(history)"
+      },
+      {
+        "command": "quark.askAboutSelection",
+        "title": "Ask About Selection",
+        "category": "Quark"
+      },
+      {
+        "command": "quark.stop",
+        "title": "Stop",
+        "category": "Quark"
+      },
+      {
+        "command": "quark.restart",
+        "title": "Restart Quark",
+        "category": "Quark"
+      },
+      {
+        "command": "quark.showLog",
+        "title": "Show Log",
+        "category": "Quark"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "quark.newConversation",
+          "when": "view == quark.chat",
+          "group": "navigation@1"
+        },
+        {
+          "command": "quark.openConversation",
+          "when": "view == quark.chat",
+          "group": "navigation@2"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "quark.askAboutSelection",
+          "when": "editorHasSelection",
+          "group": "quark@1"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "quark.askAboutSelection",
+        "key": "ctrl+alt+q",
+        "mac": "cmd+alt+q",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "Quark",
+      "properties": {
+        "quark.path": {
+          "type": "string",
+          "default": "quark",
+          "markdownDescription": "The `quark` command. Give the full path (from `which quark`, or `where quark` on Windows) if VS Code can't find it."
+        },
+        "quark.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra options placed before `acp`, e.g. `[\"--profile\", \"local\"]` or `[\"--shell-mode\", \"ask\"]`."
+        },
+        "quark.openDiffs": {
+          "type": "boolean",
+          "default": false,
+          "description": "Open each change Quark makes in a diff editor as soon as it's done."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "check": "node --check extension.js && node --check media/chat.js && node --test test/unit/*.test.js",
+    "package": "npx --yes @vscode/vsce@3 package --no-dependencies --allow-missing-repository"
+  }
+}
