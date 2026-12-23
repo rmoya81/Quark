@@ -4,6 +4,7 @@ back (front 3 of the 2026-12-23 plan)."""
 import subprocess
 import threading
 import time
+import traceback
 from collections import namedtuple
 
 import pytest
@@ -71,9 +72,28 @@ def _repo(tmp_path):
     )
 
 
+TRACEBACKS: list[str] = []
+
+
+def _traced(spawn):
+    """Keeps the traceback of a side agent that raised, which the tool result only names."""
+    run = spawn.run
+
+    def traced(*args, **kwargs):
+        try:
+            return run(*args, **kwargs)
+        except Exception:
+            TRACEBACKS.append(traceback.format_exc())
+            raise
+
+    spawn.run = traced
+    return spawn
+
+
 def _results(agent):
     """What the side agents answered, to show when one of these tests fails."""
-    return "\n---\n".join(m.content[:600] for m in agent.session.messages if m.role == "tool")
+    answers = "\n---\n".join(m.content[:600] for m in agent.session.messages if m.role == "tool")
+    return answers + "\n".join(TRACEBACKS[:2])
 
 
 def _spawns(tasks):
@@ -99,7 +119,7 @@ def test_max_agents_setting(monkeypatch, tmp_path):
 def test_twenty_side_agents_at_once_all_edits_merged(tmp_path, monkeypatch):
     _repo(tmp_path)
     provider = LineEditor()
-    spawn = SpawnAgentTool(tmp_path, provider, confirm=approve_all)
+    spawn = _traced(SpawnAgentTool(tmp_path, provider, confirm=approve_all))
     spawn.set_max_parallel(20)
     assert "run at the same time (up to 20)" in spawn.description
     tasks = [f"line {n}" for n in range(1, 21)]
@@ -124,7 +144,7 @@ def test_the_limit_holds(tmp_path, monkeypatch):
     _repo(tmp_path)
     provider = LineEditor()
     provider.delay = 0.5
-    spawn = SpawnAgentTool(tmp_path, provider, confirm=approve_all)
+    spawn = _traced(SpawnAgentTool(tmp_path, provider, confirm=approve_all))
     spawn.set_max_parallel(3)
     agent = Agent(
         provider=FakeProvider([_spawns([f"line {n}" for n in (1, 5, 9, 13, 17, 21)]), CompletionResult(content="ok")]),
@@ -141,7 +161,7 @@ def test_same_line_edits_at_once_keep_every_version(tmp_path, monkeypatch):
     _repo(tmp_path)
     provider = LineEditor()
     provider.delay = 0.5
-    spawn = SpawnAgentTool(tmp_path, provider, confirm=approve_all)
+    spawn = _traced(SpawnAgentTool(tmp_path, provider, confirm=approve_all))
     spawn.set_max_parallel(5)
     agent = Agent(
         provider=FakeProvider([_spawns([f"same {n}" for n in range(1, 6)]), CompletionResult(content="ok")]),
