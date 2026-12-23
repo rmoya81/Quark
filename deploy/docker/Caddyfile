@@ -1,0 +1,6 @@
+# HTTPS in front of the Quark relay (compose profile relay-https). QUARK_RELAY_DOMAIN comes
+# from deploy/.env and must point at this server; Caddy gets its certificate by itself.
+# Only the relay goes through here: `quark web` itself is never published.
+{$QUARK_RELAY_DOMAIN} {
+	reverse_proxy 127.0.0.1:8790
+}

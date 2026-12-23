@@ -402,3 +402,17 @@ def test_restart_keeps_the_options_but_not_a_new_token():
     assert argv[0] == sys.executable
     assert argv[-5:] == ["web", "--port", "9000", "--allow-host", "pc.ts.net"]
     assert "--new-token" not in argv and "--open" not in argv
+
+
+def test_server_package_is_updated_from_outside(monkeypatch, tmp_path):
+    """deploy/ (Docker image, systemd service) sets QUARK_UPDATE_COMMAND: Quark never replaces
+    its own files there, it only says what to run on the server."""
+    _fake_prefix(monkeypatch, tmp_path, "pipx_metadata.json")
+    monkeypatch.setenv("QUARK_UPDATE_COMMAND", "docker compose up -d --build")
+    install = updates.detect_install()
+    assert install.kind == "managed" and not install.automatic and install.steps == []
+    assert "docker compose up -d --build" in install.note
+    web = updates.WebUpdates(busy=lambda: False, shutdown=lambda: None)
+    monkeypatch.setattr(updates, "cached", lambda source=None: updates.Check(current="0.1.0", latest="99.0.0", checked_at=1.0))
+    with pytest.raises(ValueError, match="server package"):
+        web.start()

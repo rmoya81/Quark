@@ -44,6 +44,13 @@ relay = [
     "cryptography>=42",
     "websockets>=14",
 ]
+# Running Quark on a server (deploy/: Docker image, systemd service): relay, Web Push and
+# `quark web --pair` drawing its QR in the terminal.
+server = [
+    "cryptography>=42",
+    "segno>=1.6",
+    "websockets>=14",
+]
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
