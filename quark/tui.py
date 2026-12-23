@@ -1231,10 +1231,13 @@ class QuarkTUI(App):
             if due():
                 self.call_from_thread(paint, thought[0], "".join(reasoning))
 
+        kept_last = [""]
+
         def on_tool(name: str, arguments: dict, output: str | None) -> None:
             # Text streamed before a tool call stays in place, above the tool line, in order.
             if buffer:
-                kept = SafeMarkdown("".join(buffer), classes="content")
+                kept_last[0] = "".join(buffer)
+                kept = SafeMarkdown(kept_last[0], classes="content")
                 self.call_from_thread(bubble.mount, kept, before=reply)
             buffer.clear()
             if thought and reasoning:
@@ -1260,6 +1263,11 @@ class QuarkTUI(App):
                 answer = self.agent.step(
                     text, on_delta=on_delta, on_tool=on_tool, cancel=self._cancel, on_reasoning=on_reasoning, mode=mode
                 )
+            # The answer can come before a last tool call (Momentum's check, then its report):
+            # that text is already shown above the call, so show only what follows it.
+            said = kept_last[0].rstrip()
+            if said and answer.startswith(said):
+                answer = answer[len(said):].strip() or answer
             self.call_from_thread(reply.update, answer)
             for notice in self.agent.pop_notices():
                 self.call_from_thread(self._add_message, "system", notice)
