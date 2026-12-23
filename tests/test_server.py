@@ -161,6 +161,24 @@ def test_always_allows_the_same_request_for_the_rest_of_the_session(tmp_path, mo
     assert [e["output"] for e in out.events("tool_end")] == ["did it", "did it"]
 
 
+def test_a_turn_carrying_outside_data_asks_even_after_always(tmp_path, monkeypatch):
+    """A webhook's turn in a conversation where the user chose Always still asks: whoever wrote
+    the request mustn't use the user's standing yes."""
+    registry = ToolRegistry([AskingTool()])
+    danger = lambda i: CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="danger", arguments={})])
+    responses = [danger(1), CompletionResult(content="one"), danger(2), CompletionResult(content="two")]
+    server, out, _ = make_server(tmp_path, monkeypatch, responses, tools=registry)
+    call(server, out, "send", text="do it")
+    request = out.wait_for("approval_request")[0]
+    call(server, out, "approve", request_id=2, id=request["id"], approved=True, always=True)
+    out.wait_for("turn_end")
+    call(server, out, "send", request_id=3, text="webhook data", untrusted=True)
+    second = out.wait_for("approval_request", count=2)[1]
+    call(server, out, "approve", request_id=4, id=second["id"], approved=True)
+    out.wait_for("turn_end", count=2)
+    assert len(out.events("approval_request")) == 2
+
+
 def test_tools_registered_later_also_ask_the_client(tmp_path, monkeypatch):
     server, out, agent = make_server(tmp_path, monkeypatch, [])
     tool = AskingTool()

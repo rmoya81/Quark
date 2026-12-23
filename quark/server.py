@@ -216,7 +216,8 @@ class Server:
         self.workspace: Path | None = None
         self.build_error: str | None = None
         self.busy = False
-        self.queue: list[tuple[str, str, str]] = []  # (turn id, text to send, mode)
+        self.queue: list[tuple[str, str, str, bool]] = []  # (turn id, text to send, mode, untrusted)
+        self._untrusted_turn = False  # the running turn carries a webhook's request
         self._cancel: threading.Event | None = None
         self._turn_ids = itertools.count(1)
         self._approval_ids = itertools.count(1)
@@ -400,7 +401,7 @@ class Server:
 
     def _ask_approval(self, question: str, detail: str) -> bool:
         """Runs on the worker thread; blocks it until the client answers `approve`."""
-        if (self._session_name(), question) in self._always_allowed:
+        if (self._session_name(), question) in self._always_allowed and not self._untrusted_turn:
             return True
         approval_id = f"a{next(self._approval_ids)}"
         answered = threading.Event()
@@ -628,14 +629,17 @@ class Server:
         display: str | None = None,
         images: list[dict] | None = None,
         files: list[dict] | None = None,
+        untrusted: bool = False,
     ) -> dict:
         """Starts a turn, or queues it behind the running one. `display` is what the client
         shows as the user's message when `text` differs (e.g. an expanded custom command).
         `images` are pasted images, [{"name", "data": base64}]: saved to a temporary folder
         and attached by path, the same way an image path typed in the terminal is. `files`
         are other attachments (PDFs, text, code), same shape: their text goes into the
-        message (see documents.py)."""
+        message (see documents.py). `untrusted`: the text carries what another service sent (a
+        webhook): that turn can't change the memory nor use "Always in this chat" answers."""
         agent = self._require_agent()
+        untrusted = untrusted is True
         text = text.strip()
         if files:
             try:
@@ -654,13 +658,13 @@ class Server:
         turn_id = f"t{next(self._turn_ids)}"
         with self._state_lock:
             if self.busy:
-                self.queue.append((turn_id, text, mode))
+                self.queue.append((turn_id, text, mode, untrusted))
                 shown, names = split_attached_files(display or text)
                 self.emit("queued", turn=turn_id, text=shown, files=names, mode=mode, position=len(self.queue))
                 self._emit_status()
                 return {"turn": turn_id, "queued": True}
             self.busy = True
-        self._start_turn(turn_id, text, mode, display)
+        self._start_turn(turn_id, text, mode, display, untrusted)
         return {"turn": turn_id, "queued": False}
 
     def m_command(self, name: str, argument: str = "") -> dict:
@@ -704,7 +708,7 @@ class Server:
             except ValueError as exc:
                 raise RequestError(str(exc)) from None
             self._approval_saved[id] = rule.strip()
-        if approved and always and id in self._approval_questions:
+        if approved and always and id in self._approval_questions and not self._untrusted_turn:
             self._always_allowed.add((self._session_name(), self._approval_questions[id]))
         if not approved and isinstance(note, str) and note.strip():
             self._approval_notes[id] = note.strip()[:2000]
@@ -1377,14 +1381,17 @@ class Server:
 
         return on_tool
 
-    def _start_turn(self, turn_id: str, text: str, mode: str, display: str | None = None) -> None:
+    def _start_turn(
+        self, turn_id: str, text: str, mode: str, display: str | None = None, untrusted: bool = False
+    ) -> None:
         self._cancel = threading.Event()
+        self._untrusted_turn = untrusted
         shown, names = split_attached_files(display or text)
         self.emit("turn_start", turn=turn_id, text=shown, files=names, mode=mode)
         self._emit_status()
-        threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel), daemon=True).start()
+        threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel, untrusted), daemon=True).start()
 
-    def _run_turn(self, turn_id: str, text: str, mode: str, cancel: threading.Event) -> None:
+    def _run_turn(self, turn_id: str, text: str, mode: str, cancel: threading.Event, untrusted: bool = False) -> None:
         agent = self.agent
         chosen = getattr(self, "_effort", None)  # (effort,) once the client picked one
         if chosen is not None:  # providers swapped in since (/provider, the duo) get it too
@@ -1402,6 +1409,7 @@ class Server:
                 on_tool=self._tool_reporter(turn_id),
                 cancel=cancel,
                 mode=mode,
+                untrusted=untrusted,
             )
             end.update(text=answer, cancelled=cancel.is_set())
             notices = agent.pop_notices()
@@ -1432,12 +1440,13 @@ class Server:
             if next_turn is None:
                 self.busy = False
                 self._cancel = None
+                self._untrusted_turn = False
         self.emit(event, **data)
         for notice in notices or []:
             self.emit("notice", text=notice)
         if next_turn is not None and not self._closed.is_set():
-            turn_id, text, mode = next_turn
-            self._start_turn(turn_id, text, mode)
+            turn_id, text, mode, untrusted = next_turn
+            self._start_turn(turn_id, text, mode, untrusted=untrusted)
         else:
             self._emit_status()
 
