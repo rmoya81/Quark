@@ -67,6 +67,19 @@ class EndToEndTest {
         throw AssertionError("Timed out waiting for $what. Page: $text\nAPI requests: $requests\nURL: ${js(scenario, "location.href")}")
     }
 
+    /** Clicks a button of the page's left column, opening it first on a phone (it's a drawer there). */
+    private fun clickInSidebar(scenario: ActivityScenario<MainActivity>, selector: String) {
+        val code = """(() => { const b = document.querySelector('$selector'); if (b && !b.disabled) { b.click(); return true }
+            const open = document.querySelector('button[aria-label="Open the sidebar"]'); if (open) open.click(); return false })()"""
+        val until = System.currentTimeMillis() + 30_000L
+        while (System.currentTimeMillis() < until) {
+            if (js(scenario, code) == "true") return
+            Thread.sleep(1000)
+        }
+        shot("fallo-columna")
+        throw AssertionError("No button $selector in the page's left column")
+    }
+
     /** Taps what shows [text] on screen (a dialog's item), through accessibility. */
     private fun tapText(text: String, seconds: Int = 20) {
         val until = System.currentTimeMillis() + seconds * 1000L
@@ -121,8 +134,8 @@ class EndToEndTest {
         //    opening it. The notice is the one Web Push brings (no push server on the emulator,
         //    so it's handed to the app as UnifiedPush would), with the ids the computer gives.
         assertEquals(listOf("server-${server.id}"), ShortcutManagerCompat.getDynamicShortcuts(context).map { it.id })
-        js(scenario, "document.querySelector('button.new-chat').click(); true")
-        waitFor(scenario, "new conversation", 60, "!document.querySelector('.approval') && document.querySelector('textarea')")
+        clickInSidebar(scenario, "button.new-chat")
+        waitFor(scenario, "new conversation", 60, "!document.body.innerText.includes('Want me to go deeper') && document.querySelector('textarea')")
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = 'please run the shell';
             t.dispatchEvent(new Event('input', { bubbles: true })); return true })()""")
         waitFor(scenario, "send button 2", 20, "!document.querySelector('button.send').disabled")
@@ -170,7 +183,7 @@ class EndToEndTest {
         val second = Pairing.pair(context, Links.parsePairing(link2)!!)
         assertTrue(second.origin != server.origin)
         assertEquals(2, ShortcutManagerCompat.getDynamicShortcuts(context).size)
-        js(scenario, "document.querySelector('button[aria-label=\"Phone app settings\"]').click(); true")
+        clickInSidebar(scenario, "button[aria-label=\"Phone app settings\"]")
         Thread.sleep(1500)
         shot("8-elegir-ordenador")
         tapText(second.name)
