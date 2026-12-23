@@ -26,7 +26,7 @@ For every run it records:
 | **Solved** | Every hidden test passes **and** every test in the workspace (the seed tests plus the ones the agent wrote) passes. |
 | **Requests** | Model round-trips of the main agent: one per assistant message. This is the "turns" number. Subagent requests are **not** included for any agent. |
 | **Tool calls** | Tool calls made by the main agent, by tool name in `results.jsonl`. |
-| **Input / cache-read / output tokens** | As each agent reports them, with the part the server served from its prompt cache in its own column for every agent (Quark records it from 0.11.2; OpenCode's reasoning tokens are added to output). Add the input and cache-read columns to compare the total context sent. |
+| **Input / cache-read / output tokens** | As each agent reports them, with the part the server served from its prompt cache in its own column for every agent (Quark records it from 0.12.0; OpenCode's reasoning tokens are added to output). Add the input and cache-read columns to compare the total context sent. |
 | **Seconds** | Wall-clock time of the agent process. |
 
 For `quark-momentum` it also records the criteria the model set and marked met, and whether Quark's own run of the model's check passed.
