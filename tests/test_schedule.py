@@ -114,7 +114,8 @@ def test_tasks_and_hooks_are_saved_private_and_hooks_never_show_their_secret(hom
     assert job["session"] == "scheduled-nightly" and job["enabled"]
     hook, secret = store.add_hook("ci", str(tmp_path), "Check the build")
     assert secret.startswith("whk_") and len(secret) > 30
-    assert stat.S_IMODE(os.stat(schedule.schedules_path()).st_mode) == 0o600
+    if sys.platform != "win32":  # Windows has no Unix file modes
+        assert stat.S_IMODE(os.stat(schedule.schedules_path()).st_mode) == 0o600
     assert secret not in json.dumps(schedule.public_hook(hook))
     with pytest.raises(ValueError):
         store.add_job("nightly", "0 3 * * *", "again", str(tmp_path))
