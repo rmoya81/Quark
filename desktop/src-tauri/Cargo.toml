@@ -1,6 +1,6 @@
 [package]
 name = "quark-desktop"
-version = "0.10.0"
+version = "0.11.0"
 description = "Quark desktop app"
 authors = ["rmoya81"]
 license = "MIT"
