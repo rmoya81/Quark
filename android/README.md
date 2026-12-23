@@ -14,7 +14,7 @@ signed in with a key of this phone's own, and adds what a browser tab can't do:
 | **Approvals with fingerprint** | Optional: allowing a step asks for the fingerprint, face or screen lock first. Refusing never does. |
 | **Share → Quark** | Text, links, photos, PDFs and text files shared from any app go into the composer of the conversation on screen. Nothing is sent by itself. |
 | **Voice notes, photos, files** | The page's microphone and attach buttons work as in Chrome (the app asks for the microphone the first time). |
-| **Updates** | The app checks GitHub Releases (at most every 6 hours) and offers a newer version in a bar above the page. It installs it only if the APK's SHA-256 matches the manifest **and it is signed with the same key as the app installed**. Android then asks to confirm. |
+| **Updates** | The app checks GitHub Releases (at most every 6 hours) and offers a newer version in a bar above the page. It installs it only if the APK's SHA-256 matches the manifest **and it is signed with the same key as the app installed**. Android then asks to confirm. On a phone with Android's **Advanced Protection** on (or an administrator's rule against installing apps), no app may install apps from outside the Play Store: the app says so and offers the command to update it from a computer with wireless debugging (`adb install -r`), instead of the greyed-out "Install unknown apps" switch. |
 
 Why a native shell around the server's own page, and not Tauri 2 for Android as first planned:
 the interface comes from the computer, so it is always the version that matches the computer's

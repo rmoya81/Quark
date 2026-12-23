@@ -117,4 +117,8 @@
     <string name="pair_unreachable_relay">No se llega al ordenador a través del relé %1$s (%2$s). ¿Está en marcha `quark web --relay` allí?</string>
     <string name="pair_relay_note">A través de un relé: la conexión va cifrada de este móvil a tu ordenador y el relé no puede leerla.</string>
     <string name="relay_name">%1$s (relé)</string>
+    <string name="update_blocked_protection">Este móvil tiene activada la Protección avanzada, así que ninguna app puede instalar apps de fuera de Play Store, tampoco las actualizaciones de Quark (Ajustes > Seguridad y privacidad > Protección avanzada). Lo que sí funciona: actualizarla desde el ordenador con la depuración inalámbrica (Ajustes > Sistema > Opciones para desarrolladores): toca Copiar el comando y ejecútalo en el ordenador. Conservas los ordenadores emparejados y los ajustes. También puedes desactivar la Protección avanzada un momento, actualizar y volver a activarla.</string>
+    <string name="update_blocked_admin">Este móvil no deja que las apps instalen apps (una norma de su administrador o del perfil de trabajo), así que Quark no puede instalar sus actualizaciones. Lo que sí funciona: actualizarla desde un ordenador con depuración USB o inalámbrica: toca Copiar el comando y ejecútalo en el ordenador. Conservas los ordenadores emparejados y los ajustes.</string>
+    <string name="update_copy_command">Copiar el comando</string>
+    <string name="update_command_copied">Comando copiado: ejecútalo en el ordenador, con el móvil conectado para depuración.</string>
 </resources>

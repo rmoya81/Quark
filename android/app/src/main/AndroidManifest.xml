@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- To tell when Android's Advanced Protection blocks installing updates (a normal
+         permission: granted at install, no prompt). -->
+    <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
     <!-- Voice notes (the page's microphone button), asked for the first time it's used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Scanning the pairing QR code. -->
