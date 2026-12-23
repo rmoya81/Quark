@@ -90,6 +90,17 @@ def build_parser() -> argparse.ArgumentParser:
         "Anthropic `output_config.effort`). Default: the model's own.",
     )
     parser.add_argument(
+        "--max-agents",
+        type=int,
+        default=None,
+        help=(
+            "How many side agents (spawn_agent) may run at the same time when the model asks for "
+            "several at once and they don't need approval (also QUARK_MAX_AGENTS, or max_agents in "
+            "~/.quark/config.json). Default 4, at most 64; fewer start when the disk can't hold "
+            "that many copies of the project."
+        ),
+    )
+    parser.add_argument(
         "--max-tokens",
         type=int,
         default=None,
@@ -897,6 +908,7 @@ def build_agent(args: argparse.Namespace) -> Agent:
         # Named subagents may use a profile (`profile:`) and, when they list Bash, the shell.
         spawn.profiles = profiles
         spawn.shell_template = tools.get("run_shell")
+        spawn.set_max_parallel(config.resolve_max_agents(getattr(args, "max_agents", None)))
     if duo is not None:
         agent.attach_duo(duo)
         # Side agents do routine, well-scoped work: the worker runs them.

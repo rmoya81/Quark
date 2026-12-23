@@ -331,6 +331,24 @@ def resolve_progressive_tools(override: bool | None = None) -> bool:
     return load_saved_config().get("tool_mode") == "progressive"
 
 
+MAX_AGENTS_LIMIT = 64
+DEFAULT_MAX_AGENTS = 4
+
+
+def resolve_max_agents(override: int | None = None) -> int:
+    """How many side agents may run at the same time (--max-agents, QUARK_MAX_AGENTS or
+    "max_agents" in the config): 4 by default, at most 64."""
+    if override is not None:
+        value = override
+    elif os.environ.get("QUARK_MAX_AGENTS", "").strip():
+        value = int(os.environ["QUARK_MAX_AGENTS"])
+    else:
+        value = int(load_saved_config().get("max_agents", DEFAULT_MAX_AGENTS))
+    if value < 1:
+        raise ValueError("--max-agents must be at least 1")
+    return min(value, MAX_AGENTS_LIMIT)
+
+
 def resolve_checkpoints(override: bool | None = None) -> bool:
     """Whether to snapshot files before the agent changes them (on unless --no-checkpoints,
     QUARK_CHECKPOINTS=0 or "checkpoints": false in the config)."""
