@@ -8,6 +8,14 @@ All notable changes to this project are documented here. Format loosely follows
 ## [0.12.0] - 2026-12-23
 
 ### Added
+- **Quark on a server, for the phone with the computer off.** `deploy/` runs `quark web` on a
+  VPS or a Raspberry Pi: with Docker (`deploy/compose.yaml`) or as a systemd service
+  (`deploy/systemd/install.sh`). Safe defaults: it listens on the server's 127.0.0.1 only, runs
+  as its own user with no privileges (read-only system in Docker), `run_shell` starts in `ask`
+  mode and keeps its bubblewrap sandbox inside the container. Optional profiles add your own relay
+  with Caddy for HTTPS. `quark web --pair` draws the QR in the terminal (new extra
+  `quark-ai[server]`), and the update button says how to update the server instead of replacing
+  files there (`QUARK_UPDATE_COMMAND`). Guide: docs/server.md.
 - **Opening one path outside the project for one sandboxed command.** `run_shell` takes
   `write_paths` when the sandbox is on: the user approves each path on a card of its own
   (terminal, web, phone, Telegram, editors), even with `--shell-mode auto`, and "always" there
