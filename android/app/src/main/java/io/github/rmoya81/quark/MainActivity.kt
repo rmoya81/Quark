@@ -174,8 +174,21 @@ class MainActivity : ComponentActivity() {
         if (!signIn(target)) return
         Push.ensure(this, target)
         val url = Links.noticeTarget(intent.getStringExtra(EXTRA_URL), target.origin)
-        if (fresh || changed || web.url == null) load(url)
+        // A notice opens its conversation; the launcher or a share keeps the page as it is
+        // (reloading it would drop what's being typed and restart the page's connections).
+        val wanted = intent.hasExtra(EXTRA_URL)
+        if (changed || web.url == null || (fresh && wanted) || (fresh && !pageReady && shared == null)) {
+            load(url)
+        } else if (pageReady) {
+            shared?.let { pending ->
+                shared = null
+                pending.deliver(web)
+            }
+        }
     }
+
+    /** Whether the page on screen said it's ready (lib/android.js), so a share can go straight in. */
+    private var pageReady = false
 
     /** Puts this phone's key in the cookie `quark web` expects, for the page and its requests. */
     private fun signIn(target: Server): Boolean {
@@ -194,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     private fun load(url: String) {
         mainFrameFailed = false
+        pageReady = false
         findViewById<View>(R.id.problem).visibility = View.GONE
         web.loadUrl(url)
     }
@@ -244,9 +258,12 @@ class MainActivity : ComponentActivity() {
                         reply.postMessage(JSONObject().put("type", "confirmed").put("id", id).put("ok", ok).toString())
                     }
                 }
-                "ready" -> shared?.let { pending ->
-                    shared = null
-                    pending.deliver(web)
+                "ready" -> {
+                    pageReady = true
+                    shared?.let { pending ->
+                        shared = null
+                        pending.deliver(web)
+                    }
                 }
             }
         }
@@ -270,6 +287,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             mainFrameFailed = false
+            pageReady = false
         }
 
         override fun onPageFinished(view: WebView, url: String) {
