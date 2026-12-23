@@ -1,6 +1,7 @@
 package io.github.rmoya81.quark
 
 import android.accessibilityservice.AccessibilityService
+import android.app.NotificationManager
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.test.core.app.ActivityScenario
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
@@ -78,6 +80,18 @@ class EndToEndTest {
         waitFor(scenario, "app bridge", 30, "window.quarkAndroid")
         shot("1-pagina-del-pc")
 
+        // Notices turn on by themselves, with nothing else installed: the built-in distributor
+        // registers with Google Play services and the computer gets an fcm.googleapis.com endpoint.
+        val pushBy = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < pushBy && Push.state(context, server) != Push.State.ON &&
+            Push.state(context, server) != Push.State.FAILED) {
+            Thread.sleep(1000)
+        }
+        val endpoint = context.getSharedPreferences("push", 0).getString("endpoint.${server.id}", "")!!
+        assertEquals("Notices: ${Push.state(context, server)} ${Push.detail(context, server)}", Push.State.ON, Push.state(context, server))
+        assertTrue("Endpoint: $endpoint", endpoint.startsWith("https://fcm.googleapis.com/"))
+        assertTrue(Push.usingBuiltIn(context))
+
         // 3. A message, answered live; the scripted model asks to run a command.
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = 'please run the shell';
             t.dispatchEvent(new Event('input', { bubbles: true })); return true })()""")
@@ -101,7 +115,27 @@ class EndToEndTest {
         val whileAway = js(scenario, "JSON.stringify(window.__vis)")
         assertTrue("The page didn't report itself hidden in the background: $whileAway", whileAway.contains("hidden"))
 
-        // 6. Share → Quark: text from another app lands in the composer of the page as it is
+        // 6. A real notice, through Google's push service: with the page hidden, a message sent
+        //    to the same conversation from elsewhere (as Telegram or the terminal would) ends,
+        //    and the computer pushes "finished" to this phone.
+        val key = Servers(context).key(server)!!
+        val cores = JSONObject(Http.request("${server.origin}/api/cores", bearer = key).body).getJSONArray("cores")
+        val core = cores.getJSONObject(0).getString("core")
+        assertTrue(Http.request("${server.origin}/api/attach?client=e2e", "POST", JSONObject().put("core", core).toString(), key).ok)
+        val send = JSONObject().put("id", 1).put("method", "send").put("params", JSONObject().put("text", "hello again"))
+        assertTrue(Http.request("${server.origin}/api/send?client=e2e", "POST", send.toString(), key).ok)
+        val notices = context.getSystemService(NotificationManager::class.java)
+        val noticeBy = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < noticeBy && notices.activeNotifications.isEmpty()) Thread.sleep(1000)
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS)
+        Thread.sleep(2500)
+        shot("4-aviso-por-google")
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        val got = notices.activeNotifications.map { it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE) }
+        assertTrue("No notice arrived through Google's push service", got.isNotEmpty())
+        Http.request("${server.origin}/api/stop?client=e2e", "POST", "", key)
+
+        // 7. Share → Quark: text from another app lands in the composer of the page as it is
         //    (not reloaded: what was on screen stays).
         js(scenario, "window.__same = 'yes'; true")
         val share = Intent(Intent.ACTION_SEND).setClass(context, MainActivity::class.java)
@@ -111,7 +145,7 @@ class EndToEndTest {
         waitFor(scenario, "shared text", 120, "document.querySelector('textarea') && document.querySelector('textarea').value.includes('Compartido desde otra app')")
         assertEquals("\"yes\"", js(scenario, "window.__same || 'reloaded'"))
         Thread.sleep(1000)
-        shot("4-compartido")
+        shot("5-compartido")
         // The share came as a new intent to the same activity: ActivityScenario has lost track
         // of its state, so the activity is finished directly instead of scenario.close().
         scenario.onActivity { it.finish() }

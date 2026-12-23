@@ -16,11 +16,15 @@ import org.unifiedpush.android.connector.data.PushEndpoint
 import org.unifiedpush.android.connector.data.PushMessage
 
 /**
- * Notices without Google: UnifiedPush, with a distributor app such as ntfy on the phone. Each
- * paired computer is one UnifiedPush "instance". The distributor gives an endpoint; the app hands
- * it to `quark web` as a Web Push subscription (`POST /api/push/subscribe`), and `quark web`
- * sends its notices there encrypted for this phone only (RFC 8291) and signed with the computer's
- * VAPID key, which the distributor checks. The connector library decrypts them here.
+ * Notices, with nothing else to install. Each paired computer is one UnifiedPush "instance".
+ * The distributor is, by default, the one built into the app: it registers with the phone's
+ * Google Play services the way a browser does for Web Push (the computer's VAPID key as the
+ * sender; no Firebase project or key of ours), so the endpoint is fcm.googleapis.com. On a phone
+ * without Google services, or if you choose it in the settings, a distributor app such as ntfy
+ * does it instead. Either way the app hands the endpoint to `quark web` as a Web Push
+ * subscription (`POST /api/push/subscribe`), and `quark web` sends its notices there encrypted
+ * for this phone only (RFC 8291: Google or ntfy see only an opaque blob) and signed with the
+ * computer's VAPID key. The connector library decrypts them here.
  */
 object Push {
     private const val TAG = "QuarkPush"
@@ -38,6 +42,46 @@ object Push {
 
     private fun prefs(context: Context) = context.getSharedPreferences("push", Context.MODE_PRIVATE)
 
+    /** Whether the distributor built into the app can work here (it needs Google Play services). */
+    fun builtInAvailable(context: Context): Boolean = context.packageName in UnifiedPush.getDistributors(context)
+
+    /** Whether notices go through the built-in distributor (Google's push service). */
+    fun usingBuiltIn(context: Context): Boolean = UnifiedPush.getSavedDistributor(context) == context.packageName
+
+    /** Distributor apps installed on the phone (ntfy and the like), not the built-in one. */
+    fun otherDistributors(context: Context): List<String> = UnifiedPush.getDistributors(context).filter { it != context.packageName }
+
+    /**
+     * Picks the distributor without asking: the one already in use while it's still there
+     * (the built-in one unless you chose another app in the settings), else the built-in one,
+     * else a distributor app if there is one. False when there is none at all.
+     */
+    fun pickDistributor(context: Context): Boolean {
+        val available = UnifiedPush.getDistributors(context)
+        val saved = UnifiedPush.getSavedDistributor(context)
+        if (saved != null && saved in available) return true
+        val chosen = when {
+            context.packageName in available -> context.packageName
+            available.size == 1 -> available[0]
+            available.isNotEmpty() -> available.firstOrNull { it == NTFY } ?: available[0]
+            else -> return false
+        }
+        UnifiedPush.saveDistributor(context, chosen)
+        return true
+    }
+
+    /** Switches every paired computer's notices to `distributor` (from the settings). */
+    fun useDistributor(context: Context, distributor: String) {
+        val app = context.applicationContext
+        val servers = Servers(app).all()
+        // Unregistered from the old distributor first; the computers get the new endpoints.
+        servers.forEach { server -> runCatching { UnifiedPush.unregister(app, server.id) } }
+        UnifiedPush.saveDistributor(app, distributor)
+        servers.forEach { server -> ensure(app, server, force = true) }
+    }
+
+    const val NTFY = "io.heckel.ntfy"
+
     /** Turns notices on for `server` if they aren't yet (called each time the app opens it). */
     fun ensure(context: Context, server: Server, force: Boolean = false) {
         val app = context.applicationContext
@@ -53,14 +97,12 @@ object Push {
                     setState(app, server, State.SERVER_CANT, info.optString("hint").ifBlank { null })
                     return@Thread
                 }
-                UnifiedPush.tryUseCurrentOrDefaultDistributor(app) { found ->
-                    if (!found) {
-                        setState(app, server, State.NO_DISTRIBUTOR)
-                        return@tryUseCurrentOrDefaultDistributor
-                    }
-                    setState(app, server, State.WAITING)
-                    UnifiedPush.register(app, server.id, server.name, vapid)
+                if (!pickDistributor(app)) {
+                    setState(app, server, State.NO_DISTRIBUTOR)
+                    return@Thread
                 }
+                setState(app, server, State.WAITING)
+                UnifiedPush.register(app, server.id, server.name, vapid)
             } catch (e: Exception) {
                 Log.w(TAG, "Couldn't turn notices on for ${server.origin}", e)
                 setState(app, server, State.FAILED, e.message)
@@ -91,6 +133,13 @@ object Push {
             return
         }
         val key = Servers(context).key(server) ?: return
+        // A new endpoint (another distributor, or one renewed): the computer forgets the old one.
+        val old = prefs(context).getString("endpoint.${server.id}", null)
+        if (old != null && old != endpoint.url) {
+            runCatching {
+                Http.request("${server.origin}/api/push/unsubscribe", "POST", JSONObject().put("endpoint", old).toString(), key)
+            }
+        }
         val sub = JSONObject()
             .put("endpoint", endpoint.url)
             .put("keys", JSONObject().put("p256dh", keys.pubKey).put("auth", keys.auth))

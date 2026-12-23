@@ -36,7 +36,13 @@
     <string name="notices_on">%1$s avisa a este móvil cuando una tarea necesita tu permiso, termina o falla, mientras no la estés mirando.</string>
     <string name="notices_off">Aún no están activados.</string>
     <string name="notices_turn_on">Activar avisos</string>
-    <string name="notices_no_distributor">Los avisos viajan por UnifiedPush, sin Google. Instala la app ntfy (de F-Droid o Google Play) y vuelve a tocar Activar avisos.</string>
+    <string name="notices_no_distributor">Este móvil no tiene los servicios de Google Play, así que los avisos necesitan una app que los traiga: instala ntfy (de F-Droid) y vuelve a tocar Activar avisos.</string>
+    <string name="notices_via_google">Viajan por el servicio de avisos de Google, como los de un navegador, cifrados solo para este móvil: Google no ve ni el texto ni la conversación.</string>
+    <string name="notices_via_app">Viajan por %1$s, cifrados solo para este móvil.</string>
+    <string name="notices_other_app">Otra app para los avisos…</string>
+    <string name="notices_other_app_hint">Avanzado: en un móvil sin Google, o si lo prefieres, los avisos pueden llegar por una app de UnifiedPush como ntfy.</string>
+    <string name="notices_builtin">Incluido en Quark (servicio de avisos de Google)</string>
+    <string name="notices_get_ntfy">Conseguir ntfy…</string>
     <string name="notices_server_cant">El ordenador aún no puede enviarlos: ejecuta allí `pipx inject quark-ai cryptography` y reinicia `quark web`.</string>
     <string name="notices_failed">No se pudieron activar: %1$s</string>
     <string name="channel_approvals">Necesita tu permiso</string>
