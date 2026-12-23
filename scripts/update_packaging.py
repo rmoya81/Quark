@@ -161,6 +161,7 @@ def write_winget(version: str, date: str, exe_sha: str, setup_sha: str) -> list[
         cli / "rmoya81.Quark.installer.yaml": header("installer") + f"""PackageIdentifier: rmoya81.Quark
 PackageVersion: {version}
 InstallerType: portable
+# winget links quark-windows-x64.exe under the first command's name.
 Commands:
 - quark
 ReleaseDate: {date}
@@ -168,7 +169,6 @@ Installers:
 - Architecture: x64
   InstallerUrl: {base}/quark-windows-x64.exe
   InstallerSha256: {exe_sha.upper()}
-  PortableCommandAlias: quark
 """ + footer("installer"),
         cli / "rmoya81.Quark.locale.en-US.yaml": locale(
             "rmoya81.Quark", version, "Quark", "Lightweight AI coding agent for the terminal.",
