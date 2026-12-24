@@ -1712,6 +1712,8 @@ def _plugin_update(args: argparse.Namespace) -> int:
             print(f"{name}: {exc}", file=sys.stderr)
     if not installed:
         print(f"No plugins from the index are installed in {directory}.")
+    elif args.project and any(installed[n] == "changed" for n in installed):
+        print("A project's plugins need trusting again after a change: quark plugin trust.")
     return 1 if failed else 0
 
 
