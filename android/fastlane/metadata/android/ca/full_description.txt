@@ -1,0 +1,15 @@
+<p><b>Quark, agent de codi.</b> El teu ordinador fa la feina; tu decideixes des del mòbil.</p>
+
+<p>Quark és un agent de programació amb IA, lleuger i de codi obert, que funciona al teu ordinador, amb models al núvol o locals (Ollama, llama.cpp o qualsevol servidor compatible amb OpenAI). Aquesta app n'és el comandament a distància: segueix una tasca, respon les seves preguntes i permet o denega cada ordre des de qualsevol lloc.</p>
+
+<p>L'app no executa cap model ni l'agent. L'agent, els teus fitxers i les teves claus es queden a l'ordinador.</p>
+
+<ul>
+<li><b>Emparella en un pas:</b> executa <code>quark web --pair</code> a l'ordinador i escaneja el codi QR. El mòbil rep una clau pròpia, desada amb el magatzem de claus d'Android. Pots emparellar diversos ordinadors, cadascun amb el seu nom.</li>
+<li><b>Avisos sense altres apps:</b> quan Quark necessita el teu permís, acaba o s'atura. Xifrats d'extrem a extrem per a aquest mòbil (Web Push, RFC 8291); als mòbils sense els serveis de Google, a través d'una app UnifiedPush com ntfy.</li>
+<li><b>Denega des de l'avís;</b> permet després de veure el pas, amb l'empremta si vols.</li>
+<li><b>En la teva llengua:</b> català, castellà i anglès.</li>
+<li><b>Comparteix amb Quark:</b> textos, enllaços, fotos i fitxers d'altres apps van a la caixa de missatge.</li>
+</ul>
+
+<p>Cal Quark 0.11 o posterior a l'ordinador (<code>pipx install quark-ai</code>) i que el mòbil hi arribi, per exemple a la mateixa wifi o amb Tailscale.</p>

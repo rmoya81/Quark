@@ -1,13 +1,15 @@
-<p>Quark es un agente de programación con IA, ligero y de código abierto, que se ejecuta en tu ordenador, con modelos en la nube o locales (Ollama, llama.cpp o cualquier servidor compatible con OpenAI). Esta app es su mando a distancia: muestra en el móvil el <code>quark web</code> de tu ordenador, para seguir una tarea, contestar sus preguntas y aprobar o denegar comandos desde cualquier sitio.</p>
+<p><b>Quark, agente de código.</b> Tu ordenador hace el trabajo; tú decides desde el móvil.</p>
+
+<p>Quark es un agente de programación con IA, ligero y de código abierto, que funciona en tu ordenador, con modelos en la nube o locales (Ollama, llama.cpp o cualquier servidor compatible con OpenAI). Esta app es su mando a distancia: sigue una tarea, contesta sus preguntas y permite o deniega cada comando desde cualquier sitio.</p>
 
 <p>La app no ejecuta ningún modelo ni el agente. El agente, tus archivos y tus claves se quedan en el ordenador.</p>
 
 <ul>
-<li><b>Emparejar:</b> escanea el código QR que muestra <code>quark web</code> (o pega su enlace). El móvil recibe una clave propia, guardada con el almacén de claves de Android. Se pueden emparejar varios ordenadores.</li>
-<li><b>Avisos:</b> cuando Quark necesita tu visto bueno o termina, a través de un distribuidor UnifiedPush como ntfy. Van cifrados de extremo a extremo para este móvil (Web Push, RFC 8291).</li>
-<li><b>Aprobar con la huella</b> (opcional).</li>
+<li><b>Emparejar en un paso:</b> ejecuta <code>quark web --pair</code> en el ordenador y escanea el código QR. El móvil recibe una clave propia, guardada con el almacén de claves de Android. Puedes emparejar varios ordenadores, cada uno con su nombre.</li>
+<li><b>Avisos sin otras apps:</b> cuando Quark necesita tu permiso, termina o se para. Cifrados de extremo a extremo para este móvil (Web Push, RFC 8291); en móviles sin los servicios de Google, a través de una app UnifiedPush como ntfy.</li>
+<li><b>Deniega desde el aviso;</b> permite después de ver el paso, con la huella si quieres.</li>
+<li><b>En tu idioma:</b> español, catalán e inglés.</li>
 <li><b>Compartir con Quark:</b> textos, enlaces, fotos y archivos de otras apps van a la caja de mensaje.</li>
-<li><b>Notas de voz, fotos y archivos</b> desde los botones de la página.</li>
 </ul>
 
-<p>Hace falta Quark 0.11 o posterior en el ordenador (<code>pipx install quark-ai</code>) y que el móvil llegue a él, por ejemplo en la misma wifi o con una VPN como Tailscale.</p>
+<p>Hace falta Quark 0.11 o posterior en el ordenador (<code>pipx install quark-ai</code>) y que el móvil llegue a él, por ejemplo en la misma wifi o con Tailscale.</p>
