@@ -91,7 +91,7 @@ def test_share_page_opens_alone_hides_secrets_and_escapes(tmp_path, monkeypatch)
     session = _conversation(tmp_path, monkeypatch)
     message = export_command(session, "html", tmp_path)
     assert "charla.html" in message and "Hid " in message and "any browser" in message
-    page = (tmp_path / "charla.html").read_text()
+    page = (tmp_path / "charla.html").read_text(encoding="utf-8")
     for secret in (ODD_KEY, KEY, BOT, "strata.casa.lan", "192.168.1.20", "tail1234", str(Path.home()) + "/"):
         assert secret not in page, secret
     # Nothing to fetch and nothing to run: no scripts, no outside resources, a strict policy.
@@ -122,11 +122,11 @@ def test_share_is_html_and_markdown_hides_too_but_json_keeps_all(tmp_path, monke
     assert "charla.html" in share_command(FakeAgent(), "")
     assert (tmp_path / "charla.html").is_file()
     export_command(session, "md", tmp_path)
-    markdown = (tmp_path / "charla.md").read_text()
+    markdown = (tmp_path / "charla.md").read_text(encoding="utf-8")
     assert ODD_KEY not in markdown and BOT not in markdown and "strata.casa.lan" not in markdown
     note = export_command(session, "json", tmp_path)
     assert "not for sharing" in note
-    assert ODD_KEY in (tmp_path / "charla.json").read_text()
+    assert ODD_KEY in (tmp_path / "charla.json").read_text(encoding="utf-8")
 
 
 def test_a_cut_tool_call_never_leaves_half_a_key(tmp_path, monkeypatch):
@@ -192,7 +192,6 @@ def test_page_speaks_the_language_asked_and_can_leave_tools_out(tmp_path, monkey
     assert "<strong>bien</strong>" in only  # what Quark said stays
     markdown = export_text(session, "md", ShareRedactor(), "es", tools=False)
     assert "## Tú" in markdown and "Herramienta" not in markdown and "Resultado de" not in markdown
-    assert "Imprime" not in markdown or True
 
 
 def test_share_options_and_language_fallback(monkeypatch):
@@ -227,7 +226,7 @@ def test_server_saves_to_a_path_only_outside_quark_web(tmp_path, monkeypatch):
     target = tmp_path / "guardada.html"
     result = server.m_export("html", lang="es", tools=False, path=str(target))
     assert result["path"] == str(target) and "content" not in result
-    assert "Conversación de Quark" in target.read_text()
+    assert "Conversación de Quark" in target.read_text(encoding="utf-8")
     import pytest
 
     with pytest.raises(RequestError):
