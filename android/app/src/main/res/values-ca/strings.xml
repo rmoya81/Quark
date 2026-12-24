@@ -92,7 +92,7 @@
     <string name="notice_error_title">Quark s\'ha aturat</string>
     <string name="notice_error_text">La tasca ha acabat amb un error.</string>
     <string name="notice_deny">Denega</string>
-    <string name="notice_tell">Digues-li què ha de fer</string>
+    <string name="notice_tell">Digues-li una altra cosa</string>
     <string name="notice_tell_hint">Què ha de fer en lloc d\'això?</string>
     <string name="notice_denied">Denegat.</string>
     <string name="notice_denied_told">Denegat, amb el que ha de fer en lloc d\'això.</string>
