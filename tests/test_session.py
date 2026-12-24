@@ -505,3 +505,21 @@ def test_first_words_makes_a_one_line_title_from_the_first_message():
     assert first_words(messages) == "Fix the login bug"
     assert first_words([{"role": "user", "content": "word " * 40}]).endswith("…")
     assert len(first_words([{"role": "user", "content": "word " * 40}])) <= 60
+
+
+@pytest.mark.parametrize(
+    "said, title",
+    [
+        (["Hola"], "Hola"),  # nothing better to say
+        (["Hola", "arregla el login"], "arregla el login"),
+        (["Hola, mira el login por favor"], "Mira el login por favor"),
+        (["¡Buenas tardes! ¿qué tal va el build?"], "¿Qué tal va el build?"),
+        (["Hi Quark, fix the tests"], "Fix the tests"),
+        (["Bon dia! Revisa els avisos"], "Revisa els avisos"),
+        (["Holanda es bonita"], "Holanda es bonita"),  # a word that starts like one isn't one
+    ],
+)
+def test_a_title_leaves_greetings_out(said, title):
+    from quark.session import first_words
+
+    assert first_words([{"role": "user", "content": text} for text in said]) == title

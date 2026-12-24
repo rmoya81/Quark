@@ -36,6 +36,7 @@ import mimetypes
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import threading
@@ -1568,6 +1569,7 @@ class Handler(BaseHTTPRequestHandler):
             headers["Set-Cookie"] = self._cookie(self.key)
         boot = {
             "workspace": self.server.workspace,
+            "computer": socket.gethostname().split(".")[0],  # the header says where you are
             "version": __version__,
             "phone": self._phone_url() is not None,
             "maxAnswering": self.server.max_answering,

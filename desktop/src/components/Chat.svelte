@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, baseName, currentSessionLabel } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -12,7 +12,6 @@
   import { t } from "../lib/i18n.svelte.js";
 
   let scroller;
-  let sharedOpen = $state(false);
   let pinned = $state(true);
 
   function onScroll() {
@@ -86,17 +85,14 @@
     {/if}
     <div class="title" data-tauri-drag-region>
       <h1 class="session" title={app.sessionsCurrent}>{app.sessionsCurrent ? currentSessionLabel() : "…"}</h1>
-      {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
-        <button class="shared" class:open={sharedOpen} onclick={() => (sharedOpen = !sharedOpen)}
-          title={t("chat.sharedTitle")} aria-label={t("chat.sharedLabel")} aria-expanded={sharedOpen}>
-          <Icon name="monitor" size={14} />
-        </button>
-        {#if sharedOpen}
-          <button class="shared-note" onclick={() => (sharedOpen = false)}>{t("chat.sharedNote")}</button>
-        {/if}
-      {/if}
       <span class="sep">·</span>
-      <span class="ws" title={app.workspace}>{baseName(app.workspace)}</span>
+      <!-- Where you are: on a phone, a line of its own under the title (mobile.css). -->
+      <span class="ws" title={app.workspace}>{whereLabel()}</span>
+      {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
+        <span class="also" title={t("chat.sharedNote")}>{t("chat.alsoOpen")}</span>
+      {/if}
+      <!-- On a phone the memory goes on the second line too: the title gets the whole width. -->
+      {#if app.narrow}<ContextMeter />{/if}
     </div>
     <div class="spacer" data-tauri-drag-region></div>
     {#if !app.narrow}
@@ -123,7 +119,7 @@
     </button>
     {/if}
     <!-- On a phone the mode and the model sit above the message box (Composer.svelte). -->
-    <ContextMeter />
+    {#if !app.narrow}<ContextMeter />{/if}
     {#if app.sidebar && !app.narrow}
       <button class="icon-btn" title={t("chat.hideSidebar")} onclick={() => (app.sidebar = false)}><Icon name="sidebar" /></button>
     {/if}
@@ -138,7 +134,7 @@
       {#if !app.timeline.length}
         <div class="empty">
           <Logo size={42} />
-          <h2>{t("chat.emptyTitle", { project: baseName(app.workspace) })}</h2>
+          <h2>{t("chat.emptyTitle", { project: projectName(app.workspace) })}</h2>
           <p class="hint-keys">{t("chat.emptyHint1")} <code>@</code>{t("chat.emptyHint2")} <code>/</code> {t("chat.emptyHint3")}</p>
           <div class="suggestions">
             {#each SUGGESTIONS as s (s)}
@@ -254,6 +250,14 @@
   .ws {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .also {
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .also::before {
+    content: "· ";
   }
   .spacer {
     flex: 1;
@@ -467,43 +471,9 @@
   .title {
     position: relative;
   }
-  .shared {
-    flex: none;
-    align-self: center;
-    display: inline-grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: 7px;
-    background: transparent;
-    color: var(--muted);
-  }
-  .shared:hover,
-  .shared.open {
-    background: var(--surface-2);
-    color: var(--text-2);
-  }
-  .shared-note {
-    position: absolute;
-    top: calc(100% + 10px);
-    left: 0;
-    z-index: 20;
-    width: max-content;
-    max-width: min(320px, 80vw);
-    padding: 8px 12px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--bg-elev);
-    box-shadow: var(--shadow);
-    color: var(--text-2);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 400;
-    white-space: normal;
-    text-align: left;
-  }
+
+
+
   /* Phones only (see findWaiting). */
   .waiting {
     flex: none;
