@@ -1,10 +1,10 @@
-# Quark vs pi vs OpenCode benchmark
+# Quark vs pi, OpenCode, Codex and Claude Code benchmark
 
-A small, reproducible comparison of terminal coding agents, [Quark](https://github.com/rmoya81/Quark), [pi](https://github.com/earendil-works/pi) and [OpenCode](https://opencode.ai), **with the same model**. Only the harness changes: the system prompt, the tools and the agent loop. Quark runs twice, in its default Build mode and in Momentum mode (it keeps working until its own criteria hold and its check passes), to see what Momentum buys. Anyone can rerun it with their own model and get their own numbers, including when Quark loses.
+A small, reproducible comparison of terminal coding agents, [Quark](https://github.com/rmoya81/Quark), [pi](https://github.com/earendil-works/pi), [OpenCode](https://opencode.ai), [Codex CLI](https://github.com/openai/codex) and [Claude Code](https://github.com/anthropics/claude-code), **with the same model**. Only the harness changes: the system prompt, the tools and the agent loop. Quark runs twice, in its default Build mode and in Momentum mode (it keeps working until its own criteria hold and its check passes), to see what Momentum buys. Anyone can rerun it with their own model and get their own numbers, including when Quark loses.
 
 ## What it measures
 
-Eight tasks, each a small Python project with real bugs or a missing feature. The agent gets the prompt once, in non-interactive mode with every tool auto-approved, and works until it stops. Then the runner grades the result with **hidden tests** the agent never saw.
+Eleven tasks, each a small Python project with real bugs or a missing feature. The agent gets the prompt once, in non-interactive mode with every tool auto-approved, and works until it stops. Then the runner grades the result with **hidden tests** the agent never saw.
 
 | Task | What the agent has to do | Hidden tests |
 |---|---|---|
@@ -16,8 +16,11 @@ Eight tasks, each a small Python project with real bugs or a missing feature. Th
 | `api-migration` | Rename an API across six modules and the tests, replace `try`/`except KeyError` with a default, keep the old name as a deprecated alias. | 5 |
 | `lru-ttl` | Fix two LRU bugs (wrong entry evicted, reads don't refresh) and add a TTL with an injectable clock, with exact semantics for expired entries. | 7 |
 | `expr-eval` | Rewrite a left-to-right evaluator into one with precedence, right-associative `^`, unary minus, int/float results and errors with exact positions. | 25 |
+| `tracker-priority` | Add a feature through every layer of a small CLI app (model, JSON storage with a format version and old files still loading, query, rendering, commands), keeping its conventions. | 17 |
+| `query-engine` | Grow a one-clause SQL-like engine into `WHERE` with `AND/OR/NOT`, `IN`, `LIKE`, `IS NULL`, aggregates, `GROUP BY`, `ORDER BY` with NULL ordering, `LIMIT/OFFSET` and errors, to a written spec. | 66 |
+| `recon-bugs` | Four symptoms from a finance team: find five causes in three files (date format, float conversion, case-sensitive reference, tolerance off by one, invoices never closed) against a written spec. | 22 |
 
-The first four are the original set (Quark and pi both solved 10–11 of 12 runs, so they no longer separate agents well). The last four are harder: they need reading several files, tracing a cause from a symptom, or implementing a precise spec, and they have more hidden tests. Every task has a reference solution in `solution/`, which `--self-check` verifies solves it.
+The first four are the original set (Quark and pi both solved 10–11 of 12 runs, so they no longer separate agents well). The others are harder: they need reading several files, tracing a cause from a symptom, or implementing a precise spec, and they have more hidden tests. Every task has a reference solution in `solution/`, which `--self-check` verifies solves it.
 
 For every run it records:
 
@@ -28,6 +31,7 @@ For every run it records:
 | **Tool calls** | Tool calls made by the main agent, by tool name in `results.jsonl`. |
 | **Input / cache-read / output tokens** | As each agent reports them, with the part the server served from its prompt cache in its own column for every agent (Quark records it from 0.12.0; OpenCode's reasoning tokens are added to output). Add the input and cache-read columns to compare the total context sent. |
 | **Seconds** | Wall-clock time of the agent process. |
+| **Proxy columns** | With `--proxy-log`: requests, fresh and cached input, output, replies cut off at the output limit, and failed requests, all read by `bench/record_proxy.py` from the server's own answers, the same way for every agent. Unlike the columns above, they include subagents and side requests (titles, summaries). Codex doesn't report its requests, so for Codex these are the only request counts. |
 
 For `quark-momentum` it also records the criteria the model set and marked met, and whether Quark's own run of the model's check passed.
 
@@ -44,6 +48,9 @@ For `quark-momentum` it also records the criteria the model set and marked met, 
 - `four-modules` asks for subagents. Quark and OpenCode have them built in; pi needs the [`pi-subagents`](https://www.npmjs.com/package/pi-subagents) extension (`pi install npm:pi-subagents`). Without it, pi will do the four fixes itself, which is allowed: the task is graded on the result.
 - Use `--home DIR` so every run gets a fresh copy of the same home directory (as `HOME` and the XDG directories): no user settings, `AGENTS.md`, extensions or history leak in, and no run sees another's. Put each agent's endpoint config in it (below).
 - OpenCode also sends one short request per run to title the session; it isn't counted in *Requests*.
+- Codex runs `codex exec --json --dangerously-bypass-approvals-and-sandbox`; Claude Code runs `claude -p --output-format stream-json --dangerously-skip-permissions`. Both read their endpoint and model from the home (`bench/make_home.py` writes them).
+- The runner drops environment variables that belong to an agent or provider (`CLAUDE*`, `ANTHROPIC_*`, `CODEX_*`, `OPENAI_*`, `OPENCODE*`, `PI_*`, `QUARK_*`…) before starting an agent, so a benchmark started from inside another agent's session doesn't leak that session's settings in. `--keep-env NAME` passes one through.
+- **One output limit for everyone.** Agents ask for different limits per reply, and Codex has no setting for it. Run every agent through `bench/record_proxy.py --max-output N`, which gives every request the same limit and counts every request and token the same way (`--proxy-log`).
 
 ## Run it
 
@@ -112,16 +119,33 @@ For `quark-momentum` it also records the criteria the model set and marked met, 
 
    With a paid model, add `--price IN,OUT[,CACHE]` (dollars per million tokens) to print the running cost and `--stop-at-cost DOLLARS` to start no new run past that amount (rough: subagent tokens aren't counted).
 
-   Useful options: `--agent quark` (repeatable; `quark`, `quark-momentum`, `pi`, `opencode`) to run some agents, `--task shop` (repeatable) to run some tasks, `--timeout 1800` per run, `--keep-workspaces` to inspect what each agent left behind, `--quark-cmd`/`--pi-cmd`/`--opencode-cmd` for a different binary (for example `--quark-cmd "python -m quark"` from a checkout).
+   Useful options: `--agent quark` (repeatable; `quark`, `quark-momentum`, `pi`, `opencode`, `codex`, `claude-code`) to run some agents, `--task shop` (repeatable) to run some tasks, `--timeout 1800` per run, `--keep-workspaces` to inspect what each agent left behind, `--quark-cmd`/`--pi-cmd`/`--opencode-cmd` for a different binary (for example `--quark-cmd "python -m quark"` from a checkout).
 
 The run prints one line per run and ends with the summary table, also saved as `SUMMARY.md`. **Please include the model, its quantization, the server and every agent's version when you share numbers**; `SUMMARY.md` records the agent versions and arguments for you.
 
-## Checking the harness
+### A measured run against a real server, with the proxy
 
-`bench/e2e_fake.py` runs the whole benchmark against `bench/fake_model.py`, a scripted OpenAI-compatible server that needs no GPU and costs nothing: it recognises the task from its prompt, applies the reference solution through the agent's own shell tool, runs the tests and answers (and in Momentum mode, sets and completes a goal). Every run must come out solved with its metrics read, which checks each agent's command line, its endpoint config, the metrics parsing and the grader in one go. Run it after changing the harness, a task or an agent version:
+This is how the published comparisons are run: one proxy in front of the server, one home per model.
 
 ```bash
-python bench/e2e_fake.py                    # all agents and tasks, about 2 minutes
+python bench/record_proxy.py --upstream http://localhost:11434/v1 --port 8790 \
+    --log proxy-glm.jsonl --max-output 32000 &
+python bench/make_home.py --out home-glm --base-url http://127.0.0.1:8790/v1 --model glm-5.3-flash:cloud
+python bench/run.py --reps 5 --home home-glm --proxy-log proxy-glm.jsonl --out results/glm \
+    --price 0.15,0.50,0.03 --timeout 1800 \
+    --quark-args "--provider ollama --base-url http://127.0.0.1:8790/v1 --model glm-5.3-flash:cloud --context-window 131072 --max-tokens 32000" \
+    --pi-args "--provider bench --model glm-5.3-flash:cloud" \
+    --opencode-args "--model bench/glm-5.3-flash:cloud"
+```
+
+Runs must be sequential for the proxy columns (each run's requests are the ones logged while it ran); for two models at once, use two proxies, logs and homes. If a run is interrupted, rerun the same command with `--resume`.
+
+## Checking the harness
+
+`bench/e2e_fake.py` runs the whole benchmark against `bench/fake_model.py`, a scripted model server (OpenAI chat completions and responses, Anthropic messages) that needs no GPU and costs nothing: it recognises the task from its prompt, applies the reference solution through the agent's own shell tool, runs the tests and answers (and in Momentum mode, sets and completes a goal). Every run must come out solved with its metrics read, which checks each agent's command line, its endpoint config, the metrics parsing and the grader in one go. Run it after changing the harness, a task or an agent version:
+
+```bash
+python bench/e2e_fake.py                    # all six agents and eleven tasks, through the proxy, about 10 minutes
 ```
 
 It leaves `requests.jsonl`, every request each agent sent, with `prefix_kept`: how much of the previous request of the same conversation it repeats from the start (1.0 means a prompt cache can reuse all of it). The fake server reports that part as cached, like a real server with a prompt cache. `bench/estimate.py` reads it to estimate a full run's tokens before you spend any:

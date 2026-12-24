@@ -5,6 +5,19 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Benchmark: Codex CLI and Claude Code join Quark, pi and OpenCode in `bench/`, all on the same
+  model. `bench/record_proxy.py` now understands the three APIs the agents use (OpenAI chat
+  completions and responses, Anthropic messages), gives every request the same output limit
+  (`--max-output`) and counts requests and tokens the same way for every agent
+  (`run.py --proxy-log`). `bench/make_home.py` writes every agent's endpoint settings; `--resume`
+  continues an interrupted run. Three harder tasks: `tracker-priority` (a feature through every
+  layer of a CLI app), `query-engine` (a SQL-like engine to a written spec, 66 hidden tests) and
+  `recon-bugs` (five causes behind four symptoms).
+
+### Fixed
+- Benchmark: the runner no longer passes other agents' and providers' environment variables to
+  the agents, so a run started from inside an agent's session doesn't inherit its settings.
 ### Changed
 - A shell command or an MCP call no longer makes the model read every file again before its
   next edit. Quark now forgets only the files the command actually changed (or removed); a test

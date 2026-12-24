@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the Quark vs pi vs OpenCode benchmark.
+"""Run the Quark vs pi vs OpenCode vs Codex vs Claude Code benchmark.
 
 Each run copies a task's seed workspace into a fresh temporary git repository, gives
 the agent the task's prompt once (non-interactive, every tool auto-approved), then
@@ -13,7 +13,9 @@ used for every agent you compare; only the harness should change.
         --opencode-args "--model ollama/qwen3-coder:30b"
 
 Agents: quark (Build mode, the default), quark-momentum (the same Quark in Momentum mode),
-pi and opencode. `bench/e2e_fake.py` runs the whole harness against a scripted fake model.
+pi, opencode, codex and claude-code. `bench/e2e_fake.py` runs the whole harness against a
+scripted fake model. With `--proxy-log`, requests and tokens are also read from the log of
+`bench/record_proxy.py`, the same way for every agent.
 
 See bench/README.md for the setup and what each number means.
 """
@@ -70,9 +72,17 @@ class RunResult:
     tools: dict[str, int] = field(default_factory=dict)
     log: str = ""
     momentum: dict | None = None  # quark-momentum: criteria, met, check result, from the goal file
+    started_at: float = 0.0  # wall clock, to match the proxy log
+    ended_at: float = 0.0
+    proxy: dict | None = None  # measured at bench/record_proxy.py: requests, input, cached, output, cut off
 
 
-AGENTS = ("quark", "quark-momentum", "pi", "opencode")
+AGENTS = ("quark", "quark-momentum", "pi", "opencode", "codex", "claude-code")
+
+# Settings the agents could pick up from the shell that starts the benchmark (another agent's
+# session, API keys for other providers): dropped, so each agent sees only its home's settings.
+# Pass one through with --keep-env NAME.
+DROPPED_ENV_PREFIXES = ("CLAUDE", "ANTHROPIC_", "CODEX_", "OPENAI_", "OPENCODE", "PI_", "GEMINI_", "GOOGLE_API", "CCR_", "QUARK_")
 
 
 def list_tasks() -> list[str]:
@@ -101,8 +111,9 @@ def prepare_home(template: Path | None, parent: Path) -> Path | None:
     return home
 
 
-def agent_env(home: Path | None) -> dict[str, str]:
-    env = dict(os.environ)
+def agent_env(home: Path | None, keep: list[str] | None = None) -> dict[str, str]:
+    keep = set(keep or [])
+    env = {k: v for k, v in os.environ.items() if k in keep or not k.upper().startswith(DROPPED_ENV_PREFIXES)}
     if home is not None:
         env.update(
             HOME=str(home),
@@ -294,6 +305,125 @@ def opencode_metrics(stdout: str, result: RunResult) -> None:
     result.cache_read_tokens = totals["cache_read"]
 
 
+# --- Codex --------------------------------------------------------------------------
+
+
+def codex_command(args: argparse.Namespace, workspace: Path, prompt: str) -> list[str]:
+    # Model and provider come from $HOME/.codex/config.toml in the run's home. No sandbox and no
+    # approvals, like the other agents' unattended modes; the workspace is a throwaway copy.
+    return [
+        *shlex.split(args.codex_cmd), "exec", *shlex.split(args.codex_args),
+        "--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
+        "--cd", str(workspace), prompt,
+    ]
+
+
+def codex_metrics(stdout: str, result: RunResult) -> None:
+    """From `codex exec --json`: usage per turn, one item per command or file change.
+
+    Codex doesn't report how many model requests a turn took: that comes from the proxy log."""
+    tools: dict[str, int] = {}
+    totals = {"input": 0, "cached": 0, "output": 0}
+    seen = False
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "item.completed":
+            kind = (event.get("item") or {}).get("type", "?")
+            if kind not in ("agent_message", "reasoning", "error", "todo_list"):
+                tools[kind] = tools.get(kind, 0) + 1
+        elif event.get("type") == "turn.completed":
+            usage = event.get("usage") or {}
+            seen = True
+            totals["input"] += int(usage.get("input_tokens") or 0)
+            totals["cached"] += int(usage.get("cached_input_tokens") or 0)
+            totals["output"] += int(usage.get("output_tokens") or 0)
+    result.tools = tools
+    result.tool_calls = sum(tools.values())
+    if seen:
+        # Codex's input_tokens include the cached ones.
+        result.input_tokens = totals["input"] - totals["cached"]
+        result.cache_read_tokens = totals["cached"]
+        result.output_tokens = totals["output"]
+
+
+# --- Claude Code ----------------------------------------------------------------------
+
+
+def claude_command(args: argparse.Namespace, workspace: Path, prompt: str) -> list[str]:
+    # Endpoint and model come from $HOME/.claude/settings.json ("env") in the run's home.
+    return [
+        *shlex.split(args.claude_cmd), "-p", prompt, *shlex.split(args.claude_args),
+        "--output-format", "stream-json", "--verbose", "--dangerously-skip-permissions",
+    ]
+
+
+def claude_metrics(stdout: str, result: RunResult) -> None:
+    """From `claude -p --output-format stream-json`: assistant messages and the final result."""
+    tools: dict[str, int] = {}
+    requests: set[str] = set()
+    final = None
+    for line in stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if event.get("type") == "assistant" and not event.get("parent_tool_use_id"):
+            message = event.get("message") or {}
+            if message.get("id") and message.get("model") != "<synthetic>":
+                requests.add(message["id"])
+            for block in message.get("content") or []:
+                if isinstance(block, dict) and block.get("type") == "tool_use":
+                    tools[block.get("name", "?")] = tools.get(block.get("name", "?"), 0) + 1
+        elif event.get("type") == "result":
+            final = event
+    result.requests = len(requests)
+    result.tools = tools
+    result.tool_calls = sum(tools.values())
+    usage = (final or {}).get("usage") or {}
+    if usage:
+        # Anthropic's input_tokens exclude cache reads; cache writes are new input too.
+        result.input_tokens = int(usage.get("input_tokens") or 0) + int(usage.get("cache_creation_input_tokens") or 0)
+        result.cache_read_tokens = int(usage.get("cache_read_input_tokens") or 0)
+        result.output_tokens = int(usage.get("output_tokens") or 0)
+
+
+# --- proxy log -------------------------------------------------------------------------
+
+
+def proxy_metrics(log: Path, started: float, ended: float) -> dict | None:
+    """Requests and tokens the proxy saw while this run was going (runs are sequential).
+
+    Counts every request, subagents' and side requests (titles, summaries) included."""
+    if not log.is_file():
+        return None
+    totals = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cut_off": 0, "errors": 0}
+    with open(log, encoding="utf-8") as f:
+        for line in f:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if not started <= float(entry.get("time") or 0) <= ended:
+                continue
+            totals["requests"] += 1
+            if int(entry.get("status") or 0) >= 400 or entry.get("error"):
+                totals["errors"] += 1
+            totals["input"] += int(entry.get("input") or 0)
+            totals["cached"] += int(entry.get("cached") or 0)
+            totals["output"] += int(entry.get("output") or 0)
+            totals["cut_off"] += entry.get("stop") == "length"
+    return totals
+
+
 # --- runner ------------------------------------------------------------------------
 
 
@@ -308,24 +438,39 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
         command = quark_command(args, workspace, prompt, momentum=True)
     elif agent == "pi":
         command = pi_command(args, workspace, prompt)
+    elif agent == "codex":
+        command = codex_command(args, workspace, prompt)
+    elif agent == "claude-code":
+        command = claude_command(args, workspace, prompt)
     else:
         command = opencode_command(args, workspace, prompt)
 
+    started_at = time.time()
     started = time.monotonic()
-    exit_code, stdout, stderr, timed_out = run_process(command, workspace, agent_env(home), args.timeout)
+    exit_code, stdout, stderr, timed_out = run_process(command, workspace, agent_env(home, args.keep_env), args.timeout)
     seconds = round(time.monotonic() - started, 1)
+    time.sleep(0.5)  # let the proxy write its last line
+    ended_at = time.time()
 
     log = out_dir / "logs" / f"{agent}-{task}-{rep}.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    log.write_text(f"$ {shlex.join(command[:-1])} <prompt>\n\n--- stdout\n{stdout}\n--- stderr\n{stderr}\n", encoding="utf-8")
+    shown = [("<prompt>" if part == prompt else part) for part in command]
+    log.write_text(f"$ {shlex.join(shown)}\n\n--- stdout\n{stdout}\n--- stderr\n{stderr}\n", encoding="utf-8")
 
     result = RunResult(agent, task, rep, exit_code, timed_out, seconds, log=str(log.relative_to(out_dir)))
+    result.started_at, result.ended_at = round(started_at, 3), round(ended_at, 3)
     if agent.startswith("quark"):
         quark_metrics(workspace, result, log.with_suffix(".session.json"), home)
     elif agent == "pi":
         pi_metrics(stdout, result)
+    elif agent == "codex":
+        codex_metrics(stdout, result)
+    elif agent == "claude-code":
+        claude_metrics(stdout, result)
     else:
         opencode_metrics(stdout, result)
+    if args.proxy_log:
+        result.proxy = proxy_metrics(Path(args.proxy_log), started_at, ended_at)
     grade(task, workspace, result)
 
     subprocess.run(["git", "add", "-A"], cwd=workspace)
@@ -377,7 +522,11 @@ def spent(results: list[RunResult], prices: list[float] | None) -> float:
     price_cache = prices[2] if len(prices) > 2 else price_in
     total = 0.0
     for r in results:
-        total += (r.input_tokens or 0) * price_in + (r.output_tokens or 0) * price_out + (r.cache_read_tokens or 0) * price_cache
+        if r.proxy:
+            fresh = r.proxy["input"] - r.proxy["cached"]
+            total += fresh * price_in + r.proxy["output"] * price_out + r.proxy["cached"] * price_cache
+        else:
+            total += (r.input_tokens or 0) * price_in + (r.output_tokens or 0) * price_out + (r.cache_read_tokens or 0) * price_cache
     return total / 1e6
 
 
@@ -431,6 +580,35 @@ def summarize(results: list[RunResult], meta: dict) -> str:
     for agent in agents:
         rs = [r for r in results if r.agent == agent]
         lines.append(f"| {agent} | {sum(r.solved for r in rs)}/{len(rs)} | {sum(r.timed_out for r in rs)} |")
+    measured = [r for r in results if r.proxy]
+    if measured:
+        lines += [
+            "",
+            "Measured at the proxy, the same way for every agent: all requests of the run, subagents' and",
+            "side requests included. *Fresh in* = prompt tokens not served from the cache; *Cut off* =",
+            "replies that hit the output limit; *Errors* = requests the server refused or failed.",
+            "",
+            "| Task | Agent | Requests | Fresh in | Cached in | Output | Cut off | Errors |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for task in sorted({r.task for r in measured}):
+            for agent in sorted({r.agent for r in measured}):
+                rs = [r for r in measured if r.task == task and r.agent == agent]
+                if not rs:
+                    continue
+                lines.append(
+                    f"| {task} | {agent} | {_mean([r.proxy['requests'] for r in rs])} | "
+                    f"{_mean([r.proxy['input'] - r.proxy['cached'] for r in rs])} | {_mean([r.proxy['cached'] for r in rs])} | "
+                    f"{_mean([r.proxy['output'] for r in rs])} | {sum(r.proxy['cut_off'] for r in rs)} | {sum(r.proxy['errors'] for r in rs)} |"
+                )
+        lines += ["", "| Agent | Runs | Requests | Fresh in | Cached in | Output | Cut off | Errors |", "|---|---|---|---|---|---|---|---|"]
+        for agent in sorted({r.agent for r in measured}):
+            rs = [r for r in measured if r.agent == agent]
+            total = {k: sum(r.proxy[k] for r in rs) for k in ("requests", "input", "cached", "output", "cut_off", "errors")}
+            lines.append(
+                f"| {agent} | {len(rs)} | {total['requests']:,} | {total['input'] - total['cached']:,} | {total['cached']:,} | "
+                f"{total['output']:,} | {total['cut_off']} | {total['errors']} |"
+            )
     momentum = [r for r in results if r.momentum]
     if momentum:
         lines += [
@@ -484,7 +662,7 @@ def self_check(tasks: list[str]) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--agent", action="append", choices=list(AGENTS), help="Agent to run (repeatable). Default: all four.")
+    parser.add_argument("--agent", action="append", choices=list(AGENTS), help="Agent to run (repeatable). Default: all six.")
     parser.add_argument("--task", action="append", choices=list_tasks(), help="Task to run (repeatable). Default: all.")
     parser.add_argument("--reps", type=int, default=3, help="Repetitions per agent and task (default 3).")
     parser.add_argument("--quark-cmd", default="quark", help="Command that starts Quark (default: quark).")
@@ -493,6 +671,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--pi-args", default="", help="Extra pi arguments, e.g. \"--provider ollama --model X\".")
     parser.add_argument("--opencode-cmd", default="opencode", help="Command that starts OpenCode (default: opencode).")
     parser.add_argument("--opencode-args", default="", help="Extra `opencode run` arguments, e.g. \"--model ollama/X\".")
+    parser.add_argument("--codex-cmd", default="codex", help="Command that starts Codex (default: codex).")
+    parser.add_argument("--codex-args", default="", help="Extra `codex exec` arguments (model and provider go in the home's .codex/config.toml).")
+    parser.add_argument("--claude-cmd", default="claude", help="Command that starts Claude Code (default: claude).")
+    parser.add_argument("--claude-args", default="", help="Extra `claude -p` arguments (endpoint and model go in the home's .claude/settings.json).")
+    parser.add_argument("--keep-env", action="append", default=[], metavar="NAME", help="Pass this environment variable to the agents even if it looks like another agent's setting (repeatable).")
+    parser.add_argument("--proxy-log", default=None, help="Log of bench/record_proxy.py: also count each run's requests and tokens there.")
+    parser.add_argument("--resume", action="store_true", help="Keep the runs already in --out/results.jsonl and do only the missing ones.")
     parser.add_argument(
         "--momentum-args",
         default="",
@@ -527,7 +712,14 @@ def main(argv: list[str] | None = None) -> int:
         return self_check(tasks)
 
     agents = args.agent or list(AGENTS)
-    commands = {"quark": args.quark_cmd, "quark-momentum": args.quark_cmd, "pi": args.pi_cmd, "opencode": args.opencode_cmd}
+    commands = {
+        "quark": args.quark_cmd,
+        "quark-momentum": args.quark_cmd,
+        "pi": args.pi_cmd,
+        "opencode": args.opencode_cmd,
+        "codex": args.codex_cmd,
+        "claude-code": args.claude_cmd,
+    }
     prices = [float(x) for x in args.price.split(",")] if args.price else None
     if prices is not None and len(prices) not in (2, 3):
         parser.error("--price takes \"input,output\" or \"input,output,cache-read\" dollars per million tokens")
@@ -537,7 +729,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--home {args.home!r} is not a directory")
     for agent in agents:
         if not shutil.which(shlex.split(commands[agent])[0]):
-            parser.error(f"{agent}: command {commands[agent]!r} not found on PATH (see --{agent}-cmd)")
+            flag = "claude" if agent == "claude-code" else agent.replace("quark-momentum", "quark")
+            parser.error(f"{agent}: command {commands[agent]!r} not found on PATH (see --{flag}-cmd)")
 
     now = datetime.now(timezone.utc)
     out_dir = Path(args.out) if args.out else BENCH_DIR / "results" / now.strftime("%Y%m%dT%H%M%SZ")
@@ -553,12 +746,27 @@ def main(argv: list[str] | None = None) -> int:
             "quark-momentum": f"{args.quark_args} --momentum {args.momentum_args}".strip(),
             "pi": args.pi_args,
             "opencode": args.opencode_args,
+            "codex": args.codex_args,
+            "claude-code": args.claude_args,
         },
+        "proxy_log": args.proxy_log,
         "home": str(Path(args.home).resolve()) if args.home else None,
     }
+    meta["args"] = {agent: meta["args"][agent] for agent in agents}
+    results: list[RunResult] = []
+    done: set[tuple[str, str, int]] = set()
+    previous = out_dir / "results.jsonl"
+    if args.resume and previous.is_file():
+        for line in previous.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                r = RunResult(**json.loads(line))
+                results.append(r)
+                done.add((r.agent, r.task, r.rep))
+        print(f"Resuming: {len(done)} runs already done.", flush=True)
+    elif previous.is_file() and previous.stat().st_size:
+        parser.error(f"{previous} already has runs: use --resume to continue it, or another --out")
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
-    results: list[RunResult] = []
     stopped = None
     with open(out_dir / "results.jsonl", "a", encoding="utf-8") as jsonl:
         # Interleave agents within each repetition so drift (server load, rate limits)
@@ -566,6 +774,8 @@ def main(argv: list[str] | None = None) -> int:
         for rep in range(1, args.reps + 1):
             for task in tasks:
                 for agent in agents:
+                    if (agent, task, rep) in done:
+                        continue
                     if args.stop_at_cost is not None and spent(results, prices) >= args.stop_at_cost:
                         stopped = f"Stopped before {agent} {task} (rep {rep}): about ${spent(results, prices):.2f} spent, limit ${args.stop_at_cost:.2f}."
                         break
@@ -577,6 +787,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"    solved={result.solved} hidden={result.hidden_passed}/{result.hidden_passed + result.hidden_failed} "
                         f"requests={result.requests} tools={result.tool_calls} {result.seconds}s"
+                        + (f" proxy={result.proxy['requests']}req/{result.proxy['cut_off']}cut/{result.proxy['errors']}err" if result.proxy else "")
                         + (" TIMEOUT" if result.timed_out else "")
                         + (f" ~${spent(results, prices):.2f} so far" if prices else ""),
                         flush=True,
