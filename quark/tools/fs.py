@@ -91,6 +91,25 @@ class _FileTool(Tool):
 MAX_DELETE_FILES = 200
 
 
+GIT_INTERNALS_ERROR = (
+    "is inside .git; Quark's file tools don't change git's own files (its config and hooks "
+    "run programs outside the sandbox). Use git commands through run_shell instead"
+)
+
+
+def _in_git_internals(workspace: Path, target: Path) -> bool:
+    """True when `target` is a `.git` folder or file, or anything inside one (the project's or a
+    nested repository's). Git runs what those files name (core.fsmonitor, filter and diff
+    drivers, hooks) outside any sandbox at the user's next `git status`, so the agent may only
+    change them through run_shell, where the sandbox keeps .git/config and hooks read-only."""
+    try:
+        parts = target.relative_to(workspace.resolve()).parts
+    except ValueError:
+        parts = target.parts
+    # Windows ignores case and trailing dots/spaces: `.GIT`, `.git.` and `.git ` are `.git`.
+    return any(part.rstrip(". ").lower() == ".git" or part.lower().startswith(".git:") for part in parts)
+
+
 def _unsafe_target(target: Path) -> str | None:
     """Why a file must not be rewritten or deleted, or None when it is a plain, unshared file."""
     info = target.lstat()
@@ -224,6 +243,8 @@ class WriteFileTool(_FileTool):
 
     def run(self, path: str, content: str) -> str:
         target = resolve_within(self.workspace, path)
+        if _in_git_internals(self.workspace, target):
+            return f"Error: {path} {GIT_INTERNALS_ERROR}"
         if target.exists():
             if not target.is_file():
                 return f"Error: {path} is not a file"
@@ -322,6 +343,8 @@ class EditFileTool(_FileTool):
             return "Error: give either old_text/new_text or a non-empty edits list"
 
         target = resolve_within(self.workspace, path)
+        if _in_git_internals(self.workspace, target):
+            return f"Error: {path} {GIT_INTERNALS_ERROR}"
         if not target.is_file():
             return f"Error: {path} is not a file"
         problem = _unsafe_target(target)
@@ -377,6 +400,8 @@ class DeleteFileTool(_FileTool):
 
     def run(self, path: str) -> str:
         target = resolve_within(self.workspace, path)
+        if _in_git_internals(self.workspace, target):
+            return f"Error: {path} {GIT_INTERNALS_ERROR}"
         if not target.is_file():
             return f"Error: {path} is not a file"
         problem = _unsafe_target(target)
@@ -410,6 +435,8 @@ class DeleteDirectoryTool(_FileTool):
 
     def run(self, path: str, recursive: bool = False) -> str:
         target = resolve_within(self.workspace, path)
+        if _in_git_internals(self.workspace, target):
+            return f"Error: {path} {GIT_INTERNALS_ERROR}"
         if target == self.workspace.resolve():
             return "Error: refusing to delete the workspace root"
         if target.is_symlink() or not target.is_dir():
