@@ -67,7 +67,7 @@
     <string name="update_by_store">Las actualizaciones llegan por F-Droid.</string>
     <string name="update_check_failed">No se pudo comprobar: %1$s</string>
     <string name="update_downloading">Descargando %1$s…</string>
-    <string name="update_allow_installs">Permite que Quark instale sus actualizaciones y vuelve a tocar Actualizar.</string>
+    <string name="update_allow_installs">Android tiene que dejar que Quark instale sus actualizaciones, una sola vez. Toca Abrir el ajuste, activa Permitir de esta fuente, vuelve y toca Actualizar otra vez.</string>
     <string name="update_failed">La actualización falló: %1$s</string>
     <string name="update_bad_hash">La descarga no coincide con la publicada (SHA-256): no se instala.</string>
     <string name="update_not_apk">La descarga no es una app de Android: no se instala.</string>
@@ -121,4 +121,6 @@
     <string name="update_blocked_admin">Este móvil no deja que las apps instalen apps (una norma de su administrador o del perfil de trabajo), así que Quark no puede instalar sus actualizaciones. Lo que sí funciona: actualizarla desde un ordenador con depuración USB o inalámbrica: toca Copiar el comando y ejecútalo en el ordenador. Conservas los ordenadores emparejados y los ajustes.</string>
     <string name="update_copy_command">Copiar el comando</string>
     <string name="update_command_copied">Comando copiado: ejecútalo en el ordenador, con el móvil conectado para depuración.</string>
+    <string name="update_open_setting">Abrir el ajuste</string>
+    <string name="update_test_build">Esta es una versión de pruebas (Quark debug): no se actualiza sola. La app de GitHub Releases es otra app aparte que sí lo hace; esta puedes desinstalarla.</string>
 </resources>

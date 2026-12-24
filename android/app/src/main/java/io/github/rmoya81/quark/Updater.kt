@@ -51,8 +51,19 @@ object Updater {
     private fun prefs(context: Context) = context.getSharedPreferences("update", Context.MODE_PRIVATE)
 
     /** The newer version found by the last check, if any (and not dismissed). */
+    /**
+     * Whether this build updates itself: the GitHub build does; the F-Droid build doesn't
+     * (F-Droid does it), and neither does a test build ("Quark debug", another package with
+     * another key), which could never install a release over itself.
+     */
+    fun selfUpdates(): Boolean = BuildConfig.SELF_UPDATE && (!BuildConfig.DEBUG || testing)
+
+    /** For the device tests, which run on a debug build. */
+    @androidx.annotation.VisibleForTesting
+    var testing = false
+
     fun known(context: Context): Update? {
-        if (!BuildConfig.SELF_UPDATE) return null
+        if (!selfUpdates()) return null
         val raw = prefs(context).getString("found", null) ?: return null
         val update = Update.parse(raw, BuildConfig.UPDATE_PREFIX) ?: return null
         val snoozed = prefs(context).getInt("snoozed", 0)
@@ -70,8 +81,8 @@ object Updater {
 
     /** Looks for a newer version (now if `force`), then calls `done` on the main thread. */
     fun check(context: Context, force: Boolean = false, done: (Update?) -> Unit) {
-        // The F-Droid build never looks: F-Droid updates it.
-        if (!BuildConfig.SELF_UPDATE) return done(null)
+        // The F-Droid build never looks (F-Droid updates it), nor does a test build.
+        if (!selfUpdates()) return done(null)
         val app = context.applicationContext
         val due = System.currentTimeMillis() - lastChecked(app) > EVERY_MS
         if (!force && !due) return done(known(app))
@@ -145,7 +156,7 @@ object Updater {
 
     /** Downloads, checks and installs the version [known] has. */
     fun install(activity: Activity) {
-        if (!BuildConfig.SELF_UPDATE) return
+        if (!selfUpdates()) return
         val update = known(activity) ?: return
         if (busy) return
         val app = activity.applicationContext
@@ -159,11 +170,18 @@ object Updater {
             return
         }
         if (!app.packageManager.canRequestPackageInstalls()) {
-            // Android asks once: "Allow from this source".
-            Toast.makeText(activity, R.string.update_allow_installs, Toast.LENGTH_LONG).show()
-            activity.startActivity(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")),
-            )
+            // Android asks once: "Allow from this source". Said in a dialog, not a toast: a
+            // toast is cut to two lines and covers the message box.
+            AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.update_available, update.version))
+                .setMessage(R.string.update_allow_installs)
+                .setPositiveButton(R.string.update_open_setting) { _, _ ->
+                    activity.startActivity(
+                        Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}")),
+                    )
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
             return
         }
         busy = true

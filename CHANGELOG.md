@@ -28,6 +28,9 @@ All notable changes to this project are documented here. Format loosely follows
   installing apps), the update says why it can't install itself and offers the command to update
   from a computer with wireless debugging, instead of sending you to a setting that can't be
   turned on.
+- Quark for Android: the first update explains in a dialog what Android needs ("Allow from this
+  source") and opens that setting, instead of a toast cut to two lines over the message box. The
+  test build ("Quark debug") no longer offers releases it could never install over itself.
 
 ### Fixed
 - On a phone, the message box's buttons (attach, microphone, send) sit level with the text again

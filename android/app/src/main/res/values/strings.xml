@@ -68,7 +68,7 @@
     <string name="update_by_store">Updates come from F-Droid.</string>
     <string name="update_check_failed">Couldn\'t check: %1$s</string>
     <string name="update_downloading">Downloading %1$s…</string>
-    <string name="update_allow_installs">Allow Quark to install its updates, then tap Update again.</string>
+    <string name="update_allow_installs">Android has to let Quark install its updates, once. Tap Open the setting, turn on Allow from this source, come back and tap Update again.</string>
     <string name="update_failed">The update failed: %1$s</string>
     <string name="update_bad_hash">The download doesn\'t match the release (SHA-256): not installed.</string>
     <string name="update_not_apk">The download isn\'t an Android app: not installed.</string>
@@ -122,4 +122,6 @@
     <string name="update_blocked_admin">This phone doesn\'t let apps install apps (a rule of its administrator or work profile), so Quark can\'t install its updates. What works: update it from a computer with USB or wireless debugging: tap Copy the command and run it on the computer. You keep your paired computers and settings.</string>
     <string name="update_copy_command">Copy the command</string>
     <string name="update_command_copied">Command copied: run it on the computer, with the phone connected for debugging.</string>
+    <string name="update_open_setting">Open the setting</string>
+    <string name="update_test_build">This is a test build (Quark debug): it doesn\'t update itself. The app from GitHub Releases is a separate app that does; you can uninstall this one.</string>
 </resources>
