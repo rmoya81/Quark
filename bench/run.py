@@ -408,7 +408,7 @@ def proxy_metrics(log: Path, started: float, ended: float) -> dict | None:
     Counts every request, subagents' and side requests (titles, summaries) included."""
     if not log.is_file():
         return None
-    totals = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cut_off": 0, "errors": 0}
+    totals = {"requests": 0, "input": 0, "cached": 0, "output": 0, "cut_off": 0, "errors": 0, "limited": 0}
     with open(log, encoding="utf-8") as f:
         for line in f:
             try:
@@ -420,6 +420,8 @@ def proxy_metrics(log: Path, started: float, ended: float) -> dict | None:
             totals["requests"] += 1
             if int(entry.get("status") or 0) >= 400 or entry.get("error"):
                 totals["errors"] += 1
+            if int(entry.get("status") or 0) == 429:
+                totals["limited"] += 1  # the plan's usage limit (or a rate limit) was hit
             totals["input"] += int(entry.get("input") or 0)
             totals["cached"] += int(entry.get("cached") or 0)
             totals["output"] += int(entry.get("output") or 0)
@@ -683,6 +685,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--claude-args", default="", help="Extra `claude -p` arguments (endpoint and model go in the home's .claude/settings.json).")
     parser.add_argument("--keep-env", action="append", default=[], metavar="NAME", help="Pass this environment variable to the agents even if it looks like another agent's setting (repeatable).")
     parser.add_argument("--proxy-log", default=None, help="Log of bench/record_proxy.py: also count each run's requests and tokens there.")
+    parser.add_argument(
+        "--stop-at-requests",
+        type=int,
+        default=None,
+        help="With --proxy-log: start no new run once the runs so far made this many requests (for plans that count requests).",
+    )
     parser.add_argument("--resume", action="store_true", help="Keep the runs already in --out/results.jsonl and do only the missing ones.")
     parser.add_argument(
         "--momentum-args",
@@ -788,11 +796,23 @@ def main(argv: list[str] | None = None) -> int:
                 for agent in agents:
                     if (agent, task, rep) in done:
                         continue
+                    requests_so_far = sum((r.proxy or {}).get("requests", 0) for r in results)
+                    if args.stop_at_requests is not None and requests_so_far >= args.stop_at_requests:
+                        stopped = f"Stopped before {agent} {task} (rep {rep}): {requests_so_far} requests made, limit {args.stop_at_requests}."
+                        break
                     if args.stop_at_cost is not None and spent(results, prices) >= args.stop_at_cost:
                         stopped = f"Stopped before {agent} {task} (rep {rep}): about ${spent(results, prices):.2f} spent, limit ${args.stop_at_cost:.2f}."
                         break
                     print(f"[{rep}/{args.reps}] {agent:14} {task} ...", flush=True)
                     result = run_one(args, agent, task, rep, out_dir)
+                    if result.proxy and result.proxy.get("limited"):
+                        # The server refused requests for the usage limit: this run doesn't count.
+                        # Stop cleanly; --resume after the limit resets runs it again.
+                        stopped = (
+                            f"Stopped at {agent} {task} (rep {rep}): the server answered 429 (usage or rate limit) "
+                            f"{result.proxy['limited']} time(s). That run is not kept; rerun with --resume once the limit resets."
+                        )
+                        break
                     results.append(result)
                     jsonl.write(json.dumps(asdict(result)) + "\n")
                     jsonl.flush()
@@ -800,6 +820,7 @@ def main(argv: list[str] | None = None) -> int:
                         f"    solved={result.solved} hidden={result.hidden_passed}/{result.hidden_passed + result.hidden_failed} "
                         f"requests={result.requests} tools={result.tool_calls} {result.seconds}s"
                         + (f" proxy={result.proxy['requests']}req/{result.proxy['cut_off']}cut/{result.proxy['errors']}err" if result.proxy else "")
+                        + (f" {sum((r.proxy or {}).get('requests', 0) for r in results)} requests so far" if result.proxy else "")
                         + (" TIMEOUT" if result.timed_out else "")
                         + (f" ~${spent(results, prices):.2f} so far" if prices else ""),
                         flush=True,
