@@ -509,6 +509,27 @@ def build_parser() -> argparse.ArgumentParser:
             'server too), `off` stops them. Saved as "web_notify" in ~/.quark/config.json; then exits.',
         )
 
+    login_parser = subparsers.add_parser(
+        "login",
+        help="Sign in with your ChatGPT plan instead of an API key (`quark login chatgpt`; "
+        "then --provider chatgpt). Opens the browser.",
+    )
+    login_parser.add_argument("service", nargs="?", choices=["chatgpt"], default="chatgpt", help="Only chatgpt for now.")
+    login_parser.add_argument("--status", action="store_true", help="Show who is signed in, without signing in.")
+    login_parser.add_argument(
+        "--new-account", action="store_true", help="Add another ChatGPT account instead of signing in to the saved one."
+    )
+    login_parser.add_argument("--port", type=int, default=None, help="Local port for the sign-in redirect (default 1455).")
+    login_parser.add_argument("--no-browser", action="store_true", help="Only print the sign-in address.")
+    login_parser.add_argument(
+        "--paste",
+        action="store_true",
+        help="Browser on another machine: after approving, paste the address the browser ended on "
+        "(it fails to load; that's expected).",
+    )
+    logout_parser = subparsers.add_parser("logout", help="Sign out of ChatGPT (revokes Quark's access).")
+    logout_parser.add_argument("service", nargs="?", choices=["chatgpt"], default="chatgpt")
+
     subparsers.add_parser(
         "ocr-server",
         help="Run Quark's OCR MCP server on stdin/stdout (scanned PDFs and images, with Tesseract). "
@@ -837,6 +858,13 @@ def build_agent(args: argparse.Namespace) -> Agent:
         provider.max_tokens = config.resolve_max_tokens(getattr(args, "max_tokens", None))
         provider.set_effort(getattr(args, "effort", None))
         provider.supports_images = config.resolve_images(getattr(args, "images", None))
+        if provider_name == "chatgpt" and not provider.model:
+            # No model chosen: the first one the plan lists, so it shows from the start. If
+            # that fails (not signed in, offline) the first request says why.
+            try:
+                provider._ensure_model()
+            except Exception:  # noqa: BLE001
+                pass
         from .providers.openai import OpenAIProvider
 
         provider.supports_audio = config.resolve_audio(
@@ -1783,6 +1811,54 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
     return 1
 
 
+def run_chatgpt_auth(args: argparse.Namespace) -> int:
+    """`quark login chatgpt` / `quark logout chatgpt` (see quark/chatgpt_auth.py)."""
+    import webbrowser
+
+    from . import chatgpt_auth
+
+    if args.command == "logout":
+        try:
+            was_in, confirmed = chatgpt_auth.logout()
+        except chatgpt_auth.ChatGPTAuthError as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+        if not was_in:
+            print("You weren't signed in with ChatGPT.")
+        elif confirmed:
+            print("Signed out of ChatGPT; Quark's access was revoked.")
+        else:
+            print(
+                "Signed out here, but OpenAI didn't confirm the revocation. To be sure, disconnect "
+                "Quark in ChatGPT: Settings > Security and login."
+            )
+        return 0
+    if args.status:
+        state = chatgpt_auth.status()
+        if not state["signed_in"]:
+            print("Not signed in with ChatGPT. Run: quark login chatgpt")
+            return 1
+        print(f"Signed in with ChatGPT as {state.get('email') or 'an account without email'}.")
+        print("Plan use: " + ("allowed" if state["plan_use"] else "NOT allowed (run quark login chatgpt again)"))
+        print(f"Manage usage: {chatgpt_auth.USAGE_URL}")
+        return 0
+    try:
+        record = chatgpt_auth.login(
+            new_account=args.new_account,
+            port=args.port,
+            open_browser=None if (args.no_browser or args.paste) else webbrowser.open,
+            paste=(lambda: input("Paste the address the browser ended on: ")) if args.paste else None,
+        )
+    except (chatgpt_auth.ChatGPTAuthError, httpx.HTTPError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    print(f"\nSigned in with ChatGPT as {record.get('email') or 'your account'}.")
+    print("You're using your ChatGPT plan: Quark's requests count toward its usage limits.")
+    print(f"Manage usage: {chatgpt_auth.USAGE_URL}")
+    print("Use it with: quark --provider chatgpt   (or choose ChatGPT plan in `quark init`)")
+    return 0
+
+
 def run_mcp_auth(args: argparse.Namespace) -> int:
     from . import mcp_catalog, mcp_oauth
 
@@ -1894,6 +1970,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_permissions(args)
         if args.command == "plugin":
             return run_plugin(args)
+        if args.command in ("login", "logout"):
+            return run_chatgpt_auth(args)
         if args.command == "mcp":
             return run_mcp_catalog(args)
         if args.command == "init":

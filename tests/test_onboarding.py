@@ -78,7 +78,7 @@ def test_onboarding_openrouter_with_key(monkeypatch):
 def test_onboarding_newer_providers_with_key(monkeypatch):
     # choices 6-12: mistral, groq, xai, deepseek, fireworks, together, cerebras
     for choice, (name, _) in onboarding.PROVIDER_CHOICES.items():
-        if int(choice) < 6:
+        if int(choice) < 6 or name == "chatgpt":  # chatgpt signs in instead (test below)
             continue
         env_var = config.API_KEY_ENV_VARS[name]
         answers = [choice, f"{name}-test-key", "", ".", "3", "n"]
@@ -92,6 +92,23 @@ def test_onboarding_newer_providers_with_key(monkeypatch):
         env_content = config.GLOBAL_ENV_PATH.read_text()
         assert f"{env_var}={name}-test-key" in env_content
         config.GLOBAL_ENV_PATH.unlink()
+
+
+def test_onboarding_chatgpt_plan_signs_in_and_picks_a_model(monkeypatch):
+    from quark import chatgpt_auth
+    from quark.providers.chatgpt import ChatGPTPlanProvider
+
+    choice = next(k for k, (name, _) in onboarding.PROVIDER_CHOICES.items() if name == "chatgpt")
+    logins = []
+    monkeypatch.setattr(chatgpt_auth, "status", lambda store=None: {"signed_in": False})
+    monkeypatch.setattr(chatgpt_auth, "login", lambda **kw: logins.append(kw) or {"email": "a@b.c"})
+    monkeypatch.setattr(ChatGPTPlanProvider, "list_models", lambda self: [{"id": "m-big"}, {"id": "m-small"}])
+    monkeypatch.setattr("builtins.input", _fake_input([choice, "2", ".", "3", "n"]))
+
+    result = onboarding.run_onboarding()
+
+    assert logins and result["provider"] == "chatgpt" and result["model"] == "m-small"
+    assert not config.GLOBAL_ENV_PATH.exists() or "chatgpt" not in config.GLOBAL_ENV_PATH.read_text().lower()
 
 
 def test_onboarding_ollama_with_detected_models(monkeypatch):

@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **Use your ChatGPT plan instead of an API key.** `quark login chatgpt` signs in with ChatGPT in
+  the browser and `--provider chatgpt` (or "your ChatGPT plan" in `quark init`) sends requests that
+  count toward that plan's limits, the way OpenAI documents it for open-source apps that run on your
+  own computer. The status line says "Using ChatGPT plan", a reached limit stops with a link to
+  ChatGPT's usage settings, and `quark logout chatgpt` revokes the access. Tokens are kept in
+  `~/.quark/chatgpt-auth.json` (owner-only) and renew on their own. Guide: docs/chatgpt-plan.md.
 - `quark plugin init <name> --panel` starts a plugin with a panel of its own, and the docs site
   has a guide to the panel API (Reference → Plugin panels).
 - Plugin panels in the terminal: a panel can give a `text` function (Markdown), and `/panel` in

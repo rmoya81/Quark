@@ -60,7 +60,7 @@
   const LABELS = {
     anthropic: "Anthropic", openai: "OpenAI", ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter",
     mistral: "Mistral", groq: "Groq", xai: "xAI", deepseek: "DeepSeek", fireworks: "Fireworks",
-    together: "Together", cerebras: "Cerebras", huggingface: "Hugging Face", moonshot: "Moonshot",
+    together: "Together", cerebras: "Cerebras", huggingface: "Hugging Face", moonshot: "Moonshot", chatgpt: "ChatGPT",
     custom: t("setup.custom"), azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
   };
 

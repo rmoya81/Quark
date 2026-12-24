@@ -188,6 +188,14 @@ def setup_state() -> dict:
                 "has_key": bool(env_var and os.environ.get(env_var)),
             }
         )
+        if name == "chatgpt":
+            # No key: a sign-in, which happens on this computer (the browser comes back to it).
+            from . import chatgpt_auth
+
+            signed_in = chatgpt_auth.status().get("signed_in", False)
+            providers[-1]["has_key"] = signed_in
+            if not signed_in:
+                providers[-1]["description"] = "your ChatGPT plan — first run `quark login chatgpt` on this computer"
     current = saved.get("provider")
     if current and all(p["name"] != current for p in providers):
         # Configured outside the picker (custom endpoint, Azure, Bedrock, a plugin…): keep it listed.
