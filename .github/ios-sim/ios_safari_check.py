@@ -282,8 +282,17 @@ def main():
     sh("xcrun", "simctl", "keychain", udid, "add-root-cert", str(WORK / "c.pem"), check=False)
     for key in ("RemoteAutomationEnabled", "WebKitRemoteAutomationEnabled", "AllowRemoteAutomation"):
         sh("xcrun", "simctl", "spawn", udid, "defaults", "write", "com.apple.mobilesafari", key, "-bool", "YES", check=False)
+    # Safari opened once beforehand: a cold simulator can take longer than safaridriver waits.
+    sh("xcrun", "simctl", "launch", udid, "com.apple.mobilesafari", check=False)
+    time.sleep(20)
+    sh("xcrun", "simctl", "terminate", udid, "com.apple.mobilesafari", check=False)
     driver_proc = subprocess.Popen(["safaridriver", "-p", "4444"], stdout=open(OUT / "safaridriver.log", "w"), stderr=subprocess.STDOUT)
-    time.sleep(2)
+    for _ in range(60):
+        try:
+            socket.create_connection(("127.0.0.1", 4444), timeout=1).close()
+            break
+        except OSError:
+            time.sleep(1)
 
     from selenium import webdriver
     from selenium.webdriver.common.by import By
@@ -294,13 +303,13 @@ def main():
     options.set_capability("safari:useSimulator", True)
     options.set_capability("safari:deviceUDID", udid)
     driver = None
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             driver = webdriver.Remote("http://127.0.0.1:4444", options=options)
             break
         except Exception as exc:
             log("session failed:", exc)
-            time.sleep(10)
+            time.sleep(20)
     if driver is None:
         REPORT["session"] = "safaridriver couldn't start a session on the simulator"
         return
