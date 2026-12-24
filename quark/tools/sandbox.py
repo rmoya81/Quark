@@ -113,10 +113,25 @@ def _secret_paths(workspace: Path, home: Path | None = None) -> tuple[list[Path]
 
 
 def _git_protected(workspace: Path) -> list[Path]:
+    """Read-only inside the sandbox: `.git` when it is a file (a linked worktree's or a
+    submodule's, naming the folder git reads), and in every git folder of the project (its own,
+    its linked worktrees', its submodules') the config, the hooks and the files that make git read
+    its config from elsewhere. Files that don't exist yet are gitguard.py's job."""
+    from .gitguard import REDIRECTS, _git_folders, linked_git_files
+
     git = Path(workspace) / ".git"
+    if git.is_symlink():
+        return []  # the link itself is put back by gitguard.check; its target is outside or inside
+    if git.is_file():
+        return [git]
     if not git.is_dir():
-        return []  # a worktree's .git file points elsewhere; nothing of it lives here
-    return [git / name for name in GIT_PROTECTED if (git / name).exists()]
+        return []
+    return [
+        folder / name
+        for folder in _git_folders(git)
+        for name in (*GIT_PROTECTED, *REDIRECTS)
+        if (folder / name).exists()
+    ] + linked_git_files(workspace)
 
 
 def build_sandboxed_argv(
@@ -148,6 +163,11 @@ def build_sandboxed_argv(
             argv += ["--bind-fd", str(grant.fds[-1]), str(grant.path)]
         else:
             argv += ["--bind", str(grant.path), str(grant.path)]
+    git = Path(workspace) / ".git"
+    if git.is_dir() and not git.is_symlink():
+        # .git bound onto itself: a mount point can't be renamed or deleted (EBUSY), so a
+        # command can't move it away and put a copy with its own config in its place.
+        argv += ["--bind", str(git), str(git)]
     for path in _git_protected(workspace):
         argv += ["--ro-bind", str(path), str(path)]
     dirs, files = _secret_paths(workspace)
@@ -180,6 +200,7 @@ def seatbelt_profile(
     read_only: list[Path] | None = None,
     proxy: "DomainProxy | None" = None,
     grants: "list[PathGrant] | None" = None,
+    workspace: Path | None = None,
 ) -> str:
     """The Seatbelt (SBPL) profile: everything allowed except file writes outside
     the WORKSPACE/TMPDIR parameters, temp dirs and /dev, and optionally network. `hidden`
@@ -210,6 +231,8 @@ def seatbelt_profile(
         lines.append(f'(allow file-write* ({kind} "{text}"))')
     for path in read_only or []:
         lines.append(f"(deny file-write* (subpath {quoted(path)}))")
+    if workspace is not None:
+        lines += _seatbelt_git_rules(workspace)
     for path in hidden or []:
         lines.append(f"(deny file-read* file-write* (subpath {quoted(path)}))")
     if not network:
@@ -219,6 +242,28 @@ def seatbelt_profile(
 
         lines += seatbelt_filter_rules(proxy)
     return "\n".join(lines) + "\n"
+
+
+def _seatbelt_git_rules(workspace: Path) -> list[str]:
+    """`.git` itself can't be created, renamed, replaced or deleted, and nowhere inside it can a
+    command write the config, the hooks or the files that make git read its config from
+    elsewhere, whether they exist yet or not (in submodules' and linked worktrees' folders too).
+    macOS ignores case, so the patterns do too. Unlike Linux and Windows, a process a command
+    leaves behind keeps running, so this can't wait for gitguard.check after the command."""
+    def escape(c: str) -> str:
+        return "\\" + c if c in ".^$*+?()[]{}|\\" else ('\\"' if c == '"' else c)
+
+    def nocase(text: str) -> str:
+        return "".join(f"[{c.lower()}{c.upper()}]" if c.isalpha() else escape(c) for c in text)
+
+    root = "".join(escape(c) for c in os.path.realpath(workspace))
+    git = root + "/" + nocase(".git")
+    names = "|".join(nocase(n) for n in ("config", "config.worktree", "commondir", "hooks"))
+    folder = f"{git}(/{nocase('modules')}/.+|/{nocase('worktrees')}/[^/]+)?"
+    return [
+        f'(deny file-write* (regex #"^{git}$"))',
+        f'(deny file-write* (regex #"^{folder}/({names})(/.*)?$"))',
+    ]
 
 
 def build_seatbelt_argv(
@@ -243,7 +288,7 @@ def build_seatbelt_argv(
     return [
         sandbox_exec,
         "-p", seatbelt_profile(
-            network, hidden=[*dirs, *files], read_only=_git_protected(workspace), proxy=proxy if filtered else None,
+            network, hidden=[*dirs, *files], read_only=_git_protected(workspace), proxy=proxy if filtered else None, workspace=workspace,
             grants=grants,
         ),
         "-D", f"WORKSPACE={os.path.realpath(workspace)}",

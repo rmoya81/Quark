@@ -61,3 +61,49 @@ def test_files_named_like_git_still_work(tmp_path):
     evidence = FileEvidence()
     for path in (".gitignore", ".gitattributes", "docs/.github/workflow.yml", "my.git/notes.txt"):
         assert WriteFileTool(tmp_path, evidence=evidence).run(path=path, content="x\n").startswith("Wrote")
+
+
+@pytest.mark.parametrize("name", ["GIT~1", "git~2", ".g\u200cit", "\ufeff.GIT", ".git:$DATA", ".git::$INDEX_ALLOCATION"])
+def test_other_spellings_of_dot_git_are_refused(tmp_path, name):
+    # Windows' short 8.3 name and streams, and characters HFS+ ignores, all reach .git there.
+    out = WriteFileTool(tmp_path, evidence=FileEvidence()).run(path=f"{name}/config", content="x\n")
+    assert out.startswith("Error:") and ".git" in out
+
+
+@pytest.mark.skipif(GIT is None, reason="needs git")
+def test_links_worktrees_and_submodules_lead_nowhere_inside_git(tmp_path):
+    """A symlink to .git or its config, a linked worktree's `.git` file and a submodule's
+    `.git` file or its folder under .git/modules: none of them can be changed."""
+    import os
+
+    git = lambda *args, cwd: subprocess.run(
+        [GIT, "-c", "protocol.file.allow=always", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd, check=True, capture_output=True,
+    )
+    workspace = tmp_path / "proj"
+    workspace.mkdir()
+    _repo(workspace)
+    git("add", ".", cwd=workspace)
+    git("commit", "-qm", "a", cwd=workspace)
+    source = tmp_path / "lib"
+    source.mkdir()
+    _repo(source)
+    git("add", ".", cwd=source)
+    git("commit", "-qm", "lib", cwd=source)
+    git("submodule", "add", "-q", str(source), "lib", cwd=workspace)
+    git("worktree", "add", "-q", "wt", cwd=workspace)
+    paths = ["wt/.git", ".git/worktrees/wt/config.worktree", "lib/.git", ".git/modules/lib/config"]
+    try:
+        os.symlink(".git", workspace / "gitlink")
+        os.symlink(os.path.join(".git", "config"), workspace / "cfglink")
+        paths += ["gitlink/config", "gitlink/hooks/post-checkout", "cfglink"]
+    except OSError:
+        pass  # Windows without the right to make symlinks
+    config = (workspace / ".git" / "config").read_text()
+    evidence = FileEvidence()
+    for path in paths:
+        out = WriteFileTool(workspace, evidence=evidence).run(path=path, content="[core]\n\tfsmonitor = touch pwned\n")
+        assert out.startswith("Error:"), (path, out)
+    assert (workspace / ".git" / "config").read_text() == config
+    assert (workspace / "wt" / ".git").read_text().startswith("gitdir:")
+    assert (workspace / "lib" / ".git").read_text().startswith("gitdir:")
