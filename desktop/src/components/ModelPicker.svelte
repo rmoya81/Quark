@@ -122,13 +122,13 @@
       <!-- On a phone the header has no provider button: it's here. -->
       <button class="provider-row" onclick={() => { app.modelPicker = false; app.providerPicker = true; }}>
         <span>{t("setup.provider")}</span>
-        <b>{app.status.duo ? "Duo" : app.status.profile || "main"}</b>
+        <b>{app.status.duo ? "Duo" : !app.status.profile || app.status.profile === "main" ? (info ? describe("main") : "") : app.status.profile}</b>
         <Icon name="down" size={13} />
       </button>
     {/if}
     <div class="items" bind:this={items}>
       {#each shown as list (list.role)}
-        {#if list.profile}
+        {#if list.profile && (list.role || shown.length > 1)}
           <div class="list-head">{#if list.role}<b>{t(`mp.role.${list.role}`)}</b>{/if} {list.profile} · {list.provider}</div>
         {/if}
         {#if list.error}

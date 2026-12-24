@@ -137,7 +137,7 @@
         <div class="empty">
           <Logo size={42} />
           <h2>{t("chat.emptyTitle", { project: projectName(app.workspace) })}</h2>
-          <p class="hint-keys">{t("chat.emptyHint1")} <code>@</code>{t("chat.emptyHint2")} <code>/</code> {t("chat.emptyHint3")}</p>
+          {#if !app.touch}<p class="hint-keys">{t("chat.emptyHint1")} <code>@</code>{t("chat.emptyHint2")} <code>/</code> {t("chat.emptyHint3")}</p>{/if}
           <div class="suggestions">
             {#each SUGGESTIONS as s (s)}
               <button onclick={() => { app.composer.text = t(s); app.composerFocus++; }}>{t(s)}</button>
@@ -184,16 +184,18 @@
     </div>
   </div>
 
-  {#if !pinned}
-    <button class="jump" class:lifted={waiting} onclick={toBottom} title={t("chat.jump")}><Icon name="down" size={16} /></button>
-  {/if}
-
-  {#if waiting}
-    <button class="waiting" onclick={showWaiting}>
-      <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">{t("chat.answer")}</span>
-    </button>
-  {/if}
-  <Composer />
+  <!-- The bottom bar: what floats (the jump button) sits on top of it, never over the text. -->
+  <div class="dock">
+    {#if !pinned}
+      <button class="jump" onclick={toBottom} title={t("chat.jump")} aria-label={t("chat.jump")}><Icon name="down" size={18} /></button>
+    {/if}
+    {#if waiting}
+      <button class="waiting" onclick={showWaiting}>
+        <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">{t("chat.answer")}</span>
+      </button>
+    {/if}
+    <Composer />
+  </div>
   {#if webBoot}<PullReload />{/if}
 </main>
 
@@ -458,20 +460,27 @@
   .system.error {
     color: var(--danger);
   }
+  .dock {
+    position: relative;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+  }
   .jump {
     position: absolute;
     left: 50%;
-    bottom: 130px;
+    bottom: calc(100% + 10px);
+    z-index: 3;
     transform: translateX(-50%);
-    width: 34px;
-    height: 34px;
+    width: 38px;
+    height: 38px;
     border-radius: 50%;
-    border: 1px solid var(--border);
-    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
     box-shadow: var(--shadow);
     display: grid;
     place-items: center;
-    color: var(--text-2);
+    color: var(--text);
   }
   .title {
     position: relative;
