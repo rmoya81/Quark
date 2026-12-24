@@ -114,6 +114,10 @@ class EndToEndTest {
         // 1. Pairing, as the QR does.
         val servers = Servers(context)
         servers.all().forEach { servers.remove(it.id) }
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            Thread.sleep(2500)
+            shot("0-bienvenida")
+        }
         val server = Pairing.pair(context, Links.parsePairing(link!!)!!)
         assertTrue(server.cookie.startsWith("quark_web_token"))
         assertEquals(link.substringBefore("/?"), server.origin)
@@ -210,6 +214,10 @@ class EndToEndTest {
         waitFor(scenario, "app bridge 2", 30, "window.quarkAndroid")
         assertEquals(second.id, Servers(context).currentId)
         shot("9-segundo-ordenador")
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            Thread.sleep(2500)
+            shot("9b-ordenadores-y-ajustes")
+        }
 
         // 7. The app goes to the background: the page must say it's hidden, or the computer
         //    would never send a notice (it only sends them when no screen shows the conversation).
