@@ -436,6 +436,8 @@ class Session:
             raise
 
     def append(self, message: Message) -> None:
+        if message.at is None:
+            message.at = round(time.time(), 3)  # for the day lines and times on screen
         self.messages.append(message)
 
     def fork(

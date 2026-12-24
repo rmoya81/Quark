@@ -87,6 +87,8 @@ def message_to_wire(message) -> dict:
             data["content"] = message.content[:MAX_HISTORY_TOOL_OUTPUT] + "\n…"
     if message.images:
         data["images"] = len(message.images)
+    if message.at is not None:
+        data["at"] = int(message.at * 1000)  # milliseconds, as the browser counts them
     if message.role == "user":
         from .commands import readable_command_output
 

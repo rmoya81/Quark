@@ -1,4 +1,5 @@
 import os
+import time
 
 import pytest
 
@@ -523,3 +524,21 @@ def test_a_title_leaves_greetings_out(said, title):
     from quark.session import first_words
 
     assert first_words([{"role": "user", "content": text} for text in said]) == title
+
+
+def test_new_messages_keep_when_they_were_said(tmp_path, monkeypatch):
+    from quark.server import message_to_wire
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
+    session = Session("dias")
+    session.append(Message(role="user", content="hola"))
+    said = session.messages[0].at
+    assert said is not None and abs(said - time.time()) < 5
+    session.save()
+    again = Session("dias")
+    again.load()
+    assert again.messages[0].at == said
+    assert message_to_wire(again.messages[0])["at"] == int(said * 1000)
+    # A message saved before Quark kept times has none, on disk and on the wire: no made-up dates.
+    old = Message.from_dict({"role": "user", "content": "antes"})
+    assert old.at is None and "at" not in old.to_dict() and "at" not in message_to_wire(old)
