@@ -3,8 +3,8 @@ class Quark < Formula
 
   desc "Lightweight AI coding agent for the terminal (any model, local or cloud)"
   homepage "https://rmoya81.github.io/Quark/"
-  url "https://files.pythonhosted.org/packages/a0/8c/f8361f672021b6289a44966feac65d3eaf5c619a87e7b13209f3ae93b16e/quark_ai-0.12.0.tar.gz"
-  sha256 "71239830d73c857004693cc1b5488a27506d3292bccae1d7216f4bc3f2d4dd0a"
+  url "https://files.pythonhosted.org/packages/26/05/118365ef4bd952a981914e924dac83f610e97ef1a814ee6e3d4b2b5ac884/quark_ai-0.13.0.tar.gz"
+  sha256 "2e8a5e8b8236ca5df234fdf61743603a829c147e190577d6d9464bae5ae42a42"
   license "MIT"
   head "https://github.com/rmoya81/Quark.git", branch: "main"
 
