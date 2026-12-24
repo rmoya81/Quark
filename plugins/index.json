@@ -49,7 +49,7 @@
       "name": "sqlite-browser",
       "description": "Read-only look inside the project's SQLite databases: a query_sqlite tool and a Database panel with tables and queries.",
       "file": "sqlite_browser.py",
-      "sha256": "887c37d45ce6c30b8c4d4c5d25927a0845b2dca1efde5c2651a845505a07063a",
+      "sha256": "f283c6752ea475b77a222382acb246a0fc1c616543350d97c6204a3e5fcc41e3",
       "min_quark": "0.12.0",
       "author": "Quark",
       "tools": [
