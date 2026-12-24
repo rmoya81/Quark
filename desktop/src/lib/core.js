@@ -5,6 +5,8 @@
 // served by `quark web` (quark/webui.py, same origin) or, while developing the UI with
 // `npm run dev`, by scripts/dev_bridge.py on another port.
 
+import { serverText } from "./i18n.svelte.js";
+
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 // Set by `quark web` in the index.html it serves: {workspace, version, phone}.
@@ -13,6 +15,13 @@ export const webBoot = (typeof window !== "undefined" && window.__QUARK_WEB__) |
 const BRIDGE = webBoot
   ? ""
   : (typeof window !== "undefined" && new URLSearchParams(location.search).get("bridge")) || "http://127.0.0.1:8765";
+
+/** Tells `quark web` the language this page shows, for the notices it sends through ntfy
+ * (which can't ask the phone). Only from a page `quark web` served; nothing to wait for. */
+export function tellLanguage(lang) {
+  if (!webBoot) return;
+  fetch("/api/language", { method: "POST", credentials: "same-origin", body: JSON.stringify({ lang }) }).catch(() => {});
+}
 
 // A browser page can have several cores (one per conversation that is answering); a desktop
 // window has one.
@@ -28,7 +37,7 @@ const api = (path, client) => `${BRIDGE}/api/${path}?client=${encodeURIComponent
 
 async function post(url, body) {
   const res = await fetch(url, { method: "POST", body, credentials: "same-origin" });
-  if (!res.ok) throw Object.assign(new Error((await res.text()) || `HTTP ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(serverText((await res.text()) || `HTTP ${res.status}`)), { status: res.status });
   return res;
 }
 
@@ -180,7 +189,7 @@ class Link {
     const waiter = this.pending.get(msg.id);
     if (!waiter) return;
     this.pending.delete(msg.id);
-    if (msg.error) waiter.reject(Object.assign(new Error(msg.error.message), { code: msg.error.code, core: msg.error.core }));
+    if (msg.error) waiter.reject(Object.assign(new Error(serverText(msg.error.message)), { code: msg.error.code, core: msg.error.core }));
     else waiter.resolve(msg.result);
   }
 

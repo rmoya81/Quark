@@ -11,6 +11,7 @@
 import en from "../i18n/en.json";
 import es from "../i18n/es.json";
 import ca from "../i18n/ca.json";
+import SERVER from "../i18n/server.json";
 
 const DICTS = { en, es, ca };
 export const LANGUAGES = [
@@ -146,4 +147,57 @@ export function question(text) {
   if (QUESTIONS[text]) return t(QUESTIONS[text]);
   const path = /^Let this command write to (.+)\?$/.exec(text);
   return path ? t("question.writePath", { path: path[1] }) : text;
+}
+
+// Texts that Quark itself writes in English (errors, notices, command results): the same
+// for the terminal and Telegram, translated here for the screen. server.json holds
+// [English, Spanish, Catalan] with {1}, {2}... for the parts that change.
+const SERVER_COLUMN = { es: 1, ca: 2 };
+let serverTemplates = null;
+
+function compileServer() {
+  serverTemplates = SERVER.map((row) => {
+    const names = [];
+    const pattern = row[0]
+      .split(/(\{\d+\})/)
+      .map((part) => {
+        const slot = /^\{(\d+)\}$/.exec(part);
+        if (slot) {
+          names.push(slot[1]);
+          return "([\\s\\S]*?)";
+        }
+        return part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      })
+      .join("");
+    return { re: new RegExp(`^${pattern}$`), names, row, fixed: row[0].replace(/\{\d+\}/g, "").length };
+  });
+  serverTemplates.sort((a, b) => b.fixed - a.fixed); // the most specific first
+}
+
+function serverMatch(text, column, depth) {
+  for (const template of serverTemplates) {
+    const found = template.re.exec(text);
+    if (!found) continue;
+    const parts = {};
+    template.names.forEach((name, i) => {
+      const part = found[i + 1];
+      parts[name] = depth < 2 ? serverMatch(part, column, depth + 1) ?? part : part;
+    });
+    return template.row[column].replace(/\{(\d+)\}/g, (_, name) => parts[name] ?? "");
+  }
+  return null;
+}
+
+/** A text from Quark in the interface's language. `lines`: also translate it line by line
+ * when the whole doesn't match (results of commands); off for a program's output. */
+export function serverText(text, { lines = true } = {}) {
+  const column = SERVER_COLUMN[i18n.lang];
+  if (!column || typeof text !== "string" || !text.trim()) return text;
+  if (!serverTemplates) compileServer();
+  const whole = serverMatch(text, column, 0);
+  if (whole !== null || !lines || !text.includes("\n")) return whole ?? text;
+  return text
+    .split("\n")
+    .map((line) => serverMatch(line, column, 0) ?? line)
+    .join("\n");
 }

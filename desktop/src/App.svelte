@@ -17,7 +17,8 @@
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { startUpdateChecks } from "./lib/updater.svelte.js";
   import Logo from "./components/Logo.svelte";
-  import { t } from "./lib/i18n.svelte.js";
+  import { t, i18n } from "./lib/i18n.svelte.js";
+  import { tellLanguage } from "./lib/core.js";
 
   const isMac = navigator.userAgent.includes("Mac");
   const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
@@ -27,6 +28,8 @@
   $effect(() => {
     document.documentElement.dataset.theme = theme;
   });
+
+  $effect(() => tellLanguage(i18n.lang));
 
   let layer = $derived(layerOpen());
   $effect(() => syncBack(layer));

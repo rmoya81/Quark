@@ -1,7 +1,7 @@
 <script>
   import { app, approve, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
-  import { t, question } from "../lib/i18n.svelte.js";
+  import { t, question, serverText } from "../lib/i18n.svelte.js";
 
   let { block, inline = false } = $props();
 
@@ -147,7 +147,7 @@
     <pre class="detail selectable">{block.detail}</pre>
   {/if}
   {#if block.state === "denied" && block.note}
-    <p class="note"><Icon name="message" size={13} /> {block.note}</p>
+    <p class="note"><Icon name="message" size={13} /> {serverText(block.note)}</p>
   {/if}
   {#if block.savedRule}
     <p class="note"><Icon name="shield" size={13} /> {t("approval.savedRule")} <code>{block.savedRule}</code></p>
