@@ -23,6 +23,7 @@ from .sandbox import (
     find_sandbox,
     sandbox_argv,
 )
+from . import winusers
 from .winsandbox import launcher_argv
 from .winshell import WindowsShell, find_windows_shell
 
@@ -93,7 +94,7 @@ class RunShellTool(Tool):
         if self.confirm is approve_all:
             self.description = self.description.replace(" Each command needs user approval.", "")
         sandbox = find_sandbox() if self.sandbox else None
-        if sandbox and sandbox[0] == "windows" and (not self.network or self.allow_domains):
+        if sandbox and sandbox[0] == "windows" and (not self.network or self.allow_domains) and not winusers.configured():
             self.description += " Commands are refused: the network can't be cut on Windows."
         elif sandbox:
             self.description += " Sandboxed: can write only inside the workspace."
@@ -129,7 +130,7 @@ class RunShellTool(Tool):
     def unavailable_error(self) -> str:
         """What to say when _argv returns None: the network rule can't be enforced here."""
         sandbox = find_sandbox()
-        if sandbox is not None and sandbox[0] == "windows":
+        if sandbox is not None and sandbox[0] == "windows" and not winusers.configured():
             return WINDOWS_NETWORK_ERROR
         return NETWORK_UNAVAILABLE_ERROR if not self.network else DOMAINS_UNAVAILABLE_ERROR
 
@@ -152,10 +153,17 @@ class RunShellTool(Tool):
                 return None
             if sandbox is not None and sandbox[0] == "windows":
                 if not self.network:
-                    return None  # only writes can be confined on Windows
+                    network = "off"
+                elif proxy is not None:
+                    network = f"proxy:{proxy.port}"
+                else:
+                    network = "on"
+                if network != "on" and not winusers.configured():
+                    return None  # only writes can be confined without `quark sandbox setup`
                 shell = self.windows_shell or find_windows_shell()
                 paths = [str(grant.path) for grant in grants or []]
-                return launcher_argv(self.workspace, shell.argv(command), *([paths] if paths else [])), False
+                extra = {"network": network} if network != "on" else {}
+                return launcher_argv(self.workspace, shell.argv(command), *([paths] if paths else []), **extra), False
             if sandbox is not None:
                 extra = {"proxy": proxy} if proxy is not None else {}
                 if grants:

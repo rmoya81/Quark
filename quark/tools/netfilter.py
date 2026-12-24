@@ -241,7 +241,7 @@ class DomainProxy:
 
     def __init__(self, allowed: list[str], unix: bool | None = None):
         self.allowed = list(allowed)
-        self.unix = (sys.platform != "darwin") if unix is None else unix
+        self.unix = (sys.platform not in ("darwin", "win32")) if unix is None else unix
         self.blocked: list[str] = []
         self.socket_path: str | None = None
         self.port: int | None = None
@@ -532,6 +532,12 @@ def is_supported(sandbox: tuple[str, str] | None) -> bool:
         return False
     if sandbox[0] == "bwrap":
         return bridge_python() is not None and hasattr(socket, "AF_UNIX")
+    if sandbox[0] == "windows":
+        # Only with the accounts of `quark sandbox setup`: the offline one has no network but
+        # loopback, where the proxy listens.
+        from .winusers import configured
+
+        return configured()
     return sandbox[0] == "seatbelt"
 
 

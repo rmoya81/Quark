@@ -137,14 +137,15 @@ The full reference (the JSON each hook receives, what it can answer, timeouts) i
 
 | Option | Effect |
 | --- | --- |
-| `--shell-sandbox` | Commands can read anything but write only in the project (and a throwaway `/tmp`). Linux with [bubblewrap](https://github.com/containers/bubblewrap); macOS and Windows built in. |
+| `--shell-sandbox` | Commands can read anything but write only in the project (and a throwaway `/tmp`). Linux with [bubblewrap](https://github.com/containers/bubblewrap); macOS and Windows built in. On Windows, `quark sandbox setup` (admin once) also hides your home folder from commands. |
 | `--shell-network off` | Commands have no network at all. |
 | `--shell-allow-domain @python --shell-allow-domain github.com` | Commands reach only those sites (and their subdomains). Presets: `@python`, `@node`, `@github`, `@gitlab`, `@rust`, `@go`, `@dev`. |
 | `--shell-allow-path ~/.cache/pip` | Commands may always write there too. Without it, a command that needs a path outside the project asks for it (`write_paths`) and you approve that one path for that one command. |
 
 The last two imply the sandbox and are never skipped quietly: without a sandbox (Linux without
-`bwrap`), and on Windows, whose sandbox can't touch the network without administrator rights,
-commands are refused rather than run with the network open. Details in
+`bwrap`), and on Windows until `quark sandbox setup` has been run once (the default Windows
+sandbox can't touch the network without administrator rights), commands are refused rather than
+run with the network open. Details in
 [Sandboxing `run_shell`](reference.md#sandboxing-run_shell).
 
 When a sandboxed command needs to write outside the project, you get a card of its own:

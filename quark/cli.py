@@ -644,6 +644,22 @@ def build_parser() -> argparse.ArgumentParser:
     lsp_install.add_argument("language", nargs="?", help="python, typescript, rust or go. Default: all the project needs.")
     lsp_install.add_argument("-y", "--yes", action="store_true", help="Don't ask (for scripts).")
 
+    sandbox_parser = subparsers.add_parser(
+        "sandbox",
+        help="Windows: set up the stronger run_shell sandbox (separate accounts; asks for admin once).",
+        description=(
+            "On Windows, --shell-sandbox works without setup but can only confine file writes. "
+            "`quark sandbox setup` asks for administrator rights once and creates two hidden local "
+            "accounts that run_shell commands run as: they can't read your home folder, and the "
+            "network can be cut (--shell-network off) or limited (--shell-allow-domain). "
+            "`quark sandbox remove` takes them away. Nothing to do on Linux or macOS."
+        ),
+    )
+    sandbox_sub = sandbox_parser.add_subparsers(dest="sandbox_command")
+    sandbox_sub.add_parser("setup", help="Create the sandbox accounts and the firewall rule (asks for admin).")
+    sandbox_sub.add_parser("remove", help="Remove them again (asks for admin).")
+    sandbox_sub.add_parser("status", help="Say whether it's set up (the default).")
+
     permissions_parser = subparsers.add_parser(
         "permissions",
         help="Rules that allow or refuse what the agent asks, per project, without asking you.",
@@ -1815,6 +1831,10 @@ def main(argv: list[str] | None = None) -> int:
             from .schedule import run as run_schedule
 
             return run_schedule(args)
+        if args.command == "sandbox":
+            from .tools.winusers import command as sandbox_command
+
+            return sandbox_command(args)
         if args.command == "usage":
             return run_usage(args)
         if args.command == "permissions":

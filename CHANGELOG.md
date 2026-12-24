@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **`quark sandbox setup` on Windows**: an optional, one-time setup with administrator rights that
+  creates two hidden local accounts and a firewall rule. `run_shell` commands then run as one of
+  them, so they can't read your home folder (`.ssh`, browser profiles, documents) and
+  `--shell-network off` and `--shell-allow-domain` work on Windows too. Without it, the sandbox
+  that needs no administrator rights stays the default. `quark sandbox remove` undoes it.
+
 ## [0.13.0] - 2026-12-24
 
 ### Added
