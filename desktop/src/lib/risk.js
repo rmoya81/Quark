@@ -5,7 +5,7 @@
 
 const READ_ONLY = new Set([
   "ls", "dir", "cat", "head", "tail", "less", "more", "grep", "rg", "find", "fd", "pwd", "echo", "printf",
-  "wc", "which", "whereis", "type", "uname", "whoami", "id", "date", "env", "printenv", "df", "du", "free",
+  "wc", "which", "whereis", "type", "uname", "whoami", "id", "date", "printenv", "df", "du", "free",
   "ps", "top", "file", "stat", "tree", "diff", "cmp", "sort", "uniq", "cut", "jq", "hostname", "uptime",
   "nproc", "lsb_release", "sw_vers", "true", "test",
 ]);
@@ -22,11 +22,18 @@ function shellRisk(command) {
   const text = String(command || "").trim();
   if (!text) return "change";
   if (DANGER.some((re) => re.test(text))) return "danger";
-  // Every part of a pipeline or list has to be a reading one for the whole to only read.
-  const parts = text.split(/\s*(?:&&|\|\||;|\|)\s*/).filter(Boolean);
+  // A command inside the command ($(…), `…`, <(…)) can do anything: never "only looks".
+  if (/\$\(|`|[<>]\(/.test(text)) return "change";
+  // Every part of a pipeline or list (or of the lines of a script) has to be a reading one for
+  // the whole to only read.
+  const parts = text.split(/\s*(?:&&|\|\||;|\||\n)\s*/).filter(Boolean);
   const reads = parts.every((part) => {
     if (/(^|[^>&\d])>/.test(part.replace(/\d*>\s*(&\d+|\/dev\/null)/g, ""))) return false; // writes a file
     const words = part.replace(/^\(+/, "").split(/\s+/);
+    // Reading commands that can also run, delete or write: only when they don't here.
+    if (words[0] === "find" && /\s-(exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls)\b/.test(part)) return false;
+    if ((words[0] === "sort" || words[0] === "tree") && /\s(-o|--output)\b/.test(part)) return false;
+    if (words[0] === "date" && /\s(-s|--set)\b/.test(part)) return false;
     if (words[0] === "git") return GIT_READ.has(words[1]) && !/\s-(d|D|m|M)\b|--delete|--set-url|\badd\b|\bremove\b/.test(part);
     return READ_ONLY.has(words[0]);
   });
@@ -37,7 +44,10 @@ function shellRisk(command) {
 export function approvalRisk(block) {
   const q = block.question || "";
   if (q.startsWith("Run shell command") || q.startsWith("Let this command write")) {
-    const command = String(block.detail || "").replace(/^\$\s*/, "").split("\n")[0];
+    // The whole command: a script's later lines count as much as its first.
+    const command = q.startsWith("Let this command write")
+      ? String(block.detail || "").split("\n")[0]
+      : String(block.detail || "").replace(/^\$\s*/, "");
     const level = q.startsWith("Let this command write") ? "danger" : shellRisk(command);
     return { level, key: `risk.shell.${level}` };
   }
