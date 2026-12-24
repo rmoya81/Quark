@@ -9,6 +9,10 @@
     <uses-permission android:name="android.permission.QUERY_ADVANCED_PROTECTION_MODE" />
     <!-- Voice notes (the page's microphone button), asked for the first time it's used. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The WebView won't open any microphone without this one too: Chromium's audio manager
+         lists no input device and getUserMedia fails with "Could not start audio source"
+         (NotReadableError). A normal permission: granted at install, no prompt. -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <!-- Scanning the pairing QR code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
