@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "about": "Plugins for Quark. Install one with `quark plugin install <name>`; `quark plugin search` lists them. Each file must match its sha256 here (scripts/update_plugin_index.py).",
+  "plugins": [
+    {
+      "name": "git-changes",
+      "description": "A Changes panel with the files changed since the last commit and their diffs, buttons to ask for a review or a commit message, and a read-only git_changes tool.",
+      "file": "git_changes.py",
+      "sha256": "aeb6712170f32f21678efb2a92a66a01d557d81a11aa3bc07b1a290a8b4ecab1",
+      "min_quark": "0.12.0",
+      "author": "Quark",
+      "tools": [
+        "git_changes"
+      ],
+      "panel": true,
+      "hooks": false,
+      "runs_commands": false,
+      "network": false
+    },
+    {
+      "name": "notify-done",
+      "description": "A notification on the computer, the phone (ntfy) or a webhook when a long answer finishes, and a notify_me tool for \"let me know when…\".",
+      "file": "notify_done.py",
+      "sha256": "e417be8a79562d4cab403e4e46b4182db42178fca1b9f19387dc79d83b459ebb",
+      "min_quark": "0.12.0",
+      "author": "Quark",
+      "tools": [
+        "notify_me"
+      ],
+      "panel": false,
+      "hooks": true,
+      "runs_commands": false,
+      "network": true
+    },
+    {
+      "name": "secret-guard",
+      "description": "Stops keys, tokens and passwords from being written into tracked files, git-added or committed, and says why.",
+      "file": "secret_guard.py",
+      "sha256": "08092f0257912aa0fd0805166b714e40f1272e19af81fcb4701326b1c803b9d7",
+      "min_quark": "0.12.0",
+      "author": "Quark",
+      "tools": [],
+      "panel": false,
+      "hooks": true,
+      "runs_commands": false,
+      "network": false
+    },
+    {
+      "name": "sqlite-browser",
+      "description": "Read-only look inside the project's SQLite databases: a query_sqlite tool and a Database panel with tables and queries.",
+      "file": "sqlite_browser.py",
+      "sha256": "887c37d45ce6c30b8c4d4c5d25927a0845b2dca1efde5c2651a845505a07063a",
+      "min_quark": "0.12.0",
+      "author": "Quark",
+      "tools": [
+        "query_sqlite"
+      ],
+      "panel": true,
+      "hooks": false,
+      "runs_commands": false,
+      "network": false
+    },
+    {
+      "name": "test-runner",
+      "description": "A run_tests tool that finds the test command (pytest, npm, cargo, go…) and returns only the failures, plus a Tests panel with \"Ask Quark to fix\".",
+      "file": "test_runner.py",
+      "sha256": "5682b72b87aaf298592bd1a4f8000bc49578cbbba0f38cc367fe53c03bf51e18",
+      "min_quark": "0.12.0",
+      "author": "Quark",
+      "tools": [
+        "run_tests"
+      ],
+      "panel": true,
+      "hooks": false,
+      "runs_commands": true,
+      "network": false
+    }
+  ]
+}

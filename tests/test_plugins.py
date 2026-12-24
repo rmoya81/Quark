@@ -293,7 +293,7 @@ def test_install_plugin_reports_a_clone_failure(tmp_path):
 
 def test_install_plugin_rejects_an_unrecognized_source(tmp_path):
     with pytest.raises(ValueError, match="isn't a local file"):
-        install_plugin("not-a-real-source", tmp_path / "plugins")
+        install_plugin("./not-a-real-source", tmp_path / "plugins")
 
 
 def _write_plugin(tmp_path, stem, source):

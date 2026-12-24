@@ -18,6 +18,23 @@ All notable changes to this project are documented here. Format loosely follows
   `quark tui` lists the panels and shows one beside the conversation (`/panel off` hides it).
 - The TODO board example updates as soon as Quark changes a file, with `Panel.push()`, and shows
   in the terminal too (`/panel todos`).
+- **Plugins made with Quark, installable by name.** `plugins/` holds five, listed in
+  `plugins/index.json` with the sha256 each file must have: `quark plugin install test-runner`
+  (several names at once work too), `quark plugin search [words]` to see them, `quark plugin update`
+  to bring installed ones up to date. Another index can be used with `--index` or
+  `QUARK_PLUGIN_INDEX`. The five:
+  - `test-runner`: a `run_tests` tool that finds the test command (pytest, npm/pnpm/yarn/bun, cargo,
+    go, Gradle, Maven, make) and returns only the failures, with their error and place; a Tests panel
+    with "Ask Quark to fix". It runs like `run_shell`: same approval, mode and sandbox.
+  - `git-changes`: a Changes panel (changed files, their diffs, "Review these changes", "Write a
+    commit message") and a read-only `git_changes` tool that needs no approval.
+  - `secret-guard`: blocks writing keys, tokens or passwords into files git tracks, `git add` of
+    files like .env or id_rsa, and commits whose staged lines hold a secret, and says why.
+  - `notify-done`: a notification on the computer (Linux, macOS, Windows, WSL), the phone (ntfy) or a
+    webhook when a long answer ends, and a `notify_me` tool.
+  - `sqlite-browser`: a read-only `query_sqlite` tool and a Database panel for the project's SQLite files.
+- A plugin tool that runs commands sets `runs_commands = True`: Quark then offers it only when
+  `run_shell` is on and gives it `run_shell`'s approval and sandbox settings.
 
 ### Security
 - `--plugins-mode auto` no longer loads a project's own plugins (`.agents/plugins/`) until you
