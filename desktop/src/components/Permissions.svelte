@@ -148,10 +148,8 @@
     font-size: 13px;
   }
   h2 {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--faint);
+    font-size: 13px;
+    color: var(--muted);
     font-weight: 600;
     margin: 18px 0 8px;
   }

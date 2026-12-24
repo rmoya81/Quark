@@ -241,11 +241,56 @@
 [data-narrow] .overlay .items {
   max-height: 60dvh;
 }
-[data-narrow] .setup {
+:root[data-narrow] .setup {
   grid-template-columns: minmax(0, 1fr);
-  padding: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 0 12px calc(12px + env(safe-area-inset-bottom));
 }
-[data-narrow] .setup .panel {
+:root[data-narrow] .setup > .panel:first-child {
+  margin-top: calc(12px + env(safe-area-inset-top));
+}
+/* "Back to the chat" is a bar of its own across the top, not a button floating over the fields. */
+:root[data-narrow] .setup .topbar {
+  width: calc(100% + 24px);
+  margin: 0 -12px;
+  padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+:root[data-narrow] .setup .topbar .btn {
+  box-shadow: none;
+  background: none;
+  border-color: transparent;
+}
+
+/* The sidebar's foot: each button says what it is. */
+[data-narrow] .sidebar .bottom {
+  gap: 0;
+  padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
+}
+[data-narrow] .sidebar .bottom .icon-btn {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  width: auto;
+  height: auto;
+  min-height: 52px;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 2px;
+}
+[data-narrow] .sidebar .bottom .blabel {
+  display: block;
+  font-size: 11.5px;
+  line-height: 1.1;
+  color: var(--text-2);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:root[data-narrow] .setup .panel {
   padding: 18px 16px;
 }
 [data-narrow] .setup .panel > header,
@@ -322,11 +367,10 @@
   min-width: 0;
   padding-right: 6px;
 }
+/* On a phone a conversation's options open by holding it (as everywhere on Android), so the row
+   is one piece and its highlight reaches the edge. */
 [data-touch] .sidebar .row .actions {
-  position: static;
-  transform: none;
-  gap: 0;
-  opacity: 1;
+  display: none;
 }
 [data-touch] .sidebar .options button,
 [data-touch] .sidebar .fold {
