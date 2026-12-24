@@ -328,11 +328,18 @@ def main():
         js_click(driver, driver.find_element(By.CSS_SELECTOR, "button.send:not(.stop)"))
         time.sleep(6)
         shot(driver, udid, "2-approval")
-        allow = [b for b in driver.find_elements(By.TAG_NAME, "button") if b.text.strip() in ("Allow", "Permitir")]
+        find = "return [...document.querySelectorAll('button')].find((b) => ['Allow', 'Permitir'].includes(b.textContent.trim())) || null"
+        allow = None
+        for _ in range(30):
+            allow = driver.execute_script(find)
+            if allow:
+                break
+            time.sleep(1)
         if not allow:
             return {"error": "no Allow button", "text": driver.find_element(By.TAG_NAME, "main").text[-500:]}
-        time.sleep(1.5)
-        js_click(driver, allow[0])
+        shot(driver, udid, "2-approval")
+        time.sleep(1.5)  # the card ignores taps in its first moments
+        js_click(driver, allow)
         how = "js"
         time.sleep(6)
         shot(driver, udid, "3-answered")
