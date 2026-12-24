@@ -45,6 +45,7 @@
 
   $effect(() => {
     void app.composer.text;
+    void app.narrow, app.busy; // the buttons of the line change with these
     tick().then(autosize);
   });
 
@@ -54,6 +55,21 @@
     textarea.style.height = `${Math.min(textarea.scrollHeight, 280)}px`;
     // A scroll bar only once the text is taller than the box can grow (not for a wrapped hint).
     textarea.style.overflowY = textarea.scrollHeight > 280 ? "auto" : "hidden";
+    alignButtons();
+  }
+
+  // On a phone the buttons share the box's line with the text: their middle goes on the middle
+  // of its last line, whatever size the phone's font setting gives the text (Android scales the
+  // text of the app, not the buttons).
+  function alignButtons() {
+    const row = textarea?.parentElement?.querySelector(":scope > .row");
+    if (!row) return;
+    const style = getComputedStyle(textarea);
+    const middle = parseFloat(style.paddingBottom) + parseFloat(style.lineHeight) / 2;
+    for (const button of row.querySelectorAll(":scope > .icon-btn, :scope > .send")) {
+      const lift = app.narrow && middle ? Math.max(0, middle - button.offsetHeight / 2) : 0;
+      button.style.marginBottom = lift ? `${lift}px` : "";
+    }
   }
 
   // On a phone the hint fits one line (the mode is on the chip above the box).

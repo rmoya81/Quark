@@ -30,6 +30,8 @@ All notable changes to this project are documented here. Format loosely follows
   turned on.
 
 ### Fixed
+- On a phone, the message box's buttons (attach, microphone, send) sit level with the text again
+  when the phone's font size setting makes the text bigger (the Android app scales it).
 - Language-server errors after an edit: a server still reporting work in progress is waited for,
   so a slow machine no longer gets its early, empty answer ("no errors").
 - A sandboxed command that used `/tmp` (Linux) now hears that it has an empty `/tmp` of its own,
