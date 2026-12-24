@@ -14,9 +14,9 @@ RepoType: git
 Repo: https://github.com/rmoya81/Quark.git
 
 Builds:
-  - versionName: 0.12.0
-    versionCode: 1200
-    commit: v0.12.0
+  - versionName: 0.13.0
+    versionCode: 1300
+    commit: v0.13.0
     subdir: android/app
     gradle:
       - fdroid
@@ -27,5 +27,5 @@ AutoUpdateMode: Version v%v
 UpdateCheckMode: HTTP
 UpdateCheckData: 
   https://github.com/rmoya81/Quark/releases/latest/download/quark-android.json|"versionCode":\s*(\d+)|.|"version":\s*"([^"]+)"
-CurrentVersion: 0.12.0
-CurrentVersionCode: 1200
+CurrentVersion: 0.13.0
+CurrentVersionCode: 1300

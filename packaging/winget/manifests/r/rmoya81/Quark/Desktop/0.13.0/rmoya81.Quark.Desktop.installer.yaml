@@ -1,21 +1,21 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
 
 PackageIdentifier: rmoya81.Quark.Desktop
-PackageVersion: 0.12.0
+PackageVersion: 0.13.0
 InstallerType: nullsoft
 Scope: user
 InstallModes:
 - interactive
 - silent
 UpgradeBehavior: install
-ReleaseDate: 2026-12-23
+ReleaseDate: 2026-12-24
 AppsAndFeaturesEntries:
 - DisplayName: Quark
   Publisher: rmoya81
   ProductCode: Quark
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/rmoya81/Quark/releases/download/v0.12.0/Quark-0.12.0-windows-x64-setup.exe
-  InstallerSha256: 32189354AD5172547D6F66D05E2C328D9027C36C92E4B34657ED16107A051C05
+  InstallerUrl: https://github.com/rmoya81/Quark/releases/download/v0.13.0/Quark-0.13.0-windows-x64-setup.exe
+  InstallerSha256: ACABECF964807164F4BC21FC9105EE06FC4AA30A35A6B19DFE0AC38492F72C8A
 ManifestType: installer
 ManifestVersion: 1.28.0
