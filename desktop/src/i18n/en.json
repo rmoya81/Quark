@@ -241,6 +241,7 @@
   "phone.signedIn2": "is signed in.",
   "phone.since": "since {created}, last {last}",
   "phone.works": "The code works once, for {time} more. The phone gets a key of its own, which you can take back below, and stays signed in for {days} days after its last visit.",
+  "plugins.untrusted": "This project has plugins of its own that didn't load ({names}): read them, then run “quark plugin trust” in its folder.",
   "pp.cantList": "Couldn't list the providers ({error}).",
   "pp.duo": "Duo",
   "pp.duoText": "{worker} works, {expert} is the expert",
