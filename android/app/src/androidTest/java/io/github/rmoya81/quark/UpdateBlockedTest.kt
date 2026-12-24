@@ -8,6 +8,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -41,6 +42,12 @@ class UpdateBlockedTest {
             Thread.sleep(500)
         }
         return null
+    }
+
+    /** Past the intro screens, whether or not a computer is paired (the update shows either way). */
+    @Before
+    fun pastIntro() {
+        context.getSharedPreferences("settings_screen", 0).edit().putBoolean("intro_seen", true).commit()
     }
 
     @After
