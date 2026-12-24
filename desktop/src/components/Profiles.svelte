@@ -3,6 +3,7 @@
   import { app, toast, confirmAction } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   let data = $state(null); // the server's `profiles` answer
   let form = $state(null); // the profile being added or edited
@@ -106,7 +107,7 @@
         api_key: form.api_key.trim() || null,
         previous: form.previous,
       });
-      toast(`Profile ${form.name || "saved"} saved`);
+      toast(t("prof.saved", { name: form.name.trim() || suggestName() }));
       form = null;
     } catch (err) {
       toast(err.message, "error");
@@ -116,7 +117,7 @@
   }
 
   async function remove(p) {
-    if (!(await confirmAction(`Delete the profile ${p.name}? Its settings go; an API key stays in ~/.quark/.env.`))) return;
+    if (!(await confirmAction(t("prof.confirmDelete", { name: p.name })))) return;
     try {
       data = await core.request("profile.remove", { name: p.name });
     } catch (err) {
@@ -140,7 +141,7 @@
       const result = await core.request("duo.set", { worker: enabled ? duoWorker || null : null, expert: duoExpert, enabled });
       data = result;
       duoWorker = data.duo.worker || "";
-      toast(enabled && duoWorker ? `Duo on: ${duoWorker} works, ${duoExpert} is the expert` : "Duo off");
+      toast(enabled && duoWorker ? t("prof.duoOnToast", { worker: duoWorker, expert: duoExpert }) : t("prof.duoOff"));
     } catch (err) {
       toast(err.message, "error");
     } finally {
@@ -152,20 +153,20 @@
 <div class="panel" bind:this={section}>
   <header>
     <div>
-      <h1>Model profiles</h1>
-      <p>Name the providers you use, switch between them with <code>/provider</code>, and pair a local worker with a cloud expert.</p>
+      <h1>{t("prof.title")}</h1>
+      <p>{t("prof.intro1")} <code>/provider</code>{t("prof.intro2")}</p>
     </div>
     {#if !form}
-      <button type="button" class="btn primary" onclick={startAdd} disabled={!data}><Icon name="plus" size={15} /> Add profile</button>
+      <button type="button" class="btn primary" onclick={startAdd} disabled={!data}><Icon name="plus" size={15} /> {t("prof.add")}</button>
     {/if}
   </header>
 
   {#if !data}
-    <p class="hint">Loading…</p>
+    <p class="hint">{t("common.loading")}</p>
   {:else}
     {#if form}
       <form class="editor" onsubmit={save}>
-        <h2>{form.previous ? `Edit ${form.previous}` : "New profile"}</h2>
+        <h2>{form.previous ? t("prof.edit", { name: form.previous }) : t("prof.new")}</h2>
         <div class="presets">
           {#each data.presets as p (p.provider)}
             <button type="button" class="chip" class:active={form.provider === p.provider} onclick={() => choosePreset(p.provider)} title={p.label}>
@@ -177,30 +178,30 @@
         <div class="grid">
           {#if form.provider === "custom" || form.provider === "ollama" || preset(form.provider)?.base_url}
             <label class="wide">
-              <span class="label">Server URL</span>
+              <span class="label">{t("prof.serverUrl")}</span>
               <input bind:value={form.base_url} placeholder="http://127.0.0.1:8080/v1" spellcheck="false" />
             </label>
           {/if}
           {#if preset(form.provider)?.key}
             <label class="wide">
-              <span class="label"><Icon name="key" size={14} /> API key</span>
+              <span class="label"><Icon name="key" size={14} /> {t("setup.apiKey")}</span>
               <input type="password" bind:value={form.api_key} autocomplete="off" spellcheck="false"
-                placeholder={form.has_key ? "Already saved; leave empty to keep it" : "Saved in ~/.quark/.env, never in config.json"} />
+                placeholder={form.has_key ? t("prof.keySaved") : t("prof.keyWhere")} />
             </label>
           {/if}
           <label class="wide">
-            <span class="label">Model</span>
-            <input bind:value={form.model} placeholder="Test the connection to list the server's models" spellcheck="false" list="profile-models" />
+            <span class="label">{t("setup.model")}</span>
+            <input bind:value={form.model} placeholder={t("prof.modelPlaceholder")} spellcheck="false" list="profile-models" />
             <datalist id="profile-models">
               {#each probe?.models ?? [] as m (m.id)}<option value={m.id}></option>{/each}
             </datalist>
           </label>
           <label>
-            <span class="label">Context window (tokens)</span>
-            <input type="number" min="2000" step="1" bind:value={form.context_window} placeholder="e.g. 32768" />
+            <span class="label">{t("prof.context")}</span>
+            <input type="number" min="2000" step="1" bind:value={form.context_window} placeholder={t("prof.contextPlaceholder")} />
           </label>
           <label>
-            <span class="label">Name</span>
+            <span class="label">{t("prof.name")}</span>
             <input bind:value={form.name} placeholder={suggestName()} spellcheck="false" />
           </label>
         </div>
@@ -215,7 +216,7 @@
           <div class="probe" class:bad={!probe.ok}>
             <Icon name={probe.ok ? "check" : "alert"} size={15} />
             {#if probe.ok}
-              Working{probe.models.length ? ` · ${probe.models.length} model(s)` : " (it doesn't list its models)"}
+              {probe.models.length ? t("prof.working", { n: probe.models.length }) : t("prof.workingNoList")}
             {:else}
               {probe.error}
             {/if}
@@ -230,10 +231,10 @@
           {/if}
         {/if}
         <footer>
-          <button type="button" class="btn ghost" onclick={() => (form = null)}>Cancel</button>
+          <button type="button" class="btn ghost" onclick={() => (form = null)}>{t("common.cancel")}</button>
           <span class="spacer"></span>
-          <button type="button" class="btn" onclick={test} disabled={busy}><Icon name="refresh" size={14} /> Test connection</button>
-          <button type="submit" class="btn primary" disabled={busy}>Save profile</button>
+          <button type="button" class="btn" onclick={test} disabled={busy}><Icon name="refresh" size={14} /> {t("prof.test")}</button>
+          <button type="submit" class="btn primary" disabled={busy}>{t("prof.save")}</button>
         </footer>
       </form>
     {/if}
@@ -242,53 +243,52 @@
       <div class="row main">
         <div class="who">
           <b>main</b>
-          <small>{data.main.provider} · {data.main.model} — how Quark was started</small>
+          <small>{data.main.provider} · {data.main.model} — {t("prof.howStarted")}</small>
         </div>
         <div class="tags">
-          {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">expert</span>{/if}
-          {#if data.current === "main" && !data.duo.active}<span class="tag on">in use</span>{/if}
+          {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
+          {#if data.current === "main" && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
         </div>
         <div class="acts">
-          {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>Use</button>{/if}
+          {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>{t("prof.use")}</button>{/if}
         </div>
       </div>
       {#each data.profiles as p (p.name)}
         <div class="row">
           <div class="who">
             <b>{p.name}</b>
-            <small>{p.provider} · {p.model || "default model"}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${p.context_window.toLocaleString()} tokens` : ""}</small>
+            <small>{p.provider} · {p.model || t("prof.defaultModel")}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${t("prof.tokens", { n: p.context_window.toLocaleString() })}` : ""}</small>
           </div>
           <div class="tags">
-            {#if p.role}<span class="tag {p.role}">{p.role}</span>{/if}
-            {#if p.current && !data.duo.active}<span class="tag on">in use</span>{/if}
+            {#if p.role}<span class="tag {p.role}">{t(`prof.role.${p.role}`)}</span>{/if}
+            {#if p.current && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
           </div>
           <div class="acts">
-            {#if !p.current || data.duo.active}<button type="button" class="btn small" onclick={() => use(p.name)}>Use</button>{/if}
-            <button type="button" class="icon-btn" title="Edit" onclick={() => startEdit(p)}><Icon name="edit" size={15} /></button>
-            <button type="button" class="icon-btn" title="Delete" onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
+            {#if !p.current || data.duo.active}<button type="button" class="btn small" onclick={() => use(p.name)}>{t("prof.use")}</button>{/if}
+            <button type="button" class="icon-btn" title={t("common.edit")} onclick={() => startEdit(p)}><Icon name="edit" size={15} /></button>
+            <button type="button" class="icon-btn" title={t("common.delete")} onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
           </div>
         </div>
       {:else}
-        <p class="hint">No profiles yet. Add the local server (e.g. Strata) and the cloud model you use.</p>
+        <p class="hint">{t("prof.none")}</p>
       {/each}
     </div>
 
     <section class="duo">
-      <h2>Worker + expert</h2>
+      <h2>{t("prof.duoTitle")}</h2>
       <p class="hint">
-        The worker (usually local) does routine turns; the expert takes Plan mode, <code>/expert</code> messages and hard
-        words like "architecture" or "review", takes over when the worker fails or asks, and reviews its edits.
+        {t("prof.duoText1")} <code>/expert</code> {t("prof.duoText2")}
       </p>
       <div class="grid">
         <label>
-          <span class="label">Worker</span>
+          <span class="label">{t("prof.worker")}</span>
           <select bind:value={duoWorker}>
-            <option value="">— none (duo off) —</option>
+            <option value="">{t("prof.noWorker")}</option>
             {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
           </select>
         </label>
         <label>
-          <span class="label">Expert</span>
+          <span class="label">{t("prof.expert")}</span>
           <select bind:value={duoExpert}>
             <option value="main">main ({data.main.model})</option>
             {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
@@ -296,10 +296,10 @@
         </label>
       </div>
       <footer>
-        <span class="state">{data.duo.active ? "Duo on" : "Duo off"}</span>
+        <span class="state">{data.duo.active ? t("prof.duoOn") : t("prof.duoOff")}</span>
         <span class="spacer"></span>
-        {#if data.duo.active}<button type="button" class="btn ghost" onclick={() => applyDuo(false)} disabled={busy}>Turn off</button>{/if}
-        <button type="button" class="btn primary" onclick={() => applyDuo(true)} disabled={busy || !duoWorker}>Save and apply</button>
+        {#if data.duo.active}<button type="button" class="btn ghost" onclick={() => applyDuo(false)} disabled={busy}>{t("prof.turnOff")}</button>{/if}
+        <button type="button" class="btn primary" onclick={() => applyDuo(true)} disabled={busy || !duoWorker}>{t("prof.saveApply")}</button>
       </footer>
     </section>
   {/if}

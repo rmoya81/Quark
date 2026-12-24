@@ -2,6 +2,7 @@
   import { app, pickWorkspace, openWorkspace, forgetWorkspace, baseName } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   const isMac = navigator.userAgent.includes("Mac");
   const modKey = isMac ? "⌘" : "Ctrl";
@@ -12,17 +13,17 @@
     <div class="brand">
       <Logo size={56} />
       <h1>Quark</h1>
-      <p>A lightweight coding agent for your projects.</p>
+      <p>{t("welcome.tagline")}</p>
     </div>
 
     <button class="btn primary lg open" onclick={pickWorkspace}>
-      <Icon name="folder" size={18} /> Open a project folder
+      <Icon name="folder" size={18} /> {t("store.openFolder")}
       <span class="shortcut">{modKey} O</span>
     </button>
 
     {#if app.recent.length}
       <div class="recent">
-        <h2>Recent</h2>
+        <h2>{t("welcome.recent")}</h2>
         <ul>
           {#each app.recent as path (path)}
             <li>
@@ -33,7 +34,7 @@
                   <span class="path">{path}</span>
                 </span>
               </button>
-              <button class="icon-btn forget" title="Remove from the list" onclick={() => forgetWorkspace(path)}>
+              <button class="icon-btn forget" title={t("welcome.forget")} onclick={() => forgetWorkspace(path)}>
                 <Icon name="x" size={14} />
               </button>
             </li>

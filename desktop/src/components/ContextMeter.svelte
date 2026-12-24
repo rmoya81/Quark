@@ -1,5 +1,6 @@
 <script>
   import { app } from "../lib/store.svelte.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   let fraction = $derived(Math.min(1, app.status.context_fraction ?? 0));
   let known = $derived(app.status.context_fraction != null);
@@ -14,9 +15,9 @@
     return `${(n / 1_000_000).toFixed(1)}M`;
   }
   let title = $derived(
-    `${app.status.tokens_estimated ? "~" : ""}${(app.status.tokens ?? 0).toLocaleString()} tokens in context` +
-      (known ? ` (${Math.round(fraction * 100)}% of the window)` : "") +
-      (app.status.cost != null ? ` · $${app.status.cost.toFixed(4)} this session` : ""),
+    t("meter.tokens", { n: `${app.status.tokens_estimated ? "~" : ""}${(app.status.tokens ?? 0).toLocaleString()}` }) +
+      (known ? ` ${t("meter.window", { pct: Math.round(fraction * 100) })}` : "") +
+      (app.status.cost != null ? ` · ${t("meter.cost", { cost: `$${app.status.cost.toFixed(4)}` })}` : ""),
   );
 </script>
 

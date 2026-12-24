@@ -30,6 +30,34 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// A notice of `quark web` names its kind: written here in the browser's language.
+const NOTICES = {
+  en: {
+    approval: ["Quark needs your OK", "A step is waiting for your permission."],
+    done: ["Quark finished", "The task is done."],
+    error: ["Quark stopped", "The task ended with an error."],
+  },
+  es: {
+    approval: ["Quark necesita tu permiso", "Un paso espera tu permiso."],
+    done: ["Quark ha terminado", "La tarea está hecha."],
+    error: ["Quark se ha parado", "La tarea terminó con un error."],
+  },
+  ca: {
+    approval: ["Quark necessita el teu permís", "Un pas espera el teu permís."],
+    done: ["Quark ha acabat", "La tasca està feta."],
+    error: ["Quark s'ha aturat", "La tasca ha acabat amb un error."],
+  },
+};
+
+function localized(notice) {
+  const lang = (self.navigator.languages || [self.navigator.language])
+    .map((tag) => String(tag || "").toLowerCase().split("-")[0])
+    .find((code) => NOTICES[code]);
+  const words = lang && NOTICES[lang][notice.kind];
+  if (!words) return notice;
+  return { ...notice, title: words[0], body: notice.where ? `${words[1]} (${notice.where})` : words[1] };
+}
+
 self.addEventListener("push", (event) => {
   let notice = {};
   try {
@@ -37,6 +65,7 @@ self.addEventListener("push", (event) => {
   } catch {
     notice = { body: event.data ? event.data.text() : "" };
   }
+  notice = localized(notice);
   const options = {
     body: notice.body || "",
     tag: notice.tag || undefined,

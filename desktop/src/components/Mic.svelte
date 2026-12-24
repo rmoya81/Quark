@@ -4,6 +4,7 @@
   // Only shown when `quark web` says it has a speech-to-text engine (window.__QUARK_WEB__.voice).
   import { onDestroy } from "svelte";
   import { app, toast } from "../lib/store.svelte.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   const MAX_SECONDS = 5 * 60;
 
@@ -21,14 +22,14 @@
 
   async function start() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast("This browser can't record audio here (it needs HTTPS or localhost).", "error");
+      toast(t("voice.noRecord"), "error");
       return;
     }
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
-      toast(e?.name === "NotAllowedError" ? "Microphone access was denied." : `Microphone: ${e?.message || e}`, "error");
+      toast(e?.name === "NotAllowedError" ? t("voice.denied") : t("voice.micError", { error: e?.message || e }), "error");
       return;
     }
     const type = pickType();
@@ -83,14 +84,14 @@
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
       const { text } = await res.json();
       if (!text) {
-        toast("I couldn't hear anything in that recording.");
+        toast(t("voice.nothing"));
       } else {
         const typed = app.composer.text;
         app.composer.text = typed && !/\s$/.test(typed) ? `${typed} ${text}` : `${typed}${text}`;
         app.composerFocus++;
       }
     } catch (e) {
-      toast(`Couldn't transcribe it: ${e?.message || e}`, "error");
+      toast(t("voice.cantTranscribe", { error: e?.message || e }), "error");
     } finally {
       state = "idle";
     }
@@ -115,8 +116,8 @@
   {onclick}
   disabled={state === "working"}
   aria-pressed={state === "recording"}
-  title={state === "recording" ? "Stop and transcribe (Esc cancels)" : state === "working" ? "Transcribing…" : "Dictate a voice note"}
-  aria-label={state === "recording" ? "Stop recording" : "Dictate a voice note"}
+  title={state === "recording" ? t("voice.stopTranscribe") : state === "working" ? t("voice.transcribing") : t("voice.dictate")}
+  aria-label={state === "recording" ? t("voice.stopRecording") : t("voice.dictate")}
 >
   {#if state === "working"}
     <span class="spin" aria-hidden="true"></span>

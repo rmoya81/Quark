@@ -6,6 +6,7 @@
   import { core } from "../lib/core.js";
   import { frameUrl, hostPanel, themeCss, currentTheme } from "../lib/panels.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   let { panel } = $props(); // {plugin, id, title}
   let frame = $state();
@@ -15,7 +16,7 @@
 
   function write(text) {
     if (app.composer.text.trim()) {
-      toast(`“${panel.title}” wants to write in the message box: empty it first.`);
+      toast(t("panel.emptyFirst", { name: panel.title }));
       return;
     }
     app.composer.text = text;
@@ -27,11 +28,11 @@
   function suggest(text, sure) {
     if (sure) {
       write(text);
-      if (app.composer.text === text) toast(`“${panel.title}” wrote in the message box. Nothing is sent until you send it.`);
+      if (app.composer.text === text) toast(t("panel.wrote", { name: panel.title }));
       return;
     }
     const preview = text.length > 90 ? `${text.slice(0, 90)}…` : text;
-    toast(`“${panel.title}” wants to write in the message box: “${preview}”`, "info", { label: "Write it", run: () => write(text) });
+    toast(t("panel.wants", { name: panel.title, text: preview }), "info", { label: t("panel.writeIt"), run: () => write(text) });
   }
 
   async function load(again = false) {
@@ -73,18 +74,18 @@
   });
 </script>
 
-<section class="panel" aria-label="{panel.title} (plugin panel)">
+<section class="panel" aria-label={t("panel.label", { name: panel.title })}>
   <header>
     <Icon name="panel" size={16} />
     <div class="titles">
       <span class="title">{panel.title}</span>
-      <span class="from" title="Plugin pages run isolated: they can't read your session, send messages or approve anything.">Plugin “{panel.plugin}” · isolated</span>
+      <span class="from" title={t("panel.isolatedTitle")}>{t("panel.from", { name: panel.plugin })}</span>
     </div>
-    <button class="icon-btn" title="Reload the panel" aria-label="Reload the panel" onclick={() => load(true)}><Icon name="refresh" /></button>
-    <button class="icon-btn" title="Close the panel" aria-label="Close the panel" onclick={() => (app.panel = null)}><Icon name="x" /></button>
+    <button class="icon-btn" title={t("panel.reload")} aria-label={t("panel.reload")} onclick={() => load(true)}><Icon name="refresh" /></button>
+    <button class="icon-btn" title={t("panel.close")} aria-label={t("panel.close")} onclick={() => (app.panel = null)}><Icon name="x" /></button>
   </header>
   {#if !src}
-    <p class="note">Plugin panels show in quark web and the desktop app.</p>
+    <p class="note">{t("panel.where")}</p>
   {:else}
     {#if error}<p class="note error">{error}</p>{/if}
     <iframe

@@ -6,6 +6,7 @@
   import Mic from "./Mic.svelte";
   import Talk from "./Talk.svelte";
   import { android, onShared, tellAndroid } from "../lib/android.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   const MAX_IMAGES = 4;
   const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -20,7 +21,7 @@
     "r", "lua", "pl", "tex", "diff", "patch",
   ];
   const ACCEPT = [...IMAGE_TYPES, ".pdf", "application/pdf", "text/*", ...TEXT_EXTENSIONS.map((e) => `.${e}`)].join(",");
-  const EFFORT_LABELS = { low: "Low", medium: "Medium", high: "High" };
+  const effortLabel = (level) => (level ? t(`effort.${level}`) : t("effort.auto"));
 
   function isDocument(file) {
     const ext = (file.name || "").toLowerCase().split(".").pop();
@@ -75,12 +76,12 @@
   // On a phone the hint fits one line (the mode is on the chip above the box).
   let placeholder = $derived(
     app.status.mode === "plan"
-      ? app.narrow ? "Ask for a plan…" : "Plan mode: Quark reads and proposes, changes nothing…"
+      ? app.narrow ? t("composer.planShort") : t("composer.planLong")
       : isMomentum(app.status.mode)
         ? app.narrow
-          ? "The result you want…"
-          : `${modeName(app.status.mode)}: describe the result you want; Quark works until it's done and checked…`
-        : app.narrow ? "Ask Quark anything…" : "Ask Quark to build, fix or explain something…",
+          ? t("composer.momentumShort")
+          : t("composer.momentumLong", { name: modeName(app.status.mode) })
+        : app.narrow ? t("composer.buildShort") : t("composer.buildLong"),
   );
 
   async function submit() {
@@ -120,7 +121,7 @@
     const cmd = /^\/([\w-]*)$/.exec(before);
     if (cmd) {
       const q = cmd[1].toLowerCase();
-      const custom = (app.info?.commands || []).map((c) => ({ name: c.name, description: c.description || "Custom command" }));
+      const custom = (app.info?.commands || []).map((c) => ({ name: c.name, description: c.description || t("composer.customCommand") }));
       const items = [...BUILTIN_COMMANDS, ...custom].filter((c) => c.name.toLowerCase().startsWith(q)).slice(0, 12);
       menu = items.length ? { kind: "command", items, index: 0, start: 0 } : null;
       return;
@@ -210,17 +211,17 @@
     for (let file of files) {
       if (!IMAGE_TYPES.includes(file.type)) {
         if (isDocument(file)) await addDocument(file);
-        else toast(`${file.name || "That file"}: Quark can attach images, PDFs and text or code files.`, "error");
+        else toast(t("composer.badFile", { name: file.name || t("composer.thatFile") }), "error");
         continue;
       }
       if (app.composer.images.length >= MAX_IMAGES) {
-        toast(`At most ${MAX_IMAGES} images per message.`, "error");
+        toast(t("composer.maxImages", { n: MAX_IMAGES }), "error");
         break;
       }
       const original = file;
       file = await shrinkImage(file);
       if (file.size > MAX_IMAGE_BYTES) {
-        toast(`${original.name || "The image"} is over 5 MB.`, "error");
+        toast(t("composer.imageTooBig", { name: original.name || t("composer.theImage") }), "error");
         continue;
       }
       const data = await new Promise((resolve) => {
@@ -273,8 +274,8 @@
   }
 
   async function addDocument(file) {
-    if (file.size > MAX_FILE_BYTES) return toast(`${file.name} is over 20 MB.`, "error");
-    if (app.composer.files.length >= MAX_FILES) return toast(`At most ${MAX_FILES} files per message.`, "error");
+    if (file.size > MAX_FILE_BYTES) return toast(t("composer.fileTooBig", { name: file.name }), "error");
+    if (app.composer.files.length >= MAX_FILES) return toast(t("composer.maxFiles", { n: MAX_FILES }), "error");
     const data = await new Promise((resolve) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -307,7 +308,7 @@
       const rel = ws && path.startsWith(ws) ? path.slice(ws.length + 1).replace(/\\/g, "/") : null;
       if (rel) insertText(`@${rel}`);
       else if (/\.(png|jpe?g|gif|webp)$/i.test(path)) insertText(/\s/.test(path) ? `"${path}"` : path);
-      else toast(`${path} is outside this project; Quark can only read files inside it.`, "error");
+      else toast(t("composer.outside", { path }), "error");
     }
   }
 
@@ -358,21 +359,21 @@
     {@const next = modes[(modes.findIndex((m) => m.id === app.status.mode) + 1) % modes.length]}
     <div class="strip">
       <button class="chip mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
-        onclick={toggleMode} aria-label="Mode: {modeName(app.status.mode)}. Tap to switch to {next.name}">
+        onclick={toggleMode} aria-label={t("composer.modeChip", { mode: modeName(app.status.mode), next: modeName(next.id) })}>
         {#if isMomentum(app.status.mode)}<Icon name="momentum" size={13} />{/if}{modeName(app.status.mode)}
       </button>
       <button class="chip model" onclick={() => (app.modelPicker = true)}
-        aria-label="Model: {app.status.duo ? `${app.status.duo.worker_model} and ${app.status.duo.expert_model}` : app.status.model}. Tap to switch">
+        aria-label={t("composer.modelChip", { model: app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model })}>
         <span class="mname">{app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}</span>
         <Icon name="down" size={12} />
       </button>
       {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
-          aria-label="Reasoning effort: {app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}. Tap to change">
-          <Icon name="gauge" size={12} />{app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+          aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>
+          <Icon name="gauge" size={12} />{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
         </button>
       {/if}
-      {#if app.busy && app.queued.length}<span class="queued">{app.queued.length} queued</span>{/if}
+      {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}
     </div>
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -388,7 +389,7 @@
     {#if menu}
       <div class="menu" role="listbox">
         {#if menu.hint}
-          <div class="menu-hint">Type to search files in this project</div>
+          <div class="menu-hint">{t("composer.searchFiles")}</div>
         {/if}
         {#each menu.items as item, i (item.name)}
           <button role="option" aria-selected={i === menu.index} class:sel={i === menu.index}
@@ -411,7 +412,7 @@
         {#each app.composer.images as img, i (i)}
           <div class="thumb">
             <img src={img.preview} alt={img.name} />
-            <button class="rm" title="Remove" onclick={() => app.composer.images.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
+            <button class="rm" title={t("common.remove")} onclick={() => app.composer.images.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
           </div>
         {/each}
       </div>
@@ -423,7 +424,7 @@
           <div class="file-chip" title={f.name}>
             <Icon name="file" size={14} />
             <span class="fname">{f.name}</span>
-            <button class="rm-file" title="Remove" onclick={() => app.composer.files.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
+            <button class="rm-file" title={t("common.remove")} onclick={() => app.composer.files.splice(i, 1)}><Icon name="x" size={11} stroke={2.6} /></button>
           </div>
         {/each}
       </div>
@@ -443,30 +444,30 @@
     ></textarea>
 
     <div class="row">
-      <button class="icon-btn" title="Attach images, PDFs or text files" onclick={() => attach.click()}><Icon name="paperclip" /></button>
+      <button class="icon-btn" title={t("composer.attach")} onclick={() => attach.click()}><Icon name="paperclip" /></button>
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
       {#if webBoot?.voice}<Mic /><Talk />{/if}
       {#if !app.narrow && app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
-            ? "Reasoning effort: how hard the model thinks before answering. Click to change (Auto = the model's default)."
-            : "This model's server doesn't accept a reasoning effort, so it's not being sent."}>
-          <Icon name="gauge" size={13} />{app.status.effort ? EFFORT_LABELS[app.status.effort] : "Auto"}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+            ? t("composer.effortTitle")
+            : t("composer.effortUnsupported")}>
+          <Icon name="gauge" size={13} />{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
         </button>
       {/if}
       <span class="hint">
         {#if app.busy}
-          {app.queued.length ? `${app.queued.length} queued · ` : ""}Enter queues · Esc stops
+          {app.queued.length ? `${t("composer.queued", { n: app.queued.length })} · ` : ""}{t("composer.busyKeys")}
         {:else}
-          @ files · / commands · Shift+Enter new line
+          {t("composer.keys")}
         {/if}
       </span>
       {#if app.busy}
-        <button class="send stop" onclick={cancel} title="Stop (Esc)"><Icon name="stop" size={14} stroke={2.4} /></button>
+        <button class="send stop" onclick={cancel} title={t("composer.stop")}><Icon name="stop" size={14} stroke={2.4} /></button>
       {/if}
       <button class="send" onclick={submit} disabled={!app.composer.text.trim() && !app.composer.images.length && !app.composer.files.length}
-        title={app.busy ? "Queue this message" : "Send (Enter)"}>
+        title={app.busy ? t("composer.queue") : t("composer.send")}>
         <Icon name="send" size={16} stroke={2.2} />
       </button>
     </div>

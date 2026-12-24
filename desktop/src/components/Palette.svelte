@@ -7,6 +7,7 @@
   import { checkForUpdates } from "../lib/updater.svelte.js";
   import { isTauri, manyCores, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   const isMac = navigator.userAgent.includes("Mac");
   const M = isMac ? "⌘" : "Ctrl+";
@@ -16,29 +17,29 @@
   let input;
 
   const actions = [
-    { label: "New chat", icon: "plus", keys: `${M}N`, run: () => newSession(), idle: !manyCores },
-    { label: "Fork this chat", icon: "branch", run: () => fork(), idle: true },
-    { label: "Clone this chat", icon: "copy", run: () => clone(), idle: true },
-    { label: "Compact the conversation", icon: "compress", run: () => compact(), idle: true },
-    { label: "Write the project guide (QUARK.md)", icon: "sparkle", run: () => initGuide(), idle: true },
-    { label: "Switch provider…", icon: "bot", run: () => (app.providerPicker = true) },
-    { label: "Switch model…", icon: "bot", run: () => (app.modelPicker = true) },
-    { label: "Build mode", icon: "edit", keys: `${M}.`, run: () => setMode("build") },
-    { label: "Plan mode (read-only)", icon: "eye", keys: `${M}.`, run: () => setMode("plan") },
+    { get label() { return t("pal.newChat"); }, icon: "plus", keys: `${M}N`, run: () => newSession(), idle: !manyCores },
+    { get label() { return t("pal.fork"); }, icon: "branch", run: () => fork(), idle: true },
+    { get label() { return t("pal.clone"); }, icon: "copy", run: () => clone(), idle: true },
+    { get label() { return t("pal.compact"); }, icon: "compress", run: () => compact(), idle: true },
+    { get label() { return t("pal.init"); }, icon: "sparkle", run: () => initGuide(), idle: true },
+    { get label() { return t("pal.provider"); }, icon: "bot", run: () => (app.providerPicker = true) },
+    { get label() { return t("pal.model"); }, icon: "bot", run: () => (app.modelPicker = true) },
+    { get label() { return t("pal.build"); }, icon: "edit", keys: `${M}.`, run: () => setMode("build") },
+    { get label() { return t("pal.plan"); }, icon: "eye", keys: `${M}.`, run: () => setMode("plan") },
     ...modeList()
       .filter((m) => isMomentum(m.id))
-      .map((m) => ({ label: `${m.name} mode (works until done and checked)`, icon: "momentum", keys: `${M}.`, run: () => setMode(m.id) })),
-    { label: "Open folder…", icon: "folder", keys: `${M}O`, run: pickWorkspace },
-    { label: "New window", icon: "window", keys: `${M}⇧N`, run: newWindow },
-    { label: "Toggle sidebar", icon: "sidebar", keys: `${M}B`, run: () => (app.sidebar = !app.sidebar) },
-    { label: "Settings: provider, key, tools", icon: "settings", keys: `${M},`, run: loadSetup, idle: true },
-    { label: "Theme: dark", icon: "moon", run: () => setTheme("dark") },
-    { label: "Theme: light", icon: "sun", run: () => setTheme("light") },
-    { label: "Theme: follow the system", icon: "eye", run: () => setTheme("system") },
-    { label: "Reload this chat", icon: "refresh", run: refreshHistory },
-    ...(isTauri || webBoot ? [{ label: "Check for updates", icon: "download", run: () => checkForUpdates(true) }] : []),
-    ...(webBoot?.phone ? [{ label: "Open on your phone…", icon: "phone", run: () => (app.phone = true) }] : []),
-    { label: "Close folder", icon: "x", run: closeWorkspace },
+      .map((m) => ({ get label() { return t("pal.momentum", { name: m.name }); }, icon: "momentum", keys: `${M}.`, run: () => setMode(m.id) })),
+    { get label() { return t("pal.open"); }, icon: "folder", keys: `${M}O`, run: pickWorkspace },
+    { get label() { return t("pal.window"); }, icon: "window", keys: `${M}⇧N`, run: newWindow },
+    { get label() { return t("pal.sidebar"); }, icon: "sidebar", keys: `${M}B`, run: () => (app.sidebar = !app.sidebar) },
+    { get label() { return t("pal.settings"); }, icon: "settings", keys: `${M},`, run: loadSetup, idle: true },
+    { get label() { return t("pal.dark"); }, icon: "moon", run: () => setTheme("dark") },
+    { get label() { return t("pal.light"); }, icon: "sun", run: () => setTheme("light") },
+    { get label() { return t("pal.system"); }, icon: "eye", run: () => setTheme("system") },
+    { get label() { return t("pal.reload"); }, icon: "refresh", run: refreshHistory },
+    ...(isTauri || webBoot ? [{ get label() { return t("pal.updates"); }, icon: "download", run: () => checkForUpdates(true) }] : []),
+    ...(webBoot?.phone ? [{ get label() { return t("pal.phone"); }, icon: "phone", run: () => (app.phone = true) }] : []),
+    { get label() { return t("pal.close"); }, icon: "x", run: closeWorkspace },
   ];
 
   let shown = $derived.by(() => {
@@ -84,10 +85,10 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay" onclick={() => (app.palette = false)}>
-  <div class="palette" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label="Commands">
+  <div class="palette" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label={t("side.commands")}>
     <div class="search">
       <Icon name="search" size={16} />
-      <input bind:this={input} bind:value={query} placeholder="Type a command…" onkeydown={onKeydown} />
+      <input bind:this={input} bind:value={query} placeholder={t("pal.placeholder")} onkeydown={onKeydown} />
     </div>
     <div class="items">
       {#each shown as action, i (action.label)}
@@ -98,7 +99,7 @@
           {#if action.keys}<kbd>{action.keys}</kbd>{/if}
         </button>
       {:else}
-        <p class="none">No matching command.</p>
+        <p class="none">{t("pal.none")}</p>
       {/each}
     </div>
   </div>

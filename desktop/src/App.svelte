@@ -17,6 +17,7 @@
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { startUpdateChecks } from "./lib/updater.svelte.js";
   import Logo from "./components/Logo.svelte";
+  import { t } from "./lib/i18n.svelte.js";
 
   const isMac = navigator.userAgent.includes("Mac");
   const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
@@ -100,17 +101,17 @@
   <div class="center" data-tauri-drag-region>
     <div class="starting">
       <div class="pulse"><Logo size={44} /></div>
-      <p>Starting Quark…</p>
+      <p>{t("app.starting")}</p>
     </div>
   </div>
 {:else if app.screen === "crashed"}
   <div class="center" data-tauri-drag-region>
     <div class="crash">
-      <h2>The Quark core stopped</h2>
+      <h2>{t("app.crashed")}</h2>
       <pre class="selectable">{app.crash}</pre>
       <div class="row">
-        <button class="btn primary" onclick={() => openWorkspace(app.workspace)}>Restart</button>
-        <button class="btn" onclick={closeWorkspace}>Open another folder</button>
+        <button class="btn primary" onclick={() => openWorkspace(app.workspace)}>{t("app.restart")}</button>
+        <button class="btn" onclick={closeWorkspace}>{t("app.otherFolder")}</button>
       </div>
     </div>
   </div>
@@ -118,7 +119,7 @@
   <div class="shell" class:collapsed={app.narrow || !app.sidebar} class:with-panel={!!app.panel && !app.narrow}>
     {#if app.narrow ? app.drawer : app.sidebar}
       {#if app.narrow}
-        <button class="scrim" aria-label="Close the sidebar" onclick={() => (app.drawer = false)}></button>
+        <button class="scrim" aria-label={t("app.closeSidebar")} onclick={() => (app.drawer = false)}></button>
       {/if}
       <Sidebar />
     {/if}
