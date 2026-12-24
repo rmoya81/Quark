@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import stat
 import tempfile
@@ -106,8 +107,21 @@ def _in_git_internals(workspace: Path, target: Path) -> bool:
         parts = target.relative_to(workspace.resolve()).parts
     except ValueError:
         parts = target.parts
-    # Windows ignores case and trailing dots/spaces: `.GIT`, `.git.` and `.git ` are `.git`.
-    return any(part.rstrip(". ").lower() == ".git" or part.lower().startswith(".git:") for part in parts)
+    return any(_is_dot_git(part) for part in parts)
+
+
+# Characters HFS+ ignores in names (git's is_hfs_dotgit list): `.g\u200cit` is `.git` there.
+_HFS_IGNORED = dict.fromkeys(
+    [*range(0x200C, 0x2010), *range(0x202A, 0x202F), *range(0x206A, 0x2070), 0xFEFF]
+)
+
+
+def _is_dot_git(part: str) -> bool:
+    """Whether one path component names `.git` on some file system. Windows ignores case and
+    trailing dots and spaces (`.GIT`, `.git.`), `.git:stream` is a stream of it, and `GIT~1` is
+    its short 8.3 name; HFS+ on macOS ignores case and some invisible characters."""
+    name = part.translate(_HFS_IGNORED).rstrip(". ").lower()
+    return name == ".git" or name.startswith(".git:") or re.fullmatch(r"git~\d+(:.*)?", name) is not None
 
 
 def _unsafe_target(target: Path) -> str | None:

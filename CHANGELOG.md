@@ -83,6 +83,20 @@ All notable changes to this project are documented here. Format loosely follows
   needs trusting again. Your own plugins (`~/.quark/plugins/`) load as before. `quark plugin
   list` shows what would load and `quark plugin untrust` withdraws it; quark web and the desktop
   app say when a project's plugins were left out.
+- Git's own files are out of reach of the model. Since git runs programs that a repository's
+  settings and hooks name, and does so outside Quark's sandbox, a model misled by text it read
+  could arrange for a command to run unsandboxed at your next `git status`. The file tools now
+  refuse any path inside `.git` (in every spelling Windows and macOS treat as the same), and the
+  command sandbox on Linux, macOS and Windows now also keeps `.git` in place and protects the
+  settings of submodules and linked worktrees; anything a command leaves that would make git
+  read its settings from elsewhere is removed, and a repository a command creates keeps only
+  plain settings. Affects 0.13.0 and earlier; update.
+- Tools that run commands for a plugin (such as `run_tests`) follow your `run_shell` permission
+  rules for the whole command.
+- Plugins load only from their source files, never from compiled files beside them, and the
+  plugin index must be fetched over HTTPS (plain HTTP only on this computer).
+- The approval card no longer calls a command harmless when any of its lines changes files
+  (including commands hidden in `env`, `find -exec` or `$(...)`).
 ### Fixed
 - A Build turn no longer stops at 32 model requests. Real tasks (a parser to a spec, a fix across
   several files) need more, and the benchmark showed Quark stopping half done where other agents

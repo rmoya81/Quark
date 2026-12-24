@@ -674,6 +674,21 @@ def protect(win: "_Windows", workspace: Path, sid: str, store_dir: Path) -> None
         config = git / "config"
         if config.is_file():
             win.deny_change(config, sid)
+        # The same in submodules' and linked worktrees' folders, and the files that make git read
+        # its config from elsewhere; a new one of those is undone after the command (gitguard.py).
+        from .gitguard import REDIRECTS, _git_folders, linked_git_files
+
+        for folder in _git_folders(git)[1:]:
+            if (folder / "hooks").is_dir():
+                win.deny_change(folder / "hooks", sid, inherit=True)
+            for name in ("config", *REDIRECTS):
+                if (folder / name).is_file():
+                    win.deny_change(folder / name, sid)
+        for name in REDIRECTS:
+            if (git / name).is_file():
+                win.deny_change(git / name, sid)
+        for path in linked_git_files(workspace):
+            win.deny_change(path, sid)  # a worktree's or submodule's .git file: where git reads
 
 
 def _known_workspaces(store_dir: Path) -> dict[str, str]:

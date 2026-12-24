@@ -325,6 +325,24 @@ def test_real_git_hooks_and_config_are_protected(workspace):
 
 
 @windows
+def test_real_submodule_and_worktree_git_files_are_protected(workspace):
+    git = workspace / ".git"
+    module = git / "modules" / "lib"
+    (module / "hooks").mkdir(parents=True)
+    (module / "HEAD").write_text("ref: refs/heads/main\n")
+    (module / "config").write_text("[core]\n\tworktree = ../../../lib\n")
+    (git / "hooks").mkdir()
+    (git / "config").write_text("[core]\n")
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (workspace / "lib").mkdir()
+    (workspace / "lib" / ".git").write_text("gitdir: ../.git/modules/lib\n")
+    for target in (module / "config", module / "hooks" / "post-checkout", workspace / "lib" / ".git"):
+        result = sandboxed(workspace, write_code(target))
+        assert result.returncode == 3, (target, result.stdout, result.stderr)
+    assert (workspace / "lib" / ".git").read_text() == "gitdir: ../.git/modules/lib\n"
+
+
+@windows
 def test_real_real_git_commit_works(workspace):
     git = shutil.which("git")
     if not git:

@@ -11,6 +11,7 @@ from pathlib import Path
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import Tool
+from . import gitguard
 from .cancel import is_cancelled
 from .evidence import FileEvidence
 from . import pathgrants
@@ -254,6 +255,8 @@ class RunShellTool(Tool):
 
         # A command can change any file, so nothing read before it can be trusted.
         self.evidence.clear()
+        # What git would run later, outside the sandbox, because of this command (gitguard.py).
+        git_before = gitguard.snapshot(self.workspace) if self.sandbox and find_sandbox() else None
         process = subprocess.Popen(
             argv,
             shell=use_shell,
@@ -291,6 +294,10 @@ class RunShellTool(Tool):
         output = stdout or ""
         if stderr:
             output += ("\n" if output else "") + stderr
+        if git_before is not None:
+            guarded = gitguard.check(self.workspace, git_before)
+            if guarded:
+                output += ("\n" if output else "") + guarded
         note = proxy.blocked_note() if proxy is not None else ""
         if note:
             output += ("\n" if output else "") + note
