@@ -231,6 +231,21 @@ def test_the_phone_link_is_only_for_the_computer_itself(proxied, tmp_path, monke
     assert ask()[0] == 403  # a name we don't answer to doesn't get the token
 
 
+def test_nothing_answers_through_tailscale_funnel_but_a_webhook(proxied):
+    # Funnel is turned on per port: `tailscale serve` on a port that Funnel already publishes
+    # (a Raspberry Pi with other public services) would put quark web on the internet.
+    # Tailscale marks those requests, so they are refused even with the right token.
+    funnel = {"Host": f"{PROXY}:443", "Tailscale-Funnel-Request": "?1", "X-Forwarded-For": "203.0.113.7"}
+    for method, path in (("GET", "/"), ("GET", "/api/state"), ("GET", "/api/events?client=a"), ("POST", "/api/pair"),
+                         ("POST", "/api/stop?client=a"), ("HEAD", "/")):
+        _, res = request(proxied, method, path, headers=funnel, body="{}" if method == "POST" else None)
+        assert res.status == 403, (method, path)
+    _, res = request(proxied, "GET", "/", headers={"Host": f"{PROXY}:443", "Tailscale-User-Login": "me"})
+    assert res.status == 200  # the same proxy name from inside the tailnet still works
+    _, res = request(proxied, "POST", "/api/hook/nope", headers=funnel, body="{}", cookie=False)
+    assert res.status != 403  # a webhook is still reached, and checks its own secret
+
+
 @pytest.mark.parametrize("host", [PROXY, f"{PROXY}:8444"])
 def test_a_proxy_name_is_refused_unless_configured(server, host):
     _, res = request(server, "GET", "/", headers={"Host": host})

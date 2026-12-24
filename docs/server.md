@@ -30,11 +30,20 @@ Pick one, or both:
 - **[Tailscale](https://tailscale.com) on the server** (recommended). Install it on the server and on the phone, then:
 
     ```bash
-    sudo tailscale serve --bg --https=443 http://127.0.0.1:8765
+    tailscale funnel status          # note the ports listed there: they are public
+    sudo tailscale serve --bg --https=8444 http://127.0.0.1:8765
+    tailscale funnel status          # 8444 must not be listed
     ```
 
     and set `QUARK_WEB_URL` to the address `tailscale serve status` shows
-    (`https://my-server.example.ts.net`).
+    (`https://my-server.example.ts.net:8444`).
+
+    !!! warning "Funnel"
+        Use a port that Funnel doesn't publish. Funnel is turned on per port (443, 8443 or
+        10000), so `tailscale serve` on a port that already has Funnel puts `quark web` on the
+        internet, and on 443 it also takes the place of what that port served before. Quark
+        refuses requests that arrive through Funnel (except [webhooks](schedule.md)), but don't
+        rely on that alone.
 
 - **The [relay](relay.md)**, for a phone without Tailscale. It is end to end encrypted: the relay
   can't read anything. You can run your own on the same server (below); then set `QUARK_RELAY`
