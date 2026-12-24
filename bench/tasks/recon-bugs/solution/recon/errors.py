@@ -1,0 +1,2 @@
+class ReconError(Exception):
+    pass

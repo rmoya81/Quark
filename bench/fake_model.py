@@ -13,7 +13,9 @@ Every request is logged (one JSON line: the model name the agent asked for, how 
 and tools it sent, and its size). Give each agent a different model name, such as fake-quark,
 fake-pi and fake-opencode, to tell their requests apart; `bench/estimate.py` reads the log.
 
-It speaks `POST /v1/chat/completions` (streaming or not) and `GET /v1/models`.
+It speaks the three APIs the agents use, streaming or not: OpenAI chat completions
+(`POST /v1/chat/completions`: Quark, pi, OpenCode), OpenAI responses (`POST /v1/responses`:
+Codex) and Anthropic messages (`POST /v1/messages`: Claude Code), plus `GET /v1/models`.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from pathlib import Path
 
 BENCH_DIR = Path(__file__).resolve().parent
 TASKS_DIR = BENCH_DIR / "tasks"
-SHELL_TOOLS = ("run_shell", "bash", "shell", "exec_command", "execute_command")
+SHELL_TOOLS = ("run_shell", "bash", "Bash", "shell", "exec_command", "execute_command")
 GOAL_TOOL = "goal"  # Quark's Momentum mode
 TEST_COMMAND = "python -m pytest -q"
 
@@ -142,6 +144,54 @@ def common_prefix(a: str, b: str) -> int:
     return min(i, n)
 
 
+def normalize(api: str, request: dict) -> tuple[list[dict], list[dict], int]:
+    """(messages, tools, tool calls already made) in chat-completions terms, whatever the API.
+
+    Only what the script needs: user/system text to find the task, the tool schemas, and how
+    many tool calls the assistant has made so far in this conversation."""
+    if api == "chat":
+        messages = request.get("messages") or []
+        return messages, request.get("tools") or [], calls_made(messages)
+    if api == "responses":
+        messages, made = [], 0
+        if request.get("instructions"):
+            messages.append({"role": "system", "content": request["instructions"]})
+        items = request.get("input") or []
+        if isinstance(items, str):
+            items = [{"type": "message", "role": "user", "content": items}]
+        for item in items:
+            kind = item.get("type") or ("message" if item.get("role") else "")
+            if kind == "message":
+                role = "system" if item.get("role") == "developer" else item.get("role")
+                messages.append({"role": role, "content": _text(item.get("content"))})
+            elif kind in ("function_call", "custom_tool_call", "local_shell_call"):
+                made += 1
+        tools = [t for t in request.get("tools") or [] if t.get("type") == "function"]
+        return messages, tools, made
+    # Anthropic messages: system apart, tool_use blocks in assistant turns.
+    system = request.get("system")
+    messages = [{"role": "system", "content": _text(system)}] if system else []
+    made = 0
+    for message in request.get("messages") or []:
+        content = message.get("content")
+        if message.get("role") == "assistant" and isinstance(content, list):
+            made += sum(1 for block in content if isinstance(block, dict) and block.get("type") == "tool_use")
+        messages.append({"role": message.get("role"), "content": _text(content)})
+    tools = [{"name": t.get("name"), "parameters": t.get("input_schema") or {}} for t in request.get("tools") or [] if t.get("name")]
+    return messages, tools, made
+
+
+def api_of(path: str) -> str | None:
+    path = path.split("?", 1)[0].rstrip("/")
+    if path.endswith("/chat/completions"):
+        return "chat"
+    if path.endswith("/responses"):
+        return "responses"
+    if path.endswith("/messages"):
+        return "messages"
+    return None
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "fake-model/1"
     tasks: dict[str, dict] = {}
@@ -164,7 +214,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path.rstrip("/").endswith("/models"):
-            names = ["fake", "fake-quark", "fake-quark-momentum", "fake-pi", "fake-opencode"]
+            names = ["fake", "fake-quark", "fake-quark-momentum", "fake-pi", "fake-opencode", "fake-codex", "fake-claude-code"]
             self._json(200, {"object": "list", "data": [{"id": n, "object": "model", "owned_by": "bench"} for n in names]})
         elif self.path.rstrip("/").endswith("/health"):
             self._json(200, {"status": "ok"})
@@ -174,16 +224,19 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length)
-        if not self.path.rstrip("/").endswith("/chat/completions"):
+        api = api_of(self.path)
+        if self.path.split("?", 1)[0].rstrip("/").endswith("/count_tokens"):
+            self._json(200, {"input_tokens": max(1, len(raw) // 4)})
+            return
+        if api is None:
             self._log({"path": self.path, "unsupported": True, "bytes": len(raw)})
-            self._json(404, {"error": {"message": f"only /v1/chat/completions is supported, not {self.path}"}})
+            self._json(404, {"error": {"message": f"no route {self.path}"}})
             return
         request = json.loads(raw or b"{}")
-        messages = request.get("messages") or []
-        tools = tool_index(request.get("tools") or [])
+        messages, tool_list, made = normalize(api, request)
+        tools = tool_index(tool_list)
         task = find_task(messages, self.tasks)
         steps = plan(task, tools, self.tasks)
-        made = calls_made(messages)
         # Each tool step is one call; once they're all made, answer with the final text.
         tool_steps = [s for s in steps if not isinstance(s, str)]
         step = tool_steps[made] if made < len(tool_steps) else next(s for s in steps if isinstance(s, str))
@@ -192,7 +245,7 @@ class Handler(BaseHTTPRequestHandler):
         prompt_tokens = max(1, len(raw) // 4)
         first_user = next((_text(m.get("content"))[:200] for m in messages if m.get("role") == "user"), "")
         key = f"{request.get('model')}|{len(tools)}|{first_user}"
-        text_now = prompt_text(request)
+        text_now = prompt_text({"tools": tool_list, "messages": messages}) if api != "chat" else prompt_text(request)
         with self.lock:
             before = self.previous.get(key)
             self.previous[key] = text_now
@@ -202,6 +255,7 @@ class Handler(BaseHTTPRequestHandler):
         self._log(
             {
                 "model": request.get("model"),
+                "api": api,
                 "task": task,
                 "messages": len(messages),
                 "tools": len(tools),
@@ -210,7 +264,7 @@ class Handler(BaseHTTPRequestHandler):
                 "system_chars": system,
                 "tools_chars": len(json.dumps(request.get("tools") or [])),
                 "stream": bool(request.get("stream")),
-                "max_tokens": request.get("max_tokens") or request.get("max_completion_tokens"),
+                "max_tokens": request.get("max_tokens") or request.get("max_completion_tokens") or request.get("max_output_tokens"),
                 "answer": "text" if isinstance(step, str) else step[0],
                 # Share of the previous request this one repeats from the start (1.0 = a prompt
                 # cache can reuse all of it; lower = something early in the prompt changed).
@@ -232,6 +286,12 @@ class Handler(BaseHTTPRequestHandler):
             message = {"role": "assistant", "content": None, "tool_calls": [call]}
             finish = "tool_calls"
         model = request.get("model") or "fake"
+        if api == "responses":
+            self._responses(model, step, prompt_tokens, cached_tokens, completion_tokens, bool(request.get("stream")))
+            return
+        if api == "messages":
+            self._messages(model, step, prompt_tokens, cached_tokens, completion_tokens, bool(request.get("stream")))
+            return
         if request.get("stream"):
             self._stream(model, message, finish, usage)
         else:
@@ -278,6 +338,75 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
+
+    def _sse(self, events: list[tuple[str | None, dict]]) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        for name, payload in events:
+            head = f"event: {name}\n" if name else ""
+            self.wfile.write(f"{head}data: {json.dumps(payload)}\n\n".encode())
+        self.wfile.flush()
+
+    def _responses(self, model: str, step, prompt: int, cached: int, output: int, stream: bool) -> None:
+        """OpenAI responses API (Codex)."""
+        ident = "resp_" + uuid.uuid4().hex[:16]
+        if isinstance(step, str):
+            item = {"type": "message", "id": "msg_" + uuid.uuid4().hex[:12], "role": "assistant", "status": "completed",
+                    "content": [{"type": "output_text", "text": step, "annotations": []}]}
+        else:
+            item = {"type": "function_call", "id": "fc_" + uuid.uuid4().hex[:12], "call_id": "call_" + uuid.uuid4().hex[:12],
+                    "name": step[0], "arguments": json.dumps(step[1]), "status": "completed"}
+        usage = {"input_tokens": prompt, "input_tokens_details": {"cached_tokens": cached}, "output_tokens": output,
+                 "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": prompt + output}
+        response = {"id": ident, "object": "response", "created_at": int(time.time()), "model": model, "status": "completed",
+                    "output": [item], "usage": usage}
+        if not stream:
+            self._json(200, response)
+            return
+        started = {**response, "status": "in_progress", "output": [], "usage": None}
+        events: list[tuple[str | None, dict]] = [
+            ("response.created", {"type": "response.created", "response": started}),
+            ("response.output_item.added", {"type": "response.output_item.added", "output_index": 0, "item": {**item, "status": "in_progress"}}),
+        ]
+        if item["type"] == "message":
+            events.append(("response.output_text.delta", {"type": "response.output_text.delta", "item_id": item["id"], "output_index": 0, "content_index": 0, "delta": step}))
+        else:
+            events.append(("response.function_call_arguments.delta", {"type": "response.function_call_arguments.delta", "item_id": item["id"], "output_index": 0, "delta": item["arguments"]}))
+        events.append(("response.output_item.done", {"type": "response.output_item.done", "output_index": 0, "item": item}))
+        events.append(("response.completed", {"type": "response.completed", "response": response}))
+        self._sse(events)
+
+    def _messages(self, model: str, step, prompt: int, cached: int, output: int, stream: bool) -> None:
+        """Anthropic messages API (Claude Code). input_tokens there excludes the cache hits."""
+        ident = "msg_" + uuid.uuid4().hex[:16]
+        if isinstance(step, str):
+            block = {"type": "text", "text": step}
+            stop = "end_turn"
+        else:
+            block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:16], "name": step[0], "input": step[1]}
+            stop = "tool_use"
+        usage = {"input_tokens": prompt - cached, "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0, "output_tokens": output}
+        message = {"id": ident, "type": "message", "role": "assistant", "model": model, "content": [block],
+                   "stop_reason": stop, "stop_sequence": None, "usage": usage}
+        if not stream:
+            self._json(200, message)
+            return
+        start = {**message, "content": [], "stop_reason": None, "usage": {**usage, "output_tokens": 1}}
+        if block["type"] == "text":
+            opening, delta = {"type": "text", "text": ""}, {"type": "text_delta", "text": step}
+        else:
+            opening = {**block, "input": {}}
+            delta = {"type": "input_json_delta", "partial_json": json.dumps(step[1])}
+        self._sse([
+            ("message_start", {"type": "message_start", "message": start}),
+            ("content_block_start", {"type": "content_block_start", "index": 0, "content_block": opening}),
+            ("content_block_delta", {"type": "content_block_delta", "index": 0, "delta": delta}),
+            ("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            ("message_delta", {"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": output}}),
+            ("message_stop", {"type": "message_stop"}),
+        ])
 
     def _log(self, entry: dict) -> None:
         if not self.log_path:
