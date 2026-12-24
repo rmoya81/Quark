@@ -50,6 +50,15 @@ class AskingTool(Tool):
         return "did it" if self.confirm("now") else "Error: rejected"
 
 
+class EchoTool(Tool):
+    name = "echo"
+    description = "Echo"
+    parameters = {"type": "object", "properties": {"n": {"type": "integer"}}}
+
+    def run(self, n=0):
+        return f"echo {n}"
+
+
 class Collector:
     """Stands in for stdout: keeps every protocol line, lets a test wait for an event."""
 
@@ -177,6 +186,29 @@ def test_a_turn_carrying_outside_data_asks_even_after_always(tmp_path, monkeypat
     call(server, out, "approve", request_id=4, id=second["id"], approved=True)
     out.wait_for("turn_end", count=2)
     assert len(out.events("approval_request")) == 2
+
+
+def test_a_turn_nobody_watches_gets_fewer_steps(tmp_path, monkeypatch):
+    """A scheduled task or a webhook can't be stopped by anyone: it may loop on a paid API at
+    most UNATTENDED_MAX_STEPS times, and the next turn from a person has the full limit again."""
+    import quark.server as server_module
+
+    monkeypatch.setattr(server_module, "UNATTENDED_MAX_STEPS", 3)
+    registry = ToolRegistry([EchoTool()])
+    again = lambda i: CompletionResult(content="", tool_calls=[ToolCall(id=f"c{i}", name="echo", arguments={"n": i})])
+    server, out, agent = make_server(tmp_path, monkeypatch, [again(i) for i in range(10)] + [CompletionResult(content="done")], tools=registry)
+    agent.max_tool_iterations = 8
+    call(server, out, "send", text="nightly job", unattended=True)
+    end = out.wait_for("turn_end")[0]
+    assert "maximum number of tool iterations" in end["text"]
+    assert len(out.events("tool_end")) == 3
+    assert agent.max_tool_iterations == 8
+    call(server, out, "send", request_id=2, text="webhook", untrusted=True)  # a webhook is unattended too
+    out.wait_for("turn_end", count=2)
+    assert len(out.events("tool_end")) == 6
+    call(server, out, "send", request_id=3, text="from the phone")
+    ends = out.wait_for("turn_end", count=3)
+    assert ends[2]["text"] == "done" and len(out.events("tool_end")) == 10
 
 
 def test_tools_registered_later_also_ask_the_client(tmp_path, monkeypatch):

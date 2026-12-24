@@ -526,7 +526,7 @@ They live under `~/.quark`, never in the workspace, so they don't end up in a co
 
 Quark starts in **Build** mode with every tool you enabled. In **Plan** mode the model only gets `read_file`, `list_dir`, and `search_files`, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.
 
-Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. A Build or Plan turn stops after 120 model requests, a guard against a runaway loop; `--max-steps N` changes it. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
+Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and the `quark chat` REPL; `--plan` starts in Plan mode. A Build or Plan turn stops after 120 model requests, a guard against a runaway loop; `--max-steps N` (or `QUARK_MAX_STEPS`) changes it. Turns that nobody watches get 40: scheduled tasks, webhooks and the GitHub Action. Side agents keep their own smaller limit. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.
 
 ### Momentum mode
 

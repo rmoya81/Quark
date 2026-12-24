@@ -88,6 +88,9 @@ All notable changes to this project are documented here. Format loosely follows
   several files) need more, and the benchmark showed Quark stopping half done where other agents
   went on to finish. The limit is now 120, a guard against a runaway loop, and `--max-steps N`
   changes it.
+- Turns that nobody watches get 40 model requests, not 120: scheduled tasks, webhooks and the
+  GitHub Action (new `max-steps` input), since no one can stop a model looping on a paid API
+  there. A side agent's `maxTurns` from an agent file can't go above a Build turn's limit either.
 - Files changed with a shell command (sed, a script, `git apply`) now count as progress. Momentum
   stopped a model as "no progress" while it was fixing files step after step from the shell, and
   in any mode, rerunning the tests after such a change counted as a loop.

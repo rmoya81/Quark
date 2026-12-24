@@ -339,7 +339,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--max-steps",
         type=int,
         default=None,
-        help="Most model requests in one Build or Plan turn before Quark stops it (default 120). Momentum has its own limits.",
+        help="Most model requests in one Build or Plan turn before Quark stops it (default 120, or QUARK_MAX_STEPS). Momentum has its own limits.",
     )
     parser.add_argument(
         "--momentum",
@@ -845,6 +845,13 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _env_steps() -> int | None:
+    """QUARK_MAX_STEPS, for runs nobody watches (the GitHub Action sets it). An environment
+    variable rather than a flag so that older Quark versions just ignore it."""
+    value = os.environ.get("QUARK_MAX_STEPS", "").strip()
+    return int(value) if value.isdigit() and int(value) > 0 else None
+
+
 def build_agent(args: argparse.Namespace) -> Agent:
     config.load_environment()
 
@@ -1033,8 +1040,9 @@ def build_agent(args: argparse.Namespace) -> Agent:
     agent.context_window = context_window
     agent.profiles = profiles
     agent.momentum_limits = momentum_limits(args)
-    if getattr(args, "max_steps", None):
-        agent.max_tool_iterations = max(1, args.max_steps)
+    max_steps = getattr(args, "max_steps", None) or _env_steps()
+    if max_steps:
+        agent.max_tool_iterations = max(1, max_steps)
     from .hooks import HOOK_QUESTION, Hooks
     from .tools.approval import stdin_approver
 

@@ -310,6 +310,7 @@ def test_a_task_goes_to_the_core_that_already_has_its_conversation(server, home,
     wait_until(lambda: any(r["status"] == "ok" for r in sched.runs.list()))
     assert len(server.cores.cores) == 1  # no second core on the same conversation
     assert [r["method"] for r in requests_seen(turning)] == ["open_session", "send"]
+    assert requests_seen(turning)[1]["params"]["unattended"] is True  # nobody can press Stop: fewer steps
     assert server.cores.get("page") is page_core and page_core.process.poll() is None  # the page keeps it
 
 

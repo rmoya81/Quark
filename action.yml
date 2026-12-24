@@ -37,6 +37,12 @@ inputs:
     description: More `quark` options, split on spaces (e.g. "--effort high --mcp-mode auto").
     required: false
     default: ""
+  max-steps:
+    description: >-
+      Most model requests before Quark stops the turn (a guard against a model looping on a paid
+      API; 120 in the terminal). Empty uses Quark's default.
+    required: false
+    default: "40"
   working-directory:
     description: Folder Quark works in.
     required: false
@@ -98,4 +104,5 @@ runs:
         QUARK_ACTION_MODE: ${{ inputs.mode }}
         QUARK_ACTION_SHELL: ${{ inputs.shell-mode }}
         QUARK_ACTION_EXTRA: ${{ inputs.extra-args }}
+        QUARK_MAX_STEPS: ${{ inputs.max-steps }}
       run: python "$GITHUB_ACTION_PATH/scripts/github_action.py"

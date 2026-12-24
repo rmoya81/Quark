@@ -512,7 +512,8 @@ class Runner:
             after = core.seq
             # A webhook's request is someone else's text: that turn can't change the memory
             # nor use the "Always in this chat" answers given to the conversation (see server.py).
-            params = {"text": text, "mode": target.mode, "untrusted": run["kind"] == "hook"}
+            # Nobody watches it either way: the core gives it a smaller step limit (server.py).
+            params = {"text": text, "mode": target.mode, "untrusted": run["kind"] == "hook", "unattended": True}
             reply = self._ask(core, client, "send", params)
             if "error" in reply:
                 if pending in core.pending_labels:

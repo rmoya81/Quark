@@ -118,6 +118,7 @@ jobs:
 | `mode` | `plan` | `plan` is read-only. `build` lets Quark edit files in the checkout. |
 | `shell-mode` | `off` | `auto` lets Quark run commands (tests, linters). `ask` always rejects them here. |
 | `extra-args` | | More `quark` options, such as `--effort high`. |
+| `max-steps` | `40` | Most model requests before Quark stops the turn, a guard against a model looping on a paid API. |
 | `working-directory` | `.` | Folder Quark works in. |
 | `python-version` | `3.12` | Python used to install Quark. |
 | `quark-version` | the action's own | A PyPI version to install instead. |

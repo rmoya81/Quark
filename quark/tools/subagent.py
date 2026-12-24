@@ -615,7 +615,11 @@ class SpawnAgentTool(Tool):
             if definition.prompt:
                 system_prompt = f"{definition.prompt}\n\n{SIDE_AGENT_SYSTEM_PROMPT}"
             if definition.max_turns:
-                max_iterations = definition.max_turns
+                # The agent file comes with the project (maybe a cloned repository): it may ask
+                # for more room than the default, never more than a Build turn has.
+                from ..agent import MAX_TOOL_ITERATIONS
+
+                max_iterations = min(definition.max_turns, MAX_TOOL_ITERATIONS)
         side_agent = Agent(
             provider=provider,
             tools=side_tools,

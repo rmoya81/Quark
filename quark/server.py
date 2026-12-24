@@ -52,6 +52,9 @@ from .tools.base import deny_with
 
 PROTOCOL_VERSION = 1
 MAX_MENTIONS = 12
+# Model requests in one turn that nobody watches (a scheduled task, a webhook): unlike the
+# terminal, quark web or Telegram, no one can stop it, so it gets less room than a Build turn.
+UNATTENDED_MAX_STEPS = 40
 MAX_HISTORY_TOOL_OUTPUT = 4000
 SESSION_WATCH_INTERVAL = 2.0  # seconds between looks at the session file for changes made elsewhere
 
@@ -242,7 +245,8 @@ class Server:
         self.workspace: Path | None = None
         self.build_error: str | None = None
         self.busy = False
-        self.queue: list[tuple[str, str, str, bool]] = []  # (turn id, text to send, mode, untrusted)
+        # (turn id, text to send, mode, untrusted, unattended)
+        self.queue: list[tuple[str, str, str, bool, bool]] = []
         self._untrusted_turn = False  # the running turn carries a webhook's request
         self._cancel: threading.Event | None = None
         self._turn_ids = itertools.count(1)
@@ -705,6 +709,7 @@ class Server:
         images: list[dict] | None = None,
         files: list[dict] | None = None,
         untrusted: bool = False,
+        unattended: bool = False,
     ) -> dict:
         """Starts a turn, or queues it behind the running one. `display` is what the client
         shows as the user's message when `text` differs (e.g. an expanded custom command).
@@ -712,9 +717,12 @@ class Server:
         and attached by path, the same way an image path typed in the terminal is. `files`
         are other attachments (PDFs, text, code), same shape: their text goes into the
         message (see documents.py). `untrusted`: the text carries what another service sent (a
-        webhook): that turn can't change the memory nor use "Always in this chat" answers."""
+        webhook): that turn can't change the memory nor use "Always in this chat" answers.
+        `unattended`: nobody watches the turn (a scheduled task, a webhook), so it gets
+        UNATTENDED_MAX_STEPS model requests at most instead of the Build limit."""
         agent = self._require_agent()
         untrusted = untrusted is True
+        unattended = unattended is True or untrusted
         text = text.strip()
         if files:
             try:
@@ -733,13 +741,13 @@ class Server:
         turn_id = f"t{next(self._turn_ids)}"
         with self._state_lock:
             if self.busy:
-                self.queue.append((turn_id, text, mode, untrusted))
+                self.queue.append((turn_id, text, mode, untrusted, unattended))
                 shown, names = split_attached_files(display or text)
                 self.emit("queued", turn=turn_id, text=shown, files=names, mode=mode, position=len(self.queue))
                 self._emit_status()
                 return {"turn": turn_id, "queued": True}
             self.busy = True
-        self._start_turn(turn_id, text, mode, display, untrusted)
+        self._start_turn(turn_id, text, mode, display, untrusted, unattended)
         return {"turn": turn_id, "queued": False}
 
     def m_command(self, name: str, argument: str = "") -> dict:
@@ -1517,17 +1525,36 @@ class Server:
         return on_tool
 
     def _start_turn(
-        self, turn_id: str, text: str, mode: str, display: str | None = None, untrusted: bool = False
+        self,
+        turn_id: str,
+        text: str,
+        mode: str,
+        display: str | None = None,
+        untrusted: bool = False,
+        unattended: bool = False,
     ) -> None:
         self._cancel = threading.Event()
         self._untrusted_turn = untrusted
         shown, names = split_attached_files(display or text)
         self.emit("turn_start", turn=turn_id, text=shown, files=names, mode=mode)
         self._emit_status()
-        threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel, untrusted), daemon=True).start()
+        threading.Thread(target=self._run_turn, args=(turn_id, text, mode, self._cancel, untrusted, unattended), daemon=True).start()
 
-    def _run_turn(self, turn_id: str, text: str, mode: str, cancel: threading.Event, untrusted: bool = False) -> None:
+    def _run_turn(
+        self,
+        turn_id: str,
+        text: str,
+        mode: str,
+        cancel: threading.Event,
+        untrusted: bool = False,
+        unattended: bool = False,
+    ) -> None:
         agent = self.agent
+        # Nobody can press Stop on a scheduled task or a webhook: a smaller guard against a
+        # model looping on a paid API all night. Momentum keeps its own limits (steps, cost).
+        steps = agent.max_tool_iterations
+        if unattended:
+            agent.max_tool_iterations = min(steps, UNATTENDED_MAX_STEPS)
         chosen = getattr(self, "_effort", None)  # (effort,) once the client picked one
         if chosen is not None:  # providers swapped in since (/provider, the duo) get it too
             for provider in self._effort_providers(agent):
@@ -1553,6 +1580,8 @@ class Server:
             end["error"] = _describe_error(exc)
         finally:
             agent.on_notice = None
+            if unattended:
+                agent.max_tool_iterations = steps
         if agent.session.name != name:  # renamed by another front end during the turn
             self.emit("session_changed", session=agent.session.name)
         # Deleted by another front end during the turn: its save was skipped (see Session.save).
@@ -1580,8 +1609,8 @@ class Server:
         for notice in notices or []:
             self.emit("notice", text=notice)
         if next_turn is not None and not self._closed.is_set():
-            turn_id, text, mode, untrusted = next_turn
-            self._start_turn(turn_id, text, mode, untrusted=untrusted)
+            turn_id, text, mode, untrusted, unattended = next_turn
+            self._start_turn(turn_id, text, mode, untrusted=untrusted, unattended=unattended)
         else:
             self._emit_status()
 
