@@ -7,7 +7,10 @@
   import { t, i18n, LANGUAGES, setLanguage, serverText } from "../lib/i18n.svelte.js";
 
   const setup = app.setup ?? { providers: [] };
-  const firstRun = !setup.configured;
+  // The first-time screen only before Quark ever ran; opened from the chat it is Settings,
+  // even when the model comes from --model flags and nothing was saved.
+  const firstRun = !setup.configured && !app.info?.ready;
+  let allProviders = $state(firstRun);
   const flags = Object.entries(setup.flags ?? {}).map(([k, v]) => `--${k.replace("_", "-")} ${v}`).join(" ");
 
   let provider = $state(setup.provider || "anthropic");
@@ -109,7 +112,7 @@
           <span>{t("setup.flags1")} <code>{flags}</code>{t("setup.flags2")}</span></p>
       {/if}
       <div class="providers">
-        {#each setup.providers as p (p.name)}
+        {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
           <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
             title={serverText(p.description)}>
             <span class="pname">{LABELS[p.name] ?? p.name}</span>
@@ -117,6 +120,9 @@
           </button>
         {/each}
       </div>
+      {#if !allProviders}
+        <button type="button" class="btn more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
+      {/if}
       {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
     </section>
 
@@ -187,6 +193,11 @@
   {#if app.info?.ready}
     <Profiles />
     <Permissions />
+    <section class="panel about">
+      <h2>{t("setup.about")}</h2>
+      <p class="about-line"><Logo size={18} tile /> <b>{t("setup.version", { version: app.info?.version ?? "" })}</b></p>
+      <p class="hint">{t("setup.aboutText")}</p>
+    </section>
   {/if}
 </div>
 
@@ -261,10 +272,8 @@
   }
   h2,
   legend {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--faint);
+    font-size: 13px;
+    color: var(--muted);
     font-weight: 600;
     margin: 0 0 8px;
     padding: 0;
@@ -299,6 +308,18 @@
     height: 6px;
     border-radius: 50%;
     background: var(--ok);
+  }
+  .more {
+    margin-top: 10px;
+  }
+  .about h2 {
+    margin: 0 0 8px;
+  }
+  .about-line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
   }
   .hint {
     margin: 8px 2px 0;

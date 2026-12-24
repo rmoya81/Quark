@@ -157,6 +157,7 @@
     {:else}
       <button class="open" onclick={() => { closeDrawer(); openSession(row.name); }} disabled={!canLeave() && row.name !== app.sessionsCurrent}
         ondblclick={() => !answering && startRename(row.name)}
+        oncontextmenu={(e) => { if (app.touch && !answering) { e.preventDefault(); options = options === row.name ? null : row.name; } }}
         title={row.summary || (sessionLabel(row.name, row.title) !== row.name ? `${row.title}\n(${row.name})` : row.name)}>
         {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
         <span class="sname">{sessionLabel(row.name, row.title)}</span>
@@ -286,6 +287,8 @@
     {:else}
       {#if !app.sessions.length}<p class="empty">{t("side.noSessions")}</p>{/if}
     {/each}
+    {#if app.sessions.length && app.sessions.length <= 2}<p class="empty few">{t("side.fewHint")}</p>{/if}
+    {#if app.touch && app.sessions.length}<p class="empty hold">{t("side.longPressHint")}</p>{/if}
     {#if archived.length}
       <button class="list-title fold" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
         <Icon name={showArchived ? "down" : "chevron"} size={12} /> {t("side.archived", { n: archived.length })}
@@ -298,27 +301,26 @@
   </div>
 
   <div class="bottom">
-    <button class="icon-btn" title={t("side.settings")} onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /></button>
+    <button class="icon-btn" title={t("side.settings")} onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /><span class="blabel">{t("side.settingsShort")}</span></button>
     <button class="icon-btn" title={t("side.theme", { theme: t(`theme.${app.theme}`) })} onclick={cycleTheme}>
-      <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} />
+      <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} /><span class="blabel">{t("side.themeShort")}</span>
     </button>
-    <button class="icon-btn" title={t("side.commands")} onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /></button>
+    <button class="icon-btn" title={t("side.commands")} onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /><span class="blabel">{t("side.commandsShort")}</span></button>
     {#if pwa.push}
       <button class="icon-btn" class:lit={pwa.subscribed} disabled={pwa.busy}
         title={pwa.subscribed ? t("side.noticesOn") : t("side.noticesOffTitle")}
         aria-label={pwa.subscribed ? t("side.noticesTurnOff") : t("side.noticesTurnOn")}
-        aria-pressed={pwa.subscribed} onclick={togglePush}><Icon name={pwa.subscribed ? "bell-on" : "bell"} /></button>
+        aria-pressed={pwa.subscribed} onclick={togglePush}><Icon name={pwa.subscribed ? "bell-on" : "bell"} /><span class="blabel">{t("side.noticesShort")}</span></button>
     {/if}
     {#if pwa.canInstall}
-      <button class="icon-btn" title={t("side.install")} aria-label={t("side.install")} onclick={install}><Icon name="install" /></button>
+      <button class="icon-btn" title={t("side.install")} aria-label={t("side.install")} onclick={install}><Icon name="install" /><span class="blabel">{t("side.installShort")}</span></button>
     {/if}
     {#if android}
-      <button class="icon-btn" title={t("side.phoneAppTitle")} aria-label={t("side.phoneApp")} onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /></button>
+      <button class="icon-btn" title={t("side.phoneAppTitle")} aria-label={t("side.phoneApp")} onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /><span class="blabel">{t("side.computersShort")}</span></button>
     {/if}
     {#if webBoot?.phone}
-      <button class="icon-btn" title={t("side.openOnPhone")} aria-label={t("side.openOnPhone")} onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
+      <button class="icon-btn" title={t("side.openOnPhone")} aria-label={t("side.openOnPhone")} onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /><span class="blabel">{t("side.phoneShort")}</span></button>
     {/if}
-    <span class="version">v{app.info?.version}</span>
   </div>
 </aside>
 
@@ -501,10 +503,8 @@
     padding: 0 6px 10px;
   }
   .list-title {
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--faint);
+    font-size: 12.5px;
+    color: var(--muted);
     font-weight: 600;
     padding: 8px 10px 6px;
   }
@@ -600,7 +600,7 @@
   }
   .meta {
     font-size: 11.5px;
-    color: var(--faint);
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
   .state {
@@ -674,10 +674,13 @@
     padding: 8px 10px;
     border-top: 1px solid var(--border);
   }
-  .version {
-    margin-left: auto;
-    font-size: 11.5px;
-    color: var(--faint);
+  .blabel {
+    display: none;
+  }
+  .few,
+  .hold {
+    margin-top: 10px;
+    line-height: 1.4;
   }
   .panel-row {
     display: flex;
