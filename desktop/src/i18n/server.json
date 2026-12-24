@@ -1,0 +1,667 @@
+[
+ [
+  "Error: {1}",
+  "Error: {1}",
+  "Error: {1}"
+ ],
+ [
+  "Usage: {1}",
+  "Uso: {1}",
+  "Ús: {1}"
+ ],
+ [
+  "Another screen has this conversation open.",
+  "Otra pantalla tiene abierta esta conversación.",
+  "Una altra pantalla té oberta aquesta conversa."
+ ],
+ [
+  "That conversation is open on another screen.",
+  "Esa conversación está abierta en otra pantalla.",
+  "Aquesta conversa és oberta en una altra pantalla."
+ ],
+ [
+  "invalid JSON: {1}",
+  "JSON no válido: {1}",
+  "JSON no vàlid: {1}"
+ ],
+ [
+  "unknown method: {1}",
+  "método desconocido: {1}",
+  "mètode desconegut: {1}"
+ ],
+ [
+  "bad params for {1}: {2}",
+  "parámetros incorrectos para {1}: {2}",
+  "paràmetres incorrectes per a {1}: {2}"
+ ],
+ [
+  "The panel's action {1} {2} bytes; at most {3}.",
+  "La acción del panel {1} {2} bytes; como mucho {3}.",
+  "L'acció del tauler {1} {2} bytes; com a màxim {3}."
+ ],
+ [
+  "The panel's action {1} something that isn't JSON: {2}",
+  "La acción del panel {1} algo que no es JSON: {2}",
+  "L'acció del tauler {1} una cosa que no és JSON: {2}"
+ ],
+ [
+  "Choose a provider.",
+  "Elige un proveedor.",
+  "Tria un proveïdor."
+ ],
+ [
+  "At most {1} images per message.",
+  "Como mucho {1} imágenes por mensaje.",
+  "Com a màxim {1} imatges per missatge."
+ ],
+ [
+  "Unsupported image type: {1}",
+  "Tipo de imagen no admitido: {1}",
+  "Tipus d'imatge no admès: {1}"
+ ],
+ [
+  "An image wasn't valid base64.",
+  "Una imagen no era base64 válido.",
+  "Una imatge no era base64 vàlid."
+ ],
+ [
+  "{1} is over {2} MB.",
+  "{1} pasa de {2} MB.",
+  "{1} passa de {2} MB."
+ ],
+ [
+  "No panel '{1}' in plugin '{2}'.",
+  "No hay ningún panel «{1}» en el plugin «{2}».",
+  "No hi ha cap tauler «{1}» al plugin «{2}»."
+ ],
+ [
+  "Wait for the current reply to finish (or stop it) first.",
+  "Espera a que termine la respuesta actual (o párala) antes.",
+  "Espera que acabi la resposta actual (o atura-la) abans."
+ ],
+ [
+  "Empty message.",
+  "El mensaje está vacío.",
+  "El missatge és buit."
+ ],
+ [
+  "Unknown mode: {1}",
+  "Modo desconocido: {1}",
+  "Mode desconegut: {1}"
+ ],
+ [
+  "Unknown command: /{1}",
+  "Comando desconocido: /{1}",
+  "Ordre desconeguda: /{1}"
+ ],
+ [
+  "That approval is no longer pending.",
+  "Ese permiso ya no está pendiente.",
+  "Aquest permís ja no està pendent."
+ ],
+ [
+  "{1} doesn't have {2}. It has: {3}.",
+  "{1} no tiene {2}. Tiene: {3}.",
+  "{1} no té {2}. Té: {3}."
+ ],
+ [
+  "Unknown format {1}: use html, md or json",
+  "Formato desconocido {1}: usa html, md o json",
+  "Format desconegut {1}: fes servir html, md o json"
+ ],
+ [
+  "Nothing to export: the conversation is empty.",
+  "No hay nada que exportar: la conversación está vacía.",
+  "No hi ha res per exportar: la conversa és buida."
+ ],
+ [
+  "/{1} is a message: send it",
+  "/{1} es un mensaje: envíalo",
+  "/{1} és un missatge: envia'l"
+ ],
+ [
+  "'{1}' is the profile in use; switch to another first.",
+  "«{1}» es el perfil en uso; cambia a otro antes.",
+  "«{1}» és el perfil en ús; canvia a un altre abans."
+ ],
+ [
+  "The search text must be a string.",
+  "El texto de búsqueda tiene que ser texto.",
+  "El text de cerca ha de ser text."
+ ],
+ [
+  "Session '{1}' already exists.",
+  "Ya existe la conversación «{1}».",
+  "Ja existeix la conversa «{1}»."
+ ],
+ [
+  "Can't delete the session that's open; switch to another first.",
+  "No se puede borrar la conversación abierta; cambia a otra antes.",
+  "No es pot esborrar la conversa oberta; canvia a una altra abans."
+ ],
+ [
+  "No session named '{1}'.",
+  "No hay ninguna conversación llamada «{1}».",
+  "No hi ha cap conversa que es digui «{1}»."
+ ],
+ [
+  "There's already a session named '{1}'.",
+  "Ya hay una conversación llamada «{1}».",
+  "Ja hi ha una conversa que es diu «{1}»."
+ ],
+ [
+  "Session '{1}' was renamed or deleted elsewhere; reload the list.",
+  "La conversación «{1}» se renombró o se borró en otro sitio; recarga la lista.",
+  "La conversa «{1}» s'ha reanomenat o esborrat en un altre lloc; recarrega la llista."
+ ],
+ [
+  "That message is no longer in this session.",
+  "Ese mensaje ya no está en esta conversación.",
+  "Aquest missatge ja no és en aquesta conversa."
+ ],
+ [
+  "/init writes a file, so it isn't available in Plan mode.",
+  "/init escribe un archivo, así que no está disponible en modo Planificar.",
+  "/init escriu un fitxer, així que no està disponible en mode Planificar."
+ ],
+ [
+  "Panel '{1}' couldn't be opened: {2}",
+  "No se pudo abrir el panel «{1}»: {2}",
+  "No s'ha pogut obrir el tauler «{1}»: {2}"
+ ],
+ [
+  "Panel '{1}' has no action '{2}'.",
+  "El panel «{1}» no tiene la acción «{2}».",
+  "El tauler «{1}» no té l'acció «{2}»."
+ ],
+ [
+  "An action's arguments must be an object of at most {1} bytes.",
+  "Los argumentos de una acción tienen que ser un objeto de {1} bytes como mucho.",
+  "Els arguments d'una acció han de ser un objecte de {1} bytes com a màxim."
+ ],
+ [
+  "Nobody answered within {1} minutes; it was refused. Don't retry it.",
+  "Nadie respondió en {1} minutos; se ha denegado. No lo vuelvas a intentar.",
+  "Ningú no ha respost en {1} minuts; s'ha denegat. No ho tornis a provar."
+ ],
+ [
+  "Configured in ~/.quark/config.json.",
+  "Configurado en ~/.quark/config.json.",
+  "Configurat a ~/.quark/config.json."
+ ],
+ [
+  "Quark is already answering in this conversation in another window (the terminal, the web or Telegram); this message goes as soon as that reply ends.",
+  "Quark ya está respondiendo en esta conversación en otra ventana (la terminal, la web o Telegram); este mensaje sale en cuanto termine esa respuesta.",
+  "Quark ja està responent en aquesta conversa en una altra finestra (el terminal, la web o Telegram); aquest missatge surt quan acabi aquella resposta."
+ ],
+ [
+  "Expert {1} took over from {2}: {3}.",
+  "El experto {1} toma el relevo de {2}: {3}.",
+  "L'expert {1} pren el relleu de {2}: {3}."
+ ],
+ [
+  "Expert {1} asked for changes; {2} is making them.",
+  "El experto {1} pidió cambios; {2} los está haciendo.",
+  "L'expert {1} ha demanat canvis; {2} els està fent."
+ ],
+ [
+  "Expert {1} reviewed the changes: OK.",
+  "El experto {1} revisó los cambios: todo bien.",
+  "L'expert {1} ha revisat els canvis: tot bé."
+ ],
+ [
+  "Expert {1} reviewed the changes and found problems:\n{2}",
+  "El experto {1} revisó los cambios y encontró problemas:\n{2}",
+  "L'expert {1} ha revisat els canvis i hi ha trobat problemes:\n{2}"
+ ],
+ [
+  "The expert {1} couldn't review the changes: {2}",
+  "El experto {1} no pudo revisar los cambios: {2}",
+  "L'expert {1} no ha pogut revisar els canvis: {2}"
+ ],
+ [
+  "The duo is off, so {1} answered ({2} needs /duo on).",
+  "El dúo está apagado, así que respondió {1} ({2} necesita /duo on).",
+  "El duo està apagat, així que ha respost {1} ({2} necessita /duo on)."
+ ],
+ [
+  "File checkpoints are off for this workspace ({1}); /rewind and /undo will only rewind the conversation.",
+  "Los puntos de restauración de archivos están apagados en esta carpeta ({1}); /rewind y /undo solo rebobinarán la conversación.",
+  "Els punts de restauració de fitxers estan apagats en aquesta carpeta ({1}); /rewind i /undo només rebobinaran la conversa."
+ ],
+ [
+  "The server runs {1} with a {2}-token context, so Quark now compacts history at ~{3} tokens. {4}",
+  "El servidor ejecuta {1} con un contexto de {2} tokens, así que Quark ahora compacta el historial a unos {3} tokens. {4}",
+  "El servidor executa {1} amb un context de {2} tokens, així que Quark ara compacta l'historial a uns {3} tokens. {4}"
+ ],
+ [
+  "Ignoring \"{1}\" in ~/.quark/config.json: {2}",
+  "Se ignora «{1}» en ~/.quark/config.json: {2}",
+  "S'ignora «{1}» a ~/.quark/config.json: {2}"
+ ],
+ [
+  "[truncated: the reply reached the output token limit (--max-tokens)]",
+  "[cortado: la respuesta llegó al límite de tokens de salida (--max-tokens)]",
+  "[tallat: la resposta ha arribat al límit de tokens de sortida (--max-tokens)]"
+ ],
+ [
+  "command rejected by user: {1}",
+  "comando denegado por ti: {1}",
+  "ordre denegada per tu: {1}"
+ ],
+ [
+  "command rejected by user",
+  "comando denegado por ti",
+  "ordre denegada per tu"
+ ],
+ [
+  "side agent rejected by user",
+  "agente lateral denegado por ti",
+  "agent lateral denegat per tu"
+ ],
+ [
+  "- Context window: {1} tokens.",
+  "- Ventana de contexto: {1} tokens.",
+  "- Finestra de context: {1} tokens."
+ ],
+ [
+  "- Context window: not set (Quark uses its default budget).",
+  "- Ventana de contexto: sin fijar (Quark usa su presupuesto por defecto).",
+  "- Finestra de context: sense fixar (Quark fa servir el pressupost per defecte)."
+ ],
+ [
+  "- Compaction at: ~{1} tokens.",
+  "- Compacta a los: ~{1} tokens.",
+  "- Compacta als: ~{1} tokens."
+ ],
+ [
+  "- Compaction: off.",
+  "- Compactación: apagada.",
+  "- Compactació: apagada."
+ ],
+ [
+  "- In use now: {1} tokens ({2}% of the budget).",
+  "- En uso ahora: {1} tokens ({2}% del presupuesto).",
+  "- En ús ara: {1} tokens ({2}% del pressupost)."
+ ],
+ [
+  "- In use now: {1} tokens.",
+  "- En uso ahora: {1} tokens.",
+  "- En ús ara: {1} tokens."
+ ],
+ [
+  "Change it with /context TOKENS (this run only; context_window in ~/.quark/config.json keeps it).",
+  "Cámbiala con /context TOKENS (solo esta vez; context_window en ~/.quark/config.json la guarda).",
+  "Canvia-la amb /context TOKENS (només aquesta vegada; context_window a ~/.quark/config.json la desa)."
+ ],
+ [
+  "Compaction now at ~{1} tokens.",
+  "Ahora compacta a los ~{1} tokens.",
+  "Ara compacta als ~{1} tokens."
+ ],
+ [
+  "Compaction turned off for this run.",
+  "Compactación apagada por esta vez.",
+  "Compactació apagada per aquesta vegada."
+ ],
+ [
+  "That's too small for a context window (at least 2000 tokens).",
+  "Es demasiado poco para una ventana de contexto (mínimo 2000 tokens).",
+  "És massa poc per a una finestra de context (mínim 2000 tokens)."
+ ],
+ [
+  "Context window set to {1} tokens for this run: Quark compacts history at ~{2}.",
+  "Ventana de contexto en {1} tokens por esta vez: Quark compacta el historial a los ~{2}.",
+  "Finestra de context a {1} tokens per aquesta vegada: Quark compacta l'historial als ~{2}."
+ ],
+ [
+  "/rename NEW-NAME (letters, numbers, '-', '_' and '.')",
+  "/rename NOMBRE-NUEVO (letras, números, «-», «_» y «.»)",
+  "/rename NOM-NOU (lletres, números, «-», «_» i «.»)"
+ ],
+ [
+  "Session renamed: {1} -> {2}",
+  "Conversación renombrada: {1} → {2}",
+  "Conversa reanomenada: {1} → {2}"
+ ],
+ [
+  "Profiles (from ~/.quark/config.json, plus main = how Quark was started):",
+  "Perfiles (de ~/.quark/config.json, y main = como se arrancó Quark):",
+  "Perfils (de ~/.quark/config.json, i main = com s'ha engegat Quark):"
+ ],
+ [
+  "- {1}: {2}  <- current",
+  "- {1}: {2}  ← en uso",
+  "- {1}: {2}  ← en ús"
+ ],
+ [
+  "The duo is on (worker {1}, expert {2}); /provider NAME turns it off.",
+  "El dúo está encendido (trabajador {1}, experto {2}); /provider NOMBRE lo apaga.",
+  "El duo està encès (treballador {1}, expert {2}); /provider NOM l'apaga."
+ ],
+ [
+  "Switch with /provider NAME. Add one with /provider add NAME PROVIDER [URL] [MODEL] (or /profiles for a guided setup), test it with /provider test NAME, delete it with /provider remove NAME.",
+  "Cambia con /provider NOMBRE. Añade uno con /provider add NOMBRE PROVEEDOR [URL] [MODELO] (o /profiles para hacerlo paso a paso), pruébalo con /provider test NOMBRE y bórralo con /provider remove NOMBRE.",
+  "Canvia amb /provider NOM. Afegeix-ne un amb /provider add NOM PROVEÏDOR [URL] [MODEL] (o /profiles per fer-ho pas a pas), prova'l amb /provider test NOM i esborra'l amb /provider remove NOM."
+ ],
+ [
+  "{1} doesn't accept images and this conversation has some.",
+  "{1} no acepta imágenes y esta conversación tiene.",
+  "{1} no accepta imatges i aquesta conversa en té."
+ ],
+ [
+  "Now using profile {1}: {2}. The duo is off; /duo on brings it back.",
+  "Ahora se usa el perfil {1}: {2}. El dúo está apagado; /duo on lo vuelve a encender.",
+  "Ara es fa servir el perfil {1}: {2}. El duo està apagat; /duo on el torna a encendre."
+ ],
+ [
+  "Now using profile {1}: {2}.",
+  "Ahora se usa el perfil {1}: {2}.",
+  "Ara es fa servir el perfil {1}: {2}."
+ ],
+ [
+  "No saved profile named '{1}'",
+  "No hay ningún perfil guardado llamado «{1}»",
+  "No hi ha cap perfil desat que es digui «{1}»"
+ ],
+ [
+  "'{1}' is in use by the duo; change it with /duo worker|expert first",
+  "«{1}» lo usa el dúo; cámbialo antes con /duo worker|expert",
+  "«{1}» el fa servir el duo; canvia'l abans amb /duo worker|expert"
+ ],
+ [
+  "'{1}' is the profile in use; switch with /provider main first",
+  "«{1}» es el perfil en uso; cambia antes con /provider main",
+  "«{1}» és el perfil en ús; canvia abans amb /provider main"
+ ],
+ [
+  "Profile {1} removed.",
+  "Perfil {1} borrado.",
+  "Perfil {1} esborrat."
+ ],
+ [
+  "Couldn't reach it to find its model: {1}",
+  "No se pudo contactar para saber su modelo: {1}",
+  "No s'hi ha pogut contactar per saber-ne el model: {1}"
+ ],
+ [
+  "That server has {1} models; add the one you want at the end:",
+  "Ese servidor tiene {1} modelos; añade al final el que quieras:",
+  "Aquest servidor té {1} models; afegeix al final el que vulguis:"
+ ],
+ [
+  "Profile {1}: not working: {2}",
+  "Perfil {1}: no funciona: {2}",
+  "Perfil {1}: no funciona: {2}"
+ ],
+ [
+  "Profile {1}: the server answers (it doesn't list its models).",
+  "Perfil {1}: el servidor responde (no da la lista de modelos).",
+  "Perfil {1}: el servidor respon (no dona la llista de models)."
+ ],
+ [
+  "Profile {1}: working. Models: {2}.",
+  "Perfil {1}: funciona. Modelos: {2}.",
+  "Perfil {1}: funciona. Models: {2}."
+ ],
+ [
+  "The duo isn't set up. Add a profile for the local model under \"profiles\" in ~/.quark/config.json and \"duo\": {\"worker\": \"PROFILE\"}, or run /duo worker PROFILE.",
+  "El dúo no está configurado. Añade un perfil para el modelo local en «profiles» de ~/.quark/config.json y \"duo\": {\"worker\": \"PERFIL\"}, o usa /duo worker PERFIL.",
+  "El duo no està configurat. Afegeix un perfil per al model local a «profiles» de ~/.quark/config.json i \"duo\": {\"worker\": \"PERFIL\"}, o fes servir /duo worker PERFIL."
+ ],
+ [
+  "Choose the worker first: /duo worker PROFILE.",
+  "Elige antes el trabajador: /duo worker PERFIL.",
+  "Tria abans el treballador: /duo worker PERFIL."
+ ],
+ [
+  "The duo isn't on. Start it with /duo worker PROFILE (or /duo on once it's in the config).",
+  "El dúo no está encendido. Arráncalo con /duo worker PERFIL (o /duo on cuando esté en la configuración).",
+  "El duo no està encès. Engega'l amb /duo worker PERFIL (o /duo on quan sigui a la configuració)."
+ ],
+ [
+  "Duo off: every turn now goes to {1}. /duo on brings it back.",
+  "Dúo apagado: ahora todo va a {1}. /duo on lo vuelve a encender.",
+  "Duo apagat: ara tot va a {1}. /duo on el torna a encendre."
+ ],
+ [
+  "Duo off.",
+  "Dúo apagado.",
+  "Duo apagat."
+ ],
+ [
+  "Expert review of the worker's edits: {1}.",
+  "Revisión del experto de los cambios del trabajador: {1}.",
+  "Revisió de l'expert dels canvis del treballador: {1}."
+ ],
+ [
+  "No MCP servers configured. {1}",
+  "No hay servidores MCP configurados. {1}",
+  "No hi ha servidors MCP configurats. {1}"
+ ],
+ [
+  "Add one with `quark mcp add NAME -- COMMAND ARGS` (or `--url URL`), remove it with `quark mcp remove NAME`.",
+  "Añade uno con `quark mcp add NOMBRE -- COMANDO ARGS` (o `--url URL`) y quítalo con `quark mcp remove NOMBRE`.",
+  "Afegeix-ne un amb `quark mcp add NOM -- ORDRE ARGS` (o `--url URL`) i treu-lo amb `quark mcp remove NOM`."
+ ],
+ [
+  "MCP is off in this session, so these aren't running: {1}. Start Quark with `--mcp-mode ask` (or `auto`) to use them.",
+  "MCP está apagado en esta sesión, así que estos no funcionan: {1}. Arranca Quark con `--mcp-mode ask` (o `auto`) para usarlos.",
+  "MCP està apagat en aquesta sessió, així que aquests no funcionen: {1}. Engega Quark amb `--mcp-mode ask` (o `auto`) per fer-los servir."
+ ],
+ [
+  "MCP servers (mode {1}):",
+  "Servidores MCP (modo {1}):",
+  "Servidors MCP (mode {1}):"
+ ],
+ [
+  "Memory is off (--no-memory, QUARK_MEMORY=0 or \"memory\": false in ~/.quark/config.json).",
+  "La memoria está apagada (--no-memory, QUARK_MEMORY=0 o \"memory\": false en ~/.quark/config.json).",
+  "La memòria està apagada (--no-memory, QUARK_MEMORY=0 o \"memory\": false a ~/.quark/config.json)."
+ ],
+ [
+  "couldn't change the memory file: {1}",
+  "no se pudo cambiar el archivo de memoria: {1}",
+  "no s'ha pogut canviar el fitxer de memòria: {1}"
+ ],
+ [
+  "Hooks aren't available in this window.",
+  "Los hooks no están disponibles en esta ventana.",
+  "Els hooks no estan disponibles en aquesta finestra."
+ ],
+ [
+  "This project's hooks weren't approved.",
+  "Los hooks de este proyecto no estaban aprobados.",
+  "Els hooks d'aquest projecte no estaven aprovats."
+ ],
+ [
+  "This project has no {1} to approve.",
+  "Este proyecto no tiene {1} que aprobar.",
+  "Aquest projecte no té cap {1} per aprovar."
+ ],
+ [
+  "If the file changes, they stop running until you approve it again.",
+  "Si el archivo cambia, dejan de ejecutarse hasta que lo vuelvas a aprobar.",
+  "Si el fitxer canvia, deixen d'executar-se fins que el tornis a aprovar."
+ ],
+ [
+  "This project's hooks no longer run.",
+  "Los hooks de este proyecto ya no se ejecutan.",
+  "Els hooks d'aquest projecte ja no s'executen."
+ ],
+ [
+  "{1} isn't valid JSON ({2}); nothing approved.",
+  "{1} no es JSON válido ({2}); no se ha aprobado nada.",
+  "{1} no és JSON vàlid ({2}); no s'ha aprovat res."
+ ],
+ [
+  "Approved {1} as it is now; these hooks will run:",
+  "Aprobado {1} tal como está ahora; se ejecutarán estos hooks:",
+  "Aprovat {1} tal com és ara; s'executaran aquests hooks:"
+ ],
+ [
+  "No keys or tokens found to hide; review it before sharing.",
+  "No se han encontrado claves ni tokens que ocultar; revísalo antes de compartirlo.",
+  "No s'han trobat claus ni tokens per amagar; revisa-ho abans de compartir-ho."
+ ],
+ [
+  "The JSON keeps everything, keys included: it is for you, not for sharing (use /share).",
+  "El JSON lo guarda todo, claves incluidas: es para ti, no para compartir (usa /share).",
+  "El JSON ho desa tot, claus incloses: és per a tu, no per compartir (fes servir /share)."
+ ],
+ [
+  "Hid {1} key(s), token(s) or private address(es); review it before sharing.",
+  "Se han ocultado {1} claves, tokens o direcciones privadas; revísalo antes de compartirlo.",
+  "S'han amagat {1} claus, tokens o adreces privades; revisa-ho abans de compartir-ho."
+ ],
+ [
+  "No turn in this conversation has changed files yet.",
+  "Ningún turno de esta conversación ha cambiado archivos todavía.",
+  "Cap torn d'aquesta conversa no ha canviat fitxers encara."
+ ],
+ [
+  "File checkpoints are off, so there's no diff to show (they are on unless --no-checkpoints).",
+  "Los puntos de restauración están apagados, así que no hay cambios que mostrar (están encendidos salvo con --no-checkpoints).",
+  "Els punts de restauració estan apagats, així que no hi ha canvis per mostrar (estan encesos tret de --no-checkpoints)."
+ ],
+ [
+  "Changes from the last turn ('{1}'), {2} file(s):",
+  "Cambios del último turno («{1}»), {2} archivo(s):",
+  "Canvis de l'últim torn («{1}»), {2} fitxer(s):"
+ ],
+ [
+  "Changes from an earlier turn (the last ones didn't change files) ('{1}'), {2} file(s):",
+  "Cambios de un turno anterior (los últimos no cambiaron archivos) («{1}»), {2} archivo(s):",
+  "Canvis d'un torn anterior (els últims no van canviar fitxers) («{1}»), {2} fitxer(s):"
+ ],
+ [
+  "Files changed in the last turn ('{1}') are back as they were: no difference left.",
+  "Los archivos que cambió el último turno («{1}») han vuelto a como estaban: no queda ninguna diferencia.",
+  "Els fitxers que va canviar l'últim torn («{1}») han tornat a com eren: no queda cap diferència."
+ ],
+ [
+  "That turn's checkpoint is gone, so its diff can't be shown.",
+  "El punto de restauración de ese turno ya no existe, así que no se pueden mostrar sus cambios.",
+  "El punt de restauració d'aquell torn ja no existeix, així que no se'n poden mostrar els canvis."
+ ],
+ [
+  "[diff cut: it's longer]",
+  "[cambios cortados: hay más]",
+  "[canvis tallats: n'hi ha més]"
+ ],
+ [
+  "Claude, via api.anthropic.com",
+  "Claude, con api.anthropic.com",
+  "Claude, amb api.anthropic.com"
+ ],
+ [
+  "GPT, via api.openai.com",
+  "GPT, con api.openai.com",
+  "GPT, amb api.openai.com"
+ ],
+ [
+  "local models via Ollama — no API key, no cloud",
+  "modelos locales con Ollama: sin clave ni nube",
+  "models locals amb Ollama: sense clau ni núvol"
+ ],
+ [
+  "Gemini, via Google's OpenAI-compatible endpoint",
+  "Gemini, con la dirección compatible con OpenAI de Google",
+  "Gemini, amb l'adreça compatible amb OpenAI de Google"
+ ],
+ [
+  "OpenRouter — one key, many providers' models",
+  "OpenRouter: una clave, modelos de muchos proveedores",
+  "OpenRouter: una clau, models de molts proveïdors"
+ ],
+ [
+  "Mistral, via api.mistral.ai",
+  "Mistral, con api.mistral.ai",
+  "Mistral, amb api.mistral.ai"
+ ],
+ [
+  "Groq — fast inference for open models",
+  "Groq: modelos abiertos muy rápidos",
+  "Groq: models oberts molt ràpids"
+ ],
+ [
+  "xAI's Grok, via api.x.ai",
+  "Grok de xAI, con api.x.ai",
+  "Grok d'xAI, amb api.x.ai"
+ ],
+ [
+  "DeepSeek, via api.deepseek.com",
+  "DeepSeek, con api.deepseek.com",
+  "DeepSeek, amb api.deepseek.com"
+ ],
+ [
+  "Fireworks AI — hosted open models",
+  "Fireworks AI: modelos abiertos alojados",
+  "Fireworks AI: models oberts allotjats"
+ ],
+ [
+  "Together AI — hosted open models",
+  "Together AI: modelos abiertos alojados",
+  "Together AI: models oberts allotjats"
+ ],
+ [
+  "Cerebras — very fast inference for open models",
+  "Cerebras: modelos abiertos rapidísimos",
+  "Cerebras: models oberts rapidíssims"
+ ],
+ [
+  "Hugging Face's Inference Providers router",
+  "El enrutador de proveedores de inferencia de Hugging Face",
+  "L'encaminador de proveïdors d'inferència de Hugging Face"
+ ],
+ [
+  "Moonshot AI's Kimi models, via api.moonshot.ai",
+  "Modelos Kimi de Moonshot AI, con api.moonshot.ai",
+  "Models Kimi de Moonshot AI, amb api.moonshot.ai"
+ ],
+ [
+  "Quark's access token changed (was `quark web` restarted?). Open the URL it printed in the terminal again.",
+  "La clave de acceso de Quark ha cambiado (¿se reinició `quark web`?). Vuelve a abrir la dirección que mostró en la terminal.",
+  "La clau d'accés de Quark ha canviat (s'ha reiniciat `quark web`?). Torna a obrir l'adreça que va mostrar al terminal."
+ ],
+ [
+  "Quark is updating and restarts in a moment.",
+  "Quark se está actualizando y se reinicia enseguida.",
+  "Quark s'està actualitzant i es reinicia de seguida."
+ ],
+ [
+  "Only from this computer, and with the web's address set.",
+  "Solo desde este ordenador y con la dirección de la web configurada.",
+  "Només des d'aquest ordinador i amb l'adreça de la web configurada."
+ ],
+ [
+  "Only from a browser signed in with the computer's own token.",
+  "Solo desde un navegador que haya entrado con la clave del propio ordenador.",
+  "Només des d'un navegador que hagi entrat amb la clau del mateix ordinador."
+ ],
+ [
+  "No core for this page; start one first.",
+  "Esta página no tiene Quark en marcha; arranca uno antes.",
+  "Aquesta pàgina no té Quark en marxa; engega'n un abans."
+ ],
+ [
+  "Only denying is possible here: open the conversation to allow.",
+  "Desde aquí solo se puede denegar: abre la conversación para permitir.",
+  "Des d'aquí només es pot denegar: obre la conversa per permetre."
+ ],
+ [
+  "That conversation is no longer running.",
+  "Esa conversación ya no está en marcha.",
+  "Aquesta conversa ja no està en marxa."
+ ],
+ [
+  "That permission was already answered.",
+  "Ese permiso ya estaba respondido.",
+  "Aquest permís ja estava respost."
+ ],
+ [
+  "Wrong token. Use the URL `quark web` printed.",
+  "Clave incorrecta. Usa la dirección que mostró `quark web`.",
+  "Clau incorrecta. Fes servir l'adreça que va mostrar `quark web`."
+ ]
+]

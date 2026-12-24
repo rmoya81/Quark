@@ -199,7 +199,8 @@ class FakeNtfy(BaseHTTPRequestHandler):
 
 
 @pytest.fixture
-def ntfy(phone_ready):
+def ntfy(phone_ready, monkeypatch):
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")  # English notices, whatever the computer speaks
     FakeNtfy.got = []
     fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeNtfy)
     threading.Thread(target=fake.serve_forever, daemon=True).start()
@@ -233,6 +234,45 @@ def test_a_push_when_nobody_is_looking(ntfy, scripted, monkeypatch):
     assert FakeNtfy.got[0]["Title"] == "Quark needs your OK"
     assert sorted(g["Title"] for g in FakeNtfy.got[1:]) == ["Quark finished", "Quark stopped"]
     assert core.id
+
+
+def test_ntfy_notices_go_in_the_language_of_the_page(ntfy, scripted, monkeypatch):
+    from email.header import decode_header
+
+    from tests.test_webui import request
+
+    monkeypatch.setattr(webui, "NOTIFY_GAP", 0.0)
+    saved = webui.config.SAVED_CONFIG_PATH
+    real = {"web_url": webui.config.load_saved_config()["web_url"]}
+    monkeypatch.setattr(webui.config, "load_saved_config", lambda: {**real, **(json.loads(saved.read_text()) if saved.is_file() else {})})
+    _, res = request(ntfy, "POST", "/api/language", body=json.dumps({"lang": "xx"}))
+    assert res.status == 400
+    _, res = request(ntfy, "POST", "/api/language", body=json.dumps({"lang": "es"}))
+    assert res.status == 200 and json.loads(saved.read_text())["web_language"] == "es"
+    start(ntfy, "a")
+    emit(ntfy, "a", ("ready", {"session": "chat-7"}), ("approval_request", {"id": "x1"}))
+    wait_until(lambda: len(FakeNtfy.got) == 1)
+    assert FakeNtfy.got[0]["Title"] == "Quark necesita tu permiso"
+    assert FakeNtfy.got[0]["body"] == "Un paso espera tu permiso."
+    request(ntfy, "POST", "/api/language", body=json.dumps({"lang": "ca"}))
+    emit(ntfy, "a", ("approval_request", {"id": "x2"}))
+    wait_until(lambda: len(FakeNtfy.got) == 2)
+    title = FakeNtfy.got[1]["Title"]
+    assert title.startswith("=?UTF-8?B?")  # not ASCII: RFC 2047, which ntfy reads
+    ((raw, charset),) = decode_header(title)
+    assert raw.decode(charset) == "Quark necessita el teu permís"
+
+
+def test_ntfy_language_without_a_page_follows_the_computer(monkeypatch):
+    monkeypatch.setenv("LC_ALL", "")
+    monkeypatch.setenv("LC_MESSAGES", "")
+    monkeypatch.setenv("LANG", "ca_ES.UTF-8")
+    assert webui.notice_language() == "ca"
+    monkeypatch.setenv("LANG", "de_DE.UTF-8")
+    assert webui.notice_language() == "en"
+    webui.config.SAVED_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    webui.config.SAVED_CONFIG_PATH.write_text("{not json")
+    assert webui.remember_language("es") and webui.config.SAVED_CONFIG_PATH.read_text() == "{not json"
 
 
 def test_no_push_while_a_page_shows_it_and_one_once_it_is_hidden(ntfy, scripted, monkeypatch):
@@ -378,6 +418,7 @@ def test_an_ntfy_notice_names_nothing_unless_asked(phone_ready, scripted, monkey
     from urllib.parse import parse_qs, urlsplit
 
     monkeypatch.setattr(webui, "NOTIFY_GAP", 0.0)
+    monkeypatch.setenv("LC_ALL", "C.UTF-8")
     FakeNtfy.got = []
     fake = ThreadingHTTPServer(("127.0.0.1", 0), FakeNtfy)
     threading.Thread(target=fake.serve_forever, daemon=True).start()

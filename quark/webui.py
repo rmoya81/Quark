@@ -777,6 +777,21 @@ NOTICES = {  # kind -> (title, text, ntfy priority, ntfy tags). No content of th
     "done": ("Quark finished", "The task is done.", "default", "white_check_mark"),
     "error": ("Quark stopped", "The task ended with an error.", "default", "x"),
 }
+# The same notices in the other languages of the screen. ntfy can't ask the phone which
+# language it uses, so they go in the one the web page was last seen in ("web_language").
+NOTICE_WORDS = {
+    "es": {
+        "approval": ("Quark necesita tu permiso", "Un paso espera tu permiso."),
+        "done": ("Quark ha terminado", "La tarea está hecha."),
+        "error": ("Quark se ha parado", "La tarea terminó con un error."),
+    },
+    "ca": {
+        "approval": ("Quark necessita el teu permís", "Un pas espera el teu permís."),
+        "done": ("Quark ha acabat", "La tasca està feta."),
+        "error": ("Quark s'ha aturat", "La tasca ha acabat amb un error."),
+    },
+}
+LANGUAGES = ("en", "es", "ca")
 NOTIFY_GAP = 15.0  # seconds: at most one push of each kind per core in this time
 LEFT_GRACE = 10.0  # seconds after a page leaves with a permission waiting before the phone is told
 
@@ -818,15 +833,20 @@ class Notifier:
                 return
             self.last[(core.id, kind)] = now
         title, text, priority, tags = NOTICES[kind]
+        # ntfy shows what it's sent as it is, so it goes in the page's language. Web Push
+        # carries the English below, and the phone and the browser write their own.
+        ntfy_title, ntfy_text = NOTICE_WORDS.get(notice_language(), {}).get(kind, (title, text))
         place = Path(core.workspace).name
         where = [core.labels.get(core.turn or ""), place if place.isascii() else ""]
         where = ", ".join(w for w in where if w)
         named = f"{text} ({where})" if where else text
         # ntfy: no names unless asked ("web_notify_names"), since on a public server anyone who
         # knows the topic reads it. Web Push is encrypted for your own browser: names always.
-        body = named if notify_names() else text
+        body = f"{ntfy_text} ({where})" if where and notify_names() else ntfy_text
         if self.url:
-            headers = {"Title": title, "Priority": priority, "Tags": tags}
+            if not ntfy_title.isascii():  # urllib sends headers as Latin-1; ntfy reads RFC 2047
+                ntfy_title = f"=?UTF-8?B?{base64.b64encode(ntfy_title.encode('utf-8')).decode('ascii')}?="
+            headers = {"Title": ntfy_title, "Priority": priority, "Tags": tags}
             link = self.link(core)
             if link:
                 headers["Click"] = link
@@ -880,6 +900,38 @@ def notify_names() -> bool:
     """Whether ntfy notices name the folder and the task ("web_notify_names": true)."""
     saved = config.load_saved_config()
     return isinstance(saved, dict) and saved.get("web_notify_names") is True
+
+
+def notice_language() -> str:
+    """The language for ntfy notices: the one the web page last said it shows
+    ("web_language" in ~/.quark/config.json), else the computer's own (LANG), else English."""
+    saved = config.load_saved_config()
+    chosen = saved.get("web_language") if isinstance(saved, dict) else None
+    if chosen in LANGUAGES:
+        return chosen
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        code = os.environ.get(name, "")[:2].lower()
+        if code:
+            return code if code in LANGUAGES else "en"
+    return "en"
+
+
+def remember_language(lang: str) -> bool:
+    """Saves the page's language for the ntfy notices; False when it isn't one Quark speaks.
+    Leaves a config file it can't read alone instead of writing over it."""
+    if lang not in LANGUAGES:
+        return False
+    path = config.SAVED_CONFIG_PATH
+    try:
+        saved = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        return True
+    if not isinstance(saved, dict) or saved.get("web_language") == lang:
+        return True
+    saved["web_language"] = lang
+    path.parent.mkdir(parents=True, exist_ok=True)
+    config.save_config(saved)
+    return True
 
 
 def notify_settings() -> tuple[str | None, str | None]:
@@ -1309,6 +1361,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, link)
         if path == "/api/answer":
             return self._answer(body)
+        if path == "/api/language":  # the page's language, for the ntfy notices
+            try:
+                lang = json.loads(body or "{}").get("lang")
+            except (ValueError, AttributeError):
+                lang = None
+            if not isinstance(lang, str) or not remember_language(lang):
+                return self._reply(400, b"The request body must be an object with lang: en, es or ca.")
+            return self._json(200, {"lang": lang})
         if path in ("/api/push/subscribe", "/api/push/unsubscribe"):
             return self._push(path, body)
         if path == "/api/devices/revoke":

@@ -2,7 +2,7 @@
   import Icon from "./Icon.svelte";
   import { highlight } from "../lib/markdown.js";
   import Approval from "./Approval.svelte";
-  import { t, toolName } from "../lib/i18n.svelte.js";
+  import { t, toolName, serverText } from "../lib/i18n.svelte.js";
 
   let { block } = $props();
   let open = $state(false);
@@ -20,7 +20,7 @@
   let summary = $derived.by(() => {
     if (block.running) return t("tool.running");
     if (block.output == null) return "";
-    if (block.error) return block.output.split("\n")[0].replace(/^Error:\s*/, "").slice(0, 90);
+    if (block.error) return serverText(block.output.split("\n")[0].replace(/^Error:\s*/, ""), { lines: false }).slice(0, 90);
     const lines = block.output.split("\n").length;
     return lines > 1 ? t("tool.lines", { n: lines }) : block.output.slice(0, 60);
   });
@@ -76,7 +76,7 @@
       {/if}
       {#if block.output}
         <div class="out-label">{t("tool.result")}</div>
-        <pre class="code out">{block.output}</pre>
+        <pre class="code out">{block.error && !block.output.includes("\n") ? serverText(block.output, { lines: false }) : block.output}</pre>
       {/if}
     </div>
   {:else if preview && (block.name === "edit_file" || block.name === "run_shell") && block.approval?.state !== "pending"}

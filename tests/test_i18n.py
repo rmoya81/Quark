@@ -95,3 +95,68 @@ def test_scripts_toast_through_t():
             if re.search(r"""\b(toast|confirmAction|system)\(\s*[`"'][A-Za-z]""", line):
                 found.append(f"{path.name}: {line.strip()}")
     assert found == []
+
+
+# --- texts Quark writes in English (errors, notices, command results), translated on the screen
+# by serverText() in desktop/src/lib/i18n.svelte.js from desktop/src/i18n/server.json.
+
+QUARK = Path(__file__).resolve().parent.parent / "quark"
+
+
+def server_catalog() -> list[list[str]]:
+    return json.loads((SRC / "i18n" / "server.json").read_text(encoding="utf-8"))
+
+
+def catalog_pattern(english: str) -> re.Pattern:
+    """The same regular expression serverText() builds."""
+    parts = re.split(r"(\{\d+\})", english)
+    return re.compile("".join(r"([\s\S]*?)" if re.fullmatch(r"\{\d+\}", p) else re.escape(p) for p in parts) + r"\Z")
+
+
+def test_server_catalog_rows_agree():
+    seen = set()
+    for row in server_catalog():
+        assert len(row) == 3, row
+        english = row[0]
+        assert english not in seen, f"twice: {english!r}"
+        seen.add(english)
+        slots = sorted(re.findall(r"\{\d+\}", english))
+        for other in row[1:]:
+            assert sorted(re.findall(r"\{\d+\}", other)) == slots, f"{english!r} -> {other!r}"
+
+
+def _template(node) -> str | None:
+    import ast
+
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.JoinedStr):
+        return "".join(v.value if isinstance(v, ast.Constant) else "X" for v in node.values)
+    return None
+
+
+def _quark_messages() -> list[tuple[str, str]]:
+    """Errors the core answers the screen with and notices it shows during a turn."""
+    import ast
+
+    found = []
+    for name in ("server.py", "agent.py"):
+        tree = ast.parse((QUARK / name).read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call) or not node.args:
+                continue
+            func = node.func
+            called = getattr(func, "id", None) or getattr(func, "attr", None)
+            notice = called == "append" and "notices" in ast.unparse(func)
+            if called in ("RequestError", "_notify") or notice:
+                text = _template(node.args[0])
+                if text and re.search(r"[A-Za-z]{2,} [A-Za-z]{2,}", text):
+                    found.append((f"{name}:{node.lineno}", text))
+    return found
+
+
+def test_quark_messages_are_translated():
+    generic = {"Error: {1}", "Usage: {1}"}
+    patterns = [catalog_pattern(row[0]) for row in server_catalog() if row[0] not in generic]
+    missing = [f"{where}: {text!r}" for where, text in _quark_messages() if not any(p.match(text) for p in patterns)]
+    assert missing == [], "add these to desktop/src/i18n/server.json:\n" + "\n".join(missing)
