@@ -33,3 +33,24 @@ jobs:
         env:
           QUARK_TEST_WINDOWS_SETUP: "1"
         run: pytest -q -rs tests/test_winusers.py
+
+  # The web page in a real browser, at phone size and desktop size: fails on any console error
+  # (a Svelte effect loop leaves a page that looks fine but stops updating in places).
+  page-console:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -e .
+      - name: Playwright and Chromium
+        working-directory: desktop
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps chromium
+      - name: No console errors at phone or desktop size
+        run: node desktop/scripts/page_console_check.cjs
