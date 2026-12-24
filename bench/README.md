@@ -138,6 +138,8 @@ python bench/run.py --reps 5 --home home-glm --proxy-log proxy-glm.jsonl --out r
     --opencode-args "--model bench/glm-5.3-flash:cloud"
 ```
 
+To compare an unreleased build with the published one in the same run, add `--quark-next-cmd "path/to/other/quark"`: it adds the agents `quark-next` and `quark-momentum-next`, with the same `--quark-args`.
+
 Runs must be sequential for the proxy columns (each run's requests are the ones logged while it ran); for two models at once, use two proxies, logs and homes. If a run is interrupted, rerun the same command with `--resume`.
 
 ## Checking the harness
