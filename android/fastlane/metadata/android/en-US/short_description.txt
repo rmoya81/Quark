@@ -1,1 +1,1 @@
-Remote control for the Quark AI coding agent running on your computer
+Coding agent on your computer: follow it and approve its steps from your phone
