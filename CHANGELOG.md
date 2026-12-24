@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- **`quark sandbox setup` on Windows**: an optional, one-time setup with administrator rights that
+  creates two hidden local accounts and a firewall rule. `run_shell` commands then run as one of
+  them, so they can't read your home folder (`.ssh`, browser profiles, documents) and
+  `--shell-network off` and `--shell-allow-domain` work on Windows too. Without it, the sandbox
+  that needs no administrator rights stays the default. `quark sandbox remove` undoes it.
 - Sharing a conversation, better: the page (and the Markdown) speaks the language you use Quark
   in, English, Spanish or Catalan (`--lang` to choose). "Share without tools" in each
   conversation's menu, `/share only` (`solo`, `només`) or `--no-tools` leave out the commands and

@@ -280,7 +280,7 @@ def test_windows_launcher_carries_the_grants():
     argv = winsandbox.launcher_argv(Path("C:/proj"), ["cmd", "/c", "dir"], ["C:\\Users\\me\\cache"])
     i = argv.index("--grant")
     assert argv[i + 1] == "C:\\Users\\me\\cache"
-    workspace, grants, command = winsandbox.parse_args(argv[argv.index("--workspace"):])
+    workspace, grants, command, _network = winsandbox.parse_args(argv[argv.index("--workspace"):])
     assert grants == ["C:\\Users\\me\\cache"] and command == "cmd /c dir"
     with pytest.raises(ValueError):
         winsandbox.parse_args(["--workspace", "x", "--evil", "y", "--", "c"])

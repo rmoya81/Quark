@@ -56,10 +56,10 @@ NETWORK_UNAVAILABLE_ERROR = (
 )
 WINDOWS_NETWORK_ERROR = (
     "Error: command not run: the network is cut for run_shell (--shell-network off, or limited "
-    "with --shell-allow-domain), but on Windows the sandbox can only confine file writes: "
-    "without administrator rights nothing can cut one command's network. Allow the network "
-    "with --shell-network on (writes stay confined with --shell-sandbox), or run Quark in WSL, "
-    "where the network can be cut."
+    "with --shell-allow-domain), but Windows' default sandbox can only confine file writes. "
+    "Run `quark sandbox setup` once (it asks for administrator rights) so that commands run as "
+    "an account of their own whose network can be cut or filtered, or allow the network with "
+    "--shell-network on, or run Quark in WSL."
 )
 
 
