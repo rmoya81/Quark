@@ -4,6 +4,7 @@
   import ToolCard from "./ToolCard.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
   import { t, localizeMomentum } from "../lib/i18n.svelte.js";
 
   let { item } = $props();
@@ -39,7 +40,7 @@
 <div class="turn" class:streaming={!item.done}
   oncontextmenu={(e) => { if (app.touch && item.done && lastText) { e.preventDefault(); actions = !actions; } }}>
   <div class="who">
-    <span class="avatar" class:live={!item.done}></span>
+    <span class="avatar" class:live={!item.done}><Logo size={18} tile /></span>
     <span>Quark</span>
     {#if item.mode === "plan"}<span class="plan">{modeName("plan")}</span>{:else if isMomentum(item.mode)}<span class="plan momentum"><Icon name="momentum" size={11} />{modeName(item.mode)}</span>{/if}
     {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
@@ -104,15 +105,11 @@
     color: var(--text-2);
     margin-bottom: 6px;
   }
+  /* The app's icon, small: the same mark everywhere. */
   .avatar {
+    display: grid;
     width: 18px;
     height: 18px;
-    border-radius: 6px;
-    background:
-      radial-gradient(circle at 50% 22%, #fff 0 2.6px, transparent 3px),
-      radial-gradient(circle at 22% 74%, #fff 0 2.6px, transparent 3px),
-      radial-gradient(circle at 78% 74%, #fff 0 2.6px, transparent 3px),
-      linear-gradient(135deg, #9b7bff, #6a3df0);
   }
   .avatar.live {
     animation: pulse 1.6s ease-in-out infinite;
