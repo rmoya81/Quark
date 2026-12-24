@@ -5,6 +5,20 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- `quark web` on iPhone and iPad (Safari, and the app added to the Home Screen):
+  - An **Install** button explains how to add it to the Home Screen (Safari has no install prompt),
+    and that notices only work there.
+  - Notices: permission asked straight from the tap (Safari refuses otherwise); a push that arrives
+    while Quark is on screen still shows (silently, closed at once), since Safari ends the
+    subscription after pushes that show nothing; a subscription iOS drops is made again when Quark
+    opens. Apple's push service accepts Quark's VAPID signature (checked against it).
+  - Talking: sound is unlocked by the tap that starts it, so Quark's spoken replies and the
+    level meter work on iPhone, where audio started later is blocked.
+  - Coming back after a while in the background reopens the live stream from the last event, and
+    a page restored from the back/forward cache reloads instead of showing a stopped conversation.
+  - The installed app, which has cookies of its own, can be signed in by pasting a pairing link
+    on the signed-out page.
 ### Added
 - **`quark sandbox setup` on Windows**: an optional, one-time setup with administrator rights that
   creates two hidden local accounts and a firewall rule. `run_shell` commands then run as one of

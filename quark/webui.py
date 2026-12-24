@@ -88,14 +88,39 @@ function retriedJustNow(mark) {
   return last.url === location.href && Date.now() - last.at < 5000;
 }
 """
+PAIR_USED = "This pairing code has already been used or has expired. Make a new QR on the computer (Open on your phone)."
+# An app added to the iPhone's Home Screen has a cookie jar of its own, and a scanned QR opens
+# Safari, not the app: so the app can be signed in with the QR's link pasted here instead.
+_PASTE_PAIR = """
+<form id="pf" style="margin-top: 1.5rem"><label for="pl">Quark added to your Home Screen (iPhone, iPad)?
+Sign it in with a pairing link: make a QR with "Open on your phone" (or run <code>quark web --pair</code>), copy its link
+without opening it (in the Camera, touch and hold the link shown under the QR, then Copy) and paste it here:</label>
+<input id="pl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…?pair=…"
+ style="display: block; box-sizing: border-box; width: 100%; font: inherit; padding: .5rem; margin: .5rem 0">
+<button style="font: inherit; padding: .5rem 1.25rem">Sign in</button><p id="pe" role="alert"></p></form>"""
+_PASTE_SCRIPT = """
+document.getElementById("pf").onsubmit = async (event) => {
+  event.preventDefault();
+  const text = document.getElementById("pl").value.trim();
+  const shown = document.getElementById("pe");
+  let code = text;
+  try { code = new URL(text).searchParams.get("pair") || ""; } catch {}
+  if (!code) { shown.textContent = "That isn't a Quark pairing link."; return; }
+  try {
+    const res = await fetch("/api/pair", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
+    if (res.ok) return location.replace("/");
+    shown.textContent = res.status === 403 ? %s : "Couldn't sign in (" + res.status + ").";
+  } catch { shown.textContent = "Couldn't reach Quark."; }
+};
+""" % json.dumps(PAIR_USED)
 _RETRY_SCRIPT = _RETRY_GUARD + """
 if (!retriedJustNow(true)) location.replace(location.href);
 else document.getElementById("m").hidden = false;
-"""
+""" + _PASTE_SCRIPT
 _PAGE_STYLE = "font: 16px/1.5 system-ui; margin: 2rem; max-width: 40rem"
 RETRY_PAGE = f"""<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
-<body style="{_PAGE_STYLE}"><p id="m" hidden>{NO_ACCESS}</p><noscript>{NO_ACCESS}</noscript>
+<body style="{_PAGE_STYLE}"><div id="m" hidden><p>{NO_ACCESS}</p>{_PASTE_PAIR}</div><noscript>{NO_ACCESS}</noscript>
 <script>{_RETRY_SCRIPT}</script></body></html>""".encode("utf-8")
 # Any other link from outside (one that picks a folder or a session) could come from any web site:
 # going on by itself would open Quark signed in where that site chose. So it shows where the link
@@ -260,7 +285,6 @@ def confirm_page(params: dict[str, str]) -> bytes:
     return page.encode("utf-8", "replace")
 
 
-PAIR_USED = "This pairing code has already been used or has expired. Make a new QR on the computer (Open on your phone)."
 _PAIR_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Quark</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="{style}"><p id="m">Signing this device in…</p>

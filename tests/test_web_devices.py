@@ -87,6 +87,17 @@ def test_a_pairing_code_expires(phone_ready, monkeypatch):
     assert pair(phone_ready, code).status == 403
 
 
+def test_a_page_without_the_cookie_offers_to_paste_a_pairing_link(phone_ready):
+    # An app added to an iPhone's Home Screen has its own cookies, and the camera opens a QR in
+    # Safari: the page it shows when signed out takes the QR's link pasted instead.
+    _, res = request(phone_ready, "GET", "/", headers=phone_headers(phone_ready), cookie=False)
+    page = res.read().decode()
+    assert res.status == 401 and 'id="pf"' in page and "/api/pair" in page and "secret-token" not in page
+    assert "frame-ancestors 'none'" in res.getheader("Content-Security-Policy")
+    code = pair_code(phone_ready)
+    assert pair(phone_ready, code).status == 200  # what the pasted link's code does, once
+
+
 def test_a_device_key_signs_in_and_keeps_its_own_cookie(phone_ready):
     key, device = paired_key(phone_ready)
     _, res = request(phone_ready, "GET", "/", headers=phone_headers(phone_ready, key), cookie=False)
