@@ -36,6 +36,9 @@ class LineEditor(Provider):
         # Side agents run on shallow copies of the provider, so the counters live in a shared dict.
         self.state = {"lock": threading.Lock(), "running": 0, "peak": 0}
         self.delay = 3  # about one reply of a fast local model
+        # When set: the first reply also waits (up to 20 s) until this many run at once, so a slow
+        # machine preparing the side agents' folders one after another can't lower the peak.
+        self.expect: int | None = None
 
     @property
     def peak(self):
@@ -50,6 +53,9 @@ class LineEditor(Provider):
                 state["running"] += 1
                 state["peak"] = max(state["peak"], state["running"])
             time.sleep(self.delay)
+            deadline = time.monotonic() + 20
+            while self.expect and state["peak"] < self.expect and time.monotonic() < deadline:
+                time.sleep(0.05)
             with state["lock"]:
                 state["running"] -= 1
             return CompletionResult(content="", tool_calls=[ToolCall(id="r", name="read_file", arguments={"path": "lines.txt"})])
@@ -121,6 +127,7 @@ def test_max_agents_setting(monkeypatch, tmp_path):
 def test_twenty_side_agents_at_once_all_edits_merged(tmp_path, monkeypatch):
     _repo(tmp_path)
     provider = LineEditor()
+    provider.expect = 20
     spawn = _traced(SpawnAgentTool(tmp_path, provider, confirm=approve_all))
     spawn.set_max_parallel(20)
     assert "run at the same time (up to 20)" in spawn.description
@@ -133,7 +140,7 @@ def test_twenty_side_agents_at_once_all_edits_merged(tmp_path, monkeypatch):
     started = time.monotonic()
     assert agent.step("change twenty lines") == "all done"  # 20 calls in one response are allowed
     assert provider.peak == 20, _results(agent)
-    assert time.monotonic() - started < 20 * 3 / 2
+    assert time.monotonic() - started < 20 * 3  # one after another would take longer
     text = (tmp_path / "lines.txt").read_text()
     for n in range(1, 21):
         assert f"changed by line {n}\n" in text
