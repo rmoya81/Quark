@@ -333,7 +333,7 @@ core.on("ready", (info) => {
   app.opening = null;
   if (app.panel && !info.panels?.some((p) => p.plugin === app.panel.plugin && p.id === app.panel.id)) app.panel = null;
   if (info.untrusted_plugins?.length) {
-    toast(`This project has plugins of its own that didn't load (${info.untrusted_plugins.join(", ")}): read them, then run “quark plugin trust” in its folder.`, "error");
+    toast(t("plugins.untrusted", { names: info.untrusted_plugins.join(", ") }), "error");
   }
   if (!info.ready) {
     app.error = info.error;

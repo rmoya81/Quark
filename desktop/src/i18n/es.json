@@ -241,6 +241,7 @@
   "phone.signedIn2": ".",
   "phone.since": "desde {created}, último uso {last}",
   "phone.works": "El código sirve una vez, durante {time} más. El móvil recibe una clave propia, que puedes retirar abajo, y sigue conectado {days} días después de su última visita.",
+  "plugins.untrusted": "Este proyecto trae plugins propios que no se han cargado ({names}): léelos y luego ejecuta «quark plugin trust» en su carpeta.",
   "pp.cantList": "No se pudieron ver los proveedores ({error}).",
   "pp.duo": "Dúo",
   "pp.duoText": "{worker} trabaja y {expert} es el experto",
