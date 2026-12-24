@@ -19,6 +19,7 @@
   import Logo from "./components/Logo.svelte";
   import { t, i18n } from "./lib/i18n.svelte.js";
   import { tellLanguage } from "./lib/core.js";
+  import { android, tellAndroid } from "./lib/android.js";
 
   const isMac = navigator.userAgent.includes("Mac");
   const mod = (e) => (isMac ? e.metaKey : e.ctrlKey);
@@ -27,6 +28,12 @@
   let theme = $derived(app.theme === "system" ? (prefersDark ? "dark" : "light") : app.theme);
   $effect(() => {
     document.documentElement.dataset.theme = theme;
+    // In the phone app, the status and navigation bars take the page's own background, so the
+    // top of the screen is one piece (and their icons stay readable).
+    if (android) {
+      const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      tellAndroid("colors", { background: bg, dark: theme === "dark" });
+    }
   });
 
   $effect(() => tellLanguage(i18n.lang));

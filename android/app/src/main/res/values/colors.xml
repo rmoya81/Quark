@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FFF7F7FA</color>
+    <color name="background">#FFFBFBFD</color> <!-- the page's background (bg in app.css) -->
     <color name="panel">#FFFFFFFF</color>
     <color name="border">#FFE2E2EA</color>
     <color name="text">#FF1B1B22</color>
@@ -9,4 +9,5 @@
     <color name="accent_soft">#226B3FF0</color>
     <!-- The brand violet, the same in light and dark (notification tint). -->
     <color name="brand">#FF6B3FF0</color>
+    <color name="danger">#FFD92D20</color>
 </resources>

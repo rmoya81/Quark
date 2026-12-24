@@ -128,9 +128,16 @@ class EndToEndTest {
         // 1. Pairing, as the QR does.
         val servers = Servers(context)
         servers.all().forEach { servers.remove(it.id) }
+        context.getSharedPreferences("settings_screen", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         ActivityScenario.launch(SettingsActivity::class.java).use {
             Thread.sleep(2500)
-            shot("0-bienvenida")
+            shot("0a-intro-1")
+            tapText(context.getString(R.string.intro_next))
+            Thread.sleep(800)
+            shot("0b-intro-2")
+            tapText(context.getString(R.string.intro_skip))
+            Thread.sleep(800)
+            shot("0c-bienvenida")
         }
         val server = Pairing.pair(context, Links.parsePairing(link!!)!!)
         assertTrue(server.cookie.startsWith("quark_web_token"))

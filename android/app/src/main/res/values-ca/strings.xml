@@ -2,9 +2,8 @@
 <resources>
     <string name="device_name">Quark per a Android (%1$s)</string>
 
-    <string name="welcome">Porta des d\'aquest mòbil el Quark que s\'executa al teu ordinador.</string>
+    <string name="welcome">Aprova i segueix des del mòbil la feina del teu agent de codi.</string>
     <string name="computers">Ordinadors</string>
-    <string name="computer_current">%1$s · en ús</string>
     <string name="scan_qr">Escaneja el codi QR</string>
     <string name="scan_prompt">Escaneja el codi QR d\'Obre al mòbil</string>
     <string name="paste_link">Enganxa l\'enllaç d\'aparellament</string>
@@ -137,4 +136,14 @@
     <string name="copied">Copiat</string>
     <string name="tailscale_help">Instal·la Tailscale</string>
     <string name="notice_allow_hint">Per permetre-ho, toca l\'avís: Quark t\'ensenya abans el pas.</string>
+    <string name="in_use">En ús</string>
+    <string name="intro_1_title">Permet o denega des del mòbil</string>
+    <string name="intro_1_text">Quan l\'agent vol executar una ordre, Quark t\'avisa. Veus què és i decideixes tu.</string>
+    <string name="intro_2_title">Demana amb la veu o escrivint</string>
+    <string name="intro_2_text">Encarrega-li tasques des de qualsevol lloc i comparteix amb Quark fotos, enllaços i fitxers d\'altres apps.</string>
+    <string name="intro_3_title">Mira com treballa</string>
+    <string name="intro_3_text">Cada pas en directe: quin fitxer llegeix, quina ordre executa, què canvia. La feina es queda al teu ordinador.</string>
+    <string name="intro_next">Següent</string>
+    <string name="intro_skip">Omet</string>
+    <string name="intro_start">Comença</string>
 </resources>
