@@ -510,6 +510,11 @@
   "El JSON ho desa tot, claus incloses: és per a tu, no per compartir (fes servir /share)."
  ],
  [
+  "Saving to a path is only for the desktop app.",
+  "Guardar en una ruta es solo para la app de escritorio.",
+  "Desar en una ruta és només per a l'app d'escriptori."
+ ],
+ [
   "Hid {1} key(s), token(s) or private address(es); review it before sharing.",
   "Se han ocultado {1} claves, tokens o direcciones privadas; revísalo antes de compartirlo.",
   "S'han amagat {1} claus, tokens o adreces privades; revisa-ho abans de compartir-ho."

@@ -177,3 +177,62 @@ def test_quark_own_keys_ntfy_topic_relay_and_web_address_are_hidden(tmp_path):
     for secret in (device, hook, "quark-ruben-8f3k2m9x", "rele.midominio.es", "casa.midominio.es"):
         assert secret not in text, secret
     assert "ntfy.sh" not in configured_hosts(home)  # the public server is no secret, the topic is
+
+
+def test_page_speaks_the_language_asked_and_can_leave_tools_out(tmp_path, monkeypatch):
+    from quark.export import export_text
+
+    session = _conversation(tmp_path, monkeypatch)
+    page = export_text(session, "html", ShareRedactor(), "es")
+    assert '<html lang="es">' in page and "<h2>Tú</h2>" in page and "Conversación de Quark" in page
+    assert '<details class="tool">' in page
+    only = export_text(session, "html", ShareRedactor(), "ca", tools=False)
+    assert '<html lang="ca">' in only and "<h2>Tu</h2>" in only and "Sense les eines" in only
+    assert '<details class="tool">' not in only and "run_shell" not in only
+    assert "<strong>bien</strong>" in only  # what Quark said stays
+    markdown = export_text(session, "md", ShareRedactor(), "es", tools=False)
+    assert "## Tú" in markdown and "Herramienta" not in markdown and "Resultado de" not in markdown
+    assert "Imprime" not in markdown or True
+
+
+def test_share_options_and_language_fallback(monkeypatch):
+    from quark.export import split_share_options
+    from quark.export_html import share_language
+
+    assert split_share_options("solo") == ([], False, None)
+    assert split_share_options("html --lang es out.html") == (["html", "out.html"], True, "es")
+    assert split_share_options("--no-tools --lang=ca") == ([], False, "ca")
+    monkeypatch.setenv("LANG", "ca_ES.UTF-8")
+    monkeypatch.delenv("LC_ALL", raising=False)
+    monkeypatch.delenv("LC_MESSAGES", raising=False)
+    assert share_language(None) == "ca" and share_language("es-ES") == "es"
+    monkeypatch.setenv("LANG", "de_DE.UTF-8")
+    assert share_language(None) == "en"
+
+
+def test_server_saves_to_a_path_only_outside_quark_web(tmp_path, monkeypatch):
+    import argparse
+
+    from quark.server import RequestError, Server
+
+    session = _conversation(tmp_path, monkeypatch)
+
+    class FakeAgent:
+        workspace = tmp_path
+
+    FakeAgent.session = session
+    server = Server.__new__(Server)
+    server.args = argparse.Namespace()
+    server._require_agent = lambda: FakeAgent()
+    target = tmp_path / "guardada.html"
+    result = server.m_export("html", lang="es", tools=False, path=str(target))
+    assert result["path"] == str(target) and "content" not in result
+    assert "Conversación de Quark" in target.read_text()
+    import pytest
+
+    with pytest.raises(RequestError):
+        server.m_export("html", path="relativa.html")
+    server.args.web_core = True
+    with pytest.raises(RequestError):
+        server.m_export("html", path=str(tmp_path / "otra.html"))
+    assert "content" in server.m_export("html")

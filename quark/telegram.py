@@ -113,7 +113,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/undo — undo the last turn, file changes included\n"
             "/rewind <n> — drop the last n messages and their file changes\n"
             "/diff — what the last turn changed in the files\n"
-            "/share — this conversation as a web page to send to someone (keys hidden)\n"
+            "/share [only] — this conversation as a web page to send to someone, keys hidden (only: without the tools)\n"
             "/export [html|md|json] — get this conversation as a file\n"
             "/mcp — MCP servers and how they are doing\n"
             "/plan · /build — switch mode\n"
@@ -253,7 +253,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/undo — deshacer el último turno, cambios en ficheros incluidos\n"
             "/rewind <n> — quitar los últimos n mensajes y sus cambios en ficheros\n"
             "/diff — qué cambió el último turno en los ficheros\n"
-            "/share — esta conversación como página web para mandarla a alguien (claves ocultas)\n"
+            "/share [solo] — esta conversación como página web para mandarla a alguien, claves ocultas (solo: sin las herramientas)\n"
             "/export [html|md|json] — recibir esta conversación como archivo\n"
             "/mcp — servidores MCP y cómo van\n"
             "/plan · /build — cambiar de modo\n"
@@ -1038,7 +1038,7 @@ class TelegramBridge(ProfilesFlow, Server):
         elif name == "export":
             self._send_export(chat, argument)
         elif name == "share":
-            self._send_export(chat, argument or "html", default="html")
+            self._send_export(chat, argument, default="html")
         elif name in ("context", "rename", "provider", "duo", "equipo", "team", "memory", "hooks", "diff", "mcp"):
             if self.agent is None:
                 self.send(chat, self.t("not_ready", error=self.build_error or "?"))
@@ -1421,13 +1421,14 @@ class TelegramBridge(ProfilesFlow, Server):
         how many."""
         import tempfile
 
-        from .export import FORMATS, export_filename, export_text
+        from .export import FORMATS, export_filename, export_text, split_share_options
         from .secrets import ShareRedactor
 
         if self.agent is None:
             self.send(chat, self.t("not_ready", error=self.build_error or "?"))
             return
-        fmt = (argument.split() or [default])[0].lower().lstrip(".")
+        words, tools, lang = split_share_options(argument)
+        fmt = (words or [default])[0].lower().lstrip(".")
         if fmt not in FORMATS:
             self.send(chat, self.t("error", error="/export [html|md|json]"))
             return
@@ -1438,7 +1439,7 @@ class TelegramBridge(ProfilesFlow, Server):
         with tempfile.TemporaryDirectory(prefix="quark-export-") as folder:
             target = Path(folder) / export_filename(session, fmt)
             redactor = ShareRedactor.for_machine(getattr(self.agent, "workspace", None))
-            target.write_text(export_text(session, fmt, redactor), encoding="utf-8")
+            target.write_text(export_text(session, fmt, redactor, lang or self.language, tools), encoding="utf-8")
             if fmt == "json":
                 caption = self.t("share_json")
             elif redactor.hidden:

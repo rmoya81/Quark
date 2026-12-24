@@ -122,6 +122,64 @@ def render_markdown(text: str) -> str:
     return "\n".join(p for p in parts if p)
 
 
+# --- The page's own words, in the language of whoever shares it.
+
+WORDS = {
+    "en": {
+        "you": "You", "conversation": "Quark conversation", "messages": "{n} message(s)", "exported": "exported {when}",
+        "hidden": "{n} key(s), token(s) or private address(es) were hidden.", "clean": "No keys or tokens were found to hide.",
+        "footer": "Review it before you share it. Made with Quark {version}; opens in any browser, offline.",
+        "no_tools": "Tools Quark used are left out.",
+        "cut": "Result cut.", "no_result": "No result.", "no_output": "(no output)", "image": "Attached image",
+        "image_left_out": "(an image that is not included)", "tool": "Tool", "result_of": "Result of {name}",
+        "result_cut": " (cut)", "images": "({n} image(s) attached)",
+    },
+    "es": {
+        "you": "Tú", "conversation": "Conversación de Quark", "messages": "{n} mensaje(s)", "exported": "exportada el {when}",
+        "hidden": "Se ocultaron {n} clave(s), token(s) o dirección(es) privada(s).", "clean": "No se encontraron claves ni tokens que ocultar.",
+        "footer": "Revísala antes de compartirla. Hecha con Quark {version}; se abre en cualquier navegador, sin conexión.",
+        "no_tools": "Sin las herramientas que usó Quark.",
+        "cut": "Resultado recortado.", "no_result": "Sin resultado.", "no_output": "(sin salida)", "image": "Imagen adjunta",
+        "image_left_out": "(una imagen que no se incluye)", "tool": "Herramienta", "result_of": "Resultado de {name}",
+        "result_cut": " (recortado)", "images": "({n} imagen(es) adjunta(s))",
+    },
+    "ca": {
+        "you": "Tu", "conversation": "Conversa de Quark", "messages": "{n} missatge(s)", "exported": "exportada el {when}",
+        "hidden": "S'han amagat {n} clau(s), token(s) o adreça(es) privada(es).", "clean": "No s'han trobat claus ni tokens per amagar.",
+        "footer": "Revisa-la abans de compartir-la. Feta amb Quark {version}; s'obre en qualsevol navegador, sense connexió.",
+        "no_tools": "Sense les eines que va fer servir Quark.",
+        "cut": "Resultat retallat.", "no_result": "Sense resultat.", "no_output": "(sense sortida)", "image": "Imatge adjunta",
+        "image_left_out": "(una imatge que no s'inclou)", "tool": "Eina", "result_of": "Resultat de {name}",
+        "result_cut": " (retallat)", "images": "({n} imatge(s) adjunta(es))",
+    },
+}
+
+
+def share_language(lang: str | None = None) -> str:
+    """`lang` if the page speaks it; otherwise the language quark web was last seen in
+    ("web_language"), else the computer's (LANG), else English."""
+    if lang and lang[:2].lower() in WORDS:
+        return lang[:2].lower()
+    import os
+
+    from . import config
+
+    saved = config.load_saved_config()
+    chosen = saved.get("web_language") if isinstance(saved, dict) else None
+    if chosen in WORDS:
+        return chosen
+    for name in ("LC_ALL", "LC_MESSAGES", "LANG"):
+        code = os.environ.get(name, "")[:2].lower()
+        if code:
+            return code if code in WORDS else "en"
+    return "en"
+
+
+def words(lang: str | None):
+    table = WORDS[share_language(lang)]
+    return lambda key, **values: table[key].format(**values)
+
+
 # --- The page.
 
 def _arguments(call, hide) -> str:
@@ -136,17 +194,19 @@ def _arguments(call, hide) -> str:
     return hide(str(arguments))
 
 
-def _image(image: dict) -> str:
+def _image(image: dict, w=words("en")) -> str:
     media = str(image.get("media_type", ""))
     data = str(image.get("data", ""))
     if media not in IMAGE_TYPES or not re.fullmatch(r"[A-Za-z0-9+/=\s]+", data) or len(data) * 3 // 4 > MAX_IMAGE_BYTES:
-        return '<p class="note">(an image that is not included)</p>'
-    return f'<img alt="Attached image" src="data:{media};base64,{data.strip()}">'
+        return f'<p class="note">{html.escape(w("image_left_out"))}</p>'
+    return f'<img alt="{html.escape(w("image"))}" src="data:{media};base64,{data.strip()}">'
 
 
-def export_html(session: Session, redactor: ShareRedactor | None = None) -> str:
-    """The conversation as a page to share. `redactor` hides secrets (by default, those of
-    this machine); after the call, `redactor.hidden` says how many it hid."""
+def export_html(session: Session, redactor: ShareRedactor | None = None, lang: str | None = None, tools: bool = True) -> str:
+    """The conversation as a page to share, in `lang` (see share_language). `redactor` hides
+    secrets (by default, those of this machine); after the call, `redactor.hidden` says how many
+    it hid. Without `tools`, only what each side said: no tool calls nor their results."""
+    w = words(lang)
     hide = redactor if redactor is not None else ShareRedactor.for_machine(getattr(session, "workspace", None))
     counted = getattr(hide, "hidden", 0)
     title = hide(first_words([m.to_dict() for m in session.messages]) or session.name)
@@ -158,18 +218,18 @@ def export_html(session: Session, redactor: ShareRedactor | None = None) -> str:
     tool_html: dict[str, str] = {}
     shown_messages = 0
     for message in session.messages:
-        if message.role == "system":
+        if message.role == "system" or (not tools and (message.role == "tool" or not message.content.strip() and message.role == "assistant")):
             continue
         shown_messages += 1
         if message.role == "user":
             body = render_markdown(hide(readable_command_output(message.content).strip()))
-            images = "".join(_image(i) for i in message.images)
-            turns.append(f'<section class="msg you"><h2>You</h2>{body}{images}</section>')
+            images = "".join(_image(i, w) for i in message.images)
+            turns.append(f'<section class="msg you"><h2>{html.escape(w("you"))}</h2>{body}{images}</section>')
         elif message.role == "assistant":
             pieces = []
             if message.content.strip():
                 pieces.append(render_markdown(hide(message.content.strip())))
-            for call in message.tool_calls:
+            for call in message.tool_calls if tools else ():
                 calls[call.id] = (call.name, _arguments(call, hide))
                 placeholder = f"\x01tool:{call.id}\x01"
                 tool_html[call.id] = ""
@@ -186,8 +246,8 @@ def export_html(session: Session, redactor: ShareRedactor | None = None) -> str:
             details = (
                 f'<details class="tool"><summary>{summary}</summary>'
                 + (f'<pre class="args"><code>{html.escape(arguments)}</code></pre>' if "\n" in arguments or len(arguments) > 120 else "")
-                + f"<pre><code>{html.escape(output.rstrip()) or '(no output)'}</code></pre>"
-                + ('<p class="note">Result cut.</p>' if cut else "")
+                + f"<pre><code>{html.escape(output.rstrip()) or html.escape(w('no_output'))}</code></pre>"
+                + (f'<p class="note">{html.escape(w("cut"))}</p>' if cut else "")
                 + "</details>"
             )
             if message.tool_call_id in tool_html:
@@ -198,14 +258,19 @@ def export_html(session: Session, redactor: ShareRedactor | None = None) -> str:
         if not tool_html.get(call_id):  # a call that never got its result
             tool_html[call_id] = (
                 f'<details class="tool"><summary>{html.escape(name)}</summary>'
-                f'<pre class="args"><code>{html.escape(arguments)}</code></pre><p class="note">No result.</p></details>'
+                f'<pre class="args"><code>{html.escape(arguments)}</code></pre><p class="note">{html.escape(w("no_result"))}</p></details>'
             )
     body = re.sub(r"\x01tool:(.*?)\x01", lambda m: tool_html.get(m.group(1), ""), "\n".join(turns))
     hidden = hide.hidden if isinstance(hide, ShareRedactor) else 0
-    notice = (
-        f"{hidden} key(s), token(s) or private address(es) were hidden." if hidden else "No keys or tokens were found to hide."
-    )
+    notice = w("hidden", n=hidden) if hidden else w("clean")
+    if not tools:
+        notice = w("no_tools") + " " + notice
     return _PAGE.format(
+        lang=share_language(lang),
+        conversation=html.escape(w("conversation")),
+        messages=html.escape(w("messages", n=shown_messages)),
+        exported_on=html.escape(w("exported", when=exported)),
+        footer=html.escape(w("footer", version=__version__)),
         csp=CSP,
         title=html.escape(title),
         name=html.escape(hide(session.name)),
@@ -218,7 +283,7 @@ def export_html(session: Session, redactor: ShareRedactor | None = None) -> str:
 
 
 _PAGE = """<!DOCTYPE html>
-<html lang="en">
+<html lang="{lang}">
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="{csp}">
@@ -260,10 +325,10 @@ footer {{ border-top:1px solid var(--line); margin-top:24px; padding-top:10px; }
 <main>
 <header>
 <h1>{title}</h1>
-<div class="meta">Quark conversation <code>{name}</code> · {count} message(s) · exported {exported}</div>
+<div class="meta">{conversation} <code>{name}</code> · {messages} · {exported_on}</div>
 </header>
 {body}
-<footer>{notice} Review it before you share it. Made with Quark {version}; opens in any browser, offline.</footer>
+<footer>{notice} {footer}</footer>
 </main>
 </body>
 </html>
