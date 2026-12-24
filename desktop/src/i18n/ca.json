@@ -22,7 +22,7 @@
   "approval.ruleHelp": "* val per qualsevol cosa. La pots canviar o treure a Configuració › Regles de permisos.",
   "approval.ruleLabel": "Permet sense preguntar, en aquest projecte, tot el que encaixi amb:",
   "approval.savedRule": "Desat per a aquest projecte:",
-  "approval.tell": "Digues-li què ha de fer…",
+  "approval.tell": "Digues-li una altra cosa…",
   "approval.tellTitle": "Denega i digues al model què ha de fer en lloc d'això",
   "chat.alsoOpen": "també en una altra pantalla",
   "chat.answer": "Respon",
