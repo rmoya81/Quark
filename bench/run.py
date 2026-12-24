@@ -77,7 +77,10 @@ class RunResult:
     proxy: dict | None = None  # measured at bench/record_proxy.py: requests, input, cached, output, cut off
 
 
-AGENTS = ("quark", "quark-momentum", "pi", "opencode", "codex", "claude-code")
+AGENTS = ("quark", "quark-momentum", "pi", "opencode", "codex", "claude-code", "quark-next", "quark-momentum-next")
+# quark-next and quark-momentum-next: a second Quark build (--quark-next-cmd), say an unreleased
+# fix next to the published version, run with the same --quark-args. Only with that option.
+NEXT_AGENTS = ("quark-next", "quark-momentum-next")
 
 # Settings the agents could pick up from the shell that starts the benchmark (another agent's
 # session, API keys for other providers): dropped, so each agent sees only its home's settings.
@@ -171,9 +174,9 @@ def quark_session_file(workspace: Path, home: Path | None = None) -> Path:
     return (home or Path.home()) / ".quark" / "sessions" / f"{slug}-{digest}" / f"{SESSION_NAME}.json"
 
 
-def quark_command(args: argparse.Namespace, workspace: Path, prompt: str, momentum: bool = False) -> list[str]:
+def quark_command(args: argparse.Namespace, workspace: Path, prompt: str, momentum: bool = False, next_build: bool = False) -> list[str]:
     return [
-        *shlex.split(args.quark_cmd),
+        *shlex.split(args.quark_next_cmd if next_build else args.quark_cmd),
         *shlex.split(args.quark_args),
         *(["--momentum", *shlex.split(args.momentum_args)] if momentum else []),
         "--workspace", str(workspace),
@@ -436,6 +439,8 @@ def run_one(args: argparse.Namespace, agent: str, task: str, rep: int, out_dir: 
         command = quark_command(args, workspace, prompt)
     elif agent == "quark-momentum":
         command = quark_command(args, workspace, prompt, momentum=True)
+    elif agent in NEXT_AGENTS:
+        command = quark_command(args, workspace, prompt, momentum=agent == "quark-momentum-next", next_build=True)
     elif agent == "pi":
         command = pi_command(args, workspace, prompt)
     elif agent == "codex":
@@ -667,6 +672,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--reps", type=int, default=3, help="Repetitions per agent and task (default 3).")
     parser.add_argument("--quark-cmd", default="quark", help="Command that starts Quark (default: quark).")
     parser.add_argument("--quark-args", default="", help="Extra Quark arguments, e.g. \"--provider ollama --model X\".")
+    parser.add_argument("--quark-next-cmd", default=None, help="A second Quark build for quark-next and quark-momentum-next (same --quark-args).")
     parser.add_argument("--pi-cmd", default="pi", help="Command that starts pi (default: pi).")
     parser.add_argument("--pi-args", default="", help="Extra pi arguments, e.g. \"--provider ollama --model X\".")
     parser.add_argument("--opencode-cmd", default="opencode", help="Command that starts OpenCode (default: opencode).")
@@ -711,7 +717,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_check:
         return self_check(tasks)
 
-    agents = args.agent or list(AGENTS)
+    agents = args.agent or [a for a in AGENTS if a not in NEXT_AGENTS or args.quark_next_cmd]
+    if any(a in NEXT_AGENTS for a in agents) and not args.quark_next_cmd:
+        parser.error("quark-next and quark-momentum-next need --quark-next-cmd")
     commands = {
         "quark": args.quark_cmd,
         "quark-momentum": args.quark_cmd,
@@ -719,6 +727,8 @@ def main(argv: list[str] | None = None) -> int:
         "opencode": args.opencode_cmd,
         "codex": args.codex_cmd,
         "claude-code": args.claude_cmd,
+        "quark-next": args.quark_next_cmd or "",
+        "quark-momentum-next": args.quark_next_cmd or "",
     }
     prices = [float(x) for x in args.price.split(",")] if args.price else None
     if prices is not None and len(prices) not in (2, 3):
@@ -729,7 +739,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"--home {args.home!r} is not a directory")
     for agent in agents:
         if not shutil.which(shlex.split(commands[agent])[0]):
-            flag = "claude" if agent == "claude-code" else agent.replace("quark-momentum", "quark")
+            flag = {"claude-code": "claude", "quark-momentum": "quark", "quark-next": "quark-next", "quark-momentum-next": "quark-next"}.get(agent, agent)
             parser.error(f"{agent}: command {commands[agent]!r} not found on PATH (see --{flag}-cmd)")
 
     now = datetime.now(timezone.utc)
@@ -748,6 +758,8 @@ def main(argv: list[str] | None = None) -> int:
             "opencode": args.opencode_args,
             "codex": args.codex_args,
             "claude-code": args.claude_args,
+            "quark-next": args.quark_args,
+            "quark-momentum-next": f"{args.quark_args} --momentum {args.momentum_args}".strip(),
         },
         "proxy_log": args.proxy_log,
         "home": str(Path(args.home).resolve()) if args.home else None,
