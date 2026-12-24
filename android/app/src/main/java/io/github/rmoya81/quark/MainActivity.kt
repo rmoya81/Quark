@@ -148,7 +148,9 @@ class MainActivity : ComponentActivity() {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             mediaPlaybackRequiresUserGesture = true
             setSupportMultipleWindows(false)
-            userAgentString = "$userAgentString QuarkAndroid/${BuildConfig.VERSION_NAME}"
+            // QuarkMic/1: this build can open the microphone (MODIFY_AUDIO_SETTINGS), so the page
+            // stops telling a "Could not start audio source" to update the app (desktop/src/lib/mic.js).
+            userAgentString = "$userAgentString QuarkAndroid/${BuildConfig.VERSION_NAME} QuarkMic/1"
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
             androidx.webkit.WebSettingsCompat.setSafeBrowsingEnabled(web.settings, false) // a computer of yours, not the web
