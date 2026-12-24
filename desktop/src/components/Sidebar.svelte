@@ -5,7 +5,7 @@
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import { android, tellAndroid } from "../lib/android.js";
-  import { pwa, install, togglePush } from "../lib/pwa.svelte.js";
+  import { pwa, install, togglePush, appleInstallHint } from "../lib/pwa.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { t, i18n } from "../lib/i18n.svelte.js";
@@ -314,6 +314,9 @@
     {/if}
     {#if pwa.canInstall}
       <button class="icon-btn" title={t("side.install")} aria-label={t("side.install")} onclick={install}><Icon name="install" /><span class="blabel">{t("side.installShort")}</span></button>
+    {/if}
+    {#if pwa.appleHint}
+      <button class="icon-btn" title={t("side.install")} aria-label={t("side.install")} onclick={appleInstallHint}><Icon name="install" /><span class="blabel">{t("side.installShort")}</span></button>
     {/if}
     {#if android}
       <button class="icon-btn" title={t("side.phoneAppTitle")} aria-label={t("side.phoneApp")} onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /><span class="blabel">{t("side.computersShort")}</span></button>

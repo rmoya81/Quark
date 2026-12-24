@@ -81,23 +81,43 @@ async function tauriTransport(onLine, onExit, onGone) {
   };
 }
 
+// How long (ms) in the background after which the page reopens its stream when it's shown again.
+const STALE_AFTER = 20_000;
+
 async function bridgeTransport(onLine, onExit, onGone) {
   const client = newClient();
   let source = null;
+  let lastId = null; // number of the last event this page got
+  let hiddenAt = 0; // when the page went to the background
   const close = () => {
     source?.close();
     source = null;
+    lastId = null;
   };
   // Closing the tab stops its core right away (otherwise the server reaps it shortly after).
   const leave = () => navigator.sendBeacon?.(api("stop", client), "");
   // Whether the page is on screen: the server pushes a notice to the phone (when set up) only
   // if no page that shows this core is. A beacon still goes out as the page is hidden.
   const report = () => {
-    const body = JSON.stringify({ visible: document.visibilityState === "visible" });
+    const visible = document.visibilityState === "visible";
+    const body = JSON.stringify({ visible });
     if (!navigator.sendBeacon?.(api("visible", client), body)) post(api("visible", client), body).catch(() => {});
+    if (!visible) {
+      hiddenAt = Date.now();
+    } else if (hiddenAt && Date.now() - hiddenAt > STALE_AFTER && source && lastId != null) {
+      // Back after a while in the background: iOS may have cut the connection without the
+      // stream noticing, so it's opened again from the last event it got.
+      source.close();
+      listen(lastId);
+    }
+    if (visible) hiddenAt = 0;
   };
+  // Back from the browser's back/forward cache: `leave` stopped this page's core when it went
+  // there, so the page starts again instead of showing a conversation that no longer moves.
+  const restored = (event) => event.persisted && location.reload();
   if (typeof window !== "undefined") {
     window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", restored);
     document.addEventListener("visibilitychange", report);
   }
   // The core's output. EventSource reconnects by itself after a dropped connection (a phone
@@ -106,7 +126,10 @@ async function bridgeTransport(onLine, onExit, onGone) {
   const listen = (since = null) => {
     const url = api("events", client) + (since == null ? "" : `&since=${since}`);
     const current = (source = new EventSource(url));
-    current.addEventListener("line", (e) => onLine(e.data));
+    current.addEventListener("line", (e) => {
+      if (e.lastEventId) lastId = e.lastEventId;
+      onLine(e.data);
+    });
     // A dropped stream reconnects by itself; one the server refuses (404: it has no core for this
     // page any more) is closed for good. Still signed in? Then it's that.
     current.addEventListener("error", () => {
@@ -148,6 +171,7 @@ async function bridgeTransport(onLine, onExit, onGone) {
       close();
       if (typeof window !== "undefined") {
         window.removeEventListener("pagehide", leave);
+        window.removeEventListener("pageshow", restored);
         document.removeEventListener("visibilitychange", report);
       }
     },

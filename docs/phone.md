@@ -59,10 +59,30 @@ code. Scan it with the phone's camera and the phone is signed in.
 
 ## 3. Install it as an app
 
-In Chrome on Android: menu **⋮ → Add to Home screen → Install**, or the install button at the
-bottom of the sidebar. Quark then opens from its own icon, full screen, and stays signed in.
-When the computer can't be reached (asleep, Tailscale off), it says so and tries again every
-15 seconds.
+Quark then opens from its own icon, full screen, and stays signed in. When the computer can't be
+reached (asleep, Tailscale off), it says so and tries again every 15 seconds.
+
+=== "Android"
+
+    In Chrome: menu **⋮ → Add to Home screen → Install**, or the install button at the bottom of
+    the sidebar.
+
+=== "iPhone and iPad"
+
+    In **Safari**: **Share** (the square with an arrow; in the **···** menu if you don't see it) →
+    **Add to Home Screen**, with **Open as Web App** on. Quark's **Install** button in the sidebar
+    says the same. Then always open Quark from that icon: on iPhone, notices only reach the
+    installed app (iOS 16.4 or later).
+
+    - **Pair in Safari first, then add it.** Since iOS 17.2 the new app takes Safari's sign-in with
+      it. On an older iPhone, or if the app opens signed out, it shows a box to **paste a pairing
+      link**: make a QR with **Open on your phone** (or run `quark web --pair`), copy its link
+      without opening it (in the Camera, touch and hold the link under the QR, then **Copy**) and
+      paste it there. Opening the link instead would use the code up in Safari.
+    - iOS may ask for the **microphone** again each time the app is opened.
+    - A notice that arrives while Quark is on screen is shown and closed at once, without a sound:
+      Safari ends the notices for good when a push shows nothing. If the iPhone drops them anyway,
+      opening Quark turns them back on by itself (while they're still allowed in Settings).
 
 ## 4. Get notices
 

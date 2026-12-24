@@ -30,6 +30,9 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// Safari (iPhone, iPad, Mac): every push has to show a notice (see the push handler).
+const SAFARI = /AppleWebKit/.test(self.navigator.userAgent) && !/Chrome|Chromium|Edg|Android/.test(self.navigator.userAgent);
+
 // A notice of `quark web` names its kind: written here in the browser's language.
 const NOTICES = {
   en: {
@@ -79,7 +82,15 @@ self.addEventListener("push", (event) => {
     (async () => {
       // On screen already (a page of this app is visible): no notice, the page shows it.
       const pages = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      if (!notice.always && pages.some((page) => page.visibilityState === "visible")) return;
+      if (!notice.always && pages.some((page) => page.visibilityState === "visible")) {
+        if (!SAFARI) return;
+        // Safari takes a push that shows nothing as a silent one, and after a few of those it
+        // drops the subscription (and the notices with it): shown without a sound, then closed.
+        const tag = options.tag || "quark-on-screen";
+        await self.registration.showNotification(notice.title || "Quark", { ...options, tag, silent: true, renotify: false, requireInteraction: false });
+        (await self.registration.getNotifications({ tag })).forEach((shown) => shown.close());
+        return;
+      }
       await self.registration.showNotification(notice.title || "Quark", options);
     })(),
   );

@@ -285,6 +285,7 @@
   "prof.workingNoList": "Funciona (no mostra els seus models)",
   "prof.working_one": "Funciona · {n} model",
   "prof.working_other": "Funciona · {n} models",
+  "pwa.appleInstall": "Per instal·lar Quark a l'iPhone o l'iPad: a Safari toca Comparteix (el quadrat amb la fletxa; al menú ··· si no el veus) i després «Afegeix a la pantalla d'inici». Després obre'l des de la seva icona: els avisos només funcionen allà.",
   "pwa.blocked": "Els avisos estan bloquejats per a aquest lloc: permet-los a la configuració del lloc del navegador.",
   "pwa.failed": "No s'han pogut activar els avisos: {error}",
   "pwa.off": "Els avisos estan desactivats en aquest dispositiu.",

@@ -285,6 +285,7 @@
   "prof.workingNoList": "Working (it doesn't list its models)",
   "prof.working_one": "Working · {n} model",
   "prof.working_other": "Working · {n} models",
+  "pwa.appleInstall": "To install Quark on your iPhone or iPad: in Safari tap Share (the square with an arrow; in the ··· menu if you don't see it), then “Add to Home Screen”. Then open Quark from its icon: notices only work there.",
   "pwa.blocked": "Notices are blocked for this site: allow them in the browser's site settings.",
   "pwa.failed": "Couldn't turn notices on: {error}",
   "pwa.off": "Notices are off on this device.",
