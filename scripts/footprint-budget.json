@@ -7,5 +7,6 @@
     "tui": {"ms": 620, "cpu_ms": 600, "rss_mb": 47, "modules": 610},
     "serve": {"ms": 170, "cpu_ms": 170, "rss_mb": 27, "modules": 250}
   },
-  "package": {"kb": 2500, "python_lines": 36500}
+  "_package_comment": "Raised for 0.14 (2026-12-24): the ChatGPT plan login, the plugin index, Windows sandbox for admin accounts, sharing and the step limits add about 2,600 lines that run only when used; startup scenarios stayed within their numbers.",
+  "package": {"kb": 2600, "python_lines": 38500}
 }
