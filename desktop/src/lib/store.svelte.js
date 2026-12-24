@@ -34,6 +34,7 @@ export const app = $state({
   error: null,
   crash: null,
   toast: null,
+  dockedToasts: 0, // a phone's chat shows notices in its bottom bar, not over the conversation
   composer: { text: "", images: [], files: [] },
   composerFocus: 0, // bumped to ask the composer to focus itself
   palette: false,

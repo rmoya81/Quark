@@ -1,4 +1,5 @@
 <script>
+  import { micProblem } from "../lib/micerror.js";
   // Voice notes in `quark web`: record with the microphone, have the computer transcribe it
   // (POST /api/transcribe, quark/voice.py) and put the text in the box to read before sending.
   // Only shown when `quark web` says it has a speech-to-text engine (window.__QUARK_WEB__.voice).
@@ -29,7 +30,7 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (e) {
-      toast(e?.name === "NotAllowedError" ? t("voice.denied") : t("voice.micError", { error: e?.message || e }), "error");
+      toast(micProblem(e), "error");
       return;
     }
     const type = pickType();

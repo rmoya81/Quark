@@ -3,8 +3,8 @@
 // to the network as usual: the app is a remote control, it has nothing to show offline, and an
 // old copy of the interface must never talk to a newer Quark. It also shows the Web Push notices
 // (a task finished, Quark needs your OK) and opens the conversation when one is tapped.
-const CACHE = "quark-v1";
-const KEEP = ["/offline.html", "/icons/icon-192.png"];
+const CACHE = "quark-v2"; // v2: the offline page in the device's language
+const KEEP = ["/offline.html", "/offline.js", "/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(KEEP)).then(() => self.skipWaiting()));

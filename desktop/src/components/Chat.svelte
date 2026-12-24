@@ -6,6 +6,7 @@
   import ContextMeter from "./ContextMeter.svelte";
   import Icon from "./Icon.svelte";
   import PullReload from "./PullReload.svelte";
+  import Toast from "./Toast.svelte";
   import { webBoot } from "../lib/core.js";
   import Logo from "./Logo.svelte";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
@@ -242,6 +243,7 @@
         <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">{t("chat.answer")}</span>
       </button>
     {/if}
+    {#if app.narrow}<Toast docked />{/if}
     <Composer />
   </div>
   {#if webBoot}<PullReload />{/if}

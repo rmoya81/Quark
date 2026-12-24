@@ -33,7 +33,8 @@
       <circle cx="9" cy="9" r={R} class="fill" stroke-dasharray={C} stroke-dashoffset={C * (1 - fraction)} />
     {/if}
   </svg>
-  <span>{known ? t("meter.memory", { pct }) : compactNumber(app.status.tokens)}</span>
+  <!-- On a phone the ring and the number; the word is in the tap's explanation. -->
+  <span>{known ? (app.narrow ? t("meter.pct", { pct }) : t("meter.memory", { pct })) : compactNumber(app.status.tokens)}</span>
   {#if app.status.cost != null}<span class="cost">${app.status.cost < 0.01 ? app.status.cost.toFixed(4) : app.status.cost.toFixed(2)}</span>{/if}
 </button>
 

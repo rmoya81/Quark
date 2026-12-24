@@ -83,7 +83,8 @@ class MainActivity : ComponentActivity() {
         newWebView()
 
         findViewById<Button>(R.id.problem_retry).setOnClickListener { reload() }
-        findViewById<Button>(R.id.problem_settings).setOnClickListener { openSettings() }
+        findViewById<Button>(R.id.problem_settings).setOnClickListener { chooseComputer() }
+        findViewById<Button>(R.id.problem_tailscale).setOnClickListener { openTailscale() }
         findViewById<Button>(R.id.update_now).setOnClickListener { Updater.install(this) }
         findViewById<Button>(R.id.update_later).setOnClickListener {
             Updater.snooze(this)
@@ -231,7 +232,30 @@ class MainActivity : ComponentActivity() {
         if (signIn(target)) load(web.url?.takeIf { Links.sameOrigin(it, target.origin) } ?: "${target.origin}/")
     }
 
+    /** The computer can't be reached: which one, what to check, and the ways out. */
+    private fun unreachable(detail: String?) {
+        val target = server
+        val tailscale = target != null && Links.isTailscale(target.origin)
+        val text = getString(if (tailscale) R.string.unreachable_tailscale else R.string.unreachable_text_short) +
+            (detail?.let { "\n\n($it)" } ?: "")
+        problem(getString(R.string.unreachable_title, target?.name ?: ""), text)
+        findViewById<Button>(R.id.problem_tailscale).visibility = if (tailscale) View.VISIBLE else View.GONE
+    }
+
+    /** Opens the Tailscale app, or its page in the store when it isn't installed. */
+    private fun openTailscale() {
+        val app = packageManager.getLaunchIntentForPackage(TAILSCALE_PACKAGE)
+        try {
+            startActivity(app ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$TAILSCALE_PACKAGE")))
+        } catch (_: Exception) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://tailscale.com/download/android")))
+        }
+    }
+
     private fun problem(title: String, text: String) {
+        findViewById<Button>(R.id.problem_tailscale).visibility = View.GONE
+        findViewById<Button>(R.id.problem_settings).text =
+            getString(if (servers.all().size > 1) R.string.switch_computer else R.string.app_settings)
         findViewById<TextView>(R.id.problem_title).text = title
         findViewById<TextView>(R.id.problem_text).text = text
         findViewById<View>(R.id.problem).visibility = View.VISIBLE
@@ -339,6 +363,14 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onPageFinished(view: WebView, url: String) {
+            // With no connection the page's service worker answers with its own offline page
+            // (an older one may be saved from an earlier version, in English): the app shows
+            // its own screen instead, in the phone's language, with a way out.
+            if (view.title?.startsWith(OFFLINE_TITLE) == true) {
+                mainFrameFailed = true
+                unreachable(null)
+                return
+            }
             if (!mainFrameFailed) findViewById<View>(R.id.problem).visibility = View.GONE
         }
 
@@ -363,8 +395,7 @@ class MainActivity : ComponentActivity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             mainFrameFailed = true
-            val host = server?.name ?: ""
-            problem(getString(R.string.unreachable_title, host), getString(R.string.unreachable_text, error.description))
+            unreachable(error.description?.toString())
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -419,5 +450,8 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_SERVER = "io.github.rmoya81.quark.SERVER"
         const val EXTRA_URL = "io.github.rmoya81.quark.URL"
         private const val BRIDGE = "quarkAndroid"
+        /** The title of quark web's offline page (desktop/web/offline.html), in every version. */
+        const val OFFLINE_TITLE = "Quark · not reachable"
+        private const val TAILSCALE_PACKAGE = "com.tailscale.ipn"
     }
 }

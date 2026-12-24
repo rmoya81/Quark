@@ -2,11 +2,20 @@
   import { app } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { t } from "../lib/i18n.svelte.js";
+
+  // docked: on a phone's chat the notice is a line in the bottom bar, above the chips, so it
+  // moves the conversation up instead of covering it.
+  let { docked = false } = $props();
+  $effect(() => {
+    if (!docked) return;
+    app.dockedToasts++;
+    return () => app.dockedToasts--;
+  });
 </script>
 
-{#if app.toast}
+{#if app.toast && (docked || !app.dockedToasts)}
   {#key app.toast.id}
-    <div class="toast {app.toast.tone}" role="status">
+    <div class="toast {app.toast.tone}" class:docked role="status">
       <Icon name={app.toast.tone === "error" ? "alert" : "check"} size={15} />
       <span class="selectable">{app.toast.text}</span>
       {#if app.toast.action}
@@ -43,6 +52,20 @@
   .icon-btn {
     width: 24px;
     height: 24px;
+  }
+  /* In the flow of the bottom bar: no shadow, no floating. */
+  .toast.docked {
+    position: static;
+    transform: none;
+    width: auto;
+    max-width: none;
+    margin: 8px 10px 0;
+    box-shadow: none;
+    animation: none;
+  }
+  .toast.docked span {
+    flex: 1;
+    min-width: 0;
   }
   .act {
     flex: none;
