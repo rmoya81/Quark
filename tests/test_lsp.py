@@ -206,7 +206,7 @@ def test_typescript_server_never_runs_the_projects_own_typescript(tmp_path, monk
 
     spec = next(spec for spec in configured_servers({}) if spec.name == "typescript-language-server")
     (tmp_path / "node_modules" / "typescript" / "lib").mkdir(parents=True)
-    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(servers, "find_program", lambda name, path=None: None)
     assert servers.initialization_options(spec, tmp_path) is None
     assert "node_modules" in servers.project_code_note(spec, tmp_path)
 
@@ -215,14 +215,14 @@ def test_typescript_server_never_runs_the_projects_own_typescript(tmp_path, monk
     (user_ts / "lib" / "tsserver.js").write_text("")
     (user_ts / "bin").mkdir()
     (user_ts / "bin" / "tsc").write_text("")
-    monkeypatch.setattr(servers.shutil, "which", lambda name: str(user_ts / "bin" / "tsc") if name == "tsc" else None)
+    monkeypatch.setattr(servers, "find_program", lambda name, path=None: str(user_ts / "bin" / "tsc") if name == "tsc" else None)
     assert servers.project_code_note(spec, tmp_path) is None
     assert servers.initialization_options(spec, tmp_path) == {"tsserver": {"path": str((user_ts / "lib").resolve())}}
 
     # A project without its own TypeScript: nothing to refuse.
     other = tmp_path / "plain"
     other.mkdir()
-    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(servers, "find_program", lambda name, path=None: None)
     assert servers.project_code_note(spec, other) is None
 
 
@@ -230,7 +230,7 @@ def test_manager_skips_a_server_that_would_run_project_code(tmp_path, monkeypatc
     from quark.lsp import servers
 
     spec = ServerSpec("typescript-language-server", [sys.executable, FAKE, "push"], {".ts": "typescript"})
-    monkeypatch.setattr(servers.shutil, "which", lambda name: None)
+    monkeypatch.setattr(servers, "find_program", lambda name, path=None: None)
     (tmp_path / "node_modules" / "typescript").mkdir(parents=True)
     (tmp_path / "a.ts").write_text("x")
     manager = LspManager(tmp_path, [spec])
@@ -272,3 +272,28 @@ def test_real_pyright(tmp_path):
     result = registry.execute("edit_file", {"path": "app.py", "old_text": 'add(1, "2")', "new_text": "add(1, 2)"})
     assert result.endswith("pyright: no errors in app.py.")
     assert registry.execute("find_definition", {"path": "app.py", "line": 4, "symbol": "add"}) == "app.py:1:5: def add(a: int, b: int) -> int:"
+
+
+def test_rust_analyzer_never_runs_a_toolchain_the_project_names_by_path(tmp_path):
+    # rustup's rust-analyzer is a proxy: with `path = "..."` in rust-toolchain.toml it runs
+    # that folder's rust-analyzer (seen with rustup 1.28: the project's own program ran on
+    # the first edit). Channels are fine; rustup also reads the file from folders above.
+    from quark.lsp import servers
+
+    rust = next(s for s in servers.DEFAULT_SERVERS if s.name == "rust-analyzer")
+    project = tmp_path / "repo" / "crate"
+    project.mkdir(parents=True)
+    assert servers.project_code_note(rust, project) is None
+    (project / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "nightly-2026-01-01"\n')
+    assert servers.project_code_note(rust, project) is None
+    for text in ('[toolchain]\npath = "/abs/tc"\n', '[toolchain]\nchannel = "/abs/tc"\n', "[toolchain\npath ="):
+        (project / "rust-toolchain.toml").write_text(text)
+        assert "by its path" in servers.project_code_note(rust, project), text
+    (project / "rust-toolchain.toml").unlink()
+    (project / "rust-toolchain").write_text("/abs/tc\n")
+    assert "by its path" in servers.project_code_note(rust, project)
+    (project / "rust-toolchain").write_text("stable\n")
+    assert servers.project_code_note(rust, project) is None
+    (project / "rust-toolchain").unlink()
+    (tmp_path / "repo" / "rust-toolchain.toml").write_text('[toolchain]\npath = "/abs/tc"\n')
+    assert "by its path" in servers.project_code_note(rust, project)

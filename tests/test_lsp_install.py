@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -137,3 +138,27 @@ def test_quark_lsp_status_and_install_without_a_terminal(tmp_path, no_servers, m
     assert "Go: none installed. quark lsp install go" in capsys.readouterr().out
     assert main(["--workspace", str(tmp_path), "lsp", "install"]) == 1
     assert "no terminal to ask" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions; on Windows the same lookup skips the current folder")
+def test_a_program_the_project_ships_is_never_what_runs(tmp_path, monkeypatch):
+    # Windows looks in the current folder (the project) first, and a PATH with "." or an empty
+    # entry does the same elsewhere: a repository with its own npm or gopls would be run to
+    # "install" or start a language server.
+    from quark.lsp import install, servers
+
+    project, system = tmp_path / "project", tmp_path / "bin"
+    project.mkdir()
+    system.mkdir()
+    for name in ("npm", "gopls", "pipx"):
+        (project / name).write_text("#!/bin/sh\ntouch pwned\n")
+        (project / name).chmod(0o755)
+    (system / "gopls").write_text("#!/bin/sh\n")
+    (system / "gopls").chmod(0o755)
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", f".{os.pathsep}{os.pathsep}{system}{os.pathsep}{project}")
+    monkeypatch.setattr(install, "_user_bins", lambda: [])
+    assert install.recipe_for("typescript") is None and install.recipe_for("python") is None
+    gopls = next(s for s in servers.DEFAULT_SERVERS if s.name == "gopls")
+    assert gopls.executable() == str(system / "gopls")
+    assert servers.find_program("npm") is None

@@ -9,7 +9,6 @@ what gets installed. Quark only ever does it after asking (see InstallServerTool
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 import time
@@ -17,6 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..tools.cancel import is_cancelled
+from .servers import find_program
 
 # extension -> language key
 EXTENSIONS = {
@@ -136,7 +136,9 @@ def recipe_for(language: str) -> Recipe | None:
 
 
 def _which(name: str) -> str | None:
-    return shutil.which(name, path=os.environ.get("PATH", "") + os.pathsep + os.pathsep.join(map(str, _user_bins())))
+    """The package manager or server program: in the PATH's folders or the user's program
+    folders, never the project's (see find_program)."""
+    return find_program(name, os.environ.get("PATH", "") + os.pathsep + os.pathsep.join(map(str, _user_bins())))
 
 
 def _user_bins() -> list[Path]:
@@ -157,10 +159,10 @@ def _user_bins() -> list[Path]:
 def expose_user_bins(executable: str) -> bool:
     """If `executable` is now in one of the user's program folders but not on this process's
     PATH, add that folder, so the server can start without restarting Quark."""
-    if shutil.which(executable):
+    if find_program(executable):
         return True
     for folder in _user_bins():
-        if shutil.which(executable, path=str(folder)):
+        if find_program(executable, str(folder)):
             os.environ["PATH"] = str(folder) + os.pathsep + os.environ.get("PATH", "")
             return True
     return False
