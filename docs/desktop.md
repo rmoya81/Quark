@@ -108,7 +108,7 @@ Windows with Quark inside WSL):
 
 ```bash
 quark --provider openai --model gpt-5.2 web      # global options go before `web`
-# Quark 0.10.0 web UI for /home/you/project
+# Quark <version> web UI for /home/you/project
 # Open in your browser:  http://localhost:8765/?token=...
 ```
 

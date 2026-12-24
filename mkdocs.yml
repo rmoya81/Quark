@@ -9,6 +9,8 @@ theme:
   name: material
   # Zensical's "classic" variant keeps the Material for MkDocs look.
   variant: classic
+  # Our template tweaks (overrides/main.html).
+  custom_dir: overrides
   logo: assets/logo.svg
   favicon: assets/favicon.png
   font:

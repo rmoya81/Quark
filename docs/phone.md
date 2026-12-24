@@ -8,7 +8,7 @@ There are two ways in, and they can be used together:
 
 | | `quark web` on the phone | [Telegram](telegram.md) |
 | --- | --- | --- |
-| What you see | The same interface as on the computer, installable as an app | A chat with a bot |
+| What you see | The same interface as on the computer, in the [Android app](#3-install-it-as-an-app) or installed from Chrome | A chat with a bot |
 | Needs | A private connection to the computer ([Tailscale](https://tailscale.com) or similar) | A Telegram bot; nothing to open on the computer |
 | Notices | ntfy or Web Push, when nobody is looking | Telegram's own |
 
@@ -59,7 +59,15 @@ code. Scan it with the phone's camera and the phone is signed in.
 
 ## 3. Install it as an app
 
-In Chrome on Android: menu **⋮ → Add to Home screen → Install**, or the install button at the
+**The Android app** (Android 9 or newer) is the easiest: download
+[quark-android.apk](https://github.com/rmoya81/Quark/releases/latest/download/quark-android.apk)
+from the latest release on the phone, open it and allow installing it. Then scan the QR of
+**Open on your phone** with the app. It shows the same interface, and adds notices with nothing
+else to install, **Deny** right from the notice, several computers, a home screen widget,
+**Share → Quark** from other apps, and updates itself from GitHub Releases. More in
+[its README](https://github.com/rmoya81/Quark/blob/main/android/README.md).
+
+Or, without installing anything, in Chrome on Android: menu **⋮ → Add to Home screen → Install**, or the install button at the
 bottom of the sidebar. Quark then opens from its own icon, full screen, and stays signed in.
 When the computer can't be reached (asleep, Tailscale off), it says so and tries again every
 15 seconds.
