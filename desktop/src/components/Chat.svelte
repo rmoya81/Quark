@@ -28,6 +28,19 @@
     if (new Date(at).getFullYear() !== today.getFullYear()) options.year = "numeric";
     return new Date(at).toLocaleDateString(i18n.lang, options);
   }
+  // The mode shows on your message only where it changes, not on every one in a row (the chip
+  // below already says the current mode).
+  let modeChanges = $derived.by(() => {
+    const keys = new Set();
+    let last = "build";
+    for (const item of app.timeline) {
+      if (item.kind !== "user") continue;
+      const mode = item.mode || "build";
+      if (mode !== last) keys.add(item.key);
+      last = mode;
+    }
+    return keys;
+  });
   let newDay = $derived.by(() => {
     const starts = new Set();
     let last = null;
@@ -177,7 +190,7 @@
           <div class="user-row" class:acting={actionsFor === item.key}>
             <div class="user selectable"
               oncontextmenu={(e) => { if (app.touch && !app.busy) { e.preventDefault(); actionsFor = actionsFor === item.key ? null : item.key; } }}>
-              {#if item.mode && item.mode !== "build"}<span class="mode-tag" class:momentum={isMomentum(item.mode)}>{modeName(item.mode)}</span>{/if}
+              {#if item.mode && item.mode !== "build" && modeChanges.has(item.key)}<span class="mode-tag" class:momentum={isMomentum(item.mode)}>{modeName(item.mode)}</span>{/if}
               <div class="utext">{item.text}</div>
               {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {t("chat.images", { n: item.images })}</div>{/if}
               {#if item.files?.length}
@@ -203,7 +216,7 @@
             {#if item.at}<span class="time">{clock(item.at)}</span>{/if}
           </div>
         {:else if item.kind === "assistant"}
-          <Turn {item} />
+          <Turn {item} last={index === app.timeline.length - 1} />
         {:else}
           <div class="system" class:error={item.tone === "error"}>
             <div class="md selectable" use:markdownClicks>{@html renderMarkdown(item.text)}</div>
@@ -332,7 +345,7 @@
     gap: 5px;
   }
   .modes button.on.plan {
-    color: var(--warn);
+    color: var(--ok);
   }
   .modes button.on.momentum,
   .mode-switch.momentum {
@@ -441,11 +454,9 @@
   }
   .mode-tag {
     display: inline-block;
-    font-size: 10.5px;
+    font-size: 12px;
     font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--warn);
+    color: var(--ok);
     margin-bottom: 2px;
     margin-right: 6px;
   }

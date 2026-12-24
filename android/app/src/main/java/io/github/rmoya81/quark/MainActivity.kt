@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
     private val askNotices = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     @SuppressLint("SetJavaScriptEnabled")
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Look.wrap(base))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         servers = Servers(this)
@@ -280,7 +282,7 @@ class MainActivity : ComponentActivity() {
             }
             when (data.optString("type")) {
                 "settings" -> chooseComputer()
-                "colors" -> paintBars(data.optString("background"), data.optBoolean("dark"))
+                "colors" -> paintBars(data.optString("background"), data.optBoolean("dark"), data.optBoolean("chosen"))
                 "share-file" -> SharedOut.share(
                     this,
                     data.optString("name"),
@@ -308,9 +310,10 @@ class MainActivity : ComponentActivity() {
     private var bridgeAttached = false
 
     /** The bars around the page in the page's own background, with icons that read on it. */
-    private fun paintBars(background: String, dark: Boolean) {
+    private fun paintBars(background: String, dark: Boolean, chosen: Boolean) {
         val color = runCatching { android.graphics.Color.parseColor(background) }.getOrNull() ?: return
         findViewById<View>(R.id.root).setBackgroundColor(color)
+        Look.remember(this, if (chosen) dark else null)
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark

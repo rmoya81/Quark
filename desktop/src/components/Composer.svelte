@@ -772,10 +772,12 @@
     color: var(--text);
     font-weight: 620;
   }
+  /* Plan only reads: green, like "Only looks" on an approval. Amber stays for "waiting for
+     you", so a mode never looks like a warning. */
   .chip.mode-switch.plan {
-    border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
-    background: color-mix(in srgb, var(--warn) 13%, var(--bg-elev));
-    color: var(--warn);
+    border-color: color-mix(in srgb, var(--ok) 60%, var(--border));
+    background: color-mix(in srgb, var(--ok) 12%, var(--bg-elev));
+    color: var(--ok);
   }
   /* One rule for every mode: the same chip, its own icon, and a colour only when it changes
      what Quark may do (Plan: read only) or how long it goes on (Momentum). */

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Quark</string>
-    <string name="device_name">Quark for Android (%1$s)</string>
+    <string name="device_name">%1$s (app)</string>
 
     <string name="welcome">Approve and follow your coding agent\'s work from your phone.</string>
     <string name="computers">Computers</string>
@@ -18,14 +18,14 @@
     <string name="pairing_with">Pairing with %1$s…</string>
     <string name="paired_with">Paired with %1$s</string>
     <string name="pair_failed_title">Couldn\'t pair</string>
-    <string name="pair_unreachable">%1$s can\'t be reached (%2$s). Is “quark web” running, and is Tailscale on in this phone?</string>
+    <string name="pair_unreachable">%1$s can\'t be reached (%2$s). Is Quark running on the computer, and is Tailscale on in this phone?</string>
     <string name="pair_code_used">That code was already used or is over 5 minutes old. Make a new one on the computer.</string>
     <string name="pair_failed">The computer answered %1$d: %2$s</string>
-    <string name="pair_not_quark">That address doesn\'t answer like “quark web” (version 0.11 or newer is needed).</string>
+    <string name="pair_not_quark">That address doesn\'t answer like Quark (version 0.11 or newer is needed on the computer).</string>
     <string name="rename">Rename</string>
     <string name="forget">Forget</string>
     <string name="forget_title">Forget %1$s?</string>
-    <string name="forget_text">This phone stops using it. To also take its key back on the computer, run “quark web --revoke %1$s” there (or Open on your phone → Sign out).</string>
+    <string name="forget_text">This phone stops using it, and the computer takes back this phone\'s key.</string>
     <string name="back_to_quark">Back to Quark</string>
 
     <string name="push_on">Notices: on</string>
@@ -42,7 +42,7 @@
     <string name="notices_other_app_hint">Advanced: on a phone without Google, or if you prefer it, notices can come through a UnifiedPush app such as ntfy.</string>
     <string name="notices_builtin">Built into Quark (Google\'s push service)</string>
     <string name="notices_get_ntfy">Get ntfy…</string>
-    <string name="notices_server_cant">The computer can\'t send them yet: on it, run “pipx inject quark-ai cryptography” and restart “quark web”.</string>
+    <string name="notices_server_cant">The computer is missing a piece to send them. Run this command there, then restart Quark:</string>
     <string name="notices_failed">They couldn\'t be turned on: %1$s</string>
     <string name="channel_approvals">Needs your OK</string>
     <string name="channel_tasks">Tasks finished</string>
@@ -77,7 +77,7 @@
     <string name="retry">Try again</string>
     <string name="app_settings">Computers and settings</string>
     <string name="unreachable_title">%1$s can\'t be reached</string>
-    <string name="unreachable_text">Check that the computer is on, “quark web” is running and Tailscale is on in this phone.\n\n(%1$s)</string>
+    <string name="unreachable_text">Check that the computer is on, Quark is running there and Tailscale is on in this phone.\n\n(%1$s)</string>
     <string name="revoked_title">This phone was signed out</string>
     <string name="revoked_text">The computer took this phone\'s key back (or it went 90 days unused). Pair it again from Open on your phone.</string>
     <string name="refused_title">The computer refused this address</string>
@@ -147,4 +147,6 @@
     <string name="intro_next">Next</string>
     <string name="intro_skip">Skip</string>
     <string name="intro_start">Start</string>
+    <string name="forget_unreached">The computer couldn\'t be reached: take this phone\'s key back there, in Open on your phone.</string>
+    <string name="copy_command">Copy the command</string>
 </resources>
