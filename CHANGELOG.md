@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- **Use your ChatGPT plan instead of an API key.** `quark login chatgpt` signs in with ChatGPT in
+  the browser and `--provider chatgpt` (or "your ChatGPT plan" in `quark init`) sends requests that
+  count toward that plan's limits, the way OpenAI documents it for open-source apps that run on your
+  own computer. The status line says "Using ChatGPT plan", a reached limit stops with a link to
+  ChatGPT's usage settings, and `quark logout chatgpt` revokes the access. Tokens are kept in
+  `~/.quark/chatgpt-auth.json` (owner-only) and renew on their own. Guide: docs/chatgpt-plan.md.
+
 ## [0.13.0] - 2026-12-24
 
 ### Added

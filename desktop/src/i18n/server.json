@@ -663,5 +663,45 @@
   "Wrong token. Use the URL `quark web` printed.",
   "Clave incorrecta. Usa la dirección que mostró `quark web`.",
   "Clau incorrecta. Fes servir l'adreça que va mostrar `quark web`."
+ ],
+ [
+  "your ChatGPT plan (Plus, Pro, Business…) — sign in, no API key",
+  "tu plan de ChatGPT (Plus, Pro, Business…): inicias sesión, sin clave de API",
+  "el teu pla de ChatGPT (Plus, Pro, Business…): inicies sessió, sense clau d'API"
+ ],
+ [
+  "your ChatGPT plan — first run `quark login chatgpt` on this computer",
+  "tu plan de ChatGPT: antes ejecuta `quark login chatgpt` en este ordenador",
+  "el teu pla de ChatGPT: abans executa `quark login chatgpt` en aquest ordinador"
+ ],
+ [
+  "You're using your ChatGPT plan: Quark's requests count toward its usage limits. Manage usage: {1}",
+  "Estás usando tu plan de ChatGPT: lo que pide Quark cuenta en los límites de uso del plan. Gestionar el uso: {1}",
+  "Estàs fent servir el teu pla de ChatGPT: el que demana Quark compta en els límits d'ús del pla. Gestionar l'ús: {1}"
+ ],
+ [
+  "{1} · Using ChatGPT plan",
+  "{1} · Usando tu plan de ChatGPT",
+  "{1} · Fent servir el teu pla de ChatGPT"
+ ],
+ [
+  "not signed in with ChatGPT: run `quark login chatgpt` on this computer",
+  "no has iniciado sesión con ChatGPT: ejecuta `quark login chatgpt` en este ordenador",
+  "no has iniciat sessió amb ChatGPT: executa `quark login chatgpt` en aquest ordinador"
+ ],
+ [
+  "You've reached the usage limit of your ChatGPT plan (or the limit you set for Quark). Manage usage: {1}",
+  "Has llegado al límite de uso de tu plan de ChatGPT (o al que pusiste para Quark). Gestionar el uso: {1}",
+  "Has arribat al límit d'ús del teu pla de ChatGPT (o al que vas posar per a Quark). Gestionar l'ús: {1}"
+ ],
+ [
+  "this ChatGPT sign-in has expired: run `quark login chatgpt` again",
+  "esta sesión de ChatGPT ha caducado: vuelve a ejecutar `quark login chatgpt`",
+  "aquesta sessió de ChatGPT ha caducat: torna a executar `quark login chatgpt`"
+ ],
+ [
+  "your ChatGPT sign-in ended: run `quark login chatgpt` again",
+  "tu sesión de ChatGPT ha terminado: vuelve a ejecutar `quark login chatgpt`",
+  "la teva sessió de ChatGPT ha acabat: torna a executar `quark login chatgpt`"
  ]
 ]

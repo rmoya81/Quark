@@ -27,6 +27,7 @@ PROVIDER_CHOICES: dict[str, tuple[str, str]] = {
     "12": ("cerebras", "Cerebras — very fast inference for open models"),
     "13": ("huggingface", "Hugging Face's Inference Providers router"),
     "14": ("moonshot", "Moonshot AI's Kimi models, via api.moonshot.ai"),
+    "15": ("chatgpt", "your ChatGPT plan (Plus, Pro, Business…) — sign in, no API key"),
 }
 
 
@@ -72,13 +73,46 @@ def detect_ollama_models(base_url: str) -> list[str]:
         return []
 
 
+def _setup_chatgpt() -> str:
+    """Signs in with ChatGPT (the one step of setup that goes over the network, and only
+    when this provider is chosen) and lets the user pick one of the plan's models."""
+    from . import chatgpt_auth
+    from .providers.chatgpt import ChatGPTPlanProvider
+
+    if chatgpt_auth.status().get("signed_in") and _ask_yes_no("Already signed in with ChatGPT. Keep that sign-in?", default=True):
+        pass
+    else:
+        try:
+            chatgpt_auth.login()
+        except (chatgpt_auth.ChatGPTAuthError, httpx.HTTPError) as exc:
+            print(f"\nCouldn't sign in with ChatGPT: {exc}")
+            print("You can try again later with: quark login chatgpt")
+            return ""
+    print(f"\nYou're using your ChatGPT plan. Manage usage: {chatgpt_auth.USAGE_URL}")
+    try:
+        models = ChatGPTPlanProvider(model="").list_models()
+    except Exception:  # noqa: BLE001 - the model can be chosen later with /model
+        models = []
+    if not models:
+        return ""
+    print(f"\nModels in your plan:")
+    for i, item in enumerate(models, 1):
+        print(f"  {i}) {item.get('name') or item['id']}")
+    raw = input("Pick a number [1]: ").strip()
+    try:
+        return models[int(raw) - 1]["id"] if raw else models[0]["id"]
+    except (ValueError, IndexError):
+        return models[0]["id"]
+
+
 def run_onboarding() -> dict:
     """Interactive first-run setup. Entirely local: nothing here is ever sent
     to a model or over the network, except the one optional Ollama ping to
     list locally pulled models. Saved to ~/.quark/config.json; every value
     can still be overridden per-run with a --flag or env var."""
     print("Quark setup — runs once, saved to ~/.quark/config.json.")
-    print("(Purely local: this never touches a model or sends any context.)\n")
+    print("(Purely local: this never touches a model or sends any context — except signing in,")
+    print(" if you choose your ChatGPT plan.)\n")
 
     provider = _ask_choice("Which provider?", PROVIDER_CHOICES, default_key="1")
 
@@ -86,7 +120,9 @@ def run_onboarding() -> dict:
     api_key: str | None = None
     api_key_env_var = config.API_KEY_ENV_VARS.get(provider)
 
-    if provider == "ollama":
+    if provider == "chatgpt":
+        model = _setup_chatgpt()
+    elif provider == "ollama":
         base_url = _ask("Ollama base URL", default="http://localhost:11434/v1")
         models = detect_ollama_models(base_url)
         if models:

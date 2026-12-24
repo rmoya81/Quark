@@ -119,6 +119,8 @@ def format_status(agent) -> str:
     cost = agent.session_cost()
     if cost is not None:
         parts.append(f"${cost:,.4f}")
+    if getattr(getattr(agent, "provider", None), "name", "") == "chatgpt":
+        parts.append("Using ChatGPT plan")  # wording from OpenAI's guidelines for this sign-in
     return " · ".join(parts)
 
 READ_DIR_USAGE = "Usage: /read-dir, /read-dir add PATH, /read-dir remove PATH"
