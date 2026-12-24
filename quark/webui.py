@@ -140,6 +140,11 @@ PANEL_CSP = (
 )
 
 
+def computer_name() -> str:
+    """This computer's short name ("ptmoyar", not "ptmoyar.tail1234.ts.net"), as people know it."""
+    return socket.gethostname().split(".")[0] or "Quark"
+
+
 def app_csp(nonce: str) -> str:
     return APP_CSP.format(nonce=nonce)
 
@@ -1306,7 +1311,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/api/schedules":
             return self._json(200, self.server.scheduler.listing())
         if url.path == "/api/me":
-            return self._json(200, {"device": self.device, "computer": self._is_computer})
+            # "name": what the phone app calls this computer, instead of an address.
+            return self._json(200, {"device": self.device, "computer": self._is_computer, "name": computer_name()})
         if url.path == "/api/update":  # is a newer Quark out, and how far an update has got
             return self._json(200, self.server.updates.status(force=query.get("check") == "1"))
         return self._static(url.path)
@@ -1569,7 +1575,7 @@ class Handler(BaseHTTPRequestHandler):
             headers["Set-Cookie"] = self._cookie(self.key)
         boot = {
             "workspace": self.server.workspace,
-            "computer": socket.gethostname().split(".")[0],  # the header says where you are
+            "computer": computer_name(),  # the header says where you are
             "version": __version__,
             "phone": self._phone_url() is not None,
             "maxAnswering": self.server.max_answering,

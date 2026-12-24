@@ -1,6 +1,7 @@
 package io.github.rmoya81.quark
 
 import android.app.AlertDialog
+import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Typeface
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -70,14 +72,11 @@ class SettingsActivity : ComponentActivity() {
     private fun render() {
         column.removeAllViews()
         val list = servers.all()
-        title(getString(R.string.app_name))
-        if (list.isEmpty()) {
-            text(getString(R.string.welcome), muted = false)
-            text(getString(R.string.welcome_how))
-        }
+        if (list.isEmpty()) return welcome()
+        if (servers.current() != null) button(getString(R.string.back_to_quark), primary = true) { openMain() }
 
         // Computers
-        if (list.isNotEmpty()) section(getString(R.string.computers))
+        title(getString(R.string.computers))
         val current = servers.currentId
         for (server in list) {
             val row = card()
@@ -88,7 +87,7 @@ class SettingsActivity : ComponentActivity() {
                 setTextColor(getColor(R.color.text))
             }
             row.addView(name)
-            row.addView(small(server.address))
+            row.addView(small(server.address.removePrefix("https://").removePrefix("http://")))
             row.addView(small(pushLine(server)))
             row.setOnClickListener {
                 servers.currentId = server.id
@@ -99,8 +98,11 @@ class SettingsActivity : ComponentActivity() {
                 true
             }
         }
-        button(getString(R.string.scan_qr), primary = true) { startScan() }
-        button(getString(R.string.paste_link)) { paste() }
+        button(getString(R.string.add_computer)) { startScan() }
+        textButton(getString(R.string.paste_link)) { paste() }
+
+        // This phone's own settings, apart from the list.
+        title(getString(R.string.phone_settings))
 
         // Notices
         servers.current()?.let { server ->
@@ -122,7 +124,7 @@ class SettingsActivity : ComponentActivity() {
         }
 
         // Approvals
-        if (list.isNotEmpty()) {
+        run {
             section(getString(R.string.approvals))
             val toggle = Switch(this).apply {
                 text = getString(R.string.biometric_approvals)
@@ -174,7 +176,79 @@ class SettingsActivity : ComponentActivity() {
             Toast.makeText(this, R.string.update_checking, Toast.LENGTH_SHORT).show()
             Updater.check(this, force = true) { render() }
         }
-        if (list.isNotEmpty()) button(getString(R.string.back_to_quark)) { openMain() }
+    }
+
+    /**
+     * The first screen, before any computer is paired: what Quark is, the one command to run on
+     * the computer (with Copy), and one big button. Updates and the rest wait until there is
+     * something to set.
+     */
+    private fun welcome() {
+        column.addView(ImageView(this).apply {
+            setImageResource(R.mipmap.ic_launcher)
+            contentDescription = null
+        }, LinearLayout.LayoutParams(dp(88), dp(88)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(32)
+        })
+        column.addView(TextView(this).apply {
+            text = "Quark"
+            textSize = 30f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(12), 0, dp(4))
+        })
+        column.addView(TextView(this).apply {
+            text = getString(R.string.welcome)
+            textSize = 17f
+            setTextColor(getColor(R.color.muted))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setLineSpacing(0f, 1.15f)
+            setPadding(dp(8), 0, dp(8), dp(24))
+        })
+        val steps = card().apply { isClickable = false; isFocusable = false }
+        steps.addView(stepLine(getString(R.string.welcome_step1)))
+        val command = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        command.addView(TextView(this).apply {
+            text = PAIR_COMMAND
+            typeface = Typeface.MONOSPACE
+            textSize = 15f
+            setTextColor(getColor(R.color.text))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        command.addView(Button(this, null, 0, R.style.Quark_TextButton).apply {
+            text = getString(R.string.copy)
+            setOnClickListener { copy(PAIR_COMMAND) }
+        })
+        steps.addView(command)
+        steps.addView(stepLine(getString(R.string.welcome_step2)))
+        button(getString(R.string.scan_qr), primary = true) { startScan() }
+        textButton(getString(R.string.paste_link)) { paste() }
+        column.addView(small(getString(R.string.welcome_private)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), dp(20), dp(8), 0)
+        })
+        column.addView(small(getString(R.string.version_line, BuildConfig.VERSION_NAME)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(16), 0, 0)
+        })
+    }
+
+    private fun stepLine(value: String) = TextView(this).apply {
+        text = value
+        textSize = 15f
+        setTextColor(getColor(R.color.text))
+        setLineSpacing(0f, 1.15f)
+    }
+
+    private fun copy(value: String) {
+        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Quark", value))
+        // Android 13+ shows its own "copied" bubble.
+        if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(this, R.string.copied, Toast.LENGTH_SHORT).show()
     }
 
     /** Through what the notices travel, in a line. */
@@ -266,12 +340,17 @@ class SettingsActivity : ComponentActivity() {
             if (link.relay != null) append("\n\n").append(getString(R.string.pair_relay_note))
             if (!link.secure) append("\n\n").append(getString(R.string.pair_http_warning))
         }
-        AlertDialog.Builder(this)
+        val dialog = AlertDialog.Builder(this)
             .setTitle(R.string.pair_title)
             .setMessage(message)
             .setPositiveButton(R.string.pair_do) { _, _ -> pair(link) }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        if (!link.secure && link.relay == null) {
+            dialog.setNeutralButton(R.string.tailscale_help) { _, _ ->
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TAILSCALE_LINK)))
+            }
+        }
+        dialog.show()
     }
 
     private fun pair(link: Links.Pairing) {
@@ -350,10 +429,10 @@ class SettingsActivity : ComponentActivity() {
     private fun title(value: String) {
         column.addView(TextView(this).apply {
             text = value
-            textSize = 28f
+            textSize = 22f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(getColor(R.color.accent))
-            setPadding(0, dp(8), 0, dp(12))
+            setTextColor(getColor(R.color.text))
+            setPadding(0, dp(24), 0, dp(4))
         })
     }
 
@@ -407,6 +486,14 @@ class SettingsActivity : ComponentActivity() {
         column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
     }
 
+    private fun textButton(label: String, action: () -> Unit) {
+        val view = Button(this, null, 0, R.style.Quark_TextButton).apply {
+            text = label
+            setOnClickListener { action() }
+        }
+        column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply { topMargin = dp(4) })
+    }
+
     private fun wrap(view: View) = LinearLayout(this).apply {
         setPadding(dp(20), dp(8), dp(20), 0)
         gravity = Gravity.CENTER_VERTICAL
@@ -415,6 +502,8 @@ class SettingsActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_LINK = "io.github.rmoya81.quark.LINK"
+        private const val PAIR_COMMAND = "quark web --pair"
+        private const val TAILSCALE_LINK = "https://tailscale.com/download"
         private const val NTFY_LINK = "https://f-droid.org/packages/io.heckel.ntfy/"
     }
 }

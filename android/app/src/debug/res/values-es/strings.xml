@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test build is a separate app on the phone: its name says so. -->
+<resources>
+    <string name="app_name">Quark (pruebas)</string>
+</resources>

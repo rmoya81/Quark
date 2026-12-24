@@ -10,6 +10,18 @@ object Pairing {
     fun shortName(host: String): String =
         if (host.all { it.isDigit() || it == '.' } || host.contains(':')) host else host.substringBefore('.')
 
+    /**
+     * What the list calls a computer: its own name (from `quark web`) rather than an address
+     * like 100.101.2.3. A name another computer already has gets the address beside it.
+     */
+    fun nameFor(context: Context, host: String, computer: String): String {
+        val short = shortName(host)
+        val looksLikeAddress = host == "localhost" || (short == host && (host.all { it.isDigit() || it == '.' } || host.contains(':')))
+        val name = computer.trim().takeIf { it.isNotEmpty() && looksLikeAddress } ?: return short
+        val taken = Servers(context).all().any { it.name == name }
+        return if (taken) "$name ($host)" else name
+    }
+
     class Failure(message: String) : Exception(message)
 
     /** Uses the one-time code for a device key of this phone's own, and remembers the computer. */
@@ -52,7 +64,8 @@ object Pairing {
         // The key works: ask who we are now.
         val me = Http.request("$origin/api/me", bearer = key)
         if (!me.ok) throw Failure(context.getString(R.string.pair_failed, me.code, me.body.take(200)))
-        val label = if (link.relay != null) context.getString(R.string.relay_name, shortName(link.host)) else shortName(link.host)
+        val label = if (link.relay != null) context.getString(R.string.relay_name, shortName(link.host))
+        else nameFor(context, link.host, runCatching { JSONObject(me.body).optString("name") }.getOrDefault(""))
         return Servers(context).add(label, origin, cookie, device, key, link.relay)
     }
 }
