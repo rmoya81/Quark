@@ -35,7 +35,6 @@ import sys
 import tempfile
 import threading
 import urllib.parse
-import urllib.request
 
 # Lists of domains by need, usable by name with an @ in front: --shell-allow-domain @python.
 PRESETS: dict[str, tuple[str, ...]] = {
@@ -157,6 +156,8 @@ def _split_host_port(target: str, default_port: int) -> tuple[str, int]:
 def _upstream_proxy(scheme: str, host: str) -> tuple[str, int, str | None] | None:
     """Quark's own proxy for `scheme` (from HTTPS_PROXY/HTTP_PROXY and NO_PROXY), as
     (host, port, Proxy-Authorization value), or None to connect directly."""
+    import urllib.request  # here, not at start: it costs more than the rest of this module
+
     try:
         if urllib.request.proxy_bypass(host):
             return None

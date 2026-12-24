@@ -36,9 +36,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-import httpx
-
 from . import config
+from .lazy import lazy_import
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 ENGINES = ("auto", "local", "api", "off")
 DEFAULT_MODEL = "small"  # base is 3x faster but mishears Spanish; see docs/voice.md

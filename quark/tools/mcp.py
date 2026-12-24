@@ -15,12 +15,13 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from typing import Any
 
-import httpx
-
+from ..lazy import lazy_import
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
 from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_audio, output_images
 from .evidence import FileEvidence
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 PROTOCOL_VERSION = "2025-06-18"
 MAX_TOOLS = 32

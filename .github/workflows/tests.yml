@@ -26,3 +26,16 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: pip install -e ".[dev,relay]"
       - run: pytest -q
+
+  # Start time, memory and size against scripts/footprint-budget.json: a version that gets
+  # slower or heavier fails here. Same Python as the budget was measured with (module counts
+  # differ between versions); time gets 2x room on a shared runner.
+  footprint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install .
+      - run: python scripts/footprint.py --check --slack 2

@@ -59,7 +59,6 @@ import importlib.util
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -158,6 +157,8 @@ def _fetch_plugin_source(source: str) -> str:
     if source.startswith("http://") or source.startswith("https://"):
         if not source.endswith(".py"):
             raise ValueError(f"'{source}' doesn't look like a *.py file or a git repo")
+        import urllib.request  # here, not at start: only installing from a URL needs it
+
         with urllib.request.urlopen(source, timeout=30) as response:  # noqa: S310 - a URL the user gave us
             return response.read().decode("utf-8")
     path = Path(source).expanduser()

@@ -5,6 +5,22 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- **Quicker, lighter start.** Heavy packages now load when first used instead of at start:
+  `httpx` waits for the first request, the web server for `quark web`, asyncio for the relay,
+  `urllib.request` for the few places that use it, and the update check no longer imports
+  `importlib.metadata`. `quark --version`/`--help` start about 30% faster with 6 MB less memory,
+  each `quark web` conversation (`quark serve`) about 20% faster with 5 MB less, and the terminal
+  UI paints before loading `httpx` (Linux, Python 3.13). Looking for language servers on the PATH
+  no longer resolves every PATH folder, which is slow on WSL.
+
+### Added
+- `scripts/footprint.py`: start time, CPU, memory and modules loaded for `quark --version`,
+  `--help`, a whole `quark chat` turn (against a local fake model), the terminal UI's first paint
+  and `quark serve`, plus the package's size. `--check` compares them with
+  `scripts/footprint-budget.json`, and a new CI job runs it, so a version that gets slower or
+  heavier fails instead of drifting.
+
 ## [0.13.0] - 2026-12-24
 
 ### Added
