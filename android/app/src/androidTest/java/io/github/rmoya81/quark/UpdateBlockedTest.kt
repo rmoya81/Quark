@@ -35,12 +35,24 @@ class UpdateBlockedTest {
         FileOutputStream(File(shots, "$name.png")).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** The emulator launcher's "isn't responding" dialog takes the screen now and then: Wait. */
+    private fun dismissSystemAnr() {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+        var wait: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+        while (wait != null && !wait.isClickable) wait = wait.parent
+        wait?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(1000)
+    }
+
     private fun find(text: String, seconds: Int = 15): AccessibilityNodeInfo? {
         val until = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < until) {
+            dismissSystemAnr()
             instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.firstOrNull()?.let { return it }
             Thread.sleep(500)
         }
+        shot("fallo-buscar")
         return null
     }
 
