@@ -3,6 +3,7 @@
 
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
 import { core, isTauri, manyCores, webBoot } from "./core.js";
+import { t } from "./i18n.svelte.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
@@ -109,10 +110,10 @@ export function setTheme(theme) {
   localStorage.setItem("quark.theme", theme);
 }
 
-export async function confirmAction(message, okLabel = "Delete") {
+export async function confirmAction(message, okLabel = t("common.delete")) {
   if (isTauri) {
     const { ask } = await import("@tauri-apps/plugin-dialog");
-    return ask(message, { title: "Quark", kind: "warning", okLabel, cancelLabel: "Cancel" });
+    return ask(message, { title: "Quark", kind: "warning", okLabel, cancelLabel: t("common.cancel") });
   }
   return window.confirm(message);
 }
@@ -322,7 +323,7 @@ async function openLinked() {
     return refreshHistory();
   }
   applyHistory(result);
-  if (!result.messages?.length) toast(`“${name}” has no messages: it's new, or it was deleted.`);
+  if (!result.messages?.length) toast(t("store.noMessages", { name }));
 }
 
 core.on("ready", (info) => {
@@ -429,14 +430,14 @@ core.on("turn_end", ({ turn, text, error, cancelled }) => {
     else if (rest) item.blocks.push({ type: "text", text: rest });
   }
   refreshSessions();
-  notifyIfHidden(error ? "Quark hit an error" : "Quark finished", error || text || "");
+  notifyIfHidden(error ? t("store.hitError") : t("store.finished"), error || text || "");
 });
 
 core.on("notice", ({ text }) => system(text));
 
 core.on("job_start", ({ job, kind }) => {
   app.busy = true;
-  const label = kind === "compact" ? "Compacting the conversation…" : "Investigating the project to write QUARK.md…";
+  const label = kind === "compact" ? t("store.compacting") : t("store.investigating");
   app.timeline.push({ key: nextKey(), kind: "assistant", turn: job, blocks: [], done: false, job: kind, label });
 });
 
@@ -482,7 +483,7 @@ core.on("resync", () => {
 // The server lost this page's core (`quark web` restarted, or it stopped the core of a tab asleep
 // in the background): start one again on the same conversation, without losing what's on screen.
 core.revive = async () => {
-  if (!app.workspace || app.screen !== "chat") throw new Error("No core for this page; reload it.");
+  if (!app.workspace || app.screen !== "chat") throw new Error(t("store.noCore"));
   const session = app.sessionsCurrent || app.status.session;
   const ready = new Promise((resolve) => {
     const off = core.on("ready", (info) => {
@@ -493,14 +494,14 @@ core.revive = async () => {
   if (session && app.timeline.length) linked = session; // an empty one: the new core starts on its own
   await core.start(app.workspace);
   const info = await ready;
-  if (!info.ready) throw new Error(info.error || "Quark isn't set up yet.");
+  if (!info.ready) throw new Error(info.error || t("store.notSetUp"));
   await afterReady;
 };
 
 core.on("exit", (info) => {
   if (app.screen === "welcome") return;
   app.busy = false;
-  app.crash = info?.stderr || info?.message || "The Quark core stopped unexpectedly.";
+  app.crash = info?.stderr || info?.message || t("store.coreStopped");
   app.screen = "crashed";
 });
 
@@ -573,8 +574,8 @@ function swapTo(link, view) {
 function heard(p, event, data) {
   if (event === "approval_request") {
     app.others[p.name] = { state: "waiting" };
-    toast(`“${p.name}” needs your permission to go on.`);
-    notifyIfHidden("Quark needs your permission", p.name);
+    toast(t("store.needsPermission", { name: p.name }));
+    notifyIfHidden(t("store.needsPermissionTitle"), p.name);
   } else if (event === "approval_done") {
     app.others[p.name] = { state: "working" };
   } else if (event === "session_changed" && data.session !== p.name) {
@@ -589,7 +590,7 @@ function heard(p, event, data) {
   } else if (event === "notice") {
     p.notices.push(data.text);
   } else if (event === "exit") {
-    p.error = data.stderr || data.message || "The Quark core stopped unexpectedly.";
+    p.error = data.stderr || data.message || t("store.coreStopped");
     parkedEnded(p);
   } else if (event === "status" && !data.busy) {
     parkedEnded(p);
@@ -601,7 +602,7 @@ function parkedEnded(p) {
   core.drop(p.link);
   app.others[p.name] = { state: p.error ? "error" : "done" };
   leftovers.set(p.name, p);
-  const title = p.error ? `“${p.name}” hit an error` : `“${p.name}” finished`;
+  const title = p.error ? t("store.nameError", { name: p.name }) : t("store.nameFinished", { name: p.name });
   toast(title, p.error ? "error" : "info");
   notifyIfHidden(title, p.error || p.text || "");
   refreshSessions();
@@ -619,7 +620,7 @@ function comeBack(name) {
 /** Opens a conversation (`method`: open_session or new_session) while another one is answering. */
 async function openBeside(method, name) {
   if (parked.length >= MAX_PARKED) {
-    toast(`${MAX_PARKED + 1} conversations are answering at once, and that's the most. Wait for one of them, or stop it.`, "error");
+    toast(t("store.tooMany", { n: MAX_PARKED + 1 }), "error");
     return false;
   }
   app.opening = name;
@@ -706,8 +707,8 @@ async function attachTo(coreId, name) {
 /** Stops the ones in the background, asking first. False: the user would rather not. */
 async function endParked(what) {
   if (parked.length) {
-    const names = parked.map((p) => `“${p.name}”`).join(" and ");
-    if (!(await confirmAction(`Quark is still answering in ${names}. ${what} stops it.`, "Continue"))) return false;
+    const names = parked.map((p) => `“${p.name}”`).join(t("common.and"));
+    if (!(await confirmAction(t("store.stillAnswering", { names, what }), t("common.continue")))) return false;
   }
   for (const p of parked.splice(0)) core.drop(p.link, true);
   app.others = {};
@@ -728,7 +729,7 @@ function showLeftovers(name) {
 
 export async function openWorkspace(path) {
   if (!path) return;
-  if (path !== app.workspace && !(await endParked("Opening another folder"))) return;
+  if (path !== app.workspace && !(await endParked(t("store.openingFolder")))) return;
   app.opening = null;
   if (app.workspace && app.workspace !== path) forgetLink(); // its session belongs to the link's folder
   app.workspace = path;
@@ -749,7 +750,7 @@ export async function openWorkspace(path) {
 }
 
 export async function closeWorkspace() {
-  if (!(await endParked("Closing the folder"))) return;
+  if (!(await endParked(t("store.closingFolder")))) return;
   app.opening = null;
   setSearch(""); // first: a search still on its way fails when the core stops, and isn't an error
   await attempt(core.stop());
@@ -761,10 +762,10 @@ export async function closeWorkspace() {
 export async function pickWorkspace() {
   if (isTauri) {
     const { open } = await import("@tauri-apps/plugin-dialog");
-    const path = await open({ directory: true, multiple: false, title: "Open a project folder" });
+    const path = await open({ directory: true, multiple: false, title: t("store.openFolder") });
     if (path) await openWorkspace(path);
   } else {
-    const path = prompt("Folder to open (a path on the computer running Quark)", app.workspace || webBoot?.workspace || "");
+    const path = prompt(t("store.folderPrompt"), app.workspace || webBoot?.workspace || "");
     if (path) await openWorkspace(path);
   }
 }
@@ -919,16 +920,20 @@ export function cycleEffort() {
 // Older cores don't send them: Build and Plan.
 const DEFAULT_MODES = [{ id: "build", name: "Build" }, { id: "plan", name: "Plan" }];
 export const MODE_HINTS = {
-  build: "Build: Quark can change files",
-  plan: "Plan: read-only, Quark proposes changes",
+  build: () => t("mode.buildHint"),
+  plan: () => t("mode.planHint"),
 };
 export const modeList = () => app.info?.modes ?? DEFAULT_MODES;
-export const modeName = (id) => modeList().find((m) => m.id === id)?.name ?? id;
+export const modeName = (id) => {
+  const name = modeList().find((m) => m.id === id)?.name ?? id;
+  const key = id === "build" || id === "plan" ? `mode.${id}` : isMomentum(id) ? "mode.momentum" : null;
+  return key ? t(key, { name }) : name;
+};
 // The third mode keeps working until its criteria hold and its check passes.
 export const isMomentum = (id) => !!id && id !== "build" && id !== "plan";
 export const modeIcon = (id) => (id === "plan" ? "eye" : isMomentum(id) ? "momentum" : "edit");
 export const modeHint = (id) =>
-  MODE_HINTS[id] ?? `${modeName(id)}: Quark writes down criteria and keeps working until they hold and the check passes`;
+  MODE_HINTS[id]?.() ?? t("mode.momentumHint", { name: modeName(id) });
 
 export function toggleMode() {
   const modes = modeList();
@@ -1060,7 +1065,7 @@ export async function fork(argument = "") {
   const result = await attempt(core.request("fork", { argument }));
   if (result) {
     applyHistory(result);
-    toast(`Forked into “${result.session}”. The original is unchanged.`);
+    toast(t("store.forked", { name: result.session }));
   }
 }
 
@@ -1068,7 +1073,7 @@ export async function clone(argument = "") {
   const result = await attempt(core.request("clone", { argument }));
   if (result) {
     applyHistory(result);
-    toast(`Cloned into “${result.session}”.`);
+    toast(t("store.cloned", { name: result.session }));
   }
 }
 
@@ -1076,7 +1081,7 @@ export async function rewind(back, keepFiles = false) {
   const result = await attempt(core.request("rewind", { back, keep_files: keepFiles }));
   if (result) {
     applyHistory(result);
-    const text = result.abandoned ? `Rewound ${back} message(s); the dropped part is kept as “${result.abandoned}”.` : `Rewound ${back} message(s).`;
+    const text = result.abandoned ? t("store.rewoundKept", { n: back, name: result.abandoned }) : t("store.rewound", { n: back });
     system(result.files ? `${text} ${result.files}` : text);
   }
 }
@@ -1086,7 +1091,7 @@ export async function undo(keepFiles = false) {
   const result = await attempt(core.request("undo", { keep_files: keepFiles }));
   if (result) {
     applyHistory(result);
-    const text = result.abandoned ? `Undid the last turn; it's kept as “${result.abandoned}”.` : "Undid the last turn.";
+    const text = result.abandoned ? t("store.undoneKept", { name: result.abandoned }) : t("store.undone");
     system(result.files ? `${text} ${result.files}` : text);
   }
 }
@@ -1107,7 +1112,7 @@ export async function forkFrom(ordinal) {
   if (result) {
     applyHistory(result);
     app.composer.text = result.text;
-    toast(`New branch “${result.session}”. Change the message and send it.`);
+    toast(t("store.newBranch", { name: result.session }));
     focusComposer();
   }
 }
@@ -1126,31 +1131,31 @@ export async function mentions(fragment, refresh = false) {
 }
 
 export const BUILTIN_COMMANDS = [
-  { name: "new", description: "Start a new chat", hint: "[name]" },
-  { name: "fork", description: "Branch this chat into a new session", hint: "[name] [messages-back]" },
-  { name: "clone", description: "Copy this chat into a new session", hint: "[name]" },
-  { name: "rewind", description: "Drop the last N messages and undo their file changes (kept as an abandoned branch)", hint: "N [--keep-files]" },
-  { name: "undo", description: "Undo the last turn, file changes included", hint: "[--keep-files]" },
-  { name: "compact", description: "Summarize older turns to free context", hint: "[focus]" },
-  { name: "diff", description: "What the last turn changed in the files" },
-  { name: "share", description: "This chat as one web page to send to someone: opens in any browser, keys and tokens hidden" },
-  { name: "export", description: "Download this chat as a web page, Markdown or JSON (JSON keeps everything and imports again with quark sessions import)", hint: "[html|md|json]" },
-  { name: "mcp", description: "MCP servers and how they are doing" },
-  { name: "model", description: "Switch the model" },
-  { name: "plan", description: "Plan mode: read-only, Quark proposes changes" },
-  { name: "build", description: "Build mode: Quark can change files" },
-  { name: "init", description: "Write QUARK.md, the project guide", hint: "[focus]" },
-  { name: "read-dir", description: "List, add or remove read-only folders", hint: "[add|remove PATH]" },
-  { name: "rename", description: "Rename this session", hint: "NEW-NAME" },
-  { name: "context", description: "See or change the context window", hint: "[TOKENS | compact TOKENS]" },
-  { name: "memory", description: "What Quark remembers between sessions", hint: "[add [--user] TEXT | forget P1 | move P1 | clear project|user]" },
-  { name: "hooks", description: "List the hooks; approve or withdraw this project's own", hint: "[trust | untrust]" },
-  { name: "provider", description: "List model profiles or switch to one", hint: "[PROFILE | add | test | remove]" },
-  { name: "profiles", description: "Add, test and remove model profiles; choose the worker and the expert" },
-  { name: "duo", description: "Local worker + cloud expert: status, on/off, roles", hint: "[on|off|worker P|expert P|review on|off]" },
-  { name: "expert", description: "Send this message to the expert model", hint: "MESSAGE" },
-  { name: "worker", description: "Send this message to the worker model", hint: "MESSAGE" },
-  { name: "equipo", description: "Team: arquitecto plans, senior codes, junior tests, reviewer reviews (no task: list roles)", hint: "[TASK | init]" },
+  { name: "new", get description() { return t("cmd.new"); }, hint: "[name]" },
+  { name: "fork", get description() { return t("cmd.fork"); }, hint: "[name] [messages-back]" },
+  { name: "clone", get description() { return t("cmd.clone"); }, hint: "[name]" },
+  { name: "rewind", get description() { return t("cmd.rewind"); }, hint: "N [--keep-files]" },
+  { name: "undo", get description() { return t("cmd.undo"); }, hint: "[--keep-files]" },
+  { name: "compact", get description() { return t("cmd.compact"); }, hint: "[focus]" },
+  { name: "diff", get description() { return t("cmd.diff"); } },
+  { name: "share", get description() { return t("cmd.share"); } },
+  { name: "export", get description() { return t("cmd.export"); }, hint: "[html|md|json]" },
+  { name: "mcp", get description() { return t("cmd.mcp"); } },
+  { name: "model", get description() { return t("cmd.model"); } },
+  { name: "plan", get description() { return t("cmd.plan"); } },
+  { name: "build", get description() { return t("cmd.build"); } },
+  { name: "init", get description() { return t("cmd.init"); }, hint: "[focus]" },
+  { name: "read-dir", get description() { return t("cmd.read-dir"); }, hint: "[add|remove PATH]" },
+  { name: "rename", get description() { return t("cmd.rename"); }, hint: "NEW-NAME" },
+  { name: "context", get description() { return t("cmd.context"); }, hint: "[TOKENS | compact TOKENS]" },
+  { name: "memory", get description() { return t("cmd.memory"); }, hint: "[add [--user] TEXT | forget P1 | move P1 | clear project|user]" },
+  { name: "hooks", get description() { return t("cmd.hooks"); }, hint: "[trust | untrust]" },
+  { name: "provider", get description() { return t("cmd.provider"); }, hint: "[PROFILE | add | test | remove]" },
+  { name: "profiles", get description() { return t("cmd.profiles"); } },
+  { name: "duo", get description() { return t("cmd.duo"); }, hint: "[on|off|worker P|expert P|review on|off]" },
+  { name: "expert", get description() { return t("cmd.expert"); }, hint: "MESSAGE" },
+  { name: "worker", get description() { return t("cmd.worker"); }, hint: "MESSAGE" },
+  { name: "equipo", get description() { return t("cmd.equipo"); }, hint: "[TASK | init]" },
 ];
 
 // Hands a file to the person: the phone's share sheet inside the Android app, else a download.
@@ -1173,13 +1178,13 @@ function deliverFile(filename, mime, content) {
 // another, as a file. html and md come with keys, tokens and private addresses hidden.
 export async function exportChat(format, name = null) {
   if (!["html", "md", "json"].includes(format)) {
-    toast("Usage: /export [html|md|json]", "error");
+    toast(t("store.usageExport"), "error");
     return false;
   }
   const result = await attempt(core.request("export", name ? { format, name } : { format }));
   if (!result) return false;
   deliverFile(result.filename, result.mime, result.content);
-  const what = android ? `Shared ${result.filename}.` : `Downloaded ${result.filename}.`;
+  const what = android ? t("store.shared", { name: result.filename }) : t("store.downloaded", { name: result.filename });
   if (name && name !== app.sessionsCurrent) toast(`${what} ${result.note || ""}`.trim());
   else system(`${what} ${result.note || ""}`.trim());
   return true;
@@ -1226,7 +1231,7 @@ export async function runSlash(text) {
     case "expert":
     case "worker":
       if (!argument) {
-        toast(`Usage: /${command} MESSAGE`, "error");
+        toast(t("store.usageMessage", { command }), "error");
         return false;
       }
       return !!(await attempt(core.request("send", { text: `/${command} ${argument}`, mode: app.status.mode })));
@@ -1241,7 +1246,7 @@ export async function runSlash(text) {
       const keepFiles = words.includes("--keep-files");
       const back = parseInt(words.find((w) => w !== "--keep-files") ?? "", 10);
       if (!(back > 0)) {
-        toast("Usage: /rewind N [--keep-files] (how many messages to drop)", "error");
+        toast(t("store.usageRewind"), "error");
         return false;
       }
       await rewind(back, keepFiles);
@@ -1278,7 +1283,7 @@ export async function runSlash(text) {
     default: {
       const custom = app.info?.commands?.find((c) => c.name.toLowerCase() === command);
       if (custom) return !!(await attempt(core.request("command", { name: custom.name, argument })));
-      toast(`Unknown command /${command}`, "error");
+      toast(t("store.unknownCommand", { command }), "error");
       return false;
     }
   }
@@ -1297,11 +1302,11 @@ export function reloadPage() {
   // reloaded on the same conversation, follows it again. Not in the desktop app: there the
   // window's core goes with it.
   if (app.opening || (isTauri && (app.busy || parked.length))) {
-    toast("Wait for the reply to finish: reloading would stop it.");
+    toast(t("store.waitReload"));
     return false;
   }
   if (app.composer.images.length || app.composer.files.length) {
-    toast("Send or remove the attachments first: reloading would lose them.");
+    toast(t("store.attachmentsReload"));
     return false;
   }
   const url = new URL(location.href);

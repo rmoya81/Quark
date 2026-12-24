@@ -11,6 +11,7 @@
 
 import { isTauri, webBoot } from "./core.js";
 import { app, toast, confirmAction } from "./store.svelte.js";
+import { t } from "./i18n.svelte.js";
 
 const FIRST_CHECK_MS = 8_000;
 const RECHECK_MS = 6 * 60 * 60 * 1000;
@@ -41,7 +42,7 @@ export async function startUpdateChecks() {
 export async function checkForUpdates(manual = true) {
   if (webBoot) return webCheck(manual);
   if (!isTauri) {
-    if (manual) toast("Updates are only available in the desktop app.", "error");
+    if (manual) toast(t("upd.desktopOnly"), "error");
     return;
   }
   if (updater.phase !== "idle") return;
@@ -54,11 +55,11 @@ export async function checkForUpdates(manual = true) {
       updater.update = { version: found.version, notes: found.body || "" };
       if (manual) updater.dismissed = false;
     } else if (manual) {
-      toast(`Quark is up to date (v${app.info?.version ?? "?"}).`);
+      toast(t("upd.upToDate", { version: app.info?.version ?? "?" }));
     }
   } catch (err) {
     // Offline, or a release that is still uploading its installers: try again later.
-    if (manual) toast(`Couldn't check for updates: ${err.message || err}`, "error");
+    if (manual) toast(t("upd.cantCheck", { error: err.message || err }), "error");
     else console.warn("update check failed", err);
   } finally {
     updater.phase = "idle";
@@ -68,7 +69,7 @@ export async function checkForUpdates(manual = true) {
 export async function installUpdate() {
   if (webBoot) return webInstall();
   if (!pending || updater.phase !== "idle") return;
-  if (app.busy && !(await confirmAction("Quark is still working on a task. Updating restarts the app and stops it.", "Update now"))) {
+  if (app.busy && !(await confirmAction(t("upd.busy"), t("upd.now")))) {
     return;
   }
   updater.phase = "downloading";
@@ -92,7 +93,7 @@ export async function installUpdate() {
     await relaunch();
   } catch (err) {
     updater.phase = "idle";
-    toast(`The update failed: ${err.message || err}`, "error");
+    toast(t("upd.failed", { error: err.message || err }), "error");
   }
 }
 
@@ -120,11 +121,11 @@ async function webCheck(manual) {
     const status = await webStatus(manual);
     showWeb(status);
     if (status.available && manual) updater.dismissed = false;
-    else if (manual && !status.latest) toast(`Couldn't check for updates: ${status.error || "no answer"}`, "error");
-    else if (manual) toast(`Quark is up to date (v${status.current}).`);
+    else if (manual && !status.latest) toast(t("upd.cantCheck", { error: status.error || t("upd.noAnswer") }), "error");
+    else if (manual) toast(t("upd.upToDate", { version: status.current }));
     if (["waiting", "installing", "restarting"].includes(status.state)) follow(status);
   } catch (err) {
-    if (manual) toast(`Couldn't check for updates: ${err.message || err}`, "error");
+    if (manual) toast(t("upd.cantCheck", { error: err.message || err }), "error");
   } finally {
     if (updater.phase === "checking") updater.phase = "idle";
   }
@@ -143,7 +144,7 @@ async function webInstall() {
     if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
     follow(await res.json());
   } catch (err) {
-    toast(`The update failed: ${err.message || err}`, "error");
+    toast(t("upd.failed", { error: err.message || err }), "error");
   }
 }
 
@@ -173,7 +174,7 @@ function follow(status) {
     }
     if (next.state === "failed") {
       updater.phase = "idle";
-      toast(`The update failed, Quark is unchanged: ${next.error.split("\n").slice(-3).join(" ")}`, "error");
+      toast(t("upd.failedUnchanged", { error: next.error.split("\n").slice(-3).join(" ") }), "error");
       return;
     }
     if (next.state === "idle") {

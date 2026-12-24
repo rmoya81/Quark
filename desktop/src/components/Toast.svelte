@@ -1,6 +1,7 @@
 <script>
   import { app } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 </script>
 
 {#if app.toast}
@@ -11,7 +12,7 @@
       {#if app.toast.action}
         <button class="btn primary act" onclick={() => { const run = app.toast.action.run; app.toast = null; run(); }}>{app.toast.action.label}</button>
       {/if}
-      <button class="icon-btn" onclick={() => (app.toast = null)} title="Dismiss"><Icon name="x" size={13} /></button>
+      <button class="icon-btn" onclick={() => (app.toast = null)} title={t("common.dismiss")}><Icon name="x" size={13} /></button>
     </div>
   {/key}
 {/if}

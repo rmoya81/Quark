@@ -3,15 +3,15 @@
     <string name="device_name">Quark para Android (%1$s)</string>
 
     <string name="welcome">Maneja desde este móvil el Quark que corre en tu ordenador.</string>
-    <string name="welcome_how">En el ordenador, ejecuta `quark web` y elige Open on your phone (o ejecuta `quark web --pair`). Luego escanea el código QR que aparece, o pega aquí su enlace. El agente, tus archivos y tus claves se quedan en el ordenador.</string>
+    <string name="welcome_how">En el ordenador, ejecuta «quark web» y elige Abrir en el móvil (o ejecuta «quark web --pair»). Luego escanea el código QR que aparece, o pega aquí su enlace. El agente, tus archivos y tus claves se quedan en el ordenador.</string>
     <string name="computers">Ordenadores</string>
     <string name="computer_current">%1$s · en uso</string>
     <string name="scan_qr">Escanear el código QR</string>
-    <string name="scan_prompt">Escanea el código QR de Open on your phone</string>
+    <string name="scan_prompt">Escanea el código QR de Abrir en el móvil</string>
     <string name="paste_link">Pegar el enlace de emparejamiento</string>
-    <string name="paste_explain">El enlace de Open on your phone, o el que escribe `quark web --pair`. Sirve una vez, durante 5 minutos.</string>
+    <string name="paste_explain">El enlace de Abrir en el móvil, o el que escribe «quark web --pair». Sirve una vez, durante 5 minutos.</string>
     <string name="next">Siguiente</string>
-    <string name="not_a_pair_link">Eso no es un enlace de emparejamiento de Quark. Tiene esta forma: https://tu-pc/?pair=… y sale de Open on your phone o de `quark web --pair`.</string>
+    <string name="not_a_pair_link">Eso no es un enlace de emparejamiento de Quark. Tiene esta forma: https://tu-pc/?pair=… y sale de Abrir en el móvil o de «quark web --pair».</string>
     <string name="pair_title">¿Emparejar con este ordenador?</string>
     <string name="pair_confirm">Este móvil manejará el Quark de %1$s.\n\nEmpareja solo con un enlace que acabe de generar tu propio ordenador.</string>
     <string name="pair_http_warning">Esta dirección usa HTTP sin cifrar: cualquiera en la misma red podría leer lo que viaja. Úsala solo en casa o a través de Tailscale.</string>
@@ -19,14 +19,14 @@
     <string name="pairing_with">Emparejando con %1$s…</string>
     <string name="paired_with">Emparejado con %1$s</string>
     <string name="pair_failed_title">No se pudo emparejar</string>
-    <string name="pair_unreachable">No se llega a %1$s (%2$s). ¿Está en marcha `quark web` y está Tailscale encendido en este móvil?</string>
+    <string name="pair_unreachable">No se llega a %1$s (%2$s). ¿Está en marcha «quark web» y está Tailscale encendido en este móvil?</string>
     <string name="pair_code_used">Ese código ya se usó o tiene más de 5 minutos. Genera otro en el ordenador.</string>
     <string name="pair_failed">El ordenador respondió %1$d: %2$s</string>
-    <string name="pair_not_quark">Esa dirección no responde como `quark web` (hace falta la versión 0.11 o posterior).</string>
+    <string name="pair_not_quark">Esa dirección no responde como «quark web» (hace falta la versión 0.11 o posterior).</string>
     <string name="rename">Cambiar nombre</string>
     <string name="forget">Olvidar</string>
     <string name="forget_title">¿Olvidar %1$s?</string>
-    <string name="forget_text">Este móvil deja de usarlo. Para retirar también su clave en el ordenador, ejecuta allí `quark web --revoke %1$s` (u Open on your phone → Sign out).</string>
+    <string name="forget_text">Este móvil deja de usarlo. Para retirar también su clave en el ordenador, ejecuta allí «quark web --revoke %1$s» (u Abrir en el móvil → Desconectar).</string>
     <string name="back_to_quark">Volver a Quark</string>
 
     <string name="push_on">Avisos: activados</string>
@@ -43,7 +43,7 @@
     <string name="notices_other_app_hint">Avanzado: en un móvil sin Google, o si lo prefieres, los avisos pueden llegar por una app de UnifiedPush como ntfy.</string>
     <string name="notices_builtin">Incluido en Quark (servicio de avisos de Google)</string>
     <string name="notices_get_ntfy">Conseguir ntfy…</string>
-    <string name="notices_server_cant">El ordenador aún no puede enviarlos: ejecuta allí `pipx inject quark-ai cryptography` y reinicia `quark web`.</string>
+    <string name="notices_server_cant">El ordenador aún no puede enviarlos: ejecuta allí «pipx inject quark-ai cryptography» y reinicia «quark web».</string>
     <string name="notices_failed">No se pudieron activar: %1$s</string>
     <string name="channel_approvals">Necesita tu permiso</string>
     <string name="channel_tasks">Tareas terminadas</string>
@@ -56,8 +56,8 @@
     <string name="biometric_subtitle">Confirma que eres tú</string>
 
     <string name="updates">Actualizaciones</string>
-    <string name="version_line">Quark para Android %1$s</string>
-    <string name="update_available">Hay una versión nueva de Quark para Android: %1$s</string>
+    <string name="version_line">Quark %1$s</string>
+    <string name="update_available">Hay una versión nueva de Quark: %1$s</string>
     <string name="update_now">Actualizar</string>
     <string name="update_later">Más tarde</string>
     <string name="update_check">Buscar actualizaciones</string>
@@ -78,15 +78,21 @@
     <string name="retry">Reintentar</string>
     <string name="app_settings">Ordenadores y ajustes</string>
     <string name="unreachable_title">No se llega a %1$s</string>
-    <string name="unreachable_text">Comprueba que el ordenador está encendido, que `quark web` está en marcha y que Tailscale está activado en este móvil.\n\n(%1$s)</string>
+    <string name="unreachable_text">Comprueba que el ordenador está encendido, que «quark web» está en marcha y que Tailscale está activado en este móvil.\n\n(%1$s)</string>
     <string name="revoked_title">Este móvil ya no tiene acceso</string>
-    <string name="revoked_text">El ordenador retiró la clave de este móvil (o pasó 90 días sin usarse). Vuelve a emparejarlo desde Open on your phone.</string>
+    <string name="revoked_text">El ordenador retiró la clave de este móvil (o pasó 90 días sin usarse). Vuelve a emparejarlo desde Abrir en el móvil.</string>
     <string name="refused_title">El ordenador rechazó esta dirección</string>
-    <string name="refused_text">Arranca `quark web` con --allow-host para el nombre que usa este móvil (por ejemplo, el de `tailscale serve`).</string>
+    <string name="refused_text">Arranca «quark web» con --allow-host para el nombre que usa este móvil (por ejemplo, el de «tailscale serve»).</string>
     <string name="key_lost_title">No se puede leer la clave de este móvil</string>
     <string name="key_lost_text">El almacén de claves de Android la perdió (por ejemplo, tras restablecer el bloqueo de pantalla). Vuelve a emparejar el móvil.</string>
     <string name="page_crashed_title">La página se cerró</string>
     <string name="page_crashed_text">Su proceso de dibujo se cerró de forma inesperada. La conversación sigue en el ordenador: toca Reintentar.</string>
+    <string name="notice_approval_title">Quark necesita tu permiso</string>
+    <string name="notice_approval_text">Un paso espera tu permiso.</string>
+    <string name="notice_done_title">Quark ha terminado</string>
+    <string name="notice_done_text">La tarea está hecha.</string>
+    <string name="notice_error_title">Quark se ha parado</string>
+    <string name="notice_error_text">La tarea terminó con un error.</string>
     <string name="notice_deny">Denegar</string>
     <string name="notice_tell">Decirle qué hacer</string>
     <string name="notice_tell_hint">¿Qué debe hacer en su lugar?</string>
@@ -114,7 +120,7 @@
         <item quantity="other">%d trabajando</item>
     </plurals>
     <string name="share_conversation">Compartir la conversación</string>
-    <string name="pair_unreachable_relay">No se llega al ordenador a través del relé %1$s (%2$s). ¿Está en marcha `quark web --relay` allí?</string>
+    <string name="pair_unreachable_relay">No se llega al ordenador a través del relé %1$s (%2$s). ¿Está en marcha «quark web --relay» allí?</string>
     <string name="pair_relay_note">A través de un relé: la conexión va cifrada de este móvil a tu ordenador y el relé no puede leerla.</string>
     <string name="relay_name">%1$s (relé)</string>
     <string name="update_blocked_protection">Este móvil tiene activada la Protección avanzada, así que ninguna app puede instalar apps de fuera de Play Store, tampoco las actualizaciones de Quark (Ajustes > Seguridad y privacidad > Protección avanzada). Lo que sí funciona: actualizarla desde el ordenador con la depuración inalámbrica (Ajustes > Sistema > Opciones para desarrolladores): toca Copiar el comando y ejecútalo en el ordenador. Conservas los ordenadores emparejados y los ajustes. También puedes desactivar la Protección avanzada un momento, actualizar y volver a activarla.</string>

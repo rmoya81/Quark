@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
   import Permissions from "./Permissions.svelte";
+  import { t, i18n, LANGUAGES, setLanguage } from "../lib/i18n.svelte.js";
 
   const setup = app.setup ?? { providers: [] };
   const firstRun = !setup.configured;
@@ -20,7 +21,7 @@
   let error = $state(app.info?.ready ? null : app.error);
 
   let current = $derived(setup.providers.find((p) => p.name === provider));
-  let modelPlaceholder = $derived(current?.default_model || "model name");
+  let modelPlaceholder = $derived(current?.default_model || t("setup.modelName"));
 
   function choose(name) {
     if (name !== provider) model = "";
@@ -57,53 +58,62 @@
     anthropic: "Anthropic", openai: "OpenAI", ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter",
     mistral: "Mistral", groq: "Groq", xai: "xAI", deepseek: "DeepSeek", fireworks: "Fireworks",
     together: "Together", cerebras: "Cerebras", huggingface: "Hugging Face", moonshot: "Moonshot",
-    custom: "Custom", azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
+    custom: t("setup.custom"), azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
   };
 
   const TOOL_MODES = [
-    { id: "progressive", label: "Progressive", text: "Starts read-only; Quark unlocks editing and the shell when it needs them." },
-    { id: "default", label: "Everything", text: "All tools from the first message." },
-    { id: "minimal", label: "Read-only", text: "Quark can only read and search. Safest and cheapest." },
+    { id: "progressive", label: "setup.tools.progressive", text: "setup.tools.progressiveText" },
+    { id: "default", label: "setup.tools.default", text: "setup.tools.defaultText" },
+    { id: "minimal", label: "setup.tools.minimal", text: "setup.tools.minimalText" },
   ];
   const SHELL_MODES = [
-    { id: "ask", label: "Ask me", text: "Each command waits for your approval." },
-    { id: "auto", label: "Allow", text: "Commands run without asking." },
-    { id: "off", label: "Off", text: "No shell commands." },
+    { id: "ask", label: "setup.shell.ask", text: "setup.shell.askText" },
+    { id: "auto", label: "setup.shell.auto", text: "setup.shell.autoText" },
+    { id: "off", label: "setup.shell.off", text: "setup.shell.offText" },
   ];
 </script>
 
 <div class="setup" data-tauri-drag-region>
   {#if app.info?.ready}
     <div class="topbar" data-tauri-drag-region>
-      <button type="button" class="btn" onclick={closeSetup}><span class="back"><Icon name="chevron" size={15} /></span> Back to the chat</button>
+      <button type="button" class="btn" onclick={closeSetup}><span class="back"><Icon name="chevron" size={15} /></span> {t("setup.backToChat")}</button>
     </div>
   {/if}
   <form class="panel" onsubmit={save}>
     <header>
       <Logo size={36} />
       <div>
-        <h1>{firstRun ? "Welcome to Quark" : "Settings"}</h1>
+        <h1>{firstRun ? t("setup.welcome") : t("side.settings")}</h1>
         <p>
           {firstRun
-            ? "Pick the model provider Quark should use. Everything stays on this computer, in ~/.quark."
-            : `Applies to every project. Open now: ${baseName(app.workspace)}.`}
+            ? t("setup.welcomeText")
+            : t("setup.appliesAll", { name: baseName(app.workspace) })}
         </p>
       </div>
     </header>
 
     <section>
-      <h2>Provider</h2>
+      <h2>{t("setup.language")}</h2>
+      <div class="providers languages" role="radiogroup" aria-label={t("setup.language")}>
+        {#each LANGUAGES as [code, name] (code)}
+          <button type="button" role="radio" class="provider" class:active={i18n.choice === code} aria-checked={i18n.choice === code}
+            onclick={() => setLanguage(code)}><span class="pname">{name ?? t("setup.languageAuto")}</span></button>
+        {/each}
+      </div>
+    </section>
+
+    <section>
+      <h2>{t("setup.provider")}</h2>
       {#if flags}
         <p class="flags"><Icon name="alert" size={15} />
-          <span>Quark was started with <code>{flags}</code>, and that wins over what you save here. To use another provider or
-          model, pick it in the chat (the buttons at the top) or add it under Model profiles, below.</span></p>
+          <span>{t("setup.flags1")} <code>{flags}</code>{t("setup.flags2")}</span></p>
       {/if}
       <div class="providers">
         {#each setup.providers as p (p.name)}
           <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
             title={p.description}>
             <span class="pname">{LABELS[p.name] ?? p.name}</span>
-            {#if p.has_key}<span class="dot" title="Key found"></span>{/if}
+            {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
           </button>
         {/each}
       </div>
@@ -113,16 +123,16 @@
     <section class="fields">
       {#if current?.needs_key}
         <label>
-          <span class="label"><Icon name="key" size={14} /> API key</span>
+          <span class="label"><Icon name="key" size={14} /> {t("setup.apiKey")}</span>
           <div class="input-wrap">
             <input
               type={showKey ? "text" : "password"}
               bind:value={apiKey}
-              placeholder={current.has_key ? `Already set (${current.key_env_var}); leave empty to keep it` : current.key_env_var}
+              placeholder={current.has_key ? t("setup.keySet", { name: current.key_env_var }) : current.key_env_var}
               autocomplete="off"
               spellcheck="false"
             />
-            <button type="button" class="icon-btn" onclick={() => (showKey = !showKey)} title={showKey ? "Hide" : "Show"}>
+            <button type="button" class="icon-btn" onclick={() => (showKey = !showKey)} title={showKey ? t("setup.hide") : t("setup.show")}>
               <Icon name={showKey ? "eyeoff" : "eye"} size={15} />
             </button>
           </div>
@@ -130,32 +140,32 @@
       {/if}
       {#if provider === "ollama" || provider === "custom" || provider === "azure"}
         <label>
-          <span class="label">{provider === "ollama" ? "Ollama URL" : "Endpoint URL"}</span>
+          <span class="label">{provider === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
           <input bind:value={baseUrl} placeholder="http://localhost:11434/v1" spellcheck="false" />
         </label>
       {/if}
       <label>
-        <span class="label">Model</span>
+        <span class="label">{t("setup.model")}</span>
         <input bind:value={model} placeholder={modelPlaceholder} spellcheck="false" />
       </label>
     </section>
 
     <section class="two">
       <fieldset>
-        <legend>Tools</legend>
+        <legend>{t("setup.tools")}</legend>
         {#each TOOL_MODES as m (m.id)}
           <label class="radio" class:active={toolMode === m.id}>
             <input type="radio" name="tool" value={m.id} bind:group={toolMode} />
-            <span><b>{m.label}</b><small>{m.text}</small></span>
+            <span><b>{t(m.label)}</b><small>{t(m.text)}</small></span>
           </label>
         {/each}
       </fieldset>
       <fieldset>
-        <legend>Shell commands</legend>
+        <legend>{t("setup.shellCommands")}</legend>
         {#each SHELL_MODES as m (m.id)}
           <label class="radio" class:active={shellMode === m.id}>
             <input type="radio" name="shell" value={m.id} bind:group={shellMode} />
-            <span><b>{m.label}</b><small>{m.text}</small></span>
+            <span><b>{t(m.label)}</b><small>{t(m.text)}</small></span>
           </label>
         {/each}
       </fieldset>
@@ -167,10 +177,10 @@
 
     <footer>
       <button type="button" class="btn ghost" onclick={() => (app.info?.ready ? closeSetup() : closeWorkspace())}>
-        {app.info?.ready ? "Cancel" : "Back"}
+        {app.info?.ready ? t("common.cancel") : t("common.back")}
       </button>
       <button type="submit" class="btn primary" disabled={saving}>
-        {saving ? "Starting…" : firstRun ? "Start using Quark" : "Save"}
+        {saving ? t("setup.starting") : firstRun ? t("setup.start") : t("common.save")}
       </button>
     </footer>
   </form>

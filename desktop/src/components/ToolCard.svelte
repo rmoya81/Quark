@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import { highlight } from "../lib/markdown.js";
   import Approval from "./Approval.svelte";
+  import { t, toolName } from "../lib/i18n.svelte.js";
 
   let { block } = $props();
   let open = $state(false);
@@ -17,11 +18,11 @@
   let target = $derived(block.label?.startsWith(block.name) ? block.label.slice(block.name.length).trim() : "");
 
   let summary = $derived.by(() => {
-    if (block.running) return "running";
+    if (block.running) return t("tool.running");
     if (block.output == null) return "";
     if (block.error) return block.output.split("\n")[0].replace(/^Error:\s*/, "").slice(0, 90);
     const lines = block.output.split("\n").length;
-    return lines > 1 ? `${lines} lines` : block.output.slice(0, 60);
+    return lines > 1 ? t("tool.lines", { n: lines }) : block.output.slice(0, 60);
   });
 
   // Edits are worth seeing without opening the card: show their diff-like arguments.
@@ -58,11 +59,11 @@
       {/if}
     </span>
     <span class="ticon"><Icon name={icon} size={14} /></span>
-    <span class="name">{block.name}</span>
+    <span class="name" title={block.name}>{toolName(block.name)}</span>
     {#if target}<span class="target">{target}</span>{/if}
-    <span class="summary">{block.approval?.state === "pending" ? "waiting for you" : summary}</span>
+    <span class="summary">{block.approval?.state === "pending" ? t("tool.waiting") : summary}</span>
     {#if block.approval && block.approval.state !== "pending"}
-      <span class="verdict" class:denied={block.approval.state === "denied"}>{block.approval.state === "approved" ? "allowed" : "denied"}</span>
+      <span class="verdict" class:denied={block.approval.state === "denied"}>{block.approval.state === "approved" ? t("tool.allowed") : t("tool.denied")}</span>
     {/if}
     <span class="chev" class:open><Icon name="chevron" size={13} /></span>
   </button>
@@ -74,7 +75,7 @@
         <pre class="code args"><code class="hljs">{@html highlight(JSON.stringify(block.arguments, null, 2), "json")}</code></pre>
       {/if}
       {#if block.output}
-        <div class="out-label">Result</div>
+        <div class="out-label">{t("tool.result")}</div>
         <pre class="code out">{block.output}</pre>
       {/if}
     </div>
@@ -84,9 +85,9 @@
   {#if block.approval?.state === "pending"}
     <div class="ask"><Approval block={block.approval} inline /></div>
   {:else if block.approval?.state === "denied" && block.approval.note}
-    <p class="told">Told it: {block.approval.note}</p>
+    <p class="told">{t("tool.toldIt", { note: block.approval.note })}</p>
   {:else if block.approval?.savedRule}
-    <p class="told">Allowed from now on in this project: <code>{block.approval.savedRule}</code></p>
+    <p class="told">{t("tool.allowedFromNow")} <code>{block.approval.savedRule}</code></p>
   {/if}
 </div>
 
@@ -149,7 +150,7 @@
     color: var(--muted);
   }
   .name {
-    font: 12.5px var(--mono);
+    font-size: 13px;
     font-weight: 600;
     flex: none;
   }

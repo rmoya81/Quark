@@ -2,6 +2,7 @@
 // Push notices for this browser (quark/webpush.py on the server, desktop/web/sw.js here).
 import { webBoot } from "./core.js";
 import { toast } from "./store.svelte.js";
+import { t } from "./i18n.svelte.js";
 
 export const pwa = $state({
   canInstall: false, // the browser offered to install it (beforeinstallprompt)
@@ -80,12 +81,12 @@ export async function togglePush() {
         await current.unsubscribe();
       }
       pwa.subscribed = false;
-      toast("Notices are off on this device.");
+      toast(t("pwa.off"));
       return;
     }
     const permission = await Notification.requestPermission();
     if (permission !== "granted") {
-      toast("Notices are blocked for this site: allow them in the browser's site settings.", "error");
+      toast(t("pwa.blocked"), "error");
       return;
     }
     if (current && pwa.key) {
@@ -100,9 +101,9 @@ export async function togglePush() {
     current ||= await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(pwa.key) });
     await call("/api/push/subscribe", { subscription: current.toJSON() });
     pwa.subscribed = true;
-    toast("Notices are on: this device hears when a task finishes or needs your OK, if it isn't on screen.");
+    toast(t("pwa.on"));
   } catch (err) {
-    toast(`Couldn't turn notices on: ${err.message}`, "error");
+    toast(t("pwa.failed", { error: err.message }), "error");
   } finally {
     pwa.busy = false;
   }

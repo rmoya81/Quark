@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_name">Quark per a Android (%1$s)</string>
+
+    <string name="welcome">Porta des d\'aquest mòbil el Quark que s\'executa al teu ordinador.</string>
+    <string name="welcome_how">A l\'ordinador, executa «quark web» i tria Obre al mòbil (o executa «quark web --pair»). Després escaneja el codi QR que hi surt, o enganxa\'n aquí l\'enllaç. L\'agent, els teus fitxers i les teves claus es queden a l\'ordinador.</string>
+    <string name="computers">Ordinadors</string>
+    <string name="computer_current">%1$s · en ús</string>
+    <string name="scan_qr">Escaneja el codi QR</string>
+    <string name="scan_prompt">Escaneja el codi QR d\'Obre al mòbil</string>
+    <string name="paste_link">Enganxa l\'enllaç d\'aparellament</string>
+    <string name="paste_explain">L\'enllaç d\'Obre al mòbil, o el que escriu «quark web --pair». Serveix una vegada, durant 5 minuts.</string>
+    <string name="next">Següent</string>
+    <string name="not_a_pair_link">Això no és un enllaç d\'aparellament de Quark. Té aquesta forma: https://el-teu-pc/?pair=… i surt d\'Obre al mòbil o de «quark web --pair».</string>
+    <string name="pair_title">Vols aparellar-te amb aquest ordinador?</string>
+    <string name="pair_confirm">Aquest mòbil portarà el Quark de %1$s.\n\nAparella\'t només amb un enllaç que acabi de generar el teu ordinador.</string>
+    <string name="pair_http_warning">Aquesta adreça fa servir HTTP sense xifrar: qualsevol de la mateixa xarxa podria llegir el que hi passa. Fes-la servir només a casa o a través de Tailscale.</string>
+    <string name="pair_do">Aparella</string>
+    <string name="pairing_with">Aparellant amb %1$s…</string>
+    <string name="paired_with">Aparellat amb %1$s</string>
+    <string name="pair_failed_title">No s\'ha pogut aparellar</string>
+    <string name="pair_unreachable">No s\'arriba a %1$s (%2$s). Està en marxa «quark web» i està Tailscale activat en aquest mòbil?</string>
+    <string name="pair_code_used">Aquest codi ja s\'ha fet servir o té més de 5 minuts. Genera\'n un altre a l\'ordinador.</string>
+    <string name="pair_failed">L\'ordinador ha respost %1$d: %2$s</string>
+    <string name="pair_not_quark">Aquesta adreça no respon com «quark web» (cal la versió 0.11 o posterior).</string>
+    <string name="rename">Canvia el nom</string>
+    <string name="forget">Oblida</string>
+    <string name="forget_title">Vols oblidar %1$s?</string>
+    <string name="forget_text">Aquest mòbil deixa de fer-lo servir. Per retirar també la seva clau a l\'ordinador, executa-hi «quark web --revoke %1$s» (o Obre al mòbil → Desconnecta).</string>
+    <string name="back_to_quark">Torna a Quark</string>
+
+    <string name="push_on">Avisos: activats</string>
+    <string name="push_waiting">Avisos: activant-se…</string>
+    <string name="push_off">Avisos: desactivats</string>
+    <string name="notices">Avisos</string>
+    <string name="notices_on">%1$s avisa aquest mòbil quan una tasca necessita el teu permís, acaba o falla, mentre no la miris.</string>
+    <string name="notices_off">Encara no estan activats.</string>
+    <string name="notices_turn_on">Activa els avisos</string>
+    <string name="notices_no_distributor">Aquest mòbil no té els serveis de Google Play, així que els avisos necessiten una app que els porti: instal·la ntfy (d\'F-Droid) i torna a tocar Activa els avisos.</string>
+    <string name="notices_via_google">Viatgen pel servei d\'avisos de Google, com els d\'un navegador, xifrats només per a aquest mòbil: Google no veu ni el text ni la conversa.</string>
+    <string name="notices_via_app">Viatgen per %1$s, xifrats només per a aquest mòbil.</string>
+    <string name="notices_other_app">Una altra app per als avisos…</string>
+    <string name="notices_other_app_hint">Avançat: en un mòbil sense Google, o si ho prefereixes, els avisos poden arribar per una app d\'UnifiedPush com ntfy.</string>
+    <string name="notices_builtin">Inclòs a Quark (servei d\'avisos de Google)</string>
+    <string name="notices_get_ntfy">Aconsegueix ntfy…</string>
+    <string name="notices_server_cant">L\'ordinador encara no els pot enviar: executa-hi «pipx inject quark-ai cryptography» i reinicia «quark web».</string>
+    <string name="notices_failed">No s\'han pogut activar: %1$s</string>
+    <string name="channel_approvals">Necessita el teu permís</string>
+    <string name="channel_tasks">Tasques acabades</string>
+
+    <string name="approvals">Permisos</string>
+    <string name="biometric_approvals">Confirma els permisos amb l\'empremta</string>
+    <string name="biometric_explain">Permetre una ordre o una edició et demana abans l\'empremta, la cara o el bloqueig de pantalla. Denegar no ho demana mai.</string>
+    <string name="biometric_unavailable">Configura primer un bloqueig de pantalla en aquest mòbil.</string>
+    <string name="biometric_title">Permet el que demana Quark</string>
+    <string name="biometric_subtitle">Confirma que ets tu</string>
+
+    <string name="updates">Actualitzacions</string>
+    <string name="version_line">Quark %1$s</string>
+    <string name="update_available">Hi ha una versió nova de Quark: %1$s</string>
+    <string name="update_now">Actualitza</string>
+    <string name="update_later">Més tard</string>
+    <string name="update_check">Busca actualitzacions</string>
+    <string name="update_checking">Buscant…</string>
+    <string name="update_none">Està al dia (comprovat %1$s).</string>
+    <string name="update_never_checked">Encara no s\'ha comprovat.</string>
+    <string name="update_by_store">Les actualitzacions arriben per F-Droid.</string>
+    <string name="update_check_failed">No s\'ha pogut comprovar: %1$s</string>
+    <string name="update_downloading">Baixant %1$s…</string>
+    <string name="update_allow_installs">Android ha de deixar que Quark instal·li les seves actualitzacions, només una vegada. Toca Obre l\'ajust, activa Permet d\'aquesta font, torna i toca Actualitza una altra vegada.</string>
+    <string name="update_failed">L\'actualització ha fallat: %1$s</string>
+    <string name="update_bad_hash">La baixada no coincideix amb la publicada (SHA-256): no s\'instal·la.</string>
+    <string name="update_not_apk">La baixada no és una app d\'Android: no s\'instal·la.</string>
+    <string name="update_other_app">La baixada és una altra app: no s\'instal·la.</string>
+    <string name="update_not_newer">La baixada no és més nova que aquesta versió: no s\'instal·la.</string>
+    <string name="update_bad_signature">La baixada no està signada amb la clau d\'aquesta app: no s\'instal·la.</string>
+
+    <string name="retry">Torna-ho a provar</string>
+    <string name="app_settings">Ordinadors i configuració</string>
+    <string name="unreachable_title">No s\'arriba a %1$s</string>
+    <string name="unreachable_text">Comprova que l\'ordinador està engegat, que «quark web» està en marxa i que Tailscale està activat en aquest mòbil.\n\n(%1$s)</string>
+    <string name="revoked_title">Aquest mòbil ja no hi té accés</string>
+    <string name="revoked_text">L\'ordinador ha retirat la clau d\'aquest mòbil (o ha passat 90 dies sense fer-se servir). Torna\'l a aparellar des d\'Obre al mòbil.</string>
+    <string name="refused_title">L\'ordinador ha rebutjat aquesta adreça</string>
+    <string name="refused_text">Engega «quark web» amb --allow-host per al nom que fa servir aquest mòbil (per exemple, el de «tailscale serve»).</string>
+    <string name="key_lost_title">No es pot llegir la clau d\'aquest mòbil</string>
+    <string name="key_lost_text">El magatzem de claus d\'Android l\'ha perdut (per exemple, després de restablir el bloqueig de pantalla). Torna a aparellar el mòbil.</string>
+    <string name="page_crashed_title">La pàgina s\'ha tancat</string>
+    <string name="page_crashed_text">El procés que la dibuixa s\'ha tancat de cop. La conversa continua a l\'ordinador: toca Torna-ho a provar.</string>
+    <string name="notice_approval_title">Quark necessita el teu permís</string>
+    <string name="notice_approval_text">Un pas espera el teu permís.</string>
+    <string name="notice_done_title">Quark ha acabat</string>
+    <string name="notice_done_text">La tasca està feta.</string>
+    <string name="notice_error_title">Quark s\'ha aturat</string>
+    <string name="notice_error_text">La tasca ha acabat amb un error.</string>
+    <string name="notice_deny">Denega</string>
+    <string name="notice_tell">Digues-li què ha de fer</string>
+    <string name="notice_tell_hint">Què ha de fer en lloc d\'això?</string>
+    <string name="notice_denied">Denegat.</string>
+    <string name="notice_denied_told">Denegat, amb el que ha de fer en lloc d\'això.</string>
+    <string name="notice_already_answered">Ja estava respost.</string>
+    <string name="notice_gone">Aquesta conversa ja no està en marxa.</string>
+    <string name="notice_deny_failed">No s\'ha pogut denegar (%1$s). Obre la conversa.</string>
+
+    <string name="switch_computer">Canvia d\'ordinador</string>
+    <string name="open_settings">Ordinadors i configuració…</string>
+
+    <string name="widget_description">El que espera el teu permís a cada ordinador</string>
+    <string name="widget_refresh">Actualitza</string>
+    <string name="widget_not_paired">Encara no està aparellat amb cap ordinador.</string>
+    <string name="widget_unknown">…</string>
+    <string name="widget_unreachable">no respon</string>
+    <string name="widget_idle">res pendent</string>
+    <plurals name="widget_waiting">
+        <item quantity="one">%d espera el teu permís</item>
+        <item quantity="other">%d esperen el teu permís</item>
+    </plurals>
+    <plurals name="widget_working">
+        <item quantity="one">%d treballant</item>
+        <item quantity="other">%d treballant</item>
+    </plurals>
+    <string name="share_conversation">Comparteix la conversa</string>
+    <string name="pair_unreachable_relay">No s\'arriba a l\'ordinador a través del relé %1$s (%2$s). Està en marxa «quark web --relay» allà?</string>
+    <string name="pair_relay_note">A través d\'un relé: la connexió va xifrada d\'aquest mòbil al teu ordinador i el relé no la pot llegir.</string>
+    <string name="relay_name">%1$s (relé)</string>
+    <string name="update_blocked_protection">Aquest mòbil té activada la Protecció avançada, així que cap app no pot instal·lar apps de fora de Play Store, tampoc les actualitzacions de Quark (Configuració > Seguretat i privadesa > Protecció avançada). El que sí que funciona: actualitzar-la des de l\'ordinador amb la depuració sense fil (Configuració > Sistema > Opcions per a desenvolupadors): toca Copia l\'ordre i executa-la a l\'ordinador. Conserves els ordinadors aparellats i la configuració. També pots desactivar la Protecció avançada un moment, actualitzar i tornar-la a activar.</string>
+    <string name="update_blocked_admin">Aquest mòbil no deixa que les apps instal·lin apps (una norma del seu administrador o del perfil de feina), així que Quark no pot instal·lar les seves actualitzacions. El que sí que funciona: actualitzar-la des d\'un ordinador amb depuració USB o sense fil: toca Copia l\'ordre i executa-la a l\'ordinador. Conserves els ordinadors aparellats i la configuració.</string>
+    <string name="update_copy_command">Copia l\'ordre</string>
+    <string name="update_command_copied">Ordre copiada: executa-la a l\'ordinador, amb el mòbil connectat per a depuració.</string>
+    <string name="update_open_setting">Obre l\'ajust</string>
+    <string name="update_test_build">Aquesta és una versió de proves (Quark debug): no s\'actualitza sola. L\'app de GitHub Releases és una altra app a part que sí que ho fa; aquesta la pots desinstal·lar.</string>
+</resources>
