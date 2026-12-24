@@ -83,6 +83,14 @@ All notable changes to this project are documented here. Format loosely follows
   needs trusting again. Your own plugins (`~/.quark/plugins/`) load as before. `quark plugin
   list` shows what would load and `quark plugin untrust` withdraws it; quark web and the desktop
   app say when a project's plugins were left out.
+### Fixed
+- A Build turn no longer stops at 32 model requests. Real tasks (a parser to a spec, a fix across
+  several files) need more, and the benchmark showed Quark stopping half done where other agents
+  went on to finish. The limit is now 120, a guard against a runaway loop, and `--max-steps N`
+  changes it.
+- Files changed with a shell command (sed, a script, `git apply`) now count as progress. Momentum
+  stopped a model as "no progress" while it was fixing files step after step from the shell, and
+  in any mode, rerunning the tests after such a change counted as a loop.
 
 ## [0.13.0] - 2026-12-24
 
