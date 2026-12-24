@@ -46,6 +46,12 @@ if it isn't exactly one `*.py` file at the repo's root). It's written into
 it imports cleanly and defines a real `PLUGIN` — same trust model as any other plugin,
 it still needs `--plugins-mode` to actually load.
 
+A plugin tool that runs commands sets `runs_commands = True`: Quark then offers it only when
+run_shell is on, gives it run_shell's approval (`confirm`, asked with run_shell's question, or
+not at all with --shell-mode auto) and run_shell's sandbox settings in `shell_settings` (a dict
+of RunShellTool's sandbox/network/allow_domains/allow_paths), so it can run its command through
+a `quark.tools.shell.RunShellTool` of its own. plugins/test_runner.py does exactly that.
+
 A plugin can also register a provider or an MCP server instead of (or alongside) tools —
 override `providers(self) -> dict[str, factory]` to make a name selectable with
 `--provider`, or `mcp_servers(self) -> dict[str, dict]` to contribute extra `mcpServers`-
@@ -59,9 +65,11 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
+import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -228,7 +236,7 @@ def _fetch_plugin_source(source: str) -> str:
                         f"pick one with '{source}#path/to/plugin.py'"
                     )
                 candidate = found[0]
-            return candidate.read_text()
+            return candidate.read_text(encoding="utf-8")
     if source.startswith("http://") or source.startswith("https://"):
         if not source.endswith(".py"):
             raise ValueError(f"'{source}' doesn't look like a *.py file or a git repo")
@@ -237,20 +245,33 @@ def _fetch_plugin_source(source: str) -> str:
     path = Path(source).expanduser()
     if not path.is_file():
         raise ValueError(f"'{source}' isn't a local file, an http(s) URL to a *.py file, or a git repo")
-    return path.read_text()
+    return path.read_text(encoding="utf-8")
 
 
-def install_plugin(source: str, directory: Path, name: str | None = None, force: bool = False) -> Path:
+def install_plugin(source: str, directory: Path, name: str | None = None, force: bool = False,
+                   index: str | None = None) -> Path:
     """Fetches a plugin from `source` (see `_fetch_plugin_source`) and writes it into
     `directory` as `<name>.py` — `name` defaults to the source's own filename (or the repo
     name, for a git source with no '#fragment'), slugified the same way `scaffold_plugin`
     does. Validates it with `load_plugin()` before keeping it: a file that doesn't actually
-    define a working `PLUGIN` is removed instead of being left installed half-broken."""
+    define a working `PLUGIN` is removed instead of being left installed half-broken.
+
+    A bare name (`test-runner`) that isn't a file here is looked up in the plugin index
+    (`load_index()`, `index` or the default one): its file is fetched and must match the
+    sha256 the index lists for it."""
+    if is_index_name(source):
+        entry, location = find_in_index(source, index)
+        return write_plugin(fetch_from_index(entry, location), directory, entry["name"] if name is None else name,
+                             force, entry["name"])
     text = _fetch_plugin_source(source)
     if name is None:
         repo_url, _, fragment = source.removeprefix("git+").partition("#")
         stem = Path(fragment).stem if fragment else Path(repo_url.rstrip("/")).stem.removesuffix(".git")
         name = stem
+    return write_plugin(text, directory, name, force, source)
+
+
+def write_plugin(text: str, directory: Path, name: str, force: bool, source: str) -> Path:
     stem = name.strip().lower().replace(" ", "-").replace("_", "-")
     if not stem or not all(c.isalnum() or c == "-" for c in stem):
         raise ValueError(f"'{name}' isn't a usable plugin name (letters, digits, '-' only)")
@@ -258,11 +279,110 @@ def install_plugin(source: str, directory: Path, name: str | None = None, force:
     if path.exists() and not force:
         raise FileExistsError(f"{path} already exists")
     directory.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
+    previous = path.read_bytes() if path.is_file() else None
+    path.write_text(text, encoding="utf-8")
     if load_plugin(path) is None:
-        path.unlink()
+        if previous is None:
+            path.unlink()
+        else:
+            path.write_bytes(previous)  # --force over a working one: keep that one
         raise ValueError(f"'{source}' doesn't define a working `PLUGIN = YourPlugin()` — see stderr above")
     return path
+
+
+# The plugin index: plugins/index.json in Quark's repository, listing the plugins made with Quark
+# (plugins/*.py) and, later, others'. Each entry names a file (relative to the index) or a url, and
+# the sha256 that file must have, so what installs is exactly what the index was reviewed with.
+DEFAULT_INDEX = "https://raw.githubusercontent.com/rmoya81/Quark/main/plugins/index.json"
+INDEX_ENV = "QUARK_PLUGIN_INDEX"
+INDEX_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
+
+
+def index_location(override: str | None = None) -> str:
+    """Where the index is read from: `override`, QUARK_PLUGIN_INDEX (a URL or a local file), or
+    the one in Quark's repository."""
+    return (override or os.environ.get(INDEX_ENV, "").strip() or DEFAULT_INDEX)
+
+
+def is_index_name(source: str) -> bool:
+    """A bare plugin name, as the index uses, that isn't also a file or folder here."""
+    return bool(INDEX_NAME.match(source)) and not Path(source).exists()
+
+
+def _read_location(location: str) -> bytes:
+    if location.startswith(("https://", "http://")):
+        with urllib.request.urlopen(location, timeout=30) as response:  # noqa: S310 - the index the user chose
+            return response.read(4 * 1024 * 1024)
+    return Path(location).expanduser().read_bytes()
+
+
+def load_index(location: str | None = None) -> tuple[list[dict], str]:
+    """The index's entries (each checked: name, description, file or url, sha256) and where it was
+    read from. Raises ValueError when it can't be read or isn't an index."""
+    location = index_location(location)
+    try:
+        data = json.loads(_read_location(location).decode("utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"couldn't read the plugin index at {location}: {exc}") from exc
+    entries = data.get("plugins") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError(f"{location} isn't a plugin index (no \"plugins\" list)")
+    good = []
+    for entry in entries:
+        if (isinstance(entry, dict) and isinstance(entry.get("name"), str) and INDEX_NAME.match(entry["name"])
+                and isinstance(entry.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
+                and isinstance(entry.get("file") or entry.get("url"), str)):
+            good.append(entry)
+    return good, location
+
+
+def find_in_index(name: str, location: str | None = None) -> tuple[dict, str]:
+    entries, where = load_index(location)
+    for entry in entries:
+        if entry["name"] == name:
+            needed = str(entry.get("min_quark") or "")
+            if needed:
+                from . import __version__
+                from .updates import parse_version
+
+                if parse_version(__version__) < parse_version(needed):
+                    raise ValueError(f"'{name}' needs Quark {needed} or later (this is {__version__}); "
+                                     "run `quark update` first")
+            return entry, where
+    names = ", ".join(e["name"] for e in entries) or "none"
+    raise ValueError(f"no plugin named '{name}' in the index ({where}). Plugins there: {names}")
+
+
+def fetch_from_index(entry: dict, location: str) -> str:
+    """The entry's file, checked against its sha256."""
+    if entry.get("url"):
+        source = entry["url"]
+        if not source.startswith("https://"):
+            raise ValueError(f"'{entry['name']}' has a url that isn't https")
+    elif location.startswith(("https://", "http://")):
+        source = urllib.parse.urljoin(location, entry["file"])
+    else:
+        source = str(Path(location).expanduser().resolve().parent / entry["file"])
+    try:
+        data = _read_location(source)
+    except OSError as exc:
+        raise ValueError(f"couldn't fetch '{entry['name']}' from {source}: {exc}") from exc
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != entry["sha256"]:
+        raise ValueError(f"'{entry['name']}' from {source} doesn't match the index (sha256 {digest}, "
+                         f"expected {entry['sha256']}); not installed")
+    return data.decode("utf-8")
+
+
+def installed_from_index(directory: Path, entries: list[dict]) -> dict[str, str]:
+    """name -> "current" or "changed", for each index plugin installed in `directory`."""
+    found = {}
+    for entry in entries:
+        path = directory / f"{entry['name']}.py"
+        if path.is_file():
+            current = hashlib.sha256(path.read_bytes()).hexdigest() == entry["sha256"]
+            found[entry["name"]] = "current" if current else "changed"
+    return found
 
 
 MAX_PANELS = 8  # per plugin

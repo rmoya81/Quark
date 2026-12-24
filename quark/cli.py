@@ -694,7 +694,7 @@ def build_parser() -> argparse.ArgumentParser:
     usage_parser.add_argument("name", nargs="?", default=None, help="Session name (default: --session, or 'default').")
     usage_parser.add_argument("--all", action="store_true", help="Every saved session in the workspace.")
 
-    plugin_parser = subparsers.add_parser("plugin", help="Scaffold, install, list or trust Quark plugins.")
+    plugin_parser = subparsers.add_parser("plugin", help="Write, find, install, list or trust Quark plugins.")
     plugin_sub = plugin_parser.add_subparsers(dest="plugin_command")
     plugin_init_parser = plugin_sub.add_parser(
         "init", help="Write a starter plugin file from a template."
@@ -714,14 +714,32 @@ def build_parser() -> argparse.ArgumentParser:
     )
     plugin_install_parser.add_argument(
         "source",
-        help="A local *.py path, an http(s) URL to one, or a git repo URL "
-        "(append #path/to/plugin.py if it isn't exactly one *.py file at the repo's root).",
+        nargs="+",
+        help="A plugin's name in the plugin index (see `quark plugin search`), a local *.py path, an http(s) "
+        "URL to one, or a git repo URL (append #path/to/plugin.py if it isn't exactly one *.py file at the "
+        "repo's root). Several at once is fine.",
     )
     plugin_install_parser.add_argument("--name", default=None, help="Filename to install as (default: inferred).")
     plugin_install_parser.add_argument(
         "--project", action="store_true", help="Install into ./.agents/plugins/ instead of ~/.quark/plugins/."
     )
     plugin_install_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+    plugin_install_parser.add_argument(
+        "--index", default=None, help="Plugin index to look a name up in (URL or file; default: Quark's own, or QUARK_PLUGIN_INDEX)."
+    )
+    plugin_search_parser = plugin_sub.add_parser(
+        "search", help="List the plugins in the plugin index (install one with `quark plugin install <name>`)."
+    )
+    plugin_search_parser.add_argument("words", nargs="*", help="Only plugins whose name or description has these words.")
+    plugin_search_parser.add_argument("--index", default=None, help="Plugin index (URL or file).")
+    plugin_update_parser = plugin_sub.add_parser(
+        "update", help="Reinstall plugins from the index whose file there has changed."
+    )
+    plugin_update_parser.add_argument("names", nargs="*", help="Only these plugins (default: every one installed from the index).")
+    plugin_update_parser.add_argument("--index", default=None, help="Plugin index (URL or file).")
+    plugin_update_parser.add_argument(
+        "--project", action="store_true", help="Plugins in ./.agents/plugins/ instead of ~/.quark/plugins/."
+    )
     plugin_sub.add_parser("list", help="List the plugins found for this folder, and whether they'd load.")
     plugin_trust_parser = plugin_sub.add_parser(
         "trust",
@@ -1648,20 +1666,105 @@ def run_plugin(args: argparse.Namespace) -> int:
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
         directory = workspace_root if args.project else user_root
-        try:
-            path = install_plugin(args.source, directory, name=args.name, force=args.force)
-        except (ValueError, FileExistsError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+        if args.name and len(args.source) > 1:
+            print("Error: --name works with one plugin at a time.", file=sys.stderr)
             return 1
-        print(f"Installed {path}")
-        print("Enable it with --plugins-mode ask (or auto).")
-        if args.project:
-            print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
-        return 0
+        failed = 0
+        for source in args.source:
+            try:
+                path = install_plugin(source, directory, name=args.name, force=args.force, index=args.index)
+            except FileExistsError as exc:
+                print(f"Error: {exc}. Add --force to replace it (or `quark plugin update`).", file=sys.stderr)
+                failed += 1
+                continue
+            except ValueError as exc:
+                print(f"Error: {exc}", file=sys.stderr)
+                failed += 1
+                continue
+            print(f"Installed {path}")
+        if failed < len(args.source):
+            print("Enable plugins with --plugins-mode ask (or auto).")
+            if args.project:
+                print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
+        return 1 if failed else 0
+    if args.plugin_command == "search":
+        return _plugin_search(args)
+    if args.plugin_command == "update":
+        return _plugin_update(args)
     if args.plugin_command in ("list", "trust", "untrust"):
         return _plugin_trust_command(args)
-    print("Unknown plugin command. Use 'init', 'install', 'list', 'trust' or 'untrust'.")
+    print("Unknown plugin command. Use 'init', 'install', 'search', 'update', 'list', 'trust' or 'untrust'.")
     return 1
+
+
+def _plugin_search(args: argparse.Namespace) -> int:
+    from .plugins import installed_from_index, load_index, plugin_roots
+
+    try:
+        entries, where = load_index(args.index)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    words = [w.lower() for w in args.words]
+    shown = [e for e in entries if all(w in (e["name"] + " " + str(e.get("description", ""))).lower() for w in words)]
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    user_root, _ = plugin_roots(workspace, config.CONFIG_DIR)
+    installed = installed_from_index(user_root, entries)
+    if not shown:
+        print("No plugin in the index matches." if words else f"The index at {where} lists no plugins.")
+        return 0
+    for entry in shown:
+        marks = []
+        if entry.get("panel"):
+            marks.append("panel")
+        if entry.get("runs_commands"):
+            marks.append("runs commands (asks first)")
+        if entry.get("network"):
+            marks.append("network")
+        state = installed.get(entry["name"])
+        if state:
+            marks.append("installed" if state == "current" else "installed, update available")
+        print(f"{entry['name']}" + (f"  [{', '.join(marks)}]" if marks else ""))
+        print(f"    {entry.get('description', '')}")
+    print(f"\nInstall one with: quark plugin install <name>   (index: {where})")
+    return 0
+
+
+def _plugin_update(args: argparse.Namespace) -> int:
+    from .plugins import fetch_from_index, installed_from_index, load_index, plugin_roots, write_plugin
+
+    try:
+        entries, where = load_index(args.index)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
+    directory = workspace_root if args.project else user_root
+    installed = installed_from_index(directory, entries)
+    unknown = [n for n in args.names if n not in installed]
+    if unknown:
+        print(f"Error: not installed from the index in {directory}: {', '.join(unknown)}", file=sys.stderr)
+        return 1
+    failed = 0
+    for entry in entries:
+        name = entry["name"]
+        if name not in installed or (args.names and name not in args.names):
+            continue
+        if installed[name] == "current":
+            print(f"{name}: up to date")
+            continue
+        try:
+            write_plugin(fetch_from_index(entry, where), directory, name, True, name)
+            print(f"{name}: updated")
+        except ValueError as exc:
+            failed += 1
+            print(f"{name}: {exc}", file=sys.stderr)
+    if not installed:
+        print(f"No plugins from the index are installed in {directory}.")
+    elif args.project and any(installed[n] == "changed" for n in installed):
+        print("A project's plugins need trusting again after a change: quark plugin trust.")
+    return 1 if failed else 0
 
 
 def _plugin_trust_command(args: argparse.Namespace) -> int:
