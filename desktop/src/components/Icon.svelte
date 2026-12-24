@@ -51,6 +51,7 @@
     download: "M12 4v11M7 10l5 5 5-5M5 20h14",
     share: "M12 15V3M7 8l5-5 5 5M5 12v8h14v-8",
     phone: "M7 3h10v18H7zM11 18h2",
+    mic: "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
     message: "M4 5h16v11H9l-5 4z",
     refresh: "M20 11a8 8 0 0 0-14.8-3.7L3 10M3 4v6h6M4 13a8 8 0 0 0 14.8 3.7L21 14M21 20v-6h-6",
     // Momentum mode: a ball on the move, with speed lines (the ball is in `solid` below).

@@ -161,18 +161,41 @@
 
 /* ---- message box */
 
+/* One bottom bar: the chips and the box together on an opaque band with a line on top, so the
+   conversation ends where the bar starts instead of running under the chips. */
+[data-narrow] .chat .dock {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+[data-narrow] .chat .dock .waiting {
+  margin-top: 8px;
+}
 [data-narrow] .chat .composer-wrap {
-  padding: 0 calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
+  padding: 8px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
     calc(10px + env(safe-area-inset-left));
+}
+/* With big text the chips go to a second line instead of being cut. */
+[data-narrow] .composer-wrap .strip {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+[data-narrow] .composer-wrap .strip .chip.model {
+  max-width: 100%;
+}
+[data-narrow] .composer {
+  box-shadow: none;
+}
+[data-narrow] .composer .icon-btn {
+  color: var(--text-2);
 }
 /* One line: attach, the text, the microphone and send; it grows as you write. */
 [data-narrow] .composer {
+  border-radius: var(--radius-lg) !important;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 2px;
   padding: 3px;
-  border-radius: 22px;
 }
 [data-narrow] .composer > .row {
   display: contents;
@@ -324,12 +347,6 @@
   padding: 6px 12px;
   font-size: 14px;
 }
-[data-narrow] .chat .jump {
-  bottom: 104px;
-}
-[data-narrow] .chat .jump.lifted {
-  bottom: 152px;
-}
 
 /* Notices and errors come down from under the header, not over the message box. */
 [data-narrow] body .toast {
@@ -344,4 +361,23 @@
     opacity: 0;
     transform: translate(-50%, -6px);
   }
+}
+
+/* Two corner sizes on a phone: the big one for what holds content (your message, a step, a
+   question, the message box), the small one for what you tap inside it. */
+[data-narrow] .chat .user,
+[data-narrow] .tool,
+[data-narrow] .approval {
+  border-radius: var(--radius-lg);
+}
+[data-narrow] .composer-wrap .chip {
+  border-radius: var(--radius);
+}
+
+/* Touch screens scroll with the finger: no scrollbar standing on the right. */
+[data-touch] .chat .scroller {
+  scrollbar-width: none;
+}
+[data-touch] .chat .scroller::-webkit-scrollbar {
+  display: none;
 }

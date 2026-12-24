@@ -1297,6 +1297,30 @@ export function baseName(path) {
 // Folder names that say nothing about the project: "este proyecto" reads better than them.
 const PLAIN_FOLDERS = /^(ws|proj|project|projects|src|code|app|work|workspace|repo|tmp|temp|home|test|dev|[a-z]?)$/i;
 
+// Words in model ids that are names, written as their makers write them.
+const MODEL_WORDS = {
+  glm: "GLM", gpt: "GPT", qwen: "Qwen", llama: "Llama", claude: "Claude", gemini: "Gemini", gemma: "Gemma",
+  mistral: "Mistral", mixtral: "Mixtral", deepseek: "DeepSeek", kimi: "Kimi", grok: "Grok", phi: "Phi",
+  codestral: "Codestral", devstral: "Devstral", coder: "Coder", oss: "OSS", vl: "VL", moe: "MoE",
+};
+
+/** "glm-5.3-flash:cloud" -> "GLM 5.3 Flash · cloud": the id is for machines, the chip for people.
+ * The id stays in the chip's title. */
+export function modelName(id) {
+  if (!id) return "";
+  let [base, tag] = String(id).split(":");
+  base = base.split("/").pop(); // "anthropic/claude-…" on OpenRouter
+  const words = base.split(/[-_]+/).filter(Boolean).map((w) => {
+    const lower = w.toLowerCase();
+    if (MODEL_WORDS[lower]) return MODEL_WORDS[lower];
+    if (/^\d+(\.\d+)?[bkm]$/i.test(w)) return w.toUpperCase(); // 7b -> 7B
+    if (/^\d/.test(w)) return w; // versions and dates as they are
+    return w[0].toUpperCase() + w.slice(1);
+  });
+  const where = tag && tag !== "latest" ? (tag === "cloud" ? t("model.cloud") : tag) : "";
+  return words.join(" ") + (where ? ` · ${where}` : "");
+}
+
 /** The project's name for a sentence: "mi-web" -> "mi web", "proj" -> "este proyecto". */
 export function projectName(path) {
   const name = baseName(path) || "";
