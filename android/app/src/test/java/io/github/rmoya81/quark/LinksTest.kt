@@ -88,4 +88,13 @@ class LinksTest {
         // echo -n abc | sha256sum, in base64url without padding
         assertEquals("ungWv48Bz-pBQUDeXa4iI7ADYaOWF3qctBD_YfIAFa0", Links.spkiPin("abc".toByteArray()))
     }
+
+    @Test
+    fun tailscaleAddresses() {
+        assertTrue(Links.isTailscale("https://ptmoyar.tail1234.ts.net:8444"))
+        assertTrue(Links.isTailscale("http://100.101.2.3:8765"))
+        assertFalse(Links.isTailscale("http://100.20.2.3:8765"))
+        assertFalse(Links.isTailscale("http://192.168.1.20:8765"))
+        assertFalse(Links.isTailscale("http://10.0.2.2:8765"))
+    }
 }

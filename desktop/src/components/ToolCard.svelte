@@ -227,12 +227,21 @@
   }
   /* No box in a box: the command sits on the card's own surface, and wraps instead of
      scrolling sideways. */
+  /* At most six lines, cut with "…" instead of a scroll box inside the page's scroll; the
+     card opens to show it all. */
   .peek {
     margin: 0 10px 10px;
-    max-height: 170px;
     border: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+    overflow: hidden;
+  }
+  .peek code {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 6;
+    line-clamp: 6;
+    overflow: hidden;
   }
   .detail .code {
     border: 0;

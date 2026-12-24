@@ -25,14 +25,15 @@
 <body>
 <main>
   <img src="/icons/icon-192.png" alt="">
-  <h1>Quark isn't answering</h1>
-  <p>Your phone can't reach the computer that runs Quark. Check that:</p>
+  <h1 id="title">Quark isn't answering</h1>
+  <p id="lead">This device can't reach the computer that runs Quark.</p>
   <ul>
-    <li>the computer is on and awake, with <code>quark web</code> running;</li>
-    <li>the phone is online (and on Tailscale, if that's how you reach it).</li>
+    <li id="on">Check that the computer is on, with Quark running.</li>
+    <li id="net">Check that this device is online.</li>
   </ul>
-  <p>This page tries again every 15 seconds.</p>
-  <a href="">Try again</a>
+  <p id="again">This page tries again every 15 seconds.</p>
+  <a href="" id="retry">Try again</a>
 </main>
+<script src="/offline.js"></script>
 </body>
 </html>

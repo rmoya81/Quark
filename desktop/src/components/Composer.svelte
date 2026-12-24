@@ -378,7 +378,7 @@
       {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
           aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>
-          <span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+          <Icon name="gauge" size={13} /><span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
         </button>
       {/if}
       {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}

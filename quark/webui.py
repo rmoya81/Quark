@@ -151,7 +151,7 @@ def app_csp(nonce: str) -> str:
 
 # What the phone needs to install the page as an app, before it has signed in: the browser fetches
 # the manifest without cookies. Nothing in them is private (desktop/web/).
-PUBLIC_FILES = frozenset({"/manifest.webmanifest", "/sw.js", "/offline.html"})
+PUBLIC_FILES = frozenset({"/manifest.webmanifest", "/sw.js", "/offline.html", "/offline.js"})
 PUBLIC_DIRS = ("/icons/",)
 # Added to the app page's <head> as `quark web` serves it (the desktop app has no use for them).
 APP_HEAD = (
