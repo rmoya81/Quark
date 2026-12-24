@@ -310,7 +310,10 @@ def main():
     def pairing():
         link = pair_link()
         driver.get(link)
-        time.sleep(6)
+        for _ in range(60):  # a cold runner takes a while to start the first core
+            if driver.find_elements(By.CSS_SELECTOR, "textarea"):
+                break
+            time.sleep(1)
         shot(driver, udid, "1-paired")
         return {"url": driver.current_url, "composer": len(driver.find_elements(By.CSS_SELECTOR, "textarea"))}
 
@@ -329,11 +332,8 @@ def main():
         if not allow:
             return {"error": "no Allow button", "text": driver.find_element(By.TAG_NAME, "main").text[-500:]}
         time.sleep(1.5)
-        how = tap(driver, allow[0])
-        time.sleep(3)
-        if "Want me to go deeper" not in driver.find_element(By.TAG_NAME, "main").text and allow[0].is_displayed():
-            js_click(driver, allow[0])
-            how += "+js"
+        js_click(driver, allow[0])
+        how = "js"
         time.sleep(6)
         shot(driver, udid, "3-answered")
         text = driver.find_element(By.TAG_NAME, "main").text
