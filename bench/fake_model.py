@@ -200,6 +200,8 @@ class Handler(BaseHTTPRequestHandler):
     previous: dict[str, str] = {}
     log_path: Path | None = None
     lock = threading.Lock()
+    limit_after: int | None = None  # answer 429 after this many model requests, like a plan's usage limit
+    served = 0
 
     def log_message(self, format, *args):  # quiet
         pass
@@ -231,6 +233,12 @@ class Handler(BaseHTTPRequestHandler):
         if api is None:
             self._log({"path": self.path, "unsupported": True, "bytes": len(raw)})
             self._json(404, {"error": {"message": f"no route {self.path}"}})
+            return
+        with self.lock:
+            Handler.served += 1
+            over = self.limit_after is not None and Handler.served > self.limit_after
+        if over:
+            self._json(429, {"error": {"message": "you have reached your session usage limit"}})
             return
         request = json.loads(raw or b"{}")
         messages, tool_list, made = normalize(api, request)
@@ -421,9 +429,11 @@ def main() -> int:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--log", default=None, help="Append one JSON line per request to this file.")
+    parser.add_argument("--limit-after", type=int, default=None, help="Answer 429 after this many model requests (to test stopping at a usage limit).")
     args = parser.parse_args()
     Handler.tasks = load_tasks()
     Handler.log_path = Path(args.log) if args.log else None
+    Handler.limit_after = args.limit_after
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     print(f"fake model on http://{args.host}:{args.port}/v1 with {len(Handler.tasks)} tasks", flush=True)
     try:
