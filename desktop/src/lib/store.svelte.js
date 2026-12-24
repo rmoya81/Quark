@@ -3,7 +3,7 @@
 
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
 import { core, isTauri, manyCores, webBoot } from "./core.js";
-import { t } from "./i18n.svelte.js";
+import { t, serverText } from "./i18n.svelte.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
@@ -76,7 +76,7 @@ export function watchScreen() {
 /** `action`: an optional button, {label, run}. */
 export function toast(text, tone = "info", action = null) {
   const id = nextKey();
-  app.toast = { id, text, tone, action };
+  app.toast = { id, text: serverText(text), tone, action };
   setTimeout(() => {
     if (app.toast?.id === id) app.toast = null;
   }, action ? 9000 : tone === "error" ? 7000 : 3500);
@@ -92,7 +92,7 @@ async function attempt(promise) {
 }
 
 export function system(text, tone = "info") {
-  app.timeline.push({ key: nextKey(), kind: "system", text, tone });
+  app.timeline.push({ key: nextKey(), kind: "system", text: serverText(text), tone });
 }
 
 function rememberWorkspace(path) {

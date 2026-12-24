@@ -4,7 +4,7 @@
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
   import Permissions from "./Permissions.svelte";
-  import { t, i18n, LANGUAGES, setLanguage } from "../lib/i18n.svelte.js";
+  import { t, i18n, LANGUAGES, setLanguage, serverText } from "../lib/i18n.svelte.js";
 
   const setup = app.setup ?? { providers: [] };
   const firstRun = !setup.configured;
@@ -111,13 +111,13 @@
       <div class="providers">
         {#each setup.providers as p (p.name)}
           <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
-            title={p.description}>
+            title={serverText(p.description)}>
             <span class="pname">{LABELS[p.name] ?? p.name}</span>
             {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
           </button>
         {/each}
       </div>
-      {#if current}<p class="hint">{current.description}</p>{/if}
+      {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
     </section>
 
     <section class="fields">
