@@ -52,24 +52,44 @@
   padding: calc(2px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 2px
     calc(4px + env(safe-area-inset-left));
 }
+/* Two lines: the conversation, and under it where it runs ("PTMOYAR · web-tienda"), which a
+   remote control has to say. */
 [data-narrow] .chat .bar .title {
   flex: 1;
   min-width: 0;
+  flex-wrap: wrap;
+  gap: 0;
   font-size: 16px;
+  line-height: 1.25;
 }
 [data-narrow] .chat .bar .title .session {
-  flex: 0 1 auto;
+  flex: 0 0 100%;
+  min-width: 0;
 }
-[data-narrow] .chat .bar .title .sep,
-[data-narrow] .chat .bar .title .ws {
-  display: none; /* the folder is in the sidebar; the line is for the conversation */
+[data-narrow] .chat .bar .title .sep {
+  display: none;
+}
+[data-narrow] .chat .bar .title .ws,
+[data-narrow] .chat .bar .title .also {
+  flex: 0 1 auto;
+  font-size: 12.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-narrow] .chat .bar .title .also {
+  padding-left: 4px;
 }
 [data-narrow] .chat .bar .spacer,
 [data-narrow] .chat .bar .cost {
   display: none;
 }
 [data-narrow] .chat .bar .meter {
-  padding: 0 2px;
+  height: auto;
+  margin-left: auto;
+  padding: 0 0 0 8px;
+  font-size: 12.5px;
+  gap: 4px;
 }
 
 /* ---- conversation */

@@ -1,10 +1,13 @@
 <script>
-  import { app } from "../lib/store.svelte.js";
+  import { app, toast } from "../lib/store.svelte.js";
   import { t } from "../lib/i18n.svelte.js";
 
+  // How full the conversation's memory is (the context, up to where Quark summarizes it).
+  // Calm until it's nearly full: amber near the end, never red, since filling up is normal.
   let fraction = $derived(Math.min(1, app.status.context_fraction ?? 0));
   let known = $derived(app.status.context_fraction != null);
-  let tone = $derived(fraction > 0.85 ? "danger" : fraction > 0.6 ? "warn" : "ok");
+  let pct = $derived(Math.round(fraction * 100));
+  let tone = $derived(fraction >= 0.8 ? "warn" : "ok");
   const R = 7;
   const C = 2 * Math.PI * R;
 
@@ -16,24 +19,31 @@
   }
   let title = $derived(
     t("meter.tokens", { n: `${app.status.tokens_estimated ? "~" : ""}${(app.status.tokens ?? 0).toLocaleString()}` }) +
-      (known ? ` ${t("meter.window", { pct: Math.round(fraction * 100) })}` : "") +
-      (app.status.cost != null ? ` · ${t("meter.cost", { cost: `$${app.status.cost.toFixed(4)}` })}` : ""),
+      (known ? ` ${t("meter.window", { pct })}` : "") +
+      (app.status.cost != null ? ` · ${t("meter.cost", { cost: `$${app.status.cost.toFixed(4)}` })}` : "") +
+      `. ${t("meter.explain")}.`,
   );
 </script>
 
-<div class="meter {tone}" {title}>
-  <svg width="18" height="18" viewBox="0 0 18 18">
+<!-- A button, since a phone has no hover: a tap says what it is. -->
+<button type="button" class="meter {tone}" {title} aria-label={title} onclick={() => toast(title)}>
+  <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
     <circle cx="9" cy="9" r={R} class="track" />
     {#if known}
       <circle cx="9" cy="9" r={R} class="fill" stroke-dasharray={C} stroke-dashoffset={C * (1 - fraction)} />
     {/if}
   </svg>
-  <span>{compactNumber(app.status.tokens)}</span>
+  <span>{known ? t("meter.memory", { pct }) : compactNumber(app.status.tokens)}</span>
   {#if app.status.cost != null}<span class="cost">${app.status.cost < 0.01 ? app.status.cost.toFixed(4) : app.status.cost.toFixed(2)}</span>{/if}
-</div>
+</button>
 
 <style>
   .meter {
+    border: 0;
+    background: transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    white-space: nowrap;
     display: flex;
     align-items: center;
     gap: 6px;
@@ -54,15 +64,18 @@
     stroke: var(--border-strong);
   }
   .fill {
-    stroke: var(--ok);
+    stroke: var(--muted);
     stroke-linecap: round;
     transition: stroke-dashoffset 0.4s var(--ease);
   }
   .warn .fill {
     stroke: var(--warn);
   }
-  .danger .fill {
-    stroke: var(--danger);
+  .meter.warn {
+    color: var(--warn);
+  }
+  .meter:hover {
+    background: var(--surface-2);
   }
   .cost {
     padding-left: 6px;

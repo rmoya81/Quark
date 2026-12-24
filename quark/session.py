@@ -30,6 +30,13 @@ def validate_name(name: str) -> str:
 
 
 TITLE_LENGTH = 60
+# A greeting says nothing about the conversation: "Hola" is a poor title, and "Hola, mira el
+# login" is "Mira el login". English, Spanish and Catalan.
+GREETING = re.compile(
+    r"^[¡!¿\s]*(hola|hello|hi|hey|buenas( tardes| noches)?|buenos días|buen día|bon dia|bona tarda|bona nit|bones|"
+    r"good (morning|afternoon|evening))\b[\s!.,;:¡]*(quark\b[\s!.,;:]*)?",
+    re.IGNORECASE,
+)
 
 
 def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
@@ -37,6 +44,7 @@ def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
     on one line, or None. Attached files count by name only."""
     if not isinstance(messages, list):
         return None
+    greeting = None
     for message in messages:
         if not isinstance(message, dict) or message.get("role") != "user":
             continue
@@ -51,10 +59,14 @@ def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
             flags=re.S,
         )
         text = " ".join(text.split())
-        if not text:
+        said = GREETING.sub("", text, count=1).strip()
+        if not said:
+            greeting = greeting or text  # only if nothing better comes after it
             continue
-        return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
-    return None
+        if said != text:  # "hola, mira el login" -> "Mira el login"
+            said = re.sub(r"^\W*\w", lambda m: m.group(0).upper(), said, count=1)
+        return said if len(said) <= limit else said[: limit - 1].rstrip() + "…"
+    return greeting
 
 
 _ACCENTS = re.compile("[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]")
