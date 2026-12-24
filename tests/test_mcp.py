@@ -248,6 +248,10 @@ PLUGIN = AcmePlugin()
 '''
     )
     monkeypatch.setattr("quark.config.MCP_CONFIG_PATH", tmp_path / "home" / ".quark" / "mcp.json")
+    from quark import config
+    from quark.plugins import trust_project_plugins
+
+    trust_project_plugins(workspace, config.CONFIG_DIR)  # a project's own plugins load once trusted
     args = build_parser().parse_args(
         [
             "--provider",

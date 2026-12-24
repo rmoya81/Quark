@@ -143,14 +143,119 @@ def test_the_example_plugin_finds_notes(tmp_path):
     spec = importlib.util.spec_from_file_location("todo_board", ROOT / "examples" / "plugins" / "todo_board.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    (tmp_path / "a.py").write_text("x = 1  # TODO: tidy this\n# FIXME broken edge case\nprint('TODO not a note')\n")
+    (tmp_path / "a.py").write_text(
+        "x = 1  # TODO: tidy this\n# FIXME broken edge case\nprint('TODO not a note')\n"
+        "sample = 'y = 2  # TODO: inside a string'\nother = \"it's # FIXME too\"\nz = 'a\\'b'  # HACK: after an escaped quote\n"
+    )
     (tmp_path / "node_modules").mkdir()
     (tmp_path / "node_modules" / "b.js").write_text("// TODO skipped\n")
     found = module.find_notes(tmp_path)
     assert [(n["file"], n["line"], n["tag"], n["text"]) for n in found["notes"]] == [
         ("a.py", 1, "TODO", "tidy this"),
         ("a.py", 2, "FIXME", "broken edge case"),
+        ("a.py", 6, "HACK", "after an escaped quote"),
     ]
     (panel,) = module.PLUGIN.panels(tmp_path)
     assert panel.actions["scan"]({})["notes"][0]["tag"] == "TODO"
     assert "a.py:2  FIXME" in module.FindTodos(tmp_path).run(tag="FIXME")
+
+
+# --- a project's own plugins need trusting before `auto` loads them -----------------------------
+
+PLUGIN_SOURCE = """
+from quark.plugins import Plugin
+class P(Plugin):
+    name = "{name}"
+    def tools(self, workspace):
+        return []
+PLUGIN = P()
+"""
+
+
+def _plugin_dirs(tmp_path):
+    from quark.plugins import load_plugins  # noqa: F401 - imported for the tests below
+
+    user_dir, workspace = tmp_path / "home", tmp_path / "project"
+    (user_dir / "plugins").mkdir(parents=True)
+    (workspace / ".agents" / "plugins").mkdir(parents=True)
+    (user_dir / "plugins" / "mine.py").write_text(PLUGIN_SOURCE.format(name="mine"))
+    (workspace / ".agents" / "plugins" / "theirs.py").write_text(PLUGIN_SOURCE.format(name="theirs"))
+    return user_dir, workspace
+
+
+def test_auto_loads_your_plugins_but_not_an_untrusted_projects(tmp_path, capsys):
+    from quark.plugins import load_plugins
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    assert [p.name for p in load_plugins(workspace, user_dir, "auto")] == ["mine"]
+    assert "quark plugin trust" in capsys.readouterr().err
+
+
+def test_trusted_project_plugins_load_until_they_change(tmp_path):
+    from quark.plugins import load_plugins, project_plugins_trusted, trust_project_plugins, untrust_project_plugins
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    assert trust_project_plugins(workspace, user_dir)
+    assert [p.name for p in load_plugins(workspace, user_dir, "auto")] == ["mine", "theirs"]
+    # A git pull, the agent or anyone else changing a file: not trusted any more.
+    (workspace / ".agents" / "plugins" / "theirs.py").write_text(PLUGIN_SOURCE.format(name="changed"))
+    assert not project_plugins_trusted(workspace, user_dir)
+    assert [p.name for p in load_plugins(workspace, user_dir, "auto")] == ["mine"]
+    trust_project_plugins(workspace, user_dir)
+    # A new file counts as a change too.
+    (workspace / ".agents" / "plugins" / "extra.py").write_text(PLUGIN_SOURCE.format(name="extra"))
+    assert [p.name for p in load_plugins(workspace, user_dir, "auto")] == ["mine"]
+    trust_project_plugins(workspace, user_dir)
+    assert untrust_project_plugins(workspace, user_dir)
+    assert [p.name for p in load_plugins(workspace, user_dir, "auto")] == ["mine"]
+
+
+def test_trust_is_per_project_folder(tmp_path):
+    from quark.plugins import load_plugins, trust_project_plugins
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    trust_project_plugins(workspace, user_dir)
+    other = tmp_path / "clone"
+    (other / ".agents" / "plugins").mkdir(parents=True)
+    (other / ".agents" / "plugins" / "theirs.py").write_text((workspace / ".agents" / "plugins" / "theirs.py").read_text())
+    assert [p.name for p in load_plugins(other, user_dir, "auto")] == ["mine"]
+
+
+def test_ask_mode_still_asks_for_every_plugin(tmp_path):
+    from quark.plugins import load_plugins
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    asked = []
+    loaded = load_plugins(workspace, user_dir, "ask", confirm=lambda names: asked.append(names) or True)
+    assert asked == ["mine.py, theirs.py"] and [p.name for p in loaded] == ["mine", "theirs"]
+
+
+def test_the_server_says_which_project_plugins_didnt_load(tmp_path, monkeypatch):
+    from quark import config
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    monkeypatch.setattr(config, "CONFIG_DIR", user_dir)
+    monkeypatch.setenv("QUARK_PLUGINS_MODE", "auto")
+    server, out, _ = make_server(tmp_path, monkeypatch, [])
+    server.workspace = workspace
+    assert server.info()["untrusted_plugins"] == ["theirs.py"]
+    monkeypatch.setenv("QUARK_PLUGINS_MODE", "off")
+    assert server.info()["untrusted_plugins"] == []
+
+
+def test_quark_plugin_trust_command(tmp_path, monkeypatch, capsys):
+    from quark import cli, config
+    from quark.plugins import project_plugins_trusted
+
+    user_dir, workspace = _plugin_dirs(tmp_path)
+    monkeypatch.setattr(config, "CONFIG_DIR", user_dir)
+    monkeypatch.setenv("QUARK_PLUGINS_MODE", "auto")
+    run = lambda *argv: cli.main(["--workspace", str(workspace), "plugin", *argv])  # noqa: E731
+    run("list")
+    assert "NOT trusted" in capsys.readouterr().out
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert run("trust") == 1 and not project_plugins_trusted(workspace, user_dir)
+    assert run("trust", "--yes") == 0 and project_plugins_trusted(workspace, user_dir)
+    run("list")
+    assert "project, trusted" in capsys.readouterr().out
+    assert run("untrust") == 0 and not project_plugins_trusted(workspace, user_dir)

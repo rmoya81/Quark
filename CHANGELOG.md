@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Security
+- `--plugins-mode auto` no longer loads a project's own plugins (`.agents/plugins/`) until you
+  trust them with `quark plugin trust`, so opening a cloned repository in quark web, the bot or
+  the terminal can't run its code without asking. Trust covers the files as they are; any change
+  needs trusting again. Your own plugins (`~/.quark/plugins/`) load as before. `quark plugin
+  list` shows what would load and `quark plugin untrust` withdraws it; quark web and the desktop
+  app say when a project's plugins were left out.
+
 ## [0.13.0] - 2026-12-24
 
 ### Added

@@ -426,6 +426,21 @@ class Server:
             listener.server = self
             panel._listeners.append(listener)
 
+    def _untrusted_plugins(self) -> list[str]:
+        """The project's own plugins that `auto` left out because they aren't trusted yet."""
+        from .plugins import project_plugin_files, project_plugins_trusted
+
+        try:
+            mode = config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", getattr(self.args, "plugins_mode", None))
+        except ValueError:
+            return []
+        if mode != "auto" or self.workspace is None:
+            return []
+        files = project_plugin_files(self.workspace, config.CONFIG_DIR)
+        if not files or project_plugins_trusted(self.workspace, config.CONFIG_DIR):
+            return []
+        return [path.name for path in files]
+
     def _panel(self, plugin: str, panel: str):
         self._require_agent()
         found = self._panels.get((plugin, panel)) if isinstance(plugin, str) and isinstance(panel, str) else None
@@ -634,6 +649,7 @@ class Server:
                     {"name": c.name, "description": c.description} for c in agent.user_commands.values()
                 ],
                 "status": self.status(),
+                "untrusted_plugins": self._untrusted_plugins(),
                 "panels": [
                     {"plugin": plugin, "id": panel.id, "title": panel.title, "icon": panel.icon}
                     for (plugin, _), (_, panel) in self._panels.items()
