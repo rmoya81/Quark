@@ -57,6 +57,7 @@ def main() -> int:
     parser.add_argument("--agent", action="append", choices=list(run.AGENTS))
     parser.add_argument("--task", action="append", choices=run.list_tasks())
     parser.add_argument("--quark-cmd", default="quark")
+    parser.add_argument("--quark-next-cmd", default=None, help="Also check quark-next and quark-momentum-next with this build.")
     parser.add_argument("--pi-cmd", default="pi")
     parser.add_argument("--opencode-cmd", default="opencode")
     parser.add_argument("--codex-cmd", default="codex")
@@ -108,6 +109,8 @@ def main() -> int:
             "--codex-cmd", args.codex_cmd,
             "--claude-cmd", args.claude_cmd,
         ]
+        if args.quark_next_cmd:
+            argv += ["--quark-next-cmd", args.quark_next_cmd]
         for agent in args.agent or []:
             argv += ["--agent", agent]
         for task in args.task or []:
@@ -132,7 +135,7 @@ def main() -> int:
         seen = r.get("proxy") or {}
         if not seen.get("requests") or not seen.get("input") or not seen.get("output") or seen.get("errors"):
             problems.append(f"{name}: proxy metrics wrong: {seen}")
-        if r["agent"] == "quark-momentum" and not (r.get("momentum") or {}).get("criteria"):
+        if r["agent"] in ("quark-momentum", "quark-momentum-next") and not (r.get("momentum") or {}).get("criteria"):
             problems.append(f"{name}: no Momentum goal recorded")
     if any(c != 32000 for c in capped):
         problems.append(f"the proxy didn't give every request the same output limit: {sorted(set(map(str, capped)))}")
