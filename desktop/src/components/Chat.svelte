@@ -16,6 +16,29 @@
   let actionsFor = $state(null); // the message whose actions a long press opened (phones)
   const clock = (at) => new Date(at).toLocaleTimeString(i18n.lang, { hour: "2-digit", minute: "2-digit" });
 
+  // A line with the day before the first message of each day. Messages saved before Quark
+  // kept times have none, and get no line: no made-up dates.
+  const dayKey = (at) => new Date(at).toDateString();
+  function dayLabel(at) {
+    const today = new Date();
+    const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (dayKey(at) === today.toDateString()) return t("chat.today");
+    if (dayKey(at) === yesterday.toDateString()) return t("chat.yesterday");
+    const options = { weekday: "long", day: "numeric", month: "long" };
+    if (new Date(at).getFullYear() !== today.getFullYear()) options.year = "numeric";
+    return new Date(at).toLocaleDateString(i18n.lang, options);
+  }
+  let newDay = $derived.by(() => {
+    const starts = new Set();
+    let last = null;
+    for (const item of app.timeline) {
+      if (item.kind !== "user" || !item.at) continue;
+      if (dayKey(item.at) !== last) starts.add(item.key);
+      last = dayKey(item.at);
+    }
+    return starts;
+  });
+
   function onScroll() {
     pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
     findWaiting();
@@ -149,6 +172,7 @@
       {/if}
 
       {#each app.timeline as item, index (item.key)}
+        {#if newDay.has(item.key)}<div class="day" role="separator"><span>{dayLabel(item.at)}</span></div>{/if}
         {#if item.kind === "user"}
           <div class="user-row" class:acting={actionsFor === item.key}>
             <div class="user selectable"
@@ -465,6 +489,25 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+  .day {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0 -4px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .day::before,
+  .day::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+  .day span::first-letter {
+    text-transform: uppercase;
   }
   .time {
     font-size: 11.5px;

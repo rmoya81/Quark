@@ -146,7 +146,7 @@ export function historyToTimeline(messages) {
   for (const m of messages) {
     if (m.role === "user") {
       turn = null;
-      items.push({ key: nextKey(), kind: "user", text: m.content, images: m.images || 0, files: m.files || [] });
+      items.push({ key: nextKey(), kind: "user", text: m.content, images: m.images || 0, files: m.files || [], at: m.at });
     } else if (m.role === "assistant") {
       if (!turn) {
         turn = { key: nextKey(), kind: "assistant", turn: null, blocks: [], done: true };
