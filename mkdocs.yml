@@ -71,6 +71,7 @@ nav:
       - Scripts and CI (JSON, GitHub Action): scripting.md
   - Reference:
       - Configuration & tools: reference.md
+      - Plugin panels: plugin-panels.md
       - Community plugins: PLUGINS.md
   - Project:
       - Architecture & development: architecture.md

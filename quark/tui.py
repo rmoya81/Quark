@@ -4,6 +4,7 @@ import functools
 import re
 import threading
 import time
+from pathlib import Path
 
 from textual import work
 from textual.app import App, ComposeResult
@@ -51,7 +52,7 @@ WELCOME_TEXT = (
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan/Momentum, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
     "!command runs a command here and gives its output to Quark with your next message. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /share, /mcp, /plan, /build, /momentum, /init, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /share, /mcp, /plan, /build, /momentum, /init, /panel, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -73,6 +74,7 @@ SLASH_COMMANDS = (
     "/build",
     f"/{MOMENTUM_MODE}",
     "/init",
+    "/panel",
     "/read-dir",
     "/context",
     "/memory",
@@ -90,7 +92,7 @@ MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", f"/{MOMENTUM_MODE}", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit")
+BUSY_COMMANDS = ("/plan", "/build", f"/{MOMENTUM_MODE}", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit", "/panel")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": f"Plan › read-only, Quark proposes changes… (Tab: {MOMENTUM_NAME} mode)",
@@ -595,6 +597,16 @@ class QuarkTUI(App):
         background: $surface;
         margin: 0 0 1 0;
     }
+    #panel {
+        dock: right;
+        width: 42%;
+        border-left: tall $secondary;
+        padding: 0 1;
+    }
+    #panel-title {
+        text-style: bold;
+        color: $secondary;
+    }
     """
 
     BINDINGS = [
@@ -612,6 +624,8 @@ class QuarkTUI(App):
         # `!command` outputs waiting to go to Quark in front of the next message.
         self._shell_context: list[str] = []
         self._queue: list[tuple[str, str]] = []  # (text, mode it was sent in)
+        self._panels: list | None = None  # the plugins' panels, read on first /panel
+        self._open_panel = None  # the one shown beside the conversation
         self._models: list[dict] = []
         self._running_mode: str | None = None
         # The default stdin prompts can't work while Textual owns the terminal.
@@ -707,6 +721,9 @@ class QuarkTUI(App):
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True, icon=HEADER_ICON)
+        with VerticalScroll(id="panel"):
+            yield Static("", id="panel-title", markup=False)
+            yield Markdown("", id="panel-body")
         yield VerticalScroll(id="log")
         read_file = self.agent.tools.get("read_file")
         suggester = MentionSuggester(read_file.workspace) if read_file is not None else None
@@ -720,6 +737,7 @@ class QuarkTUI(App):
         self.title = "Quark"
         self._refresh_mode()
         self.query_one("#mentions", OptionList).display = False
+        self.query_one("#panel", VerticalScroll).display = False
         self.query_one("#log", VerticalScroll).mount(Static(self._welcome_text(), classes="welcome"))
         self._mount_history()
         self.query_one("#prompt", PromptArea).focus()
@@ -928,6 +946,8 @@ class QuarkTUI(App):
         elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory", "/diff", "/export", "/share", "/mcp"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
+        elif command == "/panel":
+            self._cmd_panel(argument)
         elif command == "/fork":
             self._cmd_fork(argument)
         elif command == "/clone":
@@ -961,6 +981,70 @@ class QuarkTUI(App):
                 self._add_message(
                     "system", f"Unknown command: `{command}`. Available: {', '.join(SLASH_COMMANDS)}."
                 )
+
+    # -- plugin panels (quark.plugins.Panel): their terminal version, beside the conversation
+
+    def _terminal_panels(self) -> list:
+        from .plugins import panels_from_plugins
+
+        if self._panels is None:
+            plugins = getattr(self.agent.tools, "plugins", None) or []
+            read_file = self.agent.tools.get("read_file")
+            workspace = getattr(read_file, "workspace", None) or Path.cwd()
+            self._panels = [panel for _, panel in panels_from_plugins(plugins, workspace).values()] if plugins else []
+            for panel in self._panels:
+                panel._listeners.append(lambda _data, panel=panel: self._panel_pushed(panel))
+        return self._panels
+
+    def _cmd_panel(self, argument: str) -> None:
+        """/panel lists the plugins' panels; /panel <id or title> shows one; /panel off hides it."""
+        panels = self._terminal_panels()
+        if argument.lower() in ("off", "close", "hide"):
+            self._open_panel = None
+            self.query_one("#panel", VerticalScroll).display = False
+            return
+        if not argument:
+            if not panels:
+                self._add_message("system", "No plugin has a panel (see `--plugins-mode` and Plugin.panels()).")
+                return
+            lines = [
+                f"- `{p.id}`: {p.title}" + ("" if p.text else " (only in quark web and the desktop app)")
+                for p in panels
+            ]
+            self._add_message("system", "Plugin panels:\n" + "\n".join(lines) + "\n\n`/panel <id>` shows one, `/panel off` hides it.")
+            return
+        wanted = argument.lower()
+        panel = next((p for p in panels if wanted in (p.id.lower(), p.title.lower())), None)
+        if panel is None:
+            self._add_message("system", f"No panel `{argument}`. `/panel` lists them.")
+            return
+        if panel.text is None:
+            self._add_message("system", f"“{panel.title}” only shows in quark web and the desktop app.")
+            return
+        self._open_panel = panel
+        self.query_one("#panel-title", Static).update(panel.title)
+        self.query_one("#panel", VerticalScroll).display = True
+        self._refresh_panel()
+
+    def _panel_pushed(self, panel) -> None:
+        if panel is self._open_panel:
+            try:
+                self.call_from_thread(self._refresh_panel)
+            except RuntimeError:  # pushed from the UI thread itself
+                self._refresh_panel()
+
+    @work(thread=True, exclusive=True, group="panel")
+    def _refresh_panel(self) -> None:
+        """Reads the open panel's text away from the UI (a plugin may scan files for it)."""
+        panel = self._open_panel
+        if panel is None or panel.text is None:
+            return
+        try:
+            text = str(panel.text())
+        except Exception as exc:  # noqa: BLE001 - the plugin's fault: shown, not raised
+            text = f"_The panel failed: {exc}_"
+        if panel is self._open_panel:
+            self.call_from_thread(self.query_one("#panel-body", Markdown).update, text[:200_000])
 
     def _cmd_model(self, argument: str) -> None:
         if not argument or argument == "list":
@@ -1330,6 +1414,8 @@ class QuarkTUI(App):
 
     def _unlock_prompt(self) -> None:
         self._refresh_mode()
+        if self._open_panel is not None:  # an answer may have changed what it shows
+            self._refresh_panel()
         self._busy = False
         self._running_mode = None
         if self._queue:

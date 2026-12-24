@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `quark plugin init <name> --panel` starts a plugin with a panel of its own, and the docs site
+  has a guide to the panel API (Reference → Plugin panels).
+- Plugin panels in the terminal: a panel can give a `text` function (Markdown), and `/panel` in
+  `quark tui` lists the panels and shows one beside the conversation (`/panel off` hides it).
+- The TODO board example updates as soon as Quark changes a file, with `Panel.push()`, and shows
+  in the terminal too (`/panel todos`).
+
 ### Security
 - `--plugins-mode auto` no longer loads a project's own plugins (`.agents/plugins/`) until you
   trust them with `quark plugin trust`, so opening a cloned repository in quark web, the bot or

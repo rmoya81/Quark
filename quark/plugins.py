@@ -112,10 +112,76 @@ PLUGIN = {class_name}Plugin()
 '''
 
 
-def scaffold_plugin(name: str, directory: Path, force: bool = False) -> Path:
+PANEL_TEMPLATE = '''"""{name} plugin for Quark, with a panel of its own.
+
+The panel shows beside the conversation in quark web and the desktop app (Panels, in the
+sidebar), and in the terminal with `/panel {panel_id}`. Its page runs isolated, with no network:
+it reaches Python only through the actions below (`await quark.call("name", {{...}})`).
+Registered with --plugins-mode ask|auto.
+"""
+
+from pathlib import Path
+
+from quark.plugins import Panel, Plugin
+
+PAGE = r"""<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+  /* The app's colours and fonts are CSS variables: --bg, --text, --muted, --accent, --border... */
+  body {{ padding: 12px 14px; }}
+  li {{ padding: 4px 0; }}
+  button {{ border: 1px solid var(--border); background: var(--surface); color: var(--text);
+           border-radius: var(--radius); padding: 4px 10px; cursor: pointer; }}
+</style></head>
+<body>
+  <p id="summary">Loading…</p>
+  <ul id="list"></ul>
+  <button id="ask">Ask Quark about it</button>
+<script>
+  async function load() {{
+    const data = await quark.call("summary");             // runs summary() in Python
+    document.getElementById("summary").textContent = data.headline;
+    document.getElementById("list").replaceChildren(...data.items.map((item) => {{
+      const li = document.createElement("li"); li.textContent = item; return li;  // text, never HTML
+    }}));
+  }}
+  document.getElementById("ask").onclick = () =>
+    quark.suggest("Describe this project's folder layout in a few lines.");  // the user still sends it
+  quark.on("turn_end", load);                              // Quark finished an answer
+  quark.on("push", load);                                  // the plugin's Python called panel.push()
+  load().catch((err) => (document.getElementById("summary").textContent = err.message));
+</script>
+</body></html>"""
+
+
+class {class_name}Plugin(Plugin):
+    name = "{name}"
+
+    def tools(self, workspace):
+        return []  # a plugin can be only a panel
+
+    def panels(self, workspace: Path):
+        def summary(args: dict) -> dict:
+            # Replace this with what your panel is for. It runs in Quark's own process.
+            entries = sorted(p.name for p in workspace.iterdir() if not p.name.startswith("."))
+            return {{"headline": f"{{len(entries)}} entries in {{workspace.name}}", "items": entries[:50]}}
+
+        def as_text() -> str:  # the terminal's version (Markdown), for /panel {panel_id}
+            data = summary({{}})
+            return data["headline"] + "\\n\\n" + "\\n".join(f"- {{item}}" for item in data["items"])
+
+        return [Panel("{panel_id}", "{title}", PAGE, actions={{"summary": summary}}, text=as_text)]
+
+
+PLUGIN = {class_name}Plugin()
+'''
+
+
+def scaffold_plugin(name: str, directory: Path, force: bool = False, panel: bool = False) -> Path:
     """Writes a starter plugin file named after `name` into `directory`, filled in
-    from PLUGIN_TEMPLATE. Raises FileExistsError if it's already there and not
-    `force`, and ValueError for a name that wouldn't make a valid filename/class."""
+    from PLUGIN_TEMPLATE (PANEL_TEMPLATE with `panel`). Raises FileExistsError if it's
+    already there and not `force`, and ValueError for a name that wouldn't make a valid
+    filename/class."""
     stem = name.strip().lower().replace(" ", "-").replace("_", "-")
     if not stem or not all(c.isalnum() or c == "-" for c in stem):
         raise ValueError(f"'{name}' isn't a usable plugin name (letters, digits, '-' only)")
@@ -125,7 +191,12 @@ def scaffold_plugin(name: str, directory: Path, force: bool = False) -> Path:
     class_name = "".join(part.capitalize() for part in stem.split("-"))
     tool_name = stem.replace("-", "_")
     directory.mkdir(parents=True, exist_ok=True)
-    path.write_text(PLUGIN_TEMPLATE.format(name=stem, class_name=class_name, tool_name=tool_name))
+    if panel:
+        title = " ".join(part.capitalize() for part in stem.split("-"))
+        text = PANEL_TEMPLATE.format(name=stem, class_name=class_name, panel_id=tool_name.replace("_", "-"), title=title)
+    else:
+        text = PLUGIN_TEMPLATE.format(name=stem, class_name=class_name, tool_name=tool_name)
+    path.write_text(text)
     return path
 
 
@@ -222,9 +293,21 @@ class Panel:
     in Quark's own process, with the plugin's full trust (see the module docstring): the
     sandbox is for the page, which is where a plugin would show what it read from files or
     the web. `push(data)` sends `data` to the open page as a "push" event, e.g. from a hook.
+
+    `text`, optional, is the terminal's version: a function returning Markdown, shown beside
+    the conversation in `quark tui` with `/panel <id>`, read again after each answer and on
+    every `push()`. Without it the panel only exists in quark web and the desktop app.
     """
 
-    def __init__(self, id: str, title: str, html: "str | Path", actions: dict[str, Callable[[dict], object]] | None = None, icon: str = "panel"):
+    def __init__(
+        self,
+        id: str,
+        title: str,
+        html: "str | Path",
+        actions: dict[str, Callable[[dict], object]] | None = None,
+        icon: str = "panel",
+        text: Callable[[], str] | None = None,
+    ):
         if not id or len(id) > 40 or not set(id) <= PANEL_ID_CHARS:
             raise ValueError(f"panel id '{id}' must be 1-40 of a-z, 0-9, '-' or '_'")
         self.id = id
@@ -232,6 +315,7 @@ class Panel:
         self.html = html
         self.actions = dict(actions or {})
         self.icon = icon
+        self.text = text
         self._listeners: list[Callable[[object], None]] = []
 
     def page(self) -> str:
