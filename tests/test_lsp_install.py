@@ -53,7 +53,8 @@ def test_install_runs_outside_the_project_and_finds_the_new_program(tmp_path, mo
     code = (
         "import os, pathlib, stat\n"
         "print('cwd', os.getcwd())\n"
-        f"p = pathlib.Path({str(bin_dir)!r}) / 'fake-ls'\n"
+        # Windows finds a program by its extension (PATHEXT): a real install leaves an .exe or .cmd.
+        f"p = pathlib.Path({str(bin_dir)!r}) / {'fake-ls.cmd' if sys.platform == 'win32' else 'fake-ls'!r}\n"
         "p.write_text('#!/bin/sh\\n'); p.chmod(0o755)\n"
     )
     ok, output = run_install(fake_recipe(tmp_path, code))
