@@ -85,14 +85,16 @@
     {/if}
     <div class="title" data-tauri-drag-region>
       <h1 class="session" title={app.sessionsCurrent}>{app.sessionsCurrent ? currentSessionLabel() : "…"}</h1>
-      <span class="sep">·</span>
-      <!-- Where you are: on a phone, a line of its own under the title (mobile.css). -->
-      <span class="ws" title={app.workspace}>{whereLabel()}</span>
-      {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
-        <span class="also" title={t("chat.sharedNote")}>{t("chat.alsoOpen")}</span>
-      {/if}
-      <!-- On a phone the memory goes on the second line too: the title gets the whole width. -->
-      {#if app.narrow}<ContextMeter />{/if}
+      <!-- Where you are: on a phone, a line of its own under the title (mobile.css), with the
+           memory at its end so the title gets the whole width. -->
+      <span class="where">
+        <span class="sep">·</span>
+        <span class="ws" title={app.workspace}>{whereLabel()}</span>
+        {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
+          <span class="also" title={t("chat.sharedNote")}>{t("chat.alsoOpen")}</span>
+        {/if}
+        {#if app.narrow}<ContextMeter />{/if}
+      </span>
     </div>
     <div class="spacer" data-tauri-drag-region></div>
     {#if !app.narrow}
@@ -250,6 +252,9 @@
   .ws {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .where {
+    display: contents;
   }
   .also {
     color: var(--muted);
