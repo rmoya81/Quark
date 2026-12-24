@@ -73,7 +73,12 @@ class SettingsActivity : ComponentActivity() {
     private fun render() {
         column.removeAllViews()
         val list = servers.all()
-        if (list.isEmpty()) return if (introSeen()) welcome() else intro()
+        if (list.isEmpty()) {
+            if (introSeen()) welcome() else intro()
+            // A newer version (or why it can't install) matters even before pairing.
+            if (Updater.known(this) != null) updates()
+            return
+        }
         if (servers.current() != null) button(getString(R.string.back_to_quark), primary = true) { openMain() }
 
         // Computers
@@ -147,7 +152,11 @@ class SettingsActivity : ComponentActivity() {
             text(getString(R.string.biometric_explain))
         }
 
-        // Updates
+        updates()
+    }
+
+    /** Version and updates: in the settings, and on the first screens only when there is one. */
+    private fun updates() {
         section(getString(R.string.updates))
         text(getString(R.string.version_line, BuildConfig.VERSION_NAME))
         val update = Updater.known(this)
