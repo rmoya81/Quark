@@ -20,10 +20,16 @@
   let summary = $derived.by(() => {
     if (block.running) return t("tool.running");
     if (block.output == null) return "";
-    if (block.error) return serverText(block.output.split("\n")[0].replace(/^Error:\s*/, ""), { lines: false }).slice(0, 90);
+    if (block.error) return "";
     const lines = block.output.split("\n").length;
     return lines > 1 ? t("tool.lines", { n: lines }) : block.output.slice(0, 60);
   });
+
+  // Why it failed, whole: it's the one thing worth reading on a failed step.
+  let why = $derived(
+    block.error && block.output ? serverText(block.output.split("\n")[0].replace(/^Error:\s*/, ""), { lines: false }) : "",
+  );
+  let denied = $derived(block.approval?.state === "denied");
 
   // Edits are worth seeing without opening the card: show their diff-like arguments.
   let preview = $derived.by(() => {
@@ -47,26 +53,20 @@
   });
 </script>
 
-<div class="tool" class:error={block.error} class:running={block.running}>
+<div class="tool" class:error={block.error} class:running={block.running} class:asking={block.approval?.state === "pending"}>
   <button class="head" onclick={() => (open = !open)} aria-expanded={open}>
-    <span class="status">
-      {#if block.running}
-        <span class="spinner"></span>
-      {:else if block.error}
-        <Icon name="x" size={13} stroke={2.4} />
-      {:else}
-        <Icon name="check" size={13} stroke={2.4} />
-      {/if}
-    </span>
-    <span class="ticon"><Icon name={icon} size={14} /></span>
+    <!-- One icon: the tool's, which turns into a spinner while it runs. -->
+    <span class="ticon">{#if block.running}<span class="spinner"></span>{:else}<Icon name={icon} size={15} />{/if}</span>
     <span class="name" title={block.name}>{toolName(block.name)}</span>
-    {#if target}<span class="target">{target}</span>{/if}
+    <!-- A command shows whole under the title; the title doesn't repeat it cut. -->
+    {#if target && !(block.name === "run_shell" && preview)}<span class="target">{target}</span>{/if}
     <span class="summary">{block.approval?.state === "pending" ? t("tool.waiting") : summary}</span>
     {#if block.approval && block.approval.state !== "pending"}
       <span class="verdict" class:denied={block.approval.state === "denied"}>{block.approval.state === "approved" ? t("tool.allowed") : t("tool.denied")}</span>
     {/if}
-    <span class="chev" class:open><Icon name="chevron" size={13} /></span>
+    <span class="chev" class:open><Icon name="chevron" size={17} /></span>
   </button>
+  {#if why && !open}<p class="why" class:denied>{why}</p>{/if}
   {#if open}
     <div class="detail selectable">
       {#if preview}
@@ -75,7 +75,7 @@
         <pre class="code args"><code class="hljs">{@html highlight(JSON.stringify(block.arguments, null, 2), "json")}</code></pre>
       {/if}
       {#if block.output}
-        <div class="out-label">{t("tool.result")}</div>
+        <div class="out-label">{t("tool.result")}</div><!-- what the step answered -->
         <pre class="code out">{block.error && !block.output.includes("\n") ? serverText(block.output, { lines: false }) : block.output}</pre>
       {/if}
     </div>
@@ -108,6 +108,11 @@
   .tool.running {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   }
+  /* Waiting for you: one colour, the one every question uses. */
+  .tool.asking {
+    border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
+    background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+  }
   .head {
     display: flex;
     align-items: center;
@@ -121,22 +126,16 @@
   .head:hover {
     background: var(--surface-2);
   }
-  .status {
-    display: grid;
-    place-items: center;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 14%, transparent);
-    flex: none;
+  /* A failed step is normal (a file that isn't there): grey, not alarm red. Only a refusal
+     of yours is marked. */
+  .why {
+    margin: -2px 10px 8px 33px;
+    font-size: 12.5px;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
-  .error .status {
+  .why.denied {
     color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 14%, transparent);
-  }
-  .running .status {
-    background: transparent;
   }
   .spinner {
     width: 14px;
@@ -147,6 +146,10 @@
     animation: spin 0.8s linear infinite;
   }
   .ticon {
+    display: grid;
+    place-items: center;
+    width: 17px;
+    flex: none;
     color: var(--muted);
   }
   .name {
@@ -169,14 +172,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 40%;
-    flex: none;
-  }
-  .error .summary {
-    color: var(--danger);
+    max-width: 45%;
+    flex: 0 1 auto;
   }
   .chev {
-    color: var(--faint);
+    display: grid;
+    place-items: center;
+    color: var(--muted);
     transition: transform 0.15s;
   }
   .chev.open {
@@ -223,8 +225,16 @@
   .ask {
     padding: 0 10px 10px;
   }
+  /* No box in a box: the command sits on the card's own surface, and wraps instead of
+     scrolling sideways. */
   .peek {
     margin: 0 10px 10px;
     max-height: 170px;
+    border: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .detail .code {
+    border: 0;
   }
 </style>

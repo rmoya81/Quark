@@ -17,6 +17,18 @@
   );
   let copied = $state(false);
 
+  // Momentum's last line ("— Momentum: 2 steps, 1s"): a quiet footer instead of text.
+  const FOOTER = /\n*— Momentum: ([^\n]+)\s*$/;
+  function split(text) {
+    const found = FOOTER.exec(text);
+    if (!found) return { body: text, footer: null };
+    const stopped = /stopped:/.test(found[1]);
+    const summary = localizeMomentum(`— Momentum: ${found[1]}`).replace(/^— Momentum: /, "").replace(/, /g, " · ");
+    return { body: text.slice(0, found.index), footer: { stopped, summary } };
+  }
+  // On a phone the copy button waits for a long press instead of standing under every reply.
+  let actions = $state(false);
+
   async function copy() {
     await navigator.clipboard.writeText(lastText);
     copied = true;
@@ -24,7 +36,8 @@
   }
 </script>
 
-<div class="turn" class:streaming={!item.done}>
+<div class="turn" class:streaming={!item.done}
+  oncontextmenu={(e) => { if (app.touch && item.done && lastText) { e.preventDefault(); actions = !actions; } }}>
   <div class="who">
     <span class="avatar" class:live={!item.done}></span>
     <span>Quark</span>
@@ -35,7 +48,14 @@
   <div class="body">
     {#each item.blocks as block, i (i)}
       {#if block.type === "text"}
-        <div class="md selectable" use:markdownClicks>{@html renderMarkdown(localizeMomentum(block.text))}</div>
+        {@const parts = split(block.text)}
+        {#if parts.body.trim()}<div class="md selectable" use:markdownClicks>{@html renderMarkdown(localizeMomentum(parts.body))}</div>{/if}
+        {#if parts.footer}
+          <p class="footer" class:stopped={parts.footer.stopped}>
+            <Icon name={parts.footer.stopped ? "alert" : "check"} size={13} />
+            <span>{parts.footer.stopped ? t("turn.stopped") : t("turn.done")} · {parts.footer.summary}</span>
+          </p>
+        {/if}
       {:else if block.type === "reasoning" && block.text.trim()}
         <details class="reasoning" bind:open={block.open}>
           <summary><Icon name="brain" size={14} /> {t("turn.thinking")}{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
@@ -59,9 +79,13 @@
       <div class="error selectable"><Icon name="alert" size={15} /> <span>{item.error}</span></div>
     {/if}
 
-    {#if item.done && lastText && !app.busy}
-      <div class="actions">
-        <button class="icon-btn" title={t("turn.copyReply")} onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /></button>
+    {#if item.done && lastText && !app.busy && (!app.touch || actions)}
+      <div class="actions" class:shown={actions}>
+        {#if app.touch}
+          <button class="btn act" onclick={() => { copy(); actions = false; }}><Icon name={copied ? "check" : "copy"} size={14} />{t("turn.copyReply")}</button>
+        {:else}
+          <button class="icon-btn" title={t("turn.copyReply")} onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /></button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -189,7 +213,33 @@
     width: 26px;
     height: 26px;
   }
-  .turn:hover .actions {
+  .turn:hover .actions,
+  .actions.shown {
     opacity: 1;
+  }
+  .act {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+  }
+  .footer {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .footer :global(svg) {
+    color: var(--ok);
+  }
+  .footer.stopped :global(svg) {
+    color: var(--warn);
+  }
+  /* Thinking, folded: just its line, no bar beside nothing. */
+  .reasoning:not([open]) {
+    border-left-color: transparent;
+    padding-left: 0;
   }
 </style>
