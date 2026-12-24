@@ -46,11 +46,45 @@ class UpdateBlockedTest {
     @After
     fun clean() {
         Updater.forceBlock = null
+        Updater.testing = false
         prefs.edit().clear().commit()
+    }
+
+    private fun newerRelease() {
+        val manifest = JSONObject().put("version", "99.0.0").put("versionCode", 990000)
+            .put("apk", BuildConfig.UPDATE_PREFIX + "v99.0.0/quark-android.apk")
+            .put("sha256", "0".repeat(64)).put("notes", "")
+        prefs.edit().putString("found", manifest.toString()).putLong("checked", System.currentTimeMillis())
+            .remove("snoozed").commit()
+    }
+
+    /** A test build ("Quark debug") never offers a release: it couldn't install it over itself. */
+    @Test
+    fun testBuildOffersNothing() {
+        newerRelease()
+        assertTrue(Updater.known(context) == null)
+    }
+
+    /**
+     * Without Advanced Protection, the first time: a dialog says what Android needs and opens
+     * the setting (it was a toast, cut to two lines over the message box).
+     */
+    @Test
+    fun allowInstallsExplainedInADialog() {
+        Updater.testing = true
+        Updater.forceBlock = Updater.Block.NONE
+        newerRelease()
+        assertTrue(!context.packageManager.canRequestPackageInstalls())
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            it.onActivity { a -> Updater.install(a) }
+            assertTrue("No dialog about allowing installs", find(context.getString(R.string.update_open_setting)) != null)
+            shot("actualizar-permitir-instalar")
+        }
     }
 
     @Test
     fun advancedProtectionExplained() {
+        Updater.testing = true
         Updater.forceBlock = Updater.Block.ADVANCED_PROTECTION
         val manifest = JSONObject().put("version", "99.0.0").put("versionCode", 990000)
             .put("apk", BuildConfig.UPDATE_PREFIX + "v99.0.0/quark-android.apk")
