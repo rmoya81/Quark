@@ -16,7 +16,7 @@ Repo: https://github.com/rmoya81/Quark.git
 Builds:
   - versionName: 0.13.0
     versionCode: 1300
-    commit: v0.13.0
+    commit: 551108a552852ddc2dae76c1469c806725e14871
     subdir: android/app
     gradle:
       - fdroid
