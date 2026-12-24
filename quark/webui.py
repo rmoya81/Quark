@@ -1072,7 +1072,17 @@ class Handler(BaseHTTPRequestHandler):
         """Came through the relay (quark/relay.py): from a phone's tunnel, never this computer."""
         return self.client_address == RELAY_PEER
 
+    @property
+    def _via_funnel(self) -> bool:
+        """Came from the internet through `tailscale funnel`: Tailscale marks those requests
+        (and removes the mark from any request that arrives with it already)."""
+        return self.headers.get("Tailscale-Funnel-Request") is not None
+
     def _host_ok(self) -> bool:
+        if self._via_funnel and not urlsplit(self.path).path.startswith("/api/hook/"):
+            # Public through Funnel (on purpose, or because Funnel is on for the port that
+            # `tailscale serve` uses): only a webhook, which has its own secret, is answered.
+            return False
         host = (self.headers.get("Host") or "").lower()
         if self._via_relay:
             # The phone's browser opens its tunnel at 127.0.0.1 on a port of its own.
