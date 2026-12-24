@@ -26,3 +26,10 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
       - run: pip install -e ".[dev,relay]"
       - run: pytest -q
+      # Creates real local accounts and a firewall rule, which these runners (administrators)
+      # can do and a developer's machine shouldn't do from a test run.
+      - name: Windows sandbox with its own accounts (quark sandbox setup)
+        if: runner.os == 'Windows'
+        env:
+          QUARK_TEST_WINDOWS_SETUP: "1"
+        run: pytest -q -rs tests/test_winusers.py

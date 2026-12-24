@@ -199,14 +199,23 @@ def command_line(argv: list[str] | str) -> str:
     return subprocess.list2cmdline(argv)
 
 
-def launcher_argv(workspace: Path, inner: list[str] | str, grants: list[str] | tuple = ()) -> list[str]:
+def launcher_argv(
+    workspace: Path, inner: list[str] | str, grants: list[str] | tuple = (), network: str = "on"
+) -> list[str]:
     """The argv run_shell starts: this module's main() in a fresh process, given the
     workspace, the paths the user approved for this one command (pathgrants.py), and the
     command line to run sandboxed."""
     args = ["--workspace", str(workspace)]
     for path in grants:
         args += ["--grant", str(path)]
+    if network != "on":
+        args += ["--network", network]  # "off", or "proxy:PORT" (winusers.py)
     args += ["--", command_line(inner)]
+    return _python_argv(args)
+
+
+def _python_argv(args: list[str]) -> list[str]:
+    """This module's main() in a fresh process, with `args`."""
     if getattr(sys, "frozen", False):  # quark.exe built by PyInstaller
         return [sys.executable, WINSANDBOX_FLAG, *args]
     # Not `-m`: that puts the current folder (the workspace, which the sandboxed commands can
@@ -344,6 +353,12 @@ def _win():  # pragma: no cover - Windows only
         "GetUserObjectInformationW": fn(user, "GetUserObjectInformationW", w.BOOL, w.HANDLE, ctypes.c_int, P, w.DWORD, ctypes.POINTER(w.DWORD)),
         "CreateDesktopW": fn(user, "CreateDesktopW", w.HANDLE, w.LPCWSTR, w.LPCWSTR, P, w.DWORD, w.DWORD, ctypes.POINTER(SECURITY_ATTRIBUTES)),
         "CloseDesktop": fn(user, "CloseDesktop", w.BOOL, w.HANDLE),
+        "CreateProcessWithLogonW": fn(
+            advapi, "CreateProcessWithLogonW", w.BOOL, w.LPCWSTR, w.LPCWSTR, w.LPCWSTR, w.DWORD, w.LPCWSTR,
+            w.LPWSTR, w.DWORD, P, w.LPCWSTR, ctypes.POINTER(STARTUPINFOW), ctypes.POINTER(PROCESS_INFORMATION)),
+        "GetUserProfileDirectoryW": fn(
+            ctypes.WinDLL("userenv", use_last_error=True), "GetUserProfileDirectoryW", w.BOOL, w.HANDLE, w.LPWSTR,
+            ctypes.POINTER(w.DWORD)),
         "CreateFileW": fn(kernel, "CreateFileW", w.HANDLE, w.LPCWSTR, w.DWORD, w.DWORD, P, w.DWORD, w.DWORD, w.HANDLE),
         "GetFileInformationByHandle": fn(
             kernel, "GetFileInformationByHandle", w.BOOL, w.HANDLE, ctypes.POINTER(BY_HANDLE_FILE_INFORMATION)),
@@ -370,7 +385,7 @@ class _Windows:  # pragma: no cover - Windows only
     TokenIntegrityLevel = 25
     SE_GROUP_ENABLED, SE_GROUP_USE_FOR_DENY_ONLY, SE_GROUP_INTEGRITY = 0x4, 0x10, 0x20
     LOW_INTEGRITY_SID = "S-1-16-4096"
-    GRANT_ACCESS, DENY_ACCESS = 1, 3
+    GRANT_ACCESS, DENY_ACCESS, REVOKE_ACCESS = 1, 3, 4
     TOKEN_QUERY, TOKEN_DUPLICATE, TOKEN_ASSIGN_PRIMARY, TOKEN_ADJUST_DEFAULT = 0x8, 0x2, 0x1, 0x80
     TokenGroups, TokenDefaultDacl = 2, 6
     SE_GROUP_LOGON_ID = 0xC0000000
@@ -485,6 +500,17 @@ class _Windows:  # pragma: no cover - Windows only
         if err:
             raise SandboxError(f"changing the permissions of {path} failed (Windows error {err})")
 
+    def grant(self, path: Path, sid_text: str, mask: int, inherit: int) -> bool:
+        """An allow entry for `sid_text`, unless one covering `mask` is already there."""
+        if dacl_has(self.dacl_sddl(str(path)), sid_text, "A", mask, inherit=bool(inherit)):
+            return False
+        self.add_ace(str(path), sid_text, self.GRANT_ACCESS, mask, inherit)
+        return True
+
+    def revoke(self, path: Path, sid_text: str) -> None:
+        """Takes every explicit entry for `sid_text` off `path`."""
+        self.add_ace(str(path), sid_text, self.REVOKE_ACCESS, 0, 0)
+
     def deny_change(self, path: Path, sid_text: str, mask: int = DENY_CHANGE, inherit: bool = False):
         flags = OBJECT_INHERIT | CONTAINER_INHERIT if inherit else 0
         if not dacl_has(self.dacl_sddl(str(path)), sid_text, "D", mask, inherit=inherit):
@@ -597,7 +623,7 @@ class _Windows:  # pragma: no cover - Windows only
         sid = self.t["SID_AND_ATTRIBUTES"].from_buffer(buffer).Sid
         return self.sid_text(sid)
 
-    def job(self):
+    def job(self, ui_limits: bool = True):
         c = self.ctypes
         job = self.api["CreateJobObjectW"](None, None)
         self.check(job, "CreateJobObject")
@@ -606,6 +632,8 @@ class _Windows:  # pragma: no cover - Windows only
         self.check(self.api["SetInformationJobObject"](job, 9, c.byref(limits), c.sizeof(limits)), "SetInformationJobObject(limits)")
         # UI limits: handles, both clipboards, system parameters, display settings, global
         # atoms, desktops, exiting Windows.
+        if not ui_limits:
+            return job
         ui = c.c_uint32(0xFF)
         self.check(self.api["SetInformationJobObject"](job, 4, c.byref(ui), c.sizeof(ui)), "SetInformationJobObject(UI)")
         return job
@@ -656,20 +684,40 @@ def _known_workspaces(store_dir: Path) -> dict[str, str]:
     return {key: sid for key, sid in sids.items() if isinstance(key, str) and isinstance(sid, str)} if isinstance(sids, dict) else {}
 
 
-def run(workspace: Path, command: str, grants: list[str] | tuple = ()) -> int:  # pragma: no cover - Windows only
+def run(workspace: Path, command: str, grants: list[str] | tuple = (), network: str = "on") -> int:  # pragma: no cover - Windows only
     """Sets up the sandbox and runs `command`. Each granted path is pinned (opened, checked)
-    and labelled low only for this command: its label is put back afterwards."""
+    and labelled low only for this command: its label is put back afterwards. With the
+    accounts of `quark sandbox setup` (winusers.py) the command runs as one of them;
+    without them, a network cut or filter can't be enforced and the command isn't run."""
+    from . import winusers
+
+    store = winusers.load_store()
+    if store is None and network != "on":
+        raise SandboxError(winusers.NOT_SET_UP)
     win = _Windows()
+    account = winusers.account_for(store, network) if store is not None else None
     handles = []
     relabel = []
+    granted = []
     try:
         for path in grants:
             handles.append(win.pin(path))
         for path in grants:
             if win.label_low(Path(path)):
                 relabel.append(path)
+            if account is not None:
+                inherit = OBJECT_INHERIT | CONTAINER_INHERIT if os.path.isdir(path) else 0
+                if win.grant(Path(path), account["sid"], winusers.WRITE_GRANT, inherit):
+                    granted.append(path)
+        if account is not None:
+            return _run_as_account(win, workspace, command, store, account, network)
         return _run(win, workspace, command)
     finally:
+        for path in granted:
+            try:
+                win.revoke(Path(path), account["sid"])
+            except SandboxError as exc:
+                print(f"Warning: could not take back the sandbox's access to {path}: {exc}", file=sys.stderr)
         for path in relabel:
             try:
                 win.set_label(Path(path), MEDIUM_LABEL if os.path.isdir(path) else MEDIUM_LABEL_FILE)
@@ -679,22 +727,12 @@ def run(workspace: Path, command: str, grants: list[str] | tuple = ()) -> int:  
             win.api["CloseHandle"](handle)
 
 
-def _run(win: "_Windows", workspace: Path, command: str) -> int:  # pragma: no cover - Windows only
-    from ..config import CONFIG_DIR
-
+def _std_startup(win: "_Windows", desktop_name: str | None):  # pragma: no cover - Windows only
     c = win.ctypes
-    store_dir = CONFIG_DIR / "sandbox"
-    sid = workspace_sid(workspace, store_dir)
-    protect(win, workspace, sid, store_dir)
-    os.environ["TEMP"] = os.environ["TMP"] = str(sandbox_temp_dir(workspace))
-
-    token, user_sid = win.sandbox_token(sid)
-    desktop, desktop_name = win.private_desktop(user_sid, sid)
-    job = win.job()
-
     startup = win.t["STARTUPINFOW"]()
     startup.cb = c.sizeof(startup)
-    startup.lpDesktop = desktop_name
+    if desktop_name:
+        startup.lpDesktop = desktop_name
     startup.dwFlags = 0x100  # STARTF_USESTDHANDLES
     handles = []
     for which in (-10, -11, -12):  # stdin, stdout, stderr
@@ -703,15 +741,17 @@ def _run(win: "_Windows", workspace: Path, command: str) -> int:  # pragma: no c
             win.api["SetHandleInformation"](handle, 1, 1)  # inheritable
         handles.append(handle)
     startup.hStdInput, startup.hStdOutput, startup.hStdError = handles
-    info = win.t["PROCESS_INFORMATION"]()
-    flags = 0x4 | 0x400 | 0x08000000  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
-    line = c.create_unicode_buffer(command)
-    win.check(win.api["CreateProcessAsUserW"](
-        token, None, line, None, None, True, flags, None, str(workspace), c.byref(startup), c.byref(info)),
-        "CreateProcessAsUser")
+    return startup
+
+
+def _wait_in_job(win: "_Windows", info, job) -> int:  # pragma: no cover - Windows only
+    """Puts a suspended process in `job`, lets it run, waits, and returns its exit code."""
+    c = win.ctypes
     if not win.api["AssignProcessToJobObject"](job, info.hProcess):
         error = c.get_last_error()
         win.api["TerminateProcess"](info.hProcess, SETUP_FAILED)
+        win.api["CloseHandle"](info.hThread)
+        win.api["CloseHandle"](info.hProcess)
         raise SandboxError(f"AssignProcessToJobObject failed (Windows error {error})")
     win.api["ResumeThread"](info.hThread)
     win.api["CloseHandle"](info.hThread)
@@ -719,48 +759,202 @@ def _run(win: "_Windows", workspace: Path, command: str) -> int:  # pragma: no c
     code = win.w.DWORD()
     win.api["GetExitCodeProcess"](info.hProcess, c.byref(code))
     win.api["CloseHandle"](info.hProcess)
-    win.api["CloseHandle"](job)  # ends anything the command left running
-    win.api["CloseDesktop"](desktop)
-    win.api["CloseHandle"](token)
     return code.value
 
 
-def parse_args(argv: list[str]) -> tuple[Path, list[str], str]:
-    """--workspace PATH [--grant PATH ...] -- COMMANDLINE. Raises ValueError."""
+def _launch(win: "_Windows", workspace: Path, command: str, sid: str, desktop_required: bool = True) -> int:  # pragma: no cover - Windows only
+    """Runs `command` from this process's own token, sandboxed: restricted to its own SIDs
+    plus the workspace SID, at low integrity, on a desktop of its own, in a job."""
+    c = win.ctypes
+    token, user_sid = win.sandbox_token(sid)
+    desktop, desktop_name = None, None
+    try:
+        desktop, desktop_name = win.private_desktop(user_sid, sid)
+    except SandboxError:
+        if desktop_required:
+            raise
+        # As a sandbox account, Windows may not let it make a desktop on yours. Low integrity
+        # still keeps it from sending keys or messages to your windows.
+    job = win.job()
+    startup = _std_startup(win, desktop_name)
+    info = win.t["PROCESS_INFORMATION"]()
+    flags = 0x4 | 0x400 | 0x08000000  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
+    line = c.create_unicode_buffer(command)
+    win.check(win.api["CreateProcessAsUserW"](
+        token, None, line, None, None, True, flags, None, str(workspace), c.byref(startup), c.byref(info)),
+        "CreateProcessAsUser")
+    try:
+        return _wait_in_job(win, info, job)
+    finally:
+        win.api["CloseHandle"](job)  # ends anything the command left running
+        if desktop:
+            win.api["CloseDesktop"](desktop)
+        win.api["CloseHandle"](token)
+
+
+def _run(win: "_Windows", workspace: Path, command: str) -> int:  # pragma: no cover - Windows only
+    from ..config import CONFIG_DIR
+
+    store_dir = CONFIG_DIR / "sandbox"
+    sid = workspace_sid(workspace, store_dir)
+    protect(win, workspace, sid, store_dir)
+    os.environ["TEMP"] = os.environ["TMP"] = str(sandbox_temp_dir(workspace))
+    return _launch(win, workspace, command, sid)
+
+
+def _run_as_account(win: "_Windows", workspace: Path, command: str, store: dict, account: dict, network: str) -> int:  # pragma: no cover - Windows only
+    """Runs the second stage of the launcher as the sandbox account (CreateProcessWithLogonW),
+    which then runs `command` the way _launch does. This process waits, holding it in a job
+    so that stopping this process stops it too."""
+    from ..config import CONFIG_DIR
+    from . import winusers
+    from .netfilter import proxy_env
+
+    c = win.ctypes
+    store_dir = CONFIG_DIR / "sandbox"
+    sid = workspace_sid(workspace, store_dir)
+    protect(win, workspace, sid, store_dir)
+    temp = sandbox_temp_dir(workspace)
+    inherit = OBJECT_INHERIT | CONTAINER_INHERIT
+    for root in (workspace, temp):
+        win.grant(root, account["sid"], winusers.WRITE_GRANT, inherit)
+    _refresh_reads(win, store, store_dir)
+
+    extra = {}
+    if network.startswith("proxy:"):
+        extra.update(proxy_env(f"http://127.0.0.1:{int(network.split(':', 1)[1])}"))
+    gitconfig = Path.home() / ".gitconfig"
+    if gitconfig.is_file():
+        extra["GIT_CONFIG_GLOBAL"] = str(gitconfig)
+    # The account's own profile folder replaces these in the second stage; until then they
+    # point at the sandbox temp folder (Python won't even start without a home folder).
+    extra.setdefault("USERPROFILE", str(temp))
+    extra.setdefault("HOME", str(temp))
+    env = winusers.sandbox_environment(dict(os.environ), str(temp), extra)
+    block = c.create_unicode_buffer(winusers.environment_block(env))
+
+    stage2 = _python_argv([winusers.STAGE2_FLAG, "--workspace", str(workspace), "--sid", sid, "--", command])
+    line = c.create_unicode_buffer(subprocess.list2cmdline(stage2))
+    password = winusers.unprotect_secret(account["password"])
+    job = win.job(ui_limits=False)
+    startup = _std_startup(win, None)
+    info = win.t["PROCESS_INFORMATION"]()
+    flags = 0x4 | 0x400 | 0x08000000  # CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW
+    win.check(win.api["CreateProcessWithLogonW"](
+        account["name"], ".", password, 1, None, line, flags, c.cast(block, c.c_void_p), str(workspace),
+        c.byref(startup), c.byref(info)),
+        f"starting the command as {account['name']} (CreateProcessWithLogonW)")
+    try:
+        return _wait_in_job(win, info, job)
+    finally:
+        win.api["CloseHandle"](job)
+
+
+def _refresh_reads(win: "_Windows", store: dict, store_dir: Path) -> None:  # pragma: no cover - Windows only
+    """Opens to the sandbox accounts any program folder that appeared on PATH since setup."""
+    from . import winusers
+
+    known = {os.path.normcase(path) for path in store.get("read_grants", [])}
+    new = [path for path in winusers.read_paths() if os.path.normcase(path) not in known]
+    if not new:
+        return
+    failed = winusers.grant_reads(store, new)
+    store["read_grants"] = [*store.get("read_grants", []), *(path for path in new if path not in failed)]
+    try:
+        (store_dir / winusers.STORE_FILE).write_text(json.dumps(store, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def run_stage2(workspace: Path, sid: str, command: str) -> int:  # pragma: no cover - Windows only
+    """Runs as the sandbox account: fills in the account's own profile variables, then
+    runs `command` like _launch."""
+    win = _Windows()
+    c, w = win.ctypes, win.w
+    token = w.HANDLE()
+    win.check(win.api["OpenProcessToken"](win.api["GetCurrentProcess"](), win.TOKEN_QUERY, c.byref(token)), "OpenProcessToken")
+    size = w.DWORD(32768)
+    buffer = c.create_unicode_buffer(size.value)
+    if win.api["GetUserProfileDirectoryW"](token, buffer, c.byref(size)):
+        profile = buffer.value
+        os.environ["USERPROFILE"] = os.environ["HOME"] = profile
+        os.environ["APPDATA"] = os.path.join(profile, "AppData", "Roaming")
+        os.environ["LOCALAPPDATA"] = os.path.join(profile, "AppData", "Local")
+        drive, rest = os.path.splitdrive(profile)
+        os.environ["HOMEDRIVE"], os.environ["HOMEPATH"] = drive, rest or "\\"
+    win.api["CloseHandle"](token)
+    name = c.create_unicode_buffer(257)
+    length = w.DWORD(257)
+    get_user_name = c.WinDLL("advapi32", use_last_error=True).GetUserNameW
+    get_user_name.argtypes = [w.LPWSTR, c.POINTER(w.DWORD)]
+    get_user_name.restype = w.BOOL
+    if get_user_name(name, c.byref(length)):
+        os.environ["USERNAME"] = name.value
+    return _launch(win, workspace, command, sid, desktop_required=False)
+
+
+def parse_args(argv: list[str]) -> tuple[Path, list[str], str, str]:
+    """--workspace PATH [--grant PATH ...] [--network off|proxy:PORT] -- COMMANDLINE.
+    Raises ValueError."""
     try:
         cut = argv.index("--")
         options, rest = argv[:cut], argv[cut + 1 :]
         (command,) = rest
     except (ValueError, IndexError):
         raise ValueError("bad arguments") from None
-    workspace, grants = None, []
+    workspace, grants, network = None, [], "on"
     i = 0
     while i < len(options):
-        if options[i] in ("--workspace", "--grant") and i + 1 < len(options):
+        if options[i] in ("--workspace", "--grant", "--network") and i + 1 < len(options):
             if options[i] == "--workspace":
                 workspace = Path(options[i + 1])
-            else:
+            elif options[i] == "--grant":
                 grants.append(options[i + 1])
+            else:
+                network = options[i + 1]
+                if network not in ("on", "off") and not re.fullmatch(r"proxy:\d{1,5}", network):
+                    raise ValueError(f"bad network {network}")
             i += 2
         else:
             raise ValueError(f"unknown option {options[i]}")
     if workspace is None:
         raise ValueError("no workspace")
-    return workspace, grants, command
+    return workspace, grants, command, network
+
+
+def parse_stage2(argv: list[str]) -> tuple[Path, str, str]:
+    """--workspace PATH --sid SID -- COMMANDLINE (after STAGE2_FLAG). Raises ValueError."""
+    cut = argv.index("--")
+    options, rest = argv[:cut], argv[cut + 1 :]
+    (command,) = rest
+    if len(options) != 4 or options[0] != "--workspace" or options[2] != "--sid":
+        raise ValueError("bad arguments")
+    if not re.fullmatch(r"S-1-5-21(-\d+){4}", options[3]):
+        raise ValueError("bad sid")
+    return Path(options[1]), options[3], command
 
 
 def main(argv: list[str]) -> int:
-    """`launcher_argv`'s entry point: --workspace PATH [--grant PATH ...] -- COMMANDLINE."""
+    """`launcher_argv`'s entry point: --workspace PATH [--grant PATH ...] [--network ...] -- COMMANDLINE.
+    The second stage (as the sandbox account) starts with winusers.STAGE2_FLAG."""
+    from .winusers import STAGE2_FLAG
+
+    stage2 = argv[:1] == [STAGE2_FLAG]
     try:
-        workspace, grants, command = parse_args(argv)
+        if stage2:
+            workspace, sid, command = parse_stage2(argv[1:])
+        else:
+            workspace, grants, command, network = parse_args(argv)
     except ValueError:
-        print("usage: --workspace PATH [--grant PATH ...] -- COMMANDLINE", file=sys.stderr)
+        print("usage: --workspace PATH [--grant PATH ...] [--network off|proxy:PORT] -- COMMANDLINE", file=sys.stderr)
         return 2
     if os.name != "nt":
         print("Error: the Windows sandbox only runs on Windows.", file=sys.stderr)
         return SETUP_FAILED
     try:
-        return run(workspace, command, grants)
+        if stage2:
+            return run_stage2(workspace, sid, command)
+        return run(workspace, command, grants, network)
     except (SandboxError, OSError) as exc:
         print(f"Error: command not run: the Windows sandbox could not be set up: {exc}", file=sys.stderr)
         return SETUP_FAILED
