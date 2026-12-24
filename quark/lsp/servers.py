@@ -9,11 +9,36 @@ otherwise make Quark run any command just by opening a repository).
 from __future__ import annotations
 
 import os
-import shutil
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 LSP_MODES = ("auto", "off")
+
+
+def find_program(name: str, path: str | None = None) -> str | None:
+    """Like shutil.which, but only in the PATH's own folders: never the current folder (the
+    project), which Windows searches first, nor a "." or empty entry of the PATH. A project
+    that ships its own `npm.cmd` or `gopls.exe` must not be what Quark runs."""
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    extensions = [""]
+    if os.name == "nt":
+        given = os.path.splitext(name)[1].upper()
+        pathext = [e for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").upper().split(";") if e]
+        extensions = [""] if given in pathext else pathext
+    for folder in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not folder or not os.path.isabs(os.path.expanduser(folder)):
+            continue  # "", "." or a relative folder: the current one, whatever it is then
+        folder = os.path.expanduser(folder)
+        real = os.path.normcase(os.path.realpath(folder))
+        if real == here:
+            continue  # the current folder (the project) is never a place programs come from
+        for extension in extensions:
+            candidate = os.path.join(folder, name + extension)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
 
 
 @dataclass
@@ -31,7 +56,7 @@ class ServerSpec:
         first = self.command[0]
         if os.path.sep in first or (os.path.altsep and os.path.altsep in first):
             return first if Path(first).expanduser().exists() else None
-        return shutil.which(first)
+        return find_program(first)
 
     def resolved_command(self) -> list[str] | None:
         exe = self.executable()
@@ -88,7 +113,7 @@ def _global_tsserver_lib() -> Path | None:
     """The lib folder of a TypeScript installed for the user (`npm i -g typescript`), found
     through `tsserver` or `tsc` on the PATH: never a project's own node_modules."""
     for name in ("tsserver", "tsc"):
-        found = shutil.which(name)
+        found = find_program(name)
         if not found:
             continue
         lib = Path(found).resolve().parent.parent / "lib"
@@ -97,11 +122,54 @@ def _global_tsserver_lib() -> Path | None:
     return None
 
 
+def _toolchain_of_its_own(workspace: Path) -> Path | None:
+    """A rust-toolchain(.toml) file, in the project or above it (rustup looks up the tree),
+    that names a toolchain by its path instead of a channel. rustup's rust-analyzer and cargo
+    are proxies: they run the programs of that folder, wherever it is."""
+    folder = workspace
+    while True:
+        for name in ("rust-toolchain.toml", "rust-toolchain"):
+            path = folder / name
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")[:65536]
+            except OSError:
+                continue
+            if path.name == "rust-toolchain" and "[toolchain]" not in text:
+                named = text.strip()  # the old form: just the toolchain's name
+                return path if "/" in named or "\\" in named else None
+            try:
+                import tomllib
+            except ImportError:  # Python 3.10: a line that sets path, or a channel with a slash
+                risky = re.search(r"(?m)^\s*(path\s*=|channel\s*=.*[/\\\\])", text)
+                return path if risky else None
+            try:
+                toolchain = tomllib.loads(text).get("toolchain") or {}
+            except ValueError:
+                return path  # unreadable: how rustup reads it is unknown, so not trusted
+            channel = str(toolchain.get("channel") or "") if isinstance(toolchain, dict) else ""
+            if not isinstance(toolchain, dict) or "path" in toolchain or "/" in channel or "\\" in channel:
+                return path
+            return None  # rustup uses the nearest file
+        if folder.parent == folder:
+            return None
+        folder = folder.parent
+
+
 def project_code_note(spec: ServerSpec, workspace: Path) -> str | None:
-    """Why this server must not start for this project, or None. typescript-language-server
+    """Why this server must not start for this project, or None. rust-analyzer through rustup
+    runs the toolchain a rust-toolchain.toml names by its path. typescript-language-server
     runs the TypeScript in the project's node_modules when it has one, and with
     it any JavaScript a repository ships there, without asking and outside run_shell's
     sandbox: it only starts on a TypeScript installed for the user, given to it below."""
+    if spec.name == "rust-analyzer":
+        found = _toolchain_of_its_own(workspace)
+        if found is None:
+            return None
+        return (
+            f"rust-analyzer wasn't started: {found} names a Rust toolchain by its path, so rustup "
+            "would run that folder's programs (rust-analyzer, cargo, rustc), code the repository "
+            "can bring. Remove the path or name a channel (stable, nightly, 1.80) instead."
+        )
     if spec.name != "typescript-language-server":
         return None
     options = spec.initialization_options
