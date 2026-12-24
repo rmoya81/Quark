@@ -438,12 +438,11 @@ class SettingsActivity : ComponentActivity() {
 
     private fun section(value: String) {
         column.addView(TextView(this).apply {
-            text = value.uppercase()
-            textSize = 13f
-            letterSpacing = 0.06f
+            text = value
+            textSize = 15f
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(getColor(R.color.muted))
-            setPadding(0, dp(24), 0, dp(6))
+            setPadding(0, dp(20), 0, dp(4))
         })
     }
 
