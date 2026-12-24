@@ -593,6 +593,8 @@ def build_parser() -> argparse.ArgumentParser:
     export_parser.add_argument("name", help="The session's name (see `quark sessions list`).")
     export_parser.add_argument("--format", choices=("html", "md", "json"), default=None, help="Default: from -o's extension, else md.")
     export_parser.add_argument("-o", "--output", default=None, help="File to write (default: print it).")
+    export_parser.add_argument("--no-tools", action="store_true", help="html/md: only what each side said, without the tools Quark used.")
+    export_parser.add_argument("--lang", choices=("en", "es", "ca"), default=None, help="html/md: language of the page's own words (default: quark web's, else the system's).")
     import_parser = sessions_sub.add_parser("import", help="Add a conversation exported as JSON to this folder's sessions.")
     import_parser.add_argument("path", help="The exported .json file.")
     import_parser.add_argument("--name", default=None, help="Save it under this name (default: its exported name).")
@@ -1540,7 +1542,7 @@ def run_sessions(args: argparse.Namespace) -> int:
         if fmt not in FORMATS:
             fmt = "md"
         redactor = ShareRedactor.for_machine(workspace)
-        text = export_text(Session(args.name, workspace=workspace), fmt, redactor)
+        text = export_text(Session(args.name, workspace=workspace), fmt, redactor, args.lang, not args.no_tools)
         if args.output:
             Path(args.output).expanduser().write_text(text, encoding="utf-8")
             print(f"Wrote {args.output}. {hidden_note(redactor, fmt)}", file=sys.stderr)
@@ -2035,6 +2037,7 @@ def main(argv: list[str] | None = None) -> int:
     if core_args is not None:  # a core that `quark web` started for one browser tab
         from .server import serve
 
+        core_args.web_core = True  # its pages may be phones elsewhere (see Server.m_export)
         return serve(core_args)
 
     parser = build_parser()

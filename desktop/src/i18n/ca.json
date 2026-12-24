@@ -80,7 +80,7 @@
   "cmd.read-dir": "Mostra, afegeix o treu carpetes de només lectura",
   "cmd.rename": "Canvia el nom d'aquesta conversa",
   "cmd.rewind": "Treu els últims N missatges i desfà els seus canvis als fitxers (es desen com a branca abandonada)",
-  "cmd.share": "Aquesta conversa com una pàgina web per enviar a algú: s'obre a qualsevol navegador, amb claus i tokens amagats",
+  "cmd.share": "Aquesta conversa com una pàgina web per enviar a algú: s'obre a qualsevol navegador, amb claus i tokens amagats (només: sense les eines)",
   "cmd.undo": "Desfà l'últim torn, canvis als fitxers inclosos",
   "cmd.worker": "Envia aquest missatge al model treballador",
   "common.add": "Afegeix",
@@ -526,5 +526,8 @@
   "when.days": "{n} d",
   "when.hours": "{n} h",
   "when.minutes": "{n} min",
-  "when.now": "ara"
+  "when.now": "ara",
+  "store.saved": "Desat {name}.",
+  "side.shareOnly": "Comparteix sense eines",
+  "side.shareOnlyTitle": "Només el que vau dir tu i Quark, sense les ordres i els fitxers que va fer servir"
 }

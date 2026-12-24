@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- Sharing a conversation, better: the page (and the Markdown) speaks the language you use Quark
+  in, English, Spanish or Catalan (`--lang` to choose). "Share without tools" in each
+  conversation's menu, `/share only` (`solo`, `només`) or `--no-tools` leave out the commands and
+  files Quark used, for when only the dialogue matters. In a phone's browser that can share files,
+  Share opens the phone's share sheet instead of downloading; in the desktop app it asks where to
+  save the file.
 - **Use your ChatGPT plan instead of an API key.** `quark login chatgpt` signs in with ChatGPT in
   the browser and `--provider chatgpt` (or "your ChatGPT plan" in `quark init`) sends requests that
   count toward that plan's limits, the way OpenAI documents it for open-source apps that run on your

@@ -1049,6 +1049,10 @@ def test_export_sends_the_conversation_as_a_file_and_diff_mcp_answer(tmp_path, m
     api.push_text("/share")
     run_until(bridge, api, lambda: "default.html" in received)
     assert "hello from quark" in received["default.html"] and "<script" not in received["default.html"]
+    received.clear()
+    api.push_text("/share solo")
+    run_until(bridge, api, lambda: "default.html" in received)
+    assert "hello from quark" in received["default.html"]
     api.push_text("/diff")
     run_until(bridge, api, lambda: any("checkpoints are off" in t or "No turn" in t for t in api.sent()))
     api.push_text("/mcp")
