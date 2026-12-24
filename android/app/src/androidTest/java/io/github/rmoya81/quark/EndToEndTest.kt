@@ -90,9 +90,23 @@ class EndToEndTest {
     }
 
     /** Taps what shows [text] on screen (a dialog's item), through accessibility. */
+    /**
+     * The emulator's launcher sometimes stops answering ("Pixel Launcher isn't responding") and
+     * its dialog covers the app: say Wait, as a person would. Not the app's fault.
+     */
+    private fun dismissSystemAnr() {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+        var wait: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+        while (wait != null && !wait.isClickable) wait = wait.parent
+        wait?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(1000)
+    }
+
     private fun tapText(text: String, seconds: Int = 20) {
         val until = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < until) {
+            dismissSystemAnr()
             var node: AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow
                 ?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
             while (node != null && !node.isClickable) node = node.parent
