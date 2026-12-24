@@ -9,10 +9,12 @@
   import { webBoot } from "../lib/core.js";
   import Logo from "./Logo.svelte";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
-  import { t } from "../lib/i18n.svelte.js";
+  import { t, i18n } from "../lib/i18n.svelte.js";
 
   let scroller;
   let pinned = $state(true);
+  let actionsFor = $state(null); // the message whose actions a long press opened (phones)
+  const clock = (at) => new Date(at).toLocaleTimeString(i18n.lang, { hour: "2-digit", minute: "2-digit" });
 
   function onScroll() {
     pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
@@ -148,8 +150,9 @@
 
       {#each app.timeline as item, index (item.key)}
         {#if item.kind === "user"}
-          <div class="user-row">
-            <div class="user selectable">
+          <div class="user-row" class:acting={actionsFor === item.key}>
+            <div class="user selectable"
+              oncontextmenu={(e) => { if (app.touch && !app.busy) { e.preventDefault(); actionsFor = actionsFor === item.key ? null : item.key; } }}>
               {#if item.mode && item.mode !== "build"}<span class="mode-tag" class:momentum={isMomentum(item.mode)}>{modeName(item.mode)}</span>{/if}
               <div class="utext">{item.text}</div>
               {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {t("chat.images", { n: item.images })}</div>{/if}
@@ -157,7 +160,14 @@
                 <div class="imgs">{#each item.files as f (f)}<span class="fchip"><Icon name="file" size={13} /> {f}</span>{/each}</div>
               {/if}
             </div>
-            {#if !app.busy}
+            {#if !app.busy && app.touch && actionsFor === item.key}
+              <!-- A phone: a long press on your message, and the actions in words. -->
+              <div class="user-actions labelled">
+                <button class="btn" onclick={() => { copy(item.text); actionsFor = null; }}><Icon name="copy" size={14} />{t("common.copy")}</button>
+                <button class="btn" onclick={() => { actionsFor = null; editFrom(ordinalOf(index)); }}><Icon name="edit" size={14} />{t("chat.editShort")}</button>
+                <button class="btn" onclick={() => { actionsFor = null; forkFrom(ordinalOf(index)); }}><Icon name="branch" size={14} />{t("chat.forkShort")}</button>
+              </div>
+            {:else if !app.busy && !app.touch}
               <div class="user-actions">
                 <button class="icon-btn" title={t("common.copy")} onclick={() => copy(item.text)}><Icon name="copy" size={14} /></button>
                 <button class="icon-btn" title={t("chat.editResend")}
@@ -166,6 +176,7 @@
                   onclick={() => forkFrom(ordinalOf(index))}><Icon name="branch" size={14} /></button>
               </div>
             {/if}
+            {#if item.at}<span class="time">{clock(item.at)}</span>{/if}
           </div>
         {:else if item.kind === "assistant"}
           <Turn {item} />
@@ -440,8 +451,25 @@
     width: 26px;
     height: 26px;
   }
-  .user-row:hover .user-actions {
+  .user-row:hover .user-actions,
+  .user-actions.labelled {
     opacity: 1;
+  }
+  .user-actions.labelled {
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .user-actions.labelled .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .time {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
   }
   .queued .user {
     opacity: 0.6;

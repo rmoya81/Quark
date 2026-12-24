@@ -39,8 +39,13 @@ const aliases = {
   "c++": "cpp", kt: "kotlin", md: "markdown", patch: "diff",
 };
 
+// Shell gets no colours: highlight.js only knows a few of its words, and a command half in
+// colour reads worse than one in plain text.
+const PLAIN = new Set(["bash", "sh", "shell", "zsh", "console", "shellsession", "powershell", "ps1", "bat", "cmd"]);
+
 export function highlight(code, lang) {
   const name = aliases[lang] || lang;
+  if (PLAIN.has(String(lang || "").toLowerCase()) || PLAIN.has(String(name || "").toLowerCase())) return escapeHtml(code);
   try {
     if (name && hljs.getLanguage(name)) return hljs.highlight(code, { language: name }).value;
   } catch {

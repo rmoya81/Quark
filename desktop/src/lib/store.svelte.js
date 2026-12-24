@@ -363,7 +363,7 @@ core.on("queued", ({ turn, text, mode, files }) => {
 core.on("turn_start", ({ turn, text, mode, files }) => {
   app.queued = app.queued.filter((q) => q.turn !== turn);
   app.busy = true;
-  app.timeline.push({ key: nextKey(), kind: "user", text, mode, turn, files: files || [] });
+  app.timeline.push({ key: nextKey(), kind: "user", text, mode, turn, files: files || [], at: Date.now() });
   app.timeline.push({ key: nextKey(), kind: "assistant", turn, mode, blocks: [], done: false });
 });
 
