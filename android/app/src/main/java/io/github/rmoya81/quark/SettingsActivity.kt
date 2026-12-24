@@ -43,6 +43,8 @@ class SettingsActivity : ComponentActivity() {
         result.contents?.let { offer(it) }
     }
 
+    override fun attachBaseContext(base: android.content.Context) = super.attachBaseContext(Look.wrap(base))
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         servers = Servers(this)
@@ -115,6 +117,9 @@ class SettingsActivity : ComponentActivity() {
         servers.current()?.let { server ->
             section(getString(R.string.notices))
             text(noticesText(server))
+            if (Push.state(this, server) == Push.State.SERVER_CANT) {
+                button(getString(R.string.copy_command)) { copy(CRYPTOGRAPHY_COMMAND) }
+            }
             if (Push.state(this, server) != Push.State.ON) {
                 button(getString(R.string.notices_turn_on)) {
                     if (!Push.pickDistributor(this)) {
@@ -469,8 +474,17 @@ class SettingsActivity : ComponentActivity() {
     private fun forget(server: Server) {
         AlertDialog.Builder(this)
             .setTitle(getString(R.string.forget_title, server.name))
-            .setMessage(getString(R.string.forget_text, server.device.ifBlank { "?" }))
+            .setMessage(R.string.forget_text)
             .setPositiveButton(R.string.forget) { _, _ ->
+                // The computer takes this phone's key back too, if it can be reached; if not,
+                // the key can still be taken back there (Open on your phone → the list).
+                val key = servers.key(server)
+                if (key != null && server.device.isNotBlank()) Thread {
+                    val ok = runCatching {
+                        Http.request("${server.origin}/api/devices/revoke", "POST", org.json.JSONObject().put("id", server.device).toString(), key).ok
+                    }.getOrDefault(false)
+                    if (!ok) runOnUiThread { Toast.makeText(this, R.string.forget_unreached, Toast.LENGTH_LONG).show() }
+                }.start()
                 Push.forget(this, server)
                 servers.remove(server.id)
                 android.webkit.CookieManager.getInstance().apply {
@@ -569,6 +583,7 @@ class SettingsActivity : ComponentActivity() {
         const val EXTRA_LINK = "io.github.rmoya81.quark.LINK"
         private const val PREFS = "settings_screen"
         private const val PAIR_COMMAND = "quark web --pair"
+        private const val CRYPTOGRAPHY_COMMAND = "pipx inject quark-ai cryptography"
         private const val TAILSCALE_LINK = "https://tailscale.com/download"
         private const val NTFY_LINK = "https://f-droid.org/packages/io.heckel.ntfy/"
     }

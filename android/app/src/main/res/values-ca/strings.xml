@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="device_name">Quark per a Android (%1$s)</string>
+    <string name="device_name">%1$s (app)</string>
 
     <string name="welcome">Aprova i segueix des del mòbil la feina del teu agent de codi.</string>
     <string name="computers">Ordinadors</string>
@@ -17,14 +17,14 @@
     <string name="pairing_with">Aparellant amb %1$s…</string>
     <string name="paired_with">Aparellat amb %1$s</string>
     <string name="pair_failed_title">No s\'ha pogut aparellar</string>
-    <string name="pair_unreachable">No s\'arriba a %1$s (%2$s). Està en marxa «quark web» i està Tailscale activat en aquest mòbil?</string>
+    <string name="pair_unreachable">No s\'arriba a %1$s (%2$s). Està Quark en marxa a l\'ordinador i Tailscale activat en aquest mòbil?</string>
     <string name="pair_code_used">Aquest codi ja s\'ha fet servir o té més de 5 minuts. Genera\'n un altre a l\'ordinador.</string>
     <string name="pair_failed">L\'ordinador ha respost %1$d: %2$s</string>
-    <string name="pair_not_quark">Aquesta adreça no respon com «quark web» (cal la versió 0.11 o posterior).</string>
+    <string name="pair_not_quark">Aquesta adreça no respon com Quark (cal la versió 0.11 o posterior a l\'ordinador).</string>
     <string name="rename">Canvia el nom</string>
     <string name="forget">Oblida</string>
     <string name="forget_title">Vols oblidar %1$s?</string>
-    <string name="forget_text">Aquest mòbil deixa de fer-lo servir. Per retirar també la seva clau a l\'ordinador, executa-hi «quark web --revoke %1$s» (o Obre al mòbil → Desconnecta).</string>
+    <string name="forget_text">Aquest mòbil deixa de fer-lo servir i l\'ordinador retira la clau d\'aquest mòbil.</string>
     <string name="back_to_quark">Torna a Quark</string>
 
     <string name="push_on">Avisos: activats</string>
@@ -41,7 +41,7 @@
     <string name="notices_other_app_hint">Avançat: en un mòbil sense Google, o si ho prefereixes, els avisos poden arribar per una app d\'UnifiedPush com ntfy.</string>
     <string name="notices_builtin">Inclòs a Quark (servei d\'avisos de Google)</string>
     <string name="notices_get_ntfy">Aconsegueix ntfy…</string>
-    <string name="notices_server_cant">L\'ordinador encara no els pot enviar: executa-hi «pipx inject quark-ai cryptography» i reinicia «quark web».</string>
+    <string name="notices_server_cant">A l\'ordinador li falta una peça per enviar-los. Executa-hi aquesta ordre i després reinicia Quark:</string>
     <string name="notices_failed">No s\'han pogut activar: %1$s</string>
     <string name="channel_approvals">Necessita el teu permís</string>
     <string name="channel_tasks">Tasques acabades</string>
@@ -76,7 +76,7 @@
     <string name="retry">Torna-ho a provar</string>
     <string name="app_settings">Ordinadors i configuració</string>
     <string name="unreachable_title">No s\'arriba a %1$s</string>
-    <string name="unreachable_text">Comprova que l\'ordinador està engegat, que «quark web» està en marxa i que Tailscale està activat en aquest mòbil.\n\n(%1$s)</string>
+    <string name="unreachable_text">Comprova que l\'ordinador està engegat, que Quark hi està en marxa i que Tailscale està activat en aquest mòbil.\n\n(%1$s)</string>
     <string name="revoked_title">Aquest mòbil ja no hi té accés</string>
     <string name="revoked_text">L\'ordinador ha retirat la clau d\'aquest mòbil (o ha passat 90 dies sense fer-se servir). Torna\'l a aparellar des d\'Obre al mòbil.</string>
     <string name="refused_title">L\'ordinador ha rebutjat aquesta adreça</string>
@@ -146,4 +146,6 @@
     <string name="intro_next">Següent</string>
     <string name="intro_skip">Omet</string>
     <string name="intro_start">Comença</string>
+    <string name="forget_unreached">No s\'ha pogut arribar a l\'ordinador: retira-hi la clau d\'aquest mòbil, a Obre al mòbil.</string>
+    <string name="copy_command">Copia l\'ordre</string>
 </resources>

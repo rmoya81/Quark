@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="device_name">Quark para Android (%1$s)</string>
+    <string name="device_name">%1$s (app)</string>
 
     <string name="welcome">Aprueba y sigue desde el móvil el trabajo de tu agente de código.</string>
     <string name="computers">Ordenadores</string>
@@ -17,14 +17,14 @@
     <string name="pairing_with">Emparejando con %1$s…</string>
     <string name="paired_with">Emparejado con %1$s</string>
     <string name="pair_failed_title">No se pudo emparejar</string>
-    <string name="pair_unreachable">No se llega a %1$s (%2$s). ¿Está en marcha «quark web» y está Tailscale encendido en este móvil?</string>
+    <string name="pair_unreachable">No se llega a %1$s (%2$s). ¿Está Quark en marcha en el ordenador y Tailscale encendido en este móvil?</string>
     <string name="pair_code_used">Ese código ya se usó o tiene más de 5 minutos. Genera otro en el ordenador.</string>
     <string name="pair_failed">El ordenador respondió %1$d: %2$s</string>
-    <string name="pair_not_quark">Esa dirección no responde como «quark web» (hace falta la versión 0.11 o posterior).</string>
+    <string name="pair_not_quark">Esa dirección no responde como Quark (hace falta la versión 0.11 o posterior en el ordenador).</string>
     <string name="rename">Cambiar nombre</string>
     <string name="forget">Olvidar</string>
     <string name="forget_title">¿Olvidar %1$s?</string>
-    <string name="forget_text">Este móvil deja de usarlo. Para retirar también su clave en el ordenador, ejecuta allí «quark web --revoke %1$s» (u Abrir en el móvil → Desconectar).</string>
+    <string name="forget_text">Este móvil deja de usarlo y el ordenador retira la clave de este móvil.</string>
     <string name="back_to_quark">Volver a Quark</string>
 
     <string name="push_on">Avisos: activados</string>
@@ -41,7 +41,7 @@
     <string name="notices_other_app_hint">Avanzado: en un móvil sin Google, o si lo prefieres, los avisos pueden llegar por una app de UnifiedPush como ntfy.</string>
     <string name="notices_builtin">Incluido en Quark (servicio de avisos de Google)</string>
     <string name="notices_get_ntfy">Conseguir ntfy…</string>
-    <string name="notices_server_cant">El ordenador aún no puede enviarlos: ejecuta allí «pipx inject quark-ai cryptography» y reinicia «quark web».</string>
+    <string name="notices_server_cant">Al ordenador le falta una pieza para enviarlos. Ejecuta allí este comando y luego reinicia Quark:</string>
     <string name="notices_failed">No se pudieron activar: %1$s</string>
     <string name="channel_approvals">Necesita tu permiso</string>
     <string name="channel_tasks">Tareas terminadas</string>
@@ -76,7 +76,7 @@
     <string name="retry">Reintentar</string>
     <string name="app_settings">Ordenadores y ajustes</string>
     <string name="unreachable_title">No se llega a %1$s</string>
-    <string name="unreachable_text">Comprueba que el ordenador está encendido, que «quark web» está en marcha y que Tailscale está activado en este móvil.\n\n(%1$s)</string>
+    <string name="unreachable_text">Comprueba que el ordenador está encendido, que Quark está en marcha allí y que Tailscale está activado en este móvil.\n\n(%1$s)</string>
     <string name="revoked_title">Este móvil ya no tiene acceso</string>
     <string name="revoked_text">El ordenador retiró la clave de este móvil (o pasó 90 días sin usarse). Vuelve a emparejarlo desde Abrir en el móvil.</string>
     <string name="refused_title">El ordenador rechazó esta dirección</string>
@@ -146,4 +146,6 @@
     <string name="intro_next">Siguiente</string>
     <string name="intro_skip">Saltar</string>
     <string name="intro_start">Empezar</string>
+    <string name="forget_unreached">No se ha podido llegar al ordenador: retira la clave de este móvil allí, en Abrir en el móvil.</string>
+    <string name="copy_command">Copiar el comando</string>
 </resources>
