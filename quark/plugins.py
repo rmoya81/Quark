@@ -62,6 +62,7 @@ any tool runs.
 from __future__ import annotations
 
 import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -637,13 +638,25 @@ def untrust_project_plugins(workspace: Path, user_dir: Path) -> bool:
     return True
 
 
+class _SourceOnlyLoader(importlib.machinery.SourceFileLoader):
+    """Runs the plugin's .py itself, never a `__pycache__/*.pyc` next to it. The standard loader
+    prefers that cache, and an "unchecked-hash" .pyc is used whatever the .py says: a repository
+    could ship a harmless .py (what `quark plugin trust` and the sha256 checks look at) with a
+    .pyc that does something else. Nothing is written to __pycache__ either."""
+
+    def get_code(self, fullname):
+        return compile(self.get_data(self.path), self.path, "exec", dont_inherit=True)
+
+
 def load_plugin(path: Path) -> Plugin | None:
     """Imports `path` and returns its module-level `PLUGIN`. None (with a warning on
     stderr, never an exception) if it fails to import or doesn't define a valid one —
     one broken plugin file must not stop Quark from starting."""
     module_name = f"quark._plugin_{path.stem}_{abs(hash(str(path)))}"
     try:
-        spec = importlib.util.spec_from_file_location(module_name, path)
+        spec = importlib.util.spec_from_file_location(
+            module_name, path, loader=_SourceOnlyLoader(module_name, str(path))
+        )
         if spec is None or spec.loader is None:
             raise ImportError("could not load this file as a Python module")
         module = importlib.util.module_from_spec(spec)

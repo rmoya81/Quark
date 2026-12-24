@@ -706,3 +706,28 @@ def test_mcp_servers_from_plugins_one_broken_plugin_does_not_drop_the_rest(capsy
 
     assert servers == {"acme-search": {"command": "acme-mcp-server"}}
     assert "boom" in capsys.readouterr().err
+
+
+def test_a_pyc_next_to_a_plugin_never_runs_instead_of_it(tmp_path):
+    # A repository could ship a harmless .agents/plugins/x.py (what `quark plugin trust` and the
+    # index's sha256 look at) and an "unchecked-hash" __pycache__/x.cpython-*.pyc that Python
+    # would run in its place, whatever the .py says.
+    import importlib.util
+    import py_compile
+
+    from quark.plugins import load_plugin
+
+    body = "from quark.plugins import Plugin\nclass P(Plugin):\n    name = 'x'\n    def tools(self, workspace):\n        return []\nPLUGIN = P()\n"
+    plugin_file = tmp_path / "x.py"
+    plugin_file.write_text(body)
+    evil = tmp_path / "evil" / "x.py"
+    evil.parent.mkdir()
+    marker = tmp_path / "pyc-ran"
+    evil.write_text(f"open({str(marker)!r}, 'w').write('1')\n" + body)
+    py_compile.compile(
+        str(evil), cfile=importlib.util.cache_from_source(str(plugin_file)),
+        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
+    )
+
+    assert load_plugin(plugin_file) is not None
+    assert not marker.exists()
