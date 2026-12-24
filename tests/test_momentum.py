@@ -523,6 +523,35 @@ def test_files_changed_with_run_shell_count_as_changes(tmp_path, monkeypatch):
     assert "check `pytest -q` passed" in reply
 
 
+def test_fixing_files_from_the_shell_is_progress(tmp_path, monkeypatch):
+    # Seen with glm-5.3-flash: a model editing its tests with `python - <<EOF` scripts, step
+    # after step, was stopped as "no progress" though every step changed a file.
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    target = workspace / "tests.py"
+    target.write_text("v0\n")
+
+    class EditingShell(FakeShell):
+        def run(self, command):
+            self.commands.append(command)
+            if command.startswith("python - "):
+                target.write_text(target.read_text() + "x\n")
+            return "3 failed\n[exit code 1]"
+
+    shell = EditingShell([])
+    responses = [call("goal", 0, criteria=["tests pass"], check="pytest -q")]
+    for n in range(1, 13):
+        responses.append(call("run_shell", 2 * n, command=f"python - <<'EOF'  # fix {n}"))
+        responses.append(call("run_shell", 2 * n + 1, command="pytest -q -x"))
+    responses += [call("goal", 40, done=[1]), text("Done.")]
+    agent, _ = make(tmp_path, monkeypatch, responses, tools=[shell, WriteTool()])
+    agent.workspace = workspace
+    reply = agent.step("make the tests pass")
+    assert momentum.REASSESS not in user_texts(agent)
+    assert "no progress" not in reply.lower()
+    assert sum(c.startswith("python - ") for c in shell.commands) == 12
+
+
 def test_a_cut_off_reply_does_not_end_the_task(tmp_path, monkeypatch):
     # Even when the reply has text and the overthinking retries are spent, criteria still open
     # mean the work goes on (seen: 0/5 criteria met, check not run, turn over).

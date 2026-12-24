@@ -336,6 +336,12 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="Most model requests in one Build or Plan turn before Quark stops it (default 120). Momentum has its own limits.",
+    )
+    parser.add_argument(
         "--momentum",
         action="store_true",
         help=(
@@ -1027,6 +1033,8 @@ def build_agent(args: argparse.Namespace) -> Agent:
     agent.context_window = context_window
     agent.profiles = profiles
     agent.momentum_limits = momentum_limits(args)
+    if getattr(args, "max_steps", None):
+        agent.max_tool_iterations = max(1, args.max_steps)
     from .hooks import HOOK_QUESTION, Hooks
     from .tools.approval import stdin_approver
 

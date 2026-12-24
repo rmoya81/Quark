@@ -587,3 +587,14 @@ def test_system_prompt_skips_the_model_line_without_a_model(tmp_path, monkeypatc
     agent = Agent(provider=provider, tools=ToolRegistry(), session=session)
 
     assert "running on the model" not in agent.full_system_prompt()
+
+
+def test_build_turn_step_limit_is_a_guard_not_a_budget(tmp_path, monkeypatch):
+    # 32 steps stopped real multi-file tasks half done (seen in the benchmark); the default is
+    # now 120, and --max-steps changes it.
+    from quark import agent as agent_module
+    from quark.cli import build_parser
+
+    assert agent_module.MAX_TOOL_ITERATIONS >= 100
+    args = build_parser().parse_args(["--max-steps", "7", "chat", "hi"])
+    assert args.max_steps == 7

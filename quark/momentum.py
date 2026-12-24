@@ -340,6 +340,7 @@ class Run:
         self.root = root
         # The workspace as it was when the turn started, so a change made with run_shell counts.
         self.baseline = workspace_fingerprint(root)
+        self.last_seen = self.baseline  # after the last tool call, to see what a command changed
         self.limits = limits
         self.started = time.monotonic()
         self._cost_now = cost_now
@@ -390,17 +391,34 @@ class Run:
                 self.dirty = False
             else:
                 self.dirty = True  # a command can change files the edit tools never saw
+            if self._disk_changed():
+                # Edits made with sed, a script or `git apply` are progress like edit_file's:
+                # without this, a model fixing files from the shell was stopped as stuck.
+                self._count_change()
         elif name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
             self.dirty = True
-            self.changes += 1
-            goal = self.store.load()
-            if goal is not None:
-                goal.changes += 1
-                self.store.save(goal)
-            self.progress()
+            self._disk_changed()  # this change is counted here, not again after the next command
+            self._count_change()
         elif name == TOOL and goal_tool is not None and goal_tool.touched:
             goal_tool.touched = False
             self.progress()
+
+    def _disk_changed(self) -> bool:
+        """Whether files changed since the last tool call (and remember how they are now)."""
+        if self.root is None:
+            return False
+        now = workspace_fingerprint(self.root)
+        changed = now is not None and self.last_seen is not None and now != self.last_seen
+        self.last_seen = now
+        return changed
+
+    def _count_change(self) -> None:
+        self.changes += 1
+        goal = self.store.load()
+        if goal is not None:
+            goal.changes += 1
+            self.store.save(goal)
+        self.progress()
 
     def stuck(self, repeating: bool) -> str | None:
         """"nudge" the first time the model loops or goes STALL_STEPS steps with nothing done,
