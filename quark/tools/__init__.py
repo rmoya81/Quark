@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from ..permissions import Rules
 from .base import Tool, ToolRegistry, ToolSpec
@@ -11,7 +11,7 @@ from .meta import RequestToolsTool, ToolTopic
 from .search import SearchFilesTool
 from .web import WebFetchTool, WebSearchTool
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .shell import RunShellTool
+from .shell import SHELL_QUESTION, RunShellTool
 from .skills import LoadSkillTool, build_skill_tool
 from .subagent import SpawnAgentTool, build_subagent_tool
 from .workspace import ReadRoots, WorkspaceError
@@ -75,6 +75,26 @@ def default_registry(
     roots = ReadRoots(read_dirs)
     if shell_auto:
         shell_confirm = approve_all
+
+    def adopt(found: list[Tool]) -> list[Tool]:
+        """A plugin tool with `runs_commands = True` runs commands as run_shell does: it's
+        offered only when run_shell is, asks with run_shell's question and mode, and gets
+        run_shell's sandbox settings in `shell_settings` (see quark.plugins)."""
+        kept = []
+        for tool in found:
+            if getattr(tool, "runs_commands", False):
+                if not allow_shell:
+                    continue
+                tool.approval_question = SHELL_QUESTION
+                tool.confirm = shell_confirm or stdin_approver(SHELL_QUESTION, "--shell-mode auto")
+                tool.shell_settings = {
+                    "sandbox": shell_sandbox,
+                    "network": shell_network,
+                    "allow_domains": list(shell_allow_domains or []),
+                    "allow_paths": list(shell_allow_paths or []),
+                }
+            kept.append(tool)
+        return kept
 
     if minimal:
         # Read-only subset, no escape hatch: cheapest footprint, no mutation risk at all.
@@ -147,12 +167,12 @@ def default_registry(
                     "plugins",
                     "Tools contributed by your own ~/.quark/plugins/ or .agents/plugins/ plugins.",
                     (
-                        (lambda: tools_from_plugins(plugins, workspace))
+                        (lambda: adopt(tools_from_plugins(plugins, workspace)))
                         if plugins is not None
                         else (
-                            lambda: build_plugin_tools(
+                            lambda: adopt(build_plugin_tools(
                                 workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm
-                            )
+                            ))
                         )
                     ),
                 )
@@ -182,6 +202,7 @@ def default_registry(
         plugins_mode,
         plugin_confirm,
         plugins,
+        adopt,
     )
     return registry
 
@@ -197,6 +218,7 @@ def _register_extensions(
     plugins_mode: str = "off",
     plugin_confirm: ApprovalCallback | None = None,
     plugins: list | None = None,
+    adopt: Callable[[list[Tool]], list[Tool]] | None = None,
 ) -> None:
     skill_tool = build_skill_tool(workspace, user_dir or Path.home() / ".quark", skills_mode)
     if skill_tool is not None:
@@ -216,7 +238,8 @@ def _register_extensions(
     # twice, which is exactly the side effect `load_plugins()` warns about.
     if plugins is None:
         plugins = load_plugins(workspace, user_dir or Path.home() / ".quark", plugins_mode, confirm=plugin_confirm)
-    for plugin_tool in tools_from_plugins(plugins, workspace):
+    found = tools_from_plugins(plugins, workspace)
+    for plugin_tool in adopt(found) if adopt is not None else found:
         registry.register(plugin_tool)
     # Exposed so a caller building the system prompt (e.g. cli.build_agent) can add
     # each plugin's system_prompt() without importing/approving plugins a second time.
