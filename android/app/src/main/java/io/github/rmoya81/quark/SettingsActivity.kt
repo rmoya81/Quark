@@ -37,6 +37,7 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var servers: Servers
     private lateinit var column: LinearLayout
     private var pairing = false
+    private var introPage = 0
 
     private val scan = registerForActivityResult(ScanContract()) { result ->
         result.contents?.let { offer(it) }
@@ -72,7 +73,7 @@ class SettingsActivity : ComponentActivity() {
     private fun render() {
         column.removeAllViews()
         val list = servers.all()
-        if (list.isEmpty()) return welcome()
+        if (list.isEmpty()) return if (introSeen()) welcome() else intro()
         if (servers.current() != null) button(getString(R.string.back_to_quark), primary = true) { openMain() }
 
         // Computers
@@ -81,12 +82,13 @@ class SettingsActivity : ComponentActivity() {
         for (server in list) {
             val row = card()
             val name = TextView(this).apply {
-                text = if (server.id == current) getString(R.string.computer_current, server.name) else server.name
+                text = server.name
                 textSize = 17f
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(getColor(R.color.text))
             }
             row.addView(name)
+            if (server.id == current) row.addView(small(getString(R.string.in_use)).apply { setTextColor(getColor(R.color.accent)) })
             row.addView(small(server.address.removePrefix("https://").removePrefix("http://")))
             row.addView(small(pushLine(server)))
             row.setOnClickListener {
@@ -238,6 +240,72 @@ class SettingsActivity : ComponentActivity() {
         })
     }
 
+    // -- the first time: three short screens on what the app is for, before the welcome
+
+    private fun introSeen() = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("intro_seen", false)
+
+    private fun finishIntro() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("intro_seen", true).apply()
+        render()
+    }
+
+    private fun intro() {
+        val pages = listOf(
+            Triple(R.drawable.ic_intro_allow, R.string.intro_1_title, R.string.intro_1_text),
+            Triple(R.drawable.ic_intro_voice, R.string.intro_2_title, R.string.intro_2_text),
+            Triple(R.drawable.ic_intro_watch, R.string.intro_3_title, R.string.intro_3_text),
+        )
+        val (icon, heading, body) = pages[introPage]
+        column.addView(TextView(this).apply {
+            text = getString(R.string.intro_skip)
+            textSize = 15f
+            setTextColor(getColor(R.color.accent))
+            gravity = Gravity.END
+            setPadding(dp(8), dp(8), dp(4), dp(8))
+            setOnClickListener { finishIntro() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.END })
+        column.addView(ImageView(this).apply {
+            setImageResource(icon)
+            setBackgroundResource(R.drawable.intro_tile)
+            setPadding(dp(36), dp(36), dp(36), dp(36))
+            contentDescription = null
+        }, LinearLayout.LayoutParams(dp(150), dp(150)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            topMargin = dp(48)
+        })
+        column.addView(TextView(this).apply {
+            text = getString(heading)
+            textSize = 26f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(getColor(R.color.text))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), dp(32), dp(8), dp(10))
+        })
+        column.addView(TextView(this).apply {
+            text = getString(body)
+            textSize = 17f
+            setTextColor(getColor(R.color.muted))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setLineSpacing(0f, 1.2f)
+            setPadding(dp(16), 0, dp(16), dp(28))
+        })
+        val dots = LinearLayout(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
+        pages.indices.forEach { i ->
+            dots.addView(View(this).apply {
+                setBackgroundResource(R.drawable.dot)
+                alpha = if (i == introPage) 1f else 0.25f
+            }, LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginStart = dp(4); marginEnd = dp(4) })
+        }
+        column.addView(dots, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(16) })
+        val last = introPage == pages.lastIndex
+        button(getString(if (last) R.string.intro_start else R.string.intro_next), primary = true) {
+            if (last) finishIntro() else {
+                introPage++
+                render()
+            }
+        }
+    }
+
     private fun stepLine(value: String) = TextView(this).apply {
         text = value
         textSize = 15f
@@ -262,26 +330,18 @@ class SettingsActivity : ComponentActivity() {
 
     /** Advanced: notices through a distributor app (ntfy…) instead of the built-in one, or back. */
     private fun chooseDistributor() {
-        val options = mutableListOf<Pair<String, () -> Unit>>()
+        val rows = mutableListOf<Sheet.Row>()
         val current = UnifiedPush.getSavedDistributor(this)
-        fun mark(pkg: String, label: String) = if (pkg == current) "✓ $label" else label
-        if (Push.builtInAvailable(this)) {
-            options += mark(packageName, getString(R.string.notices_builtin)) to { Push.useDistributor(this, packageName) }
+        fun pick(pkg: String, label: String) = Sheet.Row(label, if (pkg == current) getString(R.string.in_use) else null, current = pkg == current) {
+            Push.useDistributor(this, pkg)
+            column.postDelayed({ render() }, 1500)
         }
-        Push.otherDistributors(this).forEach { pkg ->
-            options += mark(pkg, appLabel(pkg)) to { Push.useDistributor(this, pkg) }
-        }
+        if (Push.builtInAvailable(this)) rows += pick(packageName, getString(R.string.notices_builtin))
+        Push.otherDistributors(this).forEach { pkg -> rows += pick(pkg, appLabel(pkg)) }
         if (Push.otherDistributors(this).isEmpty()) {
-            options += getString(R.string.notices_get_ntfy) to { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK))) }
+            rows += Sheet.Row(getString(R.string.notices_get_ntfy)) { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(NTFY_LINK))) }
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.notices_other_app)
-            .setItems(options.map { it.first }.toTypedArray()) { _, which ->
-                options[which].second()
-                column.postDelayed({ render() }, 1500)
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        Sheet.show(this, getString(R.string.notices_other_app), rows)
     }
 
     private fun pushLine(server: Server) = when (Push.state(this, server)) {
@@ -378,13 +438,10 @@ class SettingsActivity : ComponentActivity() {
     }
 
     private fun manage(server: Server) {
-        val options = arrayOf(getString(R.string.rename), getString(R.string.forget))
-        AlertDialog.Builder(this)
-            .setTitle(server.name)
-            .setItems(options) { _, which ->
-                if (which == 0) rename(server) else forget(server)
-            }
-            .show()
+        Sheet.show(this, server.name, listOf(
+            Sheet.Row(getString(R.string.rename)) { rename(server) },
+            Sheet.Row(getString(R.string.forget), danger = true) { forget(server) },
+        ))
     }
 
     private fun rename(server: Server) {
@@ -501,6 +558,7 @@ class SettingsActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_LINK = "io.github.rmoya81.quark.LINK"
+        private const val PREFS = "settings_screen"
         private const val PAIR_COMMAND = "quark web --pair"
         private const val TAILSCALE_LINK = "https://tailscale.com/download"
         private const val NTFY_LINK = "https://f-droid.org/packages/io.heckel.ntfy/"

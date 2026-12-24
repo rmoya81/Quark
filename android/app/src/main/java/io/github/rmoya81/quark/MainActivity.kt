@@ -26,6 +26,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -241,17 +242,15 @@ class MainActivity : ComponentActivity() {
         val list = servers.all()
         if (list.size < 2) return openSettings()
         val current = server?.id
-        val names = list.map { if (it.id == current) "✓ ${it.name}" else it.name } + getString(R.string.open_settings)
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.switch_computer)
-            .setItems(names.toTypedArray()) { _, which ->
-                if (which == list.size) openSettings()
-                else if (list[which].id != current) {
-                    servers.currentId = list[which].id
+        val rows = list.map { computer ->
+            Sheet.Row(computer.name, if (computer.id == current) getString(R.string.in_use) else null, current = computer.id == current) {
+                if (computer.id != current) {
+                    servers.currentId = computer.id
                     handle(Intent(), fresh = true)
                 }
             }
-            .show()
+        }
+        Sheet.show(this, getString(R.string.switch_computer), rows, getString(R.string.open_settings) to { openSettings() })
     }
 
     private fun showUpdate(update: Update?) {
@@ -281,6 +280,7 @@ class MainActivity : ComponentActivity() {
             }
             when (data.optString("type")) {
                 "settings" -> chooseComputer()
+                "colors" -> paintBars(data.optString("background"), data.optBoolean("dark"))
                 "share-file" -> SharedOut.share(
                     this,
                     data.optString("name"),
@@ -306,6 +306,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private var bridgeAttached = false
+
+    /** The bars around the page in the page's own background, with icons that read on it. */
+    private fun paintBars(background: String, dark: Boolean) {
+        val color = runCatching { android.graphics.Color.parseColor(background) }.getOrNull() ?: return
+        findViewById<View>(R.id.root).setBackgroundColor(color)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
 
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

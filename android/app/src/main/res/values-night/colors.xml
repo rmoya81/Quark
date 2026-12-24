@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="background">#FF131318</color>
+    <color name="background">#FF0E0E13</color> <!-- the page's background (bg in app.css) -->
     <color name="panel">#FF1C1C23</color>
     <color name="border">#FF2E2E38</color>
     <color name="text">#FFECECF2</color>
     <color name="muted">#FFA0A0B0</color>
     <color name="accent">#FF9B7BFF</color>
     <color name="accent_soft">#339B7BFF</color>
+    <color name="danger">#FFFF6B6B</color>
 </resources>
