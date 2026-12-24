@@ -1379,14 +1379,17 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/api/push/subscribe", "/api/push/unsubscribe"):
             return self._push(path, body)
         if path == "/api/devices/revoke":
-            if not self._is_computer:
-                return self._reply(403, b"Only from a browser signed in with the computer's own token.")
             try:
                 wanted = json.loads(body or "{}").get("id")
             except (ValueError, AttributeError):
                 wanted = None
             if not isinstance(wanted, str) or not wanted:
                 return self._reply(400, b"The request body must be an object with the device's id.")
+            # A device may give back its own key (the phone app's Forget); only the computer
+            # takes back others.
+            own = self.device.get("id") if isinstance(self.device, dict) else None
+            if not self._is_computer and (own is None or wanted != own):
+                return self._reply(403, b"Only from a browser signed in with the computer's own token.")
             return self._json(200, {"revoked": self.server.devices.revoke(wanted)})
         if path == "/api/transcribe":  # a voice note recorded on the page (see voice.py)
             from . import voice

@@ -454,3 +454,17 @@ def test_an_ntfy_notice_names_nothing_unless_asked(phone_ready, scripted, monkey
     finally:
         fake.shutdown()
         fake.server_close()
+
+
+def test_a_phone_can_give_back_its_own_key_but_no_other(phone_ready):
+    key, device = paired_key(phone_ready)
+    other, other_device = paired_key(phone_ready)
+    headers = phone_headers(phone_ready, key)
+    _, res = request(phone_ready, "POST", "/api/devices/revoke", body=json.dumps({"id": other_device["id"]}), headers=headers, cookie=False)
+    assert res.status == 403
+    _, res = request(phone_ready, "POST", "/api/devices/revoke", body=json.dumps({"id": device["id"]}), headers=headers, cookie=False)
+    assert res.status == 200 and json.loads(res.read())["revoked"][0]["id"] == device["id"]
+    _, res = request(phone_ready, "GET", "/api/me", headers=headers, cookie=False)
+    assert res.status == 401
+    _, res = request(phone_ready, "GET", "/api/me", headers=phone_headers(phone_ready, other), cookie=False)
+    assert res.status == 200

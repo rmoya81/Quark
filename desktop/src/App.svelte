@@ -32,7 +32,7 @@
     // top of the screen is one piece (and their icons stay readable).
     if (android) {
       const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
-      tellAndroid("colors", { background: bg, dark: theme === "dark" });
+      tellAndroid("colors", { background: bg, dark: theme === "dark", chosen: app.theme !== "system" });
     }
   });
 

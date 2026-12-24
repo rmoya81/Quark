@@ -1,13 +1,13 @@
 <script>
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
-  import { app, isMomentum, modeName } from "../lib/store.svelte.js";
+  import { app } from "../lib/store.svelte.js";
   import ToolCard from "./ToolCard.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { t, localizeMomentum } from "../lib/i18n.svelte.js";
 
-  let { item } = $props();
+  let { item, last = false } = $props();
 
   let lastText = $derived(item.blocks.findLast((b) => b.type === "text")?.text ?? "");
   let working = $derived(
@@ -17,6 +17,12 @@
         item.blocks.at(-1).type === "reasoning"),
   );
   let copied = $state(false);
+  // The end of a task (a turn that used tools), on the last one only: one clear "done" line
+  // instead of nothing, and not under every answer. Momentum writes its own.
+  let steps = $derived(item.blocks.filter((b) => b.type === "tool").length);
+  let finished = $derived(
+    last && item.done && !app.busy && !item.error && steps > 0 && !item.blocks.some((b) => b.type === "text" && FOOTER.test(b.text)),
+  );
 
   // Momentum's last line ("— Momentum: 2 steps, 1s"): a quiet footer instead of text.
   const FOOTER = /\n*— Momentum: ([^\n]+)\s*$/;
@@ -42,7 +48,6 @@
   <div class="who">
     <span class="avatar" class:live={!item.done}><Logo size={18} tile /></span>
     <span>Quark</span>
-    {#if item.mode === "plan"}<span class="plan">{modeName("plan")}</span>{:else if isMomentum(item.mode)}<span class="plan momentum"><Icon name="momentum" size={11} />{modeName(item.mode)}</span>{/if}
     {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
   </div>
 
@@ -76,6 +81,9 @@
       </div>
     {/if}
 
+    {#if finished}
+      <p class="footer finished"><Icon name="check" size={13} /><span>{t("turn.done")} · {t("turn.steps", { n: steps })}</span></p>
+    {/if}
     {#if item.error}
       <div class="error selectable"><Icon name="alert" size={15} /> <span>{item.error}</span></div>
     {/if}
@@ -114,21 +122,9 @@
   .avatar.live {
     animation: pulse 1.6s ease-in-out infinite;
   }
-  .plan,
   .job {
     font-size: 10.5px;
     font-weight: 650;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--warn);
-  }
-  .plan.momentum {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    color: var(--accent);
-  }
-  .job {
     color: var(--accent);
     text-transform: none;
     font-family: var(--mono);
