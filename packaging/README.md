@@ -95,11 +95,13 @@ wingetcreate update rmoya81.Quark.Desktop --version <x.y.z> --urls https://githu
 
 F-Droid builds the app itself, from this repository's tags, and signs it with its own key. It builds the `fdroid` flavor (`android/README.md`, "F-Droid"): no Google push library and no self-update. Store texts and pictures come from `android/fastlane/metadata/android/`.
 
-`fdroid/metadata/io.github.rmoya81.quark.yml` is the file for `fdroiddata`. Its first build entry must name the **first release whose tag has the `fdroid` flavor** (it says 0.13.0 / 1300: change both numbers, the commit and `CurrentVersion`/`CurrentVersionCode` if that release is another one). After that F-Droid finds new versions by itself: it reads `versionCode` and `version` from the release's `quark-android.json` and builds tag `v<version>`.
+`fdroid/metadata/io.github.rmoya81.quark.yml` is the file for `fdroiddata`. Its first build entry must name the **first release whose tag has the `fdroid` flavor** (it says 0.13.0 / 1300: change both numbers, the commit (the tag's full commit hash: fdroiddata refuses tags or branches there) and `CurrentVersion`/`CurrentVersionCode` if that release is another one). After that F-Droid finds new versions by itself: it reads `versionCode` and `version` from the release's `quark-android.json` and builds tag `v<version>`.
 
 Checked with F-Droid's own tools (`fdroidserver`, December 2026): `fdroid lint` and `fdroid rewritemeta` leave it unchanged, `fdroid build --on-server` builds it from source (the scanner finds no problems) and `fdroid checkupdates --auto` adds the next version's build.
 
 ### Submit
+
+F-Droid's merge request template (December 2026) asks for an app **actively maintained in public for at least six months**; Quark has been public since 2026-12-04, so submit from June 2027 or ask for an exception in the request. It also asks to turn on [reproducible builds](https://f-droid.org/docs/Reproducible_Builds) from the first version if at all (they can't be turned on later); that needs a signed `fdroid`-flavor APK in each release, which the release workflow doesn't make yet.
 
 1. Sign in to GitLab and fork https://gitlab.com/fdroid/fdroiddata.
 2. In the fork, on a new branch, add `metadata/io.github.rmoya81.quark.yml` (this file) and push.
