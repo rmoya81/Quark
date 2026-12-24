@@ -214,10 +214,6 @@ class EndToEndTest {
         waitFor(scenario, "app bridge 2", 30, "window.quarkAndroid")
         assertEquals(second.id, Servers(context).currentId)
         shot("9-segundo-ordenador")
-        ActivityScenario.launch(SettingsActivity::class.java).use {
-            Thread.sleep(2500)
-            shot("9b-ordenadores-y-ajustes")
-        }
 
         // 7. The app goes to the background: the page must say it's hidden, or the computer
         //    would never send a notice (it only sends them when no screen shows the conversation).
@@ -262,5 +258,12 @@ class EndToEndTest {
         // The share came as a new intent to the same activity: ActivityScenario has lost track
         // of its state, so the activity is finished directly instead of scenario.close().
         scenario.onActivity { it.finish() }
+
+        // 10. The app's own screen with two computers: the list by name, then this phone's
+        //     settings. Last, because a second scenario takes the page's activity away.
+        ActivityScenario.launch(SettingsActivity::class.java).use {
+            Thread.sleep(2500)
+            shot("12-ordenadores-y-ajustes")
+        }
     }
 }
