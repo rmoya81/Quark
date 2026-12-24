@@ -406,9 +406,11 @@ class LspClient:
                         settle_until = time.monotonic() + settle
                 now = time.monotonic()
                 end = min(deadline, settle_until) if settle_until is not None else deadline
-                if now >= end or self._dead or is_cancelled():
+                # A server still reporting work in progress may yet send newer ones: keep waiting
+                # past `settle` (not past `timeout`) on a slow machine.
+                if (now >= end and (now >= deadline or not self.busy)) or self._dead or is_cancelled():
                     break
-                self._state.wait(min(end - now, 0.1))
+                self._state.wait(max(min(end - now, 0.1), 0.01))
         return found[2] if found is not None else None
 
     @property
