@@ -61,7 +61,10 @@ READ_ONLY_TOOLS = frozenset({"read_file", "list_dir", "search_files", "remember"
 NO_CHECKPOINT_TOOLS = READ_ONLY_TOOLS | {"web_search", "web_fetch", "request_tools", "load_skill"}
 MODES = ("build", "plan", momentum.MODE)
 
-MAX_TOOL_ITERATIONS = 32
+# Model requests in one Build turn before Quark stops it. A guard against a runaway loop, not a
+# budget: a real task (a parser to a spec, a multi-file fix) can take 60-100 steps, and stopping
+# it half done leaves broken work. `--max-steps` changes it.
+MAX_TOOL_ITERATIONS = 120
 MAX_TOOL_CALLS_PER_RESPONSE = 16
 MAX_INVALID_ROUNDS = 2
 MAX_IDENTICAL_RESULTS = 3
@@ -1087,6 +1090,10 @@ class Agent:
 
         invalid_rounds = 0
         seen_results: dict[str, int] = {}
+        # The workspace's files after the last tool call: a shell command that changed them (sed,
+        # a script, `git apply`) makes repeating an earlier call a fresh check, as an edit does.
+        workspace_root = getattr(self, "workspace", None)
+        files_seen = momentum.workspace_fingerprint(Path(workspace_root)) if workspace_root else None
         partial: list[str] = []
         stop_continuations = 0
         self._hook_stop = None
@@ -1310,10 +1317,16 @@ class Agent:
                     fire_hook(self.tools.plugins, "on_tool_result", tool_call.name, tool_call.arguments, redacted)
                     if run is not None:
                         run.after_tool(tool_call.name, tool_call.arguments, output, self._goal_tool)
-                    if tool_call.name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
+                    shell_changed = False
+                    if files_seen is not None and (tool_call.name == "run_shell" or tool_call.name in STATE_CHANGING_TOOLS):
+                        files_now = momentum.workspace_fingerprint(Path(workspace_root))
+                        shell_changed = tool_call.name == "run_shell" and files_now is not None and files_now != files_seen
+                        files_seen = files_now
+                    if shell_changed or (tool_call.name in STATE_CHANGING_TOOLS and not output.startswith("Error")):
                         # The workspace changed: repeating an earlier call now checks something new.
                         seen_results.clear()
-                        self._turn_edits.append((tool_call.name, dict(intercepted["arguments"])))
+                        if not shell_changed:
+                            self._turn_edits.append((tool_call.name, dict(intercepted["arguments"])))
                     else:
                         repeat = self._note_repeat(tool_call, output, seen_results)
                         if repeat is not None:

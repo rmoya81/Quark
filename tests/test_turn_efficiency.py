@@ -281,3 +281,27 @@ def test_list_dir_with_depth_shows_the_layout_in_one_call(tmp_path):
 
     capped = tool.run(".", depth=3, limit=2)
     assert "more; pass a larger limit" in capped
+
+
+def test_a_shell_command_that_changes_files_resets_the_count_too(tmp_path, monkeypatch):
+    # Fixing with sed or a script between test runs is real work, not a loop.
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    target = workspace / "a.py"
+    target.write_text("0\n")
+
+    class EditingShell(FakeShell):
+        def run(self, command: str) -> str:
+            if command.startswith("sed"):
+                target.write_text(target.read_text() + "1\n")
+                return ""
+            return "1 failed"
+
+    rounds = []
+    for i in range(MAX_IDENTICAL_SHELL_RESULTS + 2):
+        rounds.append(_call(2 * i, "run_shell", command="python -m pytest -q"))
+        rounds.append(_call(2 * i + 1, "run_shell", command=f"sed -i 's/x/y{i}/' a.py"))
+    session = make_session(tmp_path, monkeypatch)
+    agent = Agent(provider=FakeProvider([*rounds, CompletionResult(content="Fixed.")]), tools=ToolRegistry([EditingShell()]), session=session)
+    agent.workspace = workspace
+    assert agent.step("fix it") == "Fixed."
