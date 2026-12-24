@@ -1,4 +1,5 @@
 <script>
+  import { micProblem } from "../lib/micerror.js";
   // Hands-free spoken conversation in `quark web`: listen until you stop talking, transcribe it
   // on the computer (POST /api/transcribe), send it, read the answer aloud and listen again.
   // Quark's voice comes from the computer (POST /api/speak: Piper or a speech endpoint, see
@@ -67,7 +68,7 @@
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
-      toast(e?.name === "NotAllowedError" ? t("voice.denied") : t("voice.micError", { error: e?.message || e }), "error");
+      toast(micProblem(e), "error");
       return;
     }
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();

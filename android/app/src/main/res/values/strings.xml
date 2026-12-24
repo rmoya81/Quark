@@ -77,7 +77,6 @@
     <string name="retry">Try again</string>
     <string name="app_settings">Computers and settings</string>
     <string name="unreachable_title">%1$s can\'t be reached</string>
-    <string name="unreachable_text">Check that the computer is on, Quark is running there and Tailscale is on in this phone.\n\n(%1$s)</string>
     <string name="revoked_title">This phone was signed out</string>
     <string name="revoked_text">The computer took this phone\'s key back (or it went 90 days unused). Pair it again from Open on your phone.</string>
     <string name="refused_title">The computer refused this address</string>
@@ -149,4 +148,7 @@
     <string name="intro_start">Start</string>
     <string name="forget_unreached">The computer couldn\'t be reached: take this phone\'s key back there, in Open on your phone.</string>
     <string name="copy_command">Copy the command</string>
+    <string name="unreachable_tailscale">This phone can\'t reach the computer. Turn on Tailscale on this phone, and check that the computer is on with Quark running.</string>
+    <string name="unreachable_text_short">Check that the computer is on, Quark is running there and this phone is on the same network.</string>
+    <string name="open_tailscale">Open Tailscale</string>
 </resources>

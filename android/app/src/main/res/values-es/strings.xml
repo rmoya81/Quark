@@ -76,7 +76,6 @@
     <string name="retry">Reintentar</string>
     <string name="app_settings">Ordenadores y ajustes</string>
     <string name="unreachable_title">No se llega a %1$s</string>
-    <string name="unreachable_text">Comprueba que el ordenador está encendido, que Quark está en marcha allí y que Tailscale está activado en este móvil.\n\n(%1$s)</string>
     <string name="revoked_title">Este móvil ya no tiene acceso</string>
     <string name="revoked_text">El ordenador retiró la clave de este móvil (o pasó 90 días sin usarse). Vuelve a emparejarlo desde Abrir en el móvil.</string>
     <string name="refused_title">El ordenador rechazó esta dirección</string>
@@ -148,4 +147,7 @@
     <string name="intro_start">Empezar</string>
     <string name="forget_unreached">No se ha podido llegar al ordenador: retira la clave de este móvil allí, en Abrir en el móvil.</string>
     <string name="copy_command">Copiar el comando</string>
+    <string name="unreachable_tailscale">Este móvil no llega al ordenador. Activa Tailscale en este móvil y comprueba que el ordenador está encendido con Quark en marcha.</string>
+    <string name="unreachable_text_short">Comprueba que el ordenador está encendido, que Quark está en marcha allí y que el móvil está en la misma red.</string>
+    <string name="open_tailscale">Abrir Tailscale</string>
 </resources>

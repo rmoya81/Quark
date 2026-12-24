@@ -88,6 +88,17 @@
                 android:text="@string/retry" />
 
             <Button
+                android:id="@+id/problem_tailscale"
+                style="@style/Quark.OutlineButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:paddingStart="20dp"
+                android:paddingEnd="20dp"
+                android:text="@string/open_tailscale"
+                android:visibility="gone" />
+
+            <Button
                 android:id="@+id/problem_settings"
                 style="@style/Quark.TextButton"
                 android:layout_width="wrap_content"

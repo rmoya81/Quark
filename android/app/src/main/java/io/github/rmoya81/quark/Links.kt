@@ -121,6 +121,17 @@ object Links {
         return name.takeIf { it.startsWith("quark_web_token") && it.all { c -> c.isLetterOrDigit() || c == '_' } }
     }
 
+    /**
+     * Whether `origin` is reached through Tailscale: a MagicDNS name (….ts.net) or an address
+     * of its range, 100.64.0.0/10. Then "turn on Tailscale" is the likely fix.
+     */
+    fun isTailscale(origin: String): Boolean {
+        val host = runCatching { java.net.URI(origin).host }.getOrNull()?.lowercase() ?: return false
+        if (host.endsWith(".ts.net")) return true
+        val parts = host.split(".").mapNotNull { it.toIntOrNull() }
+        return parts.size == 4 && host.count { it == '.' } == 3 && parts[0] == 100 && parts[1] in 64..127
+    }
+
     /** Whether `url` is on `origin` (same scheme, host and port). */
     fun sameOrigin(url: String, origin: String): Boolean {
         return try {

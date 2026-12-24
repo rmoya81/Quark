@@ -23,7 +23,7 @@ ROOT = Path(webui.__file__).with_name("web_ui")
 
 
 def test_what_installs_the_app_is_served_without_signing_in(server):
-    for path in ("/manifest.webmanifest", "/sw.js", "/offline.html", "/icons/icon-192.png", "/icons/maskable-512.png"):
+    for path in ("/manifest.webmanifest", "/sw.js", "/offline.html", "/offline.js", "/icons/icon-192.png", "/icons/maskable-512.png"):
         _, res = request(server, "GET", path, cookie=False)
         assert res.status == 200, path
         res.read()
