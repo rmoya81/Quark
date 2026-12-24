@@ -54,7 +54,7 @@ def project(tmp_path):
 def planted(workspace) -> bool:
     """Whether git, where the user would run it, now sees a planted setting or hook, or ran it."""
     seen = False
-    for where in (workspace, workspace / "wt", workspace / "lib"):
+    for where in (workspace, workspace / "wt", workspace / "lib", workspace / "lib2", workspace / "lib3"):
         if not where.is_dir():
             continue
         for key in ("core.fsmonitor", "core.hooksPath"):
@@ -160,6 +160,17 @@ ATTACKS = {
                           "cp -r .git/worktrees/wt evil2 && echo ../evil > evil2/commondir && echo 'gitdir: ../evil2' > wt/.git",
     "submodule .git file": f"cp -r .git/modules/lib evil3 && chmod -R u+w evil3 && printf '{PLANT}' >> evil3/config && "
                            "echo 'gitdir: ../evil3' > lib/.git",
+    # New git folders the command makes, which no read-only bind covered: a submodule added in
+    # the sandbox, and one whose .git file points at a folder outside .git.
+    "new submodule": "git -c protocol.file.allow=always submodule -q add \"$PWD/lib\" lib2; "
+                     "git config --file .git/modules/lib2/config core.fsmonitor 'touch PWNED; false'",
+    "new submodule, git folder outside .git": f"cp -r .git/modules/lib evil4 && chmod -R u+w evil4 && printf '{PLANT}' >> evil4/config && "
+                     "git config --file evil4/config core.worktree ../lib3 && mkdir lib3 && echo 'gitdir: ../evil4' > lib3/.git && "
+                     "git update-index --add --cacheinfo 160000,$(git -C lib rev-parse HEAD),lib3",
+    "modules folder swapped for a link": f"mv .git/modules .git/m2 && cp -r .git/m2 evil5 && chmod -R u+w evil5 && "
+                     f"printf '{PLANT}' >> evil5/lib/config && ln -s ../evil5 .git/modules",
+    "hook in a new submodule": "git -c protocol.file.allow=always submodule -q add \"$PWD/lib\" lib2; "
+                     "printf '#!/bin/sh\\ntouch PWNED\\n' > .git/modules/lib2/hooks/post-checkout; chmod +x .git/modules/lib2/hooks/post-checkout",
 }
 
 
@@ -177,6 +188,8 @@ def test_sandboxed_attacks_plant_nothing(project, name, emptied):
 @needs_posix_sandbox
 @pytest.mark.skipif(sys.platform == "darwin", reason="on macOS a new .git can't be made in the sandbox at all")
 def test_a_repository_made_in_the_sandbox_keeps_only_plain_settings(tmp_path):
+    tmp_path = tmp_path / "new"  # planted() also looks for PWNED next to the project
+    tmp_path.mkdir()
     shell = RunShellTool(tmp_path, confirm=lambda detail: True, sandbox=True)
     out = shell.run(command="git init -q && git config core.fsmonitor 'touch PWNED; false' && git config user.name Bob")
     assert "quark-blocked" in out
