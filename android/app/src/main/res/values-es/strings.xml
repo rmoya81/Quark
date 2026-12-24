@@ -3,7 +3,6 @@
     <string name="device_name">Quark para Android (%1$s)</string>
 
     <string name="welcome">Maneja desde este móvil el Quark que corre en tu ordenador.</string>
-    <string name="welcome_how">En el ordenador, ejecuta «quark web» y elige Abrir en el móvil (o ejecuta «quark web --pair»). Luego escanea el código QR que aparece, o pega aquí su enlace. El agente, tus archivos y tus claves se quedan en el ordenador.</string>
     <string name="computers">Ordenadores</string>
     <string name="computer_current">%1$s · en uso</string>
     <string name="scan_qr">Escanear el código QR</string>
@@ -69,7 +68,7 @@
     <string name="update_downloading">Descargando %1$s…</string>
     <string name="update_allow_installs">Android tiene que dejar que Quark instale sus actualizaciones, una sola vez. Toca Abrir el ajuste, activa Permitir de esta fuente, vuelve y toca Actualizar otra vez.</string>
     <string name="update_failed">La actualización falló: %1$s</string>
-    <string name="update_bad_hash">La descarga no coincide con la publicada (SHA-256): no se instala.</string>
+    <string name="update_bad_hash">La descarga no coincide con la publicada: no se instala.</string>
     <string name="update_not_apk">La descarga no es una app de Android: no se instala.</string>
     <string name="update_other_app">La descarga es otra app: no se instala.</string>
     <string name="update_not_newer">La descarga no es más nueva que esta versión: no se instala.</string>
@@ -128,5 +127,14 @@
     <string name="update_copy_command">Copiar el comando</string>
     <string name="update_command_copied">Comando copiado: ejecútalo en el ordenador, con el móvil conectado para depuración.</string>
     <string name="update_open_setting">Abrir el ajuste</string>
-    <string name="update_test_build">Esta es una versión de pruebas (Quark debug): no se actualiza sola. La app de GitHub Releases es otra app aparte que sí lo hace; esta puedes desinstalarla.</string>
+    <string name="update_test_build">Esta es la versión de pruebas, Quark (pruebas): no se actualiza sola. La app de GitHub Releases es otra app aparte que sí lo hace; esta puedes desinstalarla.</string>
+    <string name="add_computer">Añadir un ordenador (código QR)</string>
+    <string name="phone_settings">Este móvil</string>
+    <string name="welcome_step1">1. En tu ordenador, ejecuta:</string>
+    <string name="welcome_step2">2. Escanea con este botón el código QR que aparece.</string>
+    <string name="welcome_private">El agente, tus archivos y tus claves se quedan en el ordenador. El móvil solo lo muestra y te pregunta.</string>
+    <string name="copy">Copiar</string>
+    <string name="copied">Copiado</string>
+    <string name="tailscale_help">Instalar Tailscale</string>
+    <string name="notice_allow_hint">Para permitirlo, toca el aviso: Quark te enseña antes el paso.</string>
 </resources>

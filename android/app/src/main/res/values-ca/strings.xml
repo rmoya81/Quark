@@ -3,7 +3,6 @@
     <string name="device_name">Quark per a Android (%1$s)</string>
 
     <string name="welcome">Porta des d\'aquest mòbil el Quark que s\'executa al teu ordinador.</string>
-    <string name="welcome_how">A l\'ordinador, executa «quark web» i tria Obre al mòbil (o executa «quark web --pair»). Després escaneja el codi QR que hi surt, o enganxa\'n aquí l\'enllaç. L\'agent, els teus fitxers i les teves claus es queden a l\'ordinador.</string>
     <string name="computers">Ordinadors</string>
     <string name="computer_current">%1$s · en ús</string>
     <string name="scan_qr">Escaneja el codi QR</string>
@@ -69,7 +68,7 @@
     <string name="update_downloading">Baixant %1$s…</string>
     <string name="update_allow_installs">Android ha de deixar que Quark instal·li les seves actualitzacions, només una vegada. Toca Obre l\'ajust, activa Permet d\'aquesta font, torna i toca Actualitza una altra vegada.</string>
     <string name="update_failed">L\'actualització ha fallat: %1$s</string>
-    <string name="update_bad_hash">La baixada no coincideix amb la publicada (SHA-256): no s\'instal·la.</string>
+    <string name="update_bad_hash">La baixada no coincideix amb la publicada: no s\'instal·la.</string>
     <string name="update_not_apk">La baixada no és una app d\'Android: no s\'instal·la.</string>
     <string name="update_other_app">La baixada és una altra app: no s\'instal·la.</string>
     <string name="update_not_newer">La baixada no és més nova que aquesta versió: no s\'instal·la.</string>
@@ -128,5 +127,14 @@
     <string name="update_copy_command">Copia l\'ordre</string>
     <string name="update_command_copied">Ordre copiada: executa-la a l\'ordinador, amb el mòbil connectat per a depuració.</string>
     <string name="update_open_setting">Obre l\'ajust</string>
-    <string name="update_test_build">Aquesta és una versió de proves (Quark debug): no s\'actualitza sola. L\'app de GitHub Releases és una altra app a part que sí que ho fa; aquesta la pots desinstal·lar.</string>
+    <string name="update_test_build">Aquesta és la versió de proves, Quark (proves): no s\'actualitza sola. L\'app de GitHub Releases és una altra app a part que sí que ho fa; aquesta la pots desinstal·lar.</string>
+    <string name="add_computer">Afegeix un ordinador (codi QR)</string>
+    <string name="phone_settings">Aquest mòbil</string>
+    <string name="welcome_step1">1. Al teu ordinador, executa:</string>
+    <string name="welcome_step2">2. Escaneja amb aquest botó el codi QR que hi surt.</string>
+    <string name="welcome_private">L\'agent, els teus fitxers i les teves claus es queden a l\'ordinador. El mòbil només ho mostra i et pregunta.</string>
+    <string name="copy">Copia</string>
+    <string name="copied">Copiat</string>
+    <string name="tailscale_help">Instal·la Tailscale</string>
+    <string name="notice_allow_hint">Per permetre-ho, toca l\'avís: Quark t\'ensenya abans el pas.</string>
 </resources>

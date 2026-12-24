@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,7 +94,7 @@ def test_a_device_key_signs_in_and_keeps_its_own_cookie(phone_ready):
     body = res.read().decode()
     assert "secret-token" not in body and '"phone": false' in body
     _, res = request(phone_ready, "GET", "/api/me", headers=phone_headers(phone_ready, key), cookie=False)
-    assert json.loads(res.read()) == {"device": device, "computer": False}
+    assert json.loads(res.read()) == {"device": device, "computer": False, "name": socket.gethostname().split(".")[0]}
     # A device doesn't manage devices or make pairing codes.
     _, res = request(phone_ready, "GET", "/api/devices", headers=phone_headers(phone_ready, key), cookie=False)
     assert res.status == 403

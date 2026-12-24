@@ -4,7 +4,6 @@
     <string name="device_name">Quark for Android (%1$s)</string>
 
     <string name="welcome">Control the Quark running on your computer from this phone.</string>
-    <string name="welcome_how">On the computer, run “quark web” and choose Open on your phone (or run “quark web --pair”). Then scan the QR code it shows, or paste its link here. The agent, your files and your keys stay on the computer.</string>
     <string name="computers">Computers</string>
     <string name="computer_current">%1$s · in use</string>
     <string name="scan_qr">Scan the QR code</string>
@@ -70,7 +69,7 @@
     <string name="update_downloading">Downloading %1$s…</string>
     <string name="update_allow_installs">Android has to let Quark install its updates, once. Tap Open the setting, turn on Allow from this source, come back and tap Update again.</string>
     <string name="update_failed">The update failed: %1$s</string>
-    <string name="update_bad_hash">The download doesn\'t match the release (SHA-256): not installed.</string>
+    <string name="update_bad_hash">The download doesn\'t match the release: not installed.</string>
     <string name="update_not_apk">The download isn\'t an Android app: not installed.</string>
     <string name="update_other_app">The download is another app: not installed.</string>
     <string name="update_not_newer">The download isn\'t newer than this version: not installed.</string>
@@ -129,5 +128,14 @@
     <string name="update_copy_command">Copy the command</string>
     <string name="update_command_copied">Command copied: run it on the computer, with the phone connected for debugging.</string>
     <string name="update_open_setting">Open the setting</string>
-    <string name="update_test_build">This is a test build (Quark debug): it doesn\'t update itself. The app from GitHub Releases is a separate app that does; you can uninstall this one.</string>
+    <string name="update_test_build">This is the test version, Quark (test): it doesn\'t update itself. The app from GitHub Releases is a separate app that does; you can uninstall this one.</string>
+    <string name="add_computer">Add a computer (QR code)</string>
+    <string name="phone_settings">This phone</string>
+    <string name="welcome_step1">1. On your computer, run:</string>
+    <string name="welcome_step2">2. Scan the QR code it shows with this button.</string>
+    <string name="welcome_private">The agent, your files and your keys stay on the computer. This phone only shows it and asks you.</string>
+    <string name="copy">Copy</string>
+    <string name="copied">Copied</string>
+    <string name="tailscale_help">Get Tailscale</string>
+    <string name="notice_allow_hint">To allow it, tap the notice: Quark shows you the step first.</string>
 </resources>

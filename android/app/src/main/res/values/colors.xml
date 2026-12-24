@@ -7,4 +7,6 @@
     <color name="muted">#FF5E5E6E</color>
     <color name="accent">#FF6B3FF0</color>
     <color name="accent_soft">#226B3FF0</color>
+    <!-- The brand violet, the same in light and dark (notification tint). -->
+    <color name="brand">#FF6B3FF0</color>
 </resources>

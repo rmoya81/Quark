@@ -224,9 +224,9 @@ object Push {
         val many = Servers(context).all().size > 1
         val builder = NotificationCompat.Builder(context, if (urgent) CHANNEL_ASK else CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notice)
+            .setColor(context.getColor(R.color.brand))
             .setContentTitle(title)
             .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(if (many) server.name else null)
             .setContentIntent(tap)
             .setAutoCancel(true)
@@ -234,7 +234,10 @@ object Push {
             .setPriority(if (urgent) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
         val core = notice.optString("core").takeIf { it.isNotBlank() }
         val approval = notice.optString("approval").takeIf { it.isNotBlank() }
+        // Opened, an approval notice says why it has Deny but no Allow.
+        builder.setStyle(NotificationCompat.BigTextStyle().bigText(body))
         if (urgent && core != null && approval != null) {
+            builder.setStyle(NotificationCompat.BigTextStyle().bigText(body + "\n" + context.getString(R.string.notice_allow_hint)))
             Answer.actions(context, builder, server, core, approval, tag, id)
         }
         try {
