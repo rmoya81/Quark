@@ -165,7 +165,7 @@ class QuerySqlite(Tool):
                     lines.append(f"{t['kind']} {t['name']} ({t['rows']} rows): {cols}")
                 return "\n".join(lines) or "The database has no tables."
             return as_table(query(target, sql, limit or MAX_ROWS))
-        except (ValueError, sqlite3.Error, OSError) as exc:
+        except (ValueError, sqlite3.Error, sqlite3.Warning, OSError) as exc:  # Warning: two statements on Python 3.10
             return f"Error: {exc}"
 
 
@@ -270,7 +270,7 @@ class SqliteBrowser(Plugin):
         def query_action(args):
             try:
                 return query(inside(root, str(args.get("path") or "")), str(args.get("sql") or ""))
-            except (ValueError, sqlite3.Error) as exc:
+            except (ValueError, sqlite3.Error, sqlite3.Warning) as exc:
                 return {"error": str(exc)}
 
         def text() -> str:
@@ -282,7 +282,7 @@ class SqliteBrowser(Plugin):
                 lines.append(f"**{path}**")
                 try:
                     lines += [f"- {t['name']} ({t['rows']} rows)" for t in describe(inside(root, path))["tables"]]
-                except (ValueError, sqlite3.Error) as exc:
+                except (ValueError, sqlite3.Error, sqlite3.Warning) as exc:
                     lines.append(f"- {exc}")
             return "\n".join(lines)
 
