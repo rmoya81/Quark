@@ -35,12 +35,13 @@ from __future__ import annotations
 
 import json
 import os
+import posixpath
 import re
 import stat
 import sys
 import sysconfig
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .sandbox import SECRET_DIRS, SECRET_FILES
 
@@ -390,9 +391,10 @@ def private_tmp_hint(command: str, output: str, workspace: Path, grants: list, c
     has a throwaway /tmp of its own, and how to reach the real one. Empty when the paths are in
     the project or in a folder approved for this command. After a command that worked, only its
     own text counts: tools print temporary paths of their own all the time."""
-    opened = [Path(workspace), *(Path(grant.path) for grant in grants)]
+    # bubblewrap only, so POSIX paths, whatever the machine running the tests.
+    opened = [PurePosixPath(Path(root).as_posix()) for root in (workspace, *(grant.path for grant in grants))]
     for raw in _TMP_PATH.findall(f"{command}\n{output}" if failed else command):
-        path = Path(os.path.normpath(raw.rstrip(".,:")))
+        path = PurePosixPath(posixpath.normpath(raw.rstrip(".,:")))
         if any(path == root or root in path.parents for root in opened):
             continue
         line = (f"[sandbox: the /tmp in {path} is not the real one. Commands get an empty /tmp of their own, "
