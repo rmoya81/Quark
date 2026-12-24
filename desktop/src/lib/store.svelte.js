@@ -3,7 +3,7 @@
 
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
 import { core, isTauri, manyCores, webBoot } from "./core.js";
-import { t, serverText } from "./i18n.svelte.js";
+import { i18n, t, serverText } from "./i18n.svelte.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
 const MAX_RECENT = 8;
@@ -1139,7 +1139,7 @@ export const BUILTIN_COMMANDS = [
   { name: "undo", get description() { return t("cmd.undo"); }, hint: "[--keep-files]" },
   { name: "compact", get description() { return t("cmd.compact"); }, hint: "[focus]" },
   { name: "diff", get description() { return t("cmd.diff"); } },
-  { name: "share", get description() { return t("cmd.share"); } },
+  { name: "share", get description() { return t("cmd.share"); }, hint: "[only]" },
   { name: "export", get description() { return t("cmd.export"); }, hint: "[html|md|json]" },
   { name: "mcp", get description() { return t("cmd.mcp"); } },
   { name: "model", get description() { return t("cmd.model"); } },
@@ -1159,11 +1159,25 @@ export const BUILTIN_COMMANDS = [
   { name: "equipo", get description() { return t("cmd.equipo"); }, hint: "[TASK | init]" },
 ];
 
-// Hands a file to the person: the phone's share sheet inside the Android app, else a download.
-function deliverFile(filename, mime, content) {
+// Hands a file to the person: the phone's share sheet inside the Android app or in a phone's
+// browser that can share files, a "Save as" in the desktop app, else a download. Returns how it
+// went: "shared", "saved", "downloaded", or null when the person called it off.
+async function deliverFile(filename, mime, content) {
   if (android) {
     tellAndroid("share-file", { name: filename, mime, text: content });
-    return;
+    return "shared";
+  }
+  if (app.touch && typeof navigator !== "undefined" && navigator.canShare) {
+    const file = new File([content], filename, { type: mime });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename });
+        return "shared";
+      } catch (err) {
+        if (err?.name === "AbortError") return null; // closed the share sheet
+        // not allowed here (no recent tap, say): a download still works
+      }
+    }
   }
   const url = URL.createObjectURL(new Blob([content], { type: mime }));
   const link = document.createElement("a");
@@ -1173,20 +1187,43 @@ function deliverFile(filename, mime, content) {
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return "downloaded";
 }
 
+// "/share only" (solo, només) and --no-tools: what each side said, without the tools.
+const ONLY_WORDS = ["only", "solo", "només", "nomes", "--no-tools", "--sin-herramientas", "--sense-eines"];
+const EXTENSIONS = { html: ["html", "htm"], md: ["md"], json: ["json"] };
+
 // /export [html|md|json] and /share (html): a conversation, the open one unless `name` says
-// another, as a file. html and md come with keys, tokens and private addresses hidden.
-export async function exportChat(format, name = null) {
+// another, as a file. html and md come with keys, tokens and private addresses hidden, in the
+// interface's language; with tools false, only what each side said goes in.
+export async function exportChat(format, name = null, { tools = true } = {}) {
   if (!["html", "md", "json"].includes(format)) {
     toast(t("store.usageExport"), "error");
     return false;
   }
-  const result = await attempt(core.request("export", name ? { format, name } : { format }));
-  if (!result) return false;
-  deliverFile(result.filename, result.mime, result.content);
-  const what = android ? t("store.shared", { name: result.filename }) : t("store.downloaded", { name: result.filename });
-  if (name && name !== app.sessionsCurrent) toast(`${what} ${result.note || ""}`.trim());
+  const params = { format, lang: i18n.lang, tools };
+  if (name) params.name = name;
+  let how;
+  let result;
+  if (isTauri) {
+    // The desktop app's webview doesn't download: ask where, and the core (on this same
+    // computer) writes the file there.
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const suggested = `${name || app.sessionsCurrent || "quark"}.${format}`;
+    const path = await save({ defaultPath: suggested, filters: [{ name: format.toUpperCase(), extensions: EXTENSIONS[format] }] }).catch(() => null);
+    if (!path) return false;
+    result = await attempt(core.request("export", { ...params, path }));
+    if (!result) return false;
+    how = "saved";
+  } else {
+    result = await attempt(core.request("export", params));
+    if (!result) return false;
+    how = await deliverFile(result.filename, result.mime, result.content);
+    if (!how) return false;
+  }
+  const what = t(`store.${how}`, { name: result.path || result.filename });
+  if (name && name !== app.sessionsCurrent) toast(`${what} ${serverText(result.note || "")}`.trim());
   else system(`${what} ${result.note || ""}`.trim());
   return true;
 }
@@ -1226,9 +1263,12 @@ export async function runSlash(text) {
     case "mcp":
       return builtin(command, argument);
     case "export":
-      return exportChat(argument.split(/\s+/)[0] || "md");
-    case "share":
-      return exportChat("html");
+    case "share": {
+      const words = argument.split(/\s+/).filter(Boolean);
+      const only = words.filter((w) => ONLY_WORDS.includes(w.toLowerCase()));
+      const rest = words.filter((w) => !only.includes(w));
+      return exportChat(rest[0] || (command === "share" ? "html" : "md"), null, { tools: !only.length });
+    }
     case "expert":
     case "worker":
       if (!argument) {

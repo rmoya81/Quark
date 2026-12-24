@@ -80,7 +80,7 @@
   "cmd.read-dir": "Ver, añadir o quitar carpetas de solo lectura",
   "cmd.rename": "Cambiar el nombre de esta conversación",
   "cmd.rewind": "Quitar los últimos N mensajes y deshacer sus cambios en archivos (se guardan como rama abandonada)",
-  "cmd.share": "Esta conversación como una página web para enviar a alguien: se abre en cualquier navegador, con claves y tokens ocultos",
+  "cmd.share": "Esta conversación como una página web para enviar a alguien: se abre en cualquier navegador, con claves y tokens ocultos (solo: sin las herramientas)",
   "cmd.undo": "Deshacer el último turno, cambios en archivos incluidos",
   "cmd.worker": "Enviar este mensaje al modelo trabajador",
   "common.add": "Añadir",
@@ -517,5 +517,8 @@
   "when.days": "{n} d",
   "when.hours": "{n} h",
   "when.minutes": "{n} min",
-  "when.now": "ahora"
+  "when.now": "ahora",
+  "store.saved": "Guardado {name}.",
+  "side.shareOnly": "Compartir sin herramientas",
+  "side.shareOnlyTitle": "Solo lo que dijisteis tú y Quark, sin los comandos y archivos que usó"
 }

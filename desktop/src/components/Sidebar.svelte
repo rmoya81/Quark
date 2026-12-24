@@ -183,6 +183,8 @@
       <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> {t("side.rename")}</button>
       <button title={t("side.shareTitle")}
         onclick={() => { options = null; exportChat("html", row.name); }}><Icon name="share" size={15} /> {t("side.share")}</button>
+      <button title={t("side.shareOnlyTitle")}
+        onclick={() => { options = null; exportChat("html", row.name, { tools: false }); }}><Icon name="message" size={15} /> {t("side.shareOnly")}</button>
       <button onclick={() => mark(row.name, row.mark === "pinned" ? null : "pinned")}>
         <Icon name="pin" size={15} /> {row.mark === "pinned" ? t("side.unpin") : t("side.pin")}
       </button>

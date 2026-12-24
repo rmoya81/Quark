@@ -80,7 +80,7 @@
   "cmd.read-dir": "List, add or remove read-only folders",
   "cmd.rename": "Rename this session",
   "cmd.rewind": "Drop the last N messages and undo their file changes (kept as an abandoned branch)",
-  "cmd.share": "This chat as one web page to send to someone: opens in any browser, keys and tokens hidden",
+  "cmd.share": "This chat as one web page to send to someone: opens in any browser, keys and tokens hidden (only: without the tools)",
   "cmd.undo": "Undo the last turn, file changes included",
   "cmd.worker": "Send this message to the worker model",
   "common.add": "Add",
@@ -517,5 +517,8 @@
   "when.days": "{n}d",
   "when.hours": "{n}h",
   "when.minutes": "{n}m",
-  "when.now": "now"
+  "when.now": "now",
+  "store.saved": "Saved {name}.",
+  "side.shareOnly": "Share without tools",
+  "side.shareOnlyTitle": "Only what you and Quark said, without the commands and files it used"
 }

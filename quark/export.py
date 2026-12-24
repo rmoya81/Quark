@@ -60,34 +60,39 @@ def _call_line(call, hide=lambda text: text) -> str:
     return f"`{call.name}({shown})`"
 
 
-def export_markdown(session: Session, redactor: ShareRedactor | None = None) -> str:
-    """The conversation for a person to read: what each side said, the tools Quark used and
-    the start of what they returned (long results are cut). Secrets are hidden (see
-    ShareRedactor)."""
+def export_markdown(session: Session, redactor: ShareRedactor | None = None, lang: str | None = None, tools: bool = True) -> str:
+    """The conversation for a person to read, in `lang`: what each side said, the tools Quark
+    used and the start of what they returned (long results are cut; none without `tools`).
+    Secrets are hidden (see ShareRedactor)."""
+    from .export_html import words
+
+    w = words(lang)
     hide = redactor if redactor is not None else ShareRedactor.for_machine(getattr(session, "workspace", None))
     counted = getattr(hide, "hidden", 0)
     title = hide(first_words([m.to_dict() for m in session.messages]) or session.name)
     if isinstance(hide, ShareRedactor):
         hide.hidden = counted  # the title repeats the first message: count what's hidden once
-    lines = [f"# {title}", "", f"_Quark conversation `{hide(session.name)}`, exported {time.strftime('%Y-%m-%d %H:%M')}._", ""]
+    lines = [f"# {title}", "", f"_{w('conversation')} `{hide(session.name)}`, {w('exported', when=time.strftime('%Y-%m-%d %H:%M'))}._", ""]
+    if not tools:
+        lines += [f"_{w('no_tools')}_", ""]
     names = {}
     for message in session.messages:
         if message.role == "system":
             continue
         if message.role == "user":
-            lines += ["## You", "", hide(readable_command_output(message.content).strip())]
+            lines += [f"## {w('you')}", "", hide(readable_command_output(message.content).strip())]
             if message.images:
-                lines += ["", f"_({len(message.images)} image(s) attached)_"]
+                lines += ["", f"_{w('images', n=len(message.images))}_"]
             lines.append("")
         elif message.role == "assistant":
             if message.content.strip():
                 lines += ["## Quark", "", hide(message.content.strip()), ""]
-            for call in message.tool_calls:
+            for call in message.tool_calls if tools else ():
                 names[call.id] = call.name
-                lines += [f"- Tool: {_call_line(call, hide)}"]
-            if message.tool_calls:
+                lines += [f"- {w('tool')}: {_call_line(call, hide)}"]
+            if message.tool_calls and tools:
                 lines.append("")
-        elif message.role == "tool":
+        elif message.role == "tool" and tools:
             output = hide(message.content)
             cut = len(output) > MAX_TOOL_OUTPUT
             if cut:
@@ -95,7 +100,7 @@ def export_markdown(session: Session, redactor: ShareRedactor | None = None) -> 
             fence = _fence(output)
             name = message.name or names.get(message.tool_call_id or "", "tool")
             lines += [
-                "<details><summary>Result of " + name + ("" if not cut else " (cut)") + "</summary>",
+                "<details><summary>" + w("result_of", name=name) + (w("result_cut") if cut else "") + "</summary>",
                 "",
                 fence,
                 output.rstrip(),
@@ -107,16 +112,19 @@ def export_markdown(session: Session, redactor: ShareRedactor | None = None) -> 
     return "\n".join(lines).rstrip() + "\n"
 
 
-def export_text(session: Session, fmt: str, redactor: ShareRedactor | None = None) -> str:
+def export_text(
+    session: Session, fmt: str, redactor: ShareRedactor | None = None, lang: str | None = None, tools: bool = True
+) -> str:
     """The conversation in `fmt`. For html and md, `redactor` (by default one for this
-    machine) hides the secrets, and counts them in its `hidden`."""
+    machine) hides the secrets, and counts them in its `hidden`; `lang` is the language of the
+    page's own words and without `tools` only what each side said goes in. JSON is always all."""
     if fmt not in FORMATS:
         raise ValueError(f"Unknown format {fmt!r}: use html, md or json")
     if fmt == "html":
         from .export_html import export_html
 
-        return export_html(session, redactor)
-    return export_markdown(session, redactor) if fmt == "md" else export_json(session)
+        return export_html(session, redactor, lang, tools)
+    return export_markdown(session, redactor, lang, tools) if fmt == "md" else export_json(session)
 
 
 def hidden_note(redactor: ShareRedactor, fmt: str) -> str:
@@ -190,11 +198,33 @@ def saved_session(directory: Path, name: str):
     )
 
 
+# "/share only" (or solo, només): just what each side said, easy to type on a phone.
+NO_TOOLS = ("--no-tools", "--sin-herramientas", "--sense-eines", "only", "solo", "només", "nomes")
+
+
+def split_share_options(argument: str) -> tuple[list[str], bool, str | None]:
+    """The words of /export or /share without its options: --no-tools (only what each side
+    said) and --lang CODE (the page's own words). Returns (words, tools, lang)."""
+    words, tools, lang = [], True, None
+    items = argument.split()
+    while items:
+        word = items.pop(0)
+        if word.lower() in NO_TOOLS:
+            tools = False
+        elif word.lower() == "--lang" and items:
+            lang = items.pop(0).lower()
+        elif word.lower().startswith("--lang="):
+            lang = word.split("=", 1)[1].lower()
+        else:
+            words.append(word)
+    return words, tools, lang
+
+
 def export_command(session: Session, argument: str, default_dir: Path, default_format: str = "md") -> str:
-    """/export [html|md|json] [PATH]: writes the conversation to a file (Markdown by default, in
-    the workspace unless PATH says otherwise) and says where. /share is the same with the web
-    page as default."""
-    words = argument.split()
+    """/export [html|md|json] [--no-tools] [--lang en|es|ca] [PATH]: writes the conversation
+    to a file (Markdown by default, in the workspace unless PATH says otherwise) and says where.
+    /share is the same with the web page as default."""
+    words, tools, lang = split_share_options(argument)
     fmt = None
     if words and words[0].lower().lstrip(".") in FORMATS:
         fmt = words.pop(0).lower().lstrip(".")
@@ -213,7 +243,7 @@ def export_command(session: Session, argument: str, default_dir: Path, default_f
     redactor = ShareRedactor.for_machine(default_dir)
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(export_text(session, fmt, redactor), encoding="utf-8")
+        target.write_text(export_text(session, fmt, redactor, lang, tools), encoding="utf-8")
     except OSError as exc:
         return f"Error: couldn't write {target}: {exc}"
     done = f"Exported {len(session.messages)} message(s) to {target}"

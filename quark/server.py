@@ -890,16 +890,24 @@ class Server:
         self._emit_status()
         return {"status": self.status()}
 
-    def m_export(self, format: str = "md", name: str | None = None) -> dict:
+    def m_export(
+        self, format: str = "md", name: str | None = None, lang: str | None = None, tools: bool = True, path: str | None = None
+    ) -> dict:
         """A conversation (the open one, or `name` of this folder) as a web page (html),
         Markdown or JSON, for the front end to download or share. html and md hide keys and
-        tokens; `note` says how many."""
+        tokens (`note` says how many), use `lang` for the page's own words and leave the tools
+        out without `tools`. With `path` (the desktop app's "Save as", never a quark web page)
+        the file is written there instead of sent back."""
         from .export import FORMATS, export_filename, export_text, hidden_note, saved_session
         from .secrets import ShareRedactor
 
         agent = self._require_agent()
         if format not in FORMATS:
             raise RequestError(f"Unknown format {format!r}: use html, md or json")
+        if path is not None and (getattr(self.args, "web_core", False) or not isinstance(path, str) or not Path(path).is_absolute()):
+            # A page of quark web may be a phone elsewhere: it gets the file, it doesn't pick
+            # where on this computer to write one.
+            raise RequestError("Saving to a path is only for the desktop app.")
         session = agent.session
         if name and name != session.name:
             try:
@@ -910,14 +918,20 @@ class Server:
             raise RequestError("Nothing to export: the conversation is empty.")
         mime = {"html": "text/html", "md": "text/markdown", "json": "application/json"}[format]
         redactor = ShareRedactor.for_machine(getattr(agent, "workspace", None))
-        content = export_text(session, format, redactor)
-        return {
+        content = export_text(session, format, redactor, lang, bool(tools))
+        result = {
             "filename": export_filename(session, format),
             "mime": mime,
-            "content": content,
             "hidden": redactor.hidden,
             "note": hidden_note(redactor, format),
         }
+        if path is None:
+            return {**result, "content": content}
+        try:
+            Path(path).write_text(content, encoding="utf-8")
+        except OSError as exc:
+            raise RequestError(f"Couldn't write {path}: {exc}") from exc
+        return {**result, "path": path}
 
     def m_builtin(self, name: str, argument: str = "") -> dict:
         """/context, /rename, /provider and /duo, the same as in the terminal: returns the
