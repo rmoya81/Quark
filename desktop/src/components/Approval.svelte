@@ -1,6 +1,7 @@
 <script>
   import { app, approve, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
+  import { t, question } from "../lib/i18n.svelte.js";
 
   let { block, inline = false } = $props();
 
@@ -8,7 +9,7 @@
   // otherwise allow the command with the next space or Enter. It's answered with a click (or a
   // tap), Ctrl/⌘+Enter allows and Esc denies (denying is the safe way to get it wrong).
   const isMac = navigator.userAgent.includes("Mac");
-  const modKey = isMac ? "⌘" : "Ctrl";
+  const modKey = isMac ? "⌘" : t("approval.ctrl");
   // Clicks this soon after the card appears are ignored: they were meant for whatever was there.
   const SETTLE_MS = 600;
   const shownAt = performance.now();
@@ -82,7 +83,7 @@
     if (!text || block.state !== "pending") return;
     const done = await approve(block.id, true, false, null, text);
     if (done === null) {
-      ruleError = "It wasn't saved: check the rule (TOOL(PATTERN)).";
+      ruleError = t("approval.ruleError");
       return;
     }
     remembering = false;
@@ -133,12 +134,12 @@
 
 <svelte:window onkeydowncapture={onWindowKeydown} />
 
-<div class="approval {block.state}" class:inline bind:this={card} role="group" aria-label={block.question}>
+<div class="approval {block.state}" class:inline bind:this={card} role="group" aria-label={question(block.question)}>
   <div class="head">
     <span class="shield"><Icon name="shield" size={15} /></span>
-    <span class="q">{block.question}</span>
-    {#if block.state === "approved"}<span class="badge ok">Allowed</span>{/if}
-    {#if block.state === "denied"}<span class="badge no">Denied</span>{/if}
+    <span class="q">{question(block.question)}</span>
+    {#if block.state === "approved"}<span class="badge ok">{t("tool.allowed")}</span>{/if}
+    {#if block.state === "denied"}<span class="badge no">{t("tool.denied")}</span>{/if}
   </div>
   {#if diffLines}
     <pre class="detail selectable diff"><span class="file">{diffLines.head}</span>{#each diffLines.lines as line}<span class={line.kind}>{line.text}</span>{/each}</pre>
@@ -149,47 +150,47 @@
     <p class="note"><Icon name="message" size={13} /> {block.note}</p>
   {/if}
   {#if block.savedRule}
-    <p class="note"><Icon name="shield" size={13} /> Saved for this project: <code>{block.savedRule}</code></p>
+    <p class="note"><Icon name="shield" size={13} /> {t("approval.savedRule")} <code>{block.savedRule}</code></p>
   {/if}
   {#if block.state === "pending" && remembering}
     <form class="instead" onsubmit={saveRule}>
-      <label class="rule-label" for="rule-{block.id}">Allow without asking, in this project, everything that matches:</label>
+      <label class="rule-label" for="rule-{block.id}">{t("approval.ruleLabel")}</label>
       <input id="rule-{block.id}" class="rule" bind:this={ruleBox} bind:value={rule} onkeydown={onRuleKeydown}
         spellcheck="false" autocomplete="off" />
-      <p class="rule-help">* matches anything. You can change or remove it in Settings › Permission rules.</p>
+      <p class="rule-help">{t("approval.ruleHelp")}</p>
       {#if ruleError}<p class="rule-error">{ruleError}</p>{/if}
       <div class="buttons">
-        <button type="button" class="btn" onclick={() => ((remembering = false), focusComposer())}>Back</button>
-        <button type="submit" class="btn primary" disabled={!rule.trim()}>Allow and save</button>
+        <button type="button" class="btn" onclick={() => ((remembering = false), focusComposer())}>{t("common.back")}</button>
+        <button type="submit" class="btn primary" disabled={!rule.trim()}>{t("approval.allowSave")}</button>
       </div>
     </form>
   {:else if block.state === "pending" && telling}
     <form class="instead" onsubmit={sendInstead}>
       <textarea bind:this={insteadBox} bind:value={instead} onkeydown={onInsteadKeydown} rows="2"
-        placeholder="What should it do instead? (e.g. use pytest -x)" aria-label="What should it do instead"></textarea>
+        placeholder={t("approval.insteadPlaceholder")} aria-label={t("approval.insteadLabel")}></textarea>
       <div class="buttons">
-        <button type="button" class="btn" onclick={() => ((telling = false), focusComposer())}>Back</button>
-        <button type="submit" class="btn primary" disabled={!instead.trim()}>Deny and tell it</button>
+        <button type="button" class="btn" onclick={() => ((telling = false), focusComposer())}>{t("common.back")}</button>
+        <button type="submit" class="btn primary" disabled={!instead.trim()}>{t("approval.denyTell")}</button>
       </div>
     </form>
   {:else if block.state === "pending"}
     {#if left !== null}
-      <p class="expires">Refused by itself in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} if nobody answers.</p>
+      <p class="expires">{t("approval.expires", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}` })}</p>
     {/if}
     <div class="buttons">
-      <button class="btn deny" onclick={(e) => answer(false, e)}>Deny {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
+      <button class="btn deny" onclick={(e) => answer(false, e)}>{t("approval.deny")} {#if !app.touch}<kbd>Esc</kbd>{/if}</button>
       {#if app.narrow && !others}
-        <button class="btn more" onclick={() => (others = true)} aria-expanded="false">Other answers…</button>
+        <button class="btn more" onclick={() => (others = true)} aria-expanded="false">{t("approval.others")}</button>
       {:else}
-        <button class="btn more" onclick={startTelling} title="Deny, and tell the model what to do instead">Tell it what to do…</button>
+        <button class="btn more" onclick={startTelling} title={t("approval.tellTitle")}>{t("approval.tell")}</button>
         <button class="btn more" onclick={(e) => answer(true, e, true)}
-          title="Allow this and every request like it ({block.question.replace(/\?$/, "").toLowerCase()}) until the end of this conversation">Always in this chat</button>
+          title={t("approval.alwaysChatTitle")}>{t("approval.alwaysChat")}</button>
         {#if block.rule}
-          <button class="btn more" onclick={startRemembering} title="Allow it, and save a rule so requests like it aren't asked again in this project">Always in this project…</button>
+          <button class="btn more" onclick={startRemembering} title={t("approval.alwaysProjectTitle")}>{t("approval.alwaysProject")}</button>
         {/if}
       {/if}
-      <button class="btn primary allow" onclick={(e) => answer(true, e)} title="Allow ({modKey}+Enter)">
-        Allow {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
+      <button class="btn primary allow" onclick={(e) => answer(true, e)} title={t("approval.allowTitle", { key: modKey })}>
+        {t("approval.allow")} {#if !app.touch}<kbd>{modKey} ↵</kbd>{/if}
       </button>
     </div>
   {/if}

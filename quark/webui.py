@@ -840,6 +840,10 @@ class Notifier:
                 "tag": f"quark-{core.id}",  # one notice per conversation: the newest replaces the last
                 "url": self.page_link(core) if self.page_link else "/",
                 "urgent": kind == "approval",
+                # The phone and the browser write the notice in their own language from these;
+                # title and body are the English fallback for older apps.
+                "kind": kind,
+                "where": where,
             }
             if kind == "approval" and core.last_approval:
                 # For a Deny button on the notice (POST /api/answer). Web Push only: it's

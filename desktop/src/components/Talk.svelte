@@ -7,6 +7,7 @@
   import { onDestroy } from "svelte";
   import { app, approve, send, toast } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
+  import { t, i18n } from "../lib/i18n.svelte.js";
 
   const START_LEVEL = 0.02; // RMS that counts as speech, raised over the room's noise
   const END_SILENCE_MS = 1300; // this long quiet after speaking ends what you say
@@ -17,15 +18,19 @@
   // short answer of its own ("sí", "vale, adelante"): a TV or someone else talking in a longer
   // sentence doesn't approve anything. Both, or neither, asks again; twice, then it's the screen.
   const word = (list) => new RegExp(`(?<!\\p{L})(${list})(?!\\p{L})`, "iu");
-  const YES = word("s[ií]|vale|adelante|hazlo|dale|perm[ií]te(lo)?|permitir|claro|ok|okay|de acuerdo|yes|yeah|yep|go ahead|allow|do it");
-  const NO = word("no|deni[eé]ga(lo)?|denegar|cancela|cancelar|para|nope|deny|don't|stop");
-  const ENDINGS = /^(adi[oó]s|terminar|termina la conversaci[oó]n|fin|goodbye|bye|end( the)? conversation|stop listening)[.!¡ ]*$/i;
-  const lang = (navigator.language || "es").split("-")[0];
+  const YES = word("s[ií]|d'acord|endavant|fes-ho|permet(-ho)?|vale|adelante|hazlo|dale|perm[ií]te(lo)?|permitir|claro|ok|okay|de acuerdo|yes|yeah|yep|go ahead|allow|do it");
+  const NO = word("no|denega(-ho)?|cancel·la|atura|deni[eé]ga(lo)?|denegar|cancela|cancelar|para|nope|deny|don't|stop");
+  const ENDINGS = /^(adi[oó]s|ad[eé]u|acaba la conversa|terminar|termina la conversaci[oó]n|fin|goodbye|bye|end( the)? conversation|stop listening)[.!¡ ]*$/i;
+  const lang = i18n.lang;
   const WORDS = {
     es: { code: "Te dejo el código en pantalla.", table: "Hay una tabla en pantalla.", rest: "El resto lo tienes en pantalla.",
           approval: "Necesito tu permiso para", ask: "¿Sí o no?", again: "Dime sí o no, o contesta en pantalla.",
           screen: "Necesito tu permiso para algo que tienes que revisar en pantalla.", screenNow: "No te he entendido. Contesta en pantalla.",
           error: "Ha habido un error. Lo tienes en pantalla." },
+    ca: { code: "Et deixo el codi a la pantalla.", table: "Hi ha una taula a la pantalla.", rest: "La resta la tens a la pantalla.",
+          approval: "Necessito el teu permís per", ask: "Sí o no?", again: "Digues sí o no, o respon a la pantalla.",
+          screen: "Necessito el teu permís per a una cosa que has de revisar a la pantalla.", screenNow: "No t'he entès. Respon a la pantalla.",
+          error: "Hi ha hagut un error. El tens a la pantalla." },
     en: { code: "The code is on screen.", table: "There is a table on screen.", rest: "The rest is on screen.",
           approval: "I need your permission to", ask: "Yes or no?", again: "Say yes or no, or answer on screen.",
           screen: "I need your permission for something you should check on screen.", screenNow: "I didn't get that. Please answer on screen.",
@@ -56,13 +61,13 @@
 
   async function begin() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
-      toast("This browser can't record audio here (it needs HTTPS or localhost).", "error");
+      toast(t("voice.noRecord"), "error");
       return;
     }
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
-      toast(e?.name === "NotAllowedError" ? "Microphone access was denied." : `Microphone: ${e?.message || e}`, "error");
+      toast(e?.name === "NotAllowedError" ? t("voice.denied") : t("voice.micError", { error: e?.message || e }), "error");
       return;
     }
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -165,7 +170,7 @@
       if (!res.ok) throw new Error((await res.text()) || `HTTP ${res.status}`);
       text = ((await res.json()).text || "").trim();
     } catch (e) {
-      toast(`Couldn't transcribe it: ${e?.message || e}`, "error");
+      toast(t("voice.cantTranscribe", { error: e?.message || e }), "error");
     }
     if (phase === "off") return;
     if (asked) {
@@ -338,7 +343,7 @@
           try {
             url = await next;
           } catch (e) {
-            toast(`Quark couldn't speak: ${e?.message || e}`, "error");
+            toast(t("voice.cantSpeak", { error: e?.message || e }), "error");
             break;
           }
           next = i + 1 < pieces.length ? fetchSpeech(pieces[i + 1]) : null;
@@ -372,15 +377,15 @@
 
   onDestroy(end);
 
-  const label = $derived(answering && (phase === "listening" || phase === "hearing") ? "Say yes or no…" : LABELS[phase]);
+  const label = $derived(answering && (phase === "listening" || phase === "hearing") ? t("voice.sayYesNo") : t(LABELS[phase]));
 
   const LABELS = {
-    listening: "Listening…",
-    hearing: "Listening… tap when you're done",
-    transcribing: "Transcribing…",
-    waiting: "Quark is working…",
-    speaking: "Speaking · tap to interrupt",
-    approval: "Quark needs your permission: answer above",
+    listening: "voice.listening",
+    hearing: "voice.hearing",
+    transcribing: "voice.transcribing",
+    waiting: "voice.waiting",
+    speaking: "voice.speaking",
+    approval: "voice.approval",
   };
 </script>
 
@@ -389,8 +394,8 @@
   class:on={phase !== "off"}
   onclick={() => (phase === "off" ? begin() : end())}
   aria-pressed={phase !== "off"}
-  title={phase === "off" ? "Talk with Quark: hands-free spoken conversation" : "End the spoken conversation"}
-  aria-label={phase === "off" ? "Start a spoken conversation" : "End the spoken conversation"}
+  title={phase === "off" ? t("voice.talkTitle") : t("voice.endTalk")}
+  aria-label={phase === "off" ? t("voice.startTalk") : t("voice.endTalk")}
 >
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -404,7 +409,7 @@
       <span class="dot" style:--level={Math.min(1, level * 12)}></span>
       <span>{label}</span>
     </button>
-    <button class="end" onclick={end}>End</button>
+    <button class="end" onclick={end}>{t("voice.end")}</button>
   </div>
 {/if}
 

@@ -1,5 +1,6 @@
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
+import { t } from "./i18n.svelte.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -69,7 +70,7 @@ const marked = new Marked({
       const label = language ? `<span class="code-lang">${escapeHtml(language)}</span>` : "";
       return (
         `<div class="code-block"><div class="code-head">${label}` +
-        `<button class="code-copy" data-copy type="button">Copy</button></div>` +
+        `<button class="code-copy" data-copy type="button">${t("common.copy")}</button></div>` +
         `<pre tabindex="0"><code class="hljs">${highlight(text, language)}</code></pre></div>`
       );
     },
@@ -96,8 +97,8 @@ export function markdownClicks(node) {
     if (copy) {
       const code = copy.closest(".code-block")?.querySelector("code")?.innerText ?? "";
       await navigator.clipboard.writeText(code);
-      copy.textContent = "Copied";
-      setTimeout(() => (copy.textContent = "Copy"), 1200);
+      copy.textContent = t("common.copiedShort");
+      setTimeout(() => (copy.textContent = t("common.copy")), 1200);
       return;
     }
     const link = event.target.closest("a[href]");

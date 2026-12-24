@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { listPermissions, addPermission, removePermission, trustPermissions } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   let data = $state(null);
   let error = $state(null);
@@ -46,50 +47,49 @@
 
 <div class="panel">
   <header>
-    <h1>Permission rules</h1>
+    <h1>{t("perm.title")}</h1>
     <p>
-      Let the agent do some things in this project without asking, and refuse others outright (even in auto mode).
-      A rule is <code>TOOL(PATTERN)</code>, where <code>*</code> matches anything. Deny wins over allow.
+      {t("perm.intro1")} <code>{t("perm.toolPattern")}</code>{t("perm.intro2")} <code>*</code> {t("perm.intro3")}
     </p>
   </header>
 
   {#if !data && !error}
-    <p class="hint">Loading…</p>
+    <p class="hint">{t("common.loading")}</p>
   {:else}
     <form class="add" onsubmit={add}>
-      <div class="kind" role="radiogroup" aria-label="Kind of rule">
-        <label class:active={kind === "allow"}><input type="radio" name="kind" value="allow" bind:group={kind} /> Allow</label>
-        <label class:active={kind === "deny"}><input type="radio" name="kind" value="deny" bind:group={kind} /> Deny</label>
+      <div class="kind" role="radiogroup" aria-label={t("perm.kind")}>
+        <label class:active={kind === "allow"}><input type="radio" name="kind" value="allow" bind:group={kind} /> {t("approval.allow")}</label>
+        <label class:active={kind === "deny"}><input type="radio" name="kind" value="deny" bind:group={kind} /> {t("approval.deny")}</label>
       </div>
-      <input class="rule" bind:value={rule} placeholder="run_shell(pytest *)" aria-label="Rule" spellcheck="false" autocomplete="off" />
-      <button type="submit" class="btn primary" disabled={busy || !rule.trim()}><Icon name="plus" size={14} /> Add</button>
-      <label class="everywhere"><input type="checkbox" bind:checked={everywhere} /> In every project</label>
+      <input class="rule" bind:value={rule} placeholder="run_shell(pytest *)" aria-label={t("perm.rule")} spellcheck="false" autocomplete="off" />
+      <button type="submit" class="btn primary" disabled={busy || !rule.trim()}><Icon name="plus" size={14} /> {t("common.add")}</button>
+      <label class="everywhere"><input type="checkbox" bind:checked={everywhere} /> {t("perm.inEvery")}</label>
     </form>
     <p class="examples">
-      For example:
+      {t("perm.forExample")}
       {#each EXAMPLES as example}<button type="button" class="chip" onclick={() => (rule = example)}>{example}</button>{/each}
     </p>
     {#if error}<div class="error selectable"><Icon name="alert" size={15} /> {error}</div>{/if}
 
     <section>
-      <h2>This project{#if data?.workspace} <span class="path">{data.workspace}</span>{/if}</h2>
+      <h2>{t("perm.thisProject")}{#if data?.workspace} <span class="path">{data.workspace}</span>{/if}</h2>
       {#each mine as r (r.kind + r.rule)}
         <div class="row">
-          <span class="badge {r.kind}">{r.kind}</span><code>{r.rule}</code>
-          <button type="button" class="icon-btn" title="Remove" aria-label="Remove {r.rule}" onclick={() => run(() => removePermission(r.rule))} disabled={busy}><Icon name="trash" size={15} /></button>
+          <span class="badge {r.kind}">{t(`perm.${r.kind}`)}</span><code>{r.rule}</code>
+          <button type="button" class="icon-btn" title={t("common.remove")} aria-label={t("perm.removeRule", { rule: r.rule })} onclick={() => run(() => removePermission(r.rule))} disabled={busy}><Icon name="trash" size={15} /></button>
         </div>
       {:else}
-        <p class="hint">None yet. “Always in this project…” on a permission request adds one too.</p>
+        <p class="hint">{t("perm.none")}</p>
       {/each}
     </section>
 
     {#if everywhereRows.length}
       <section>
-        <h2>Every project</h2>
+        <h2>{t("perm.everyProject")}</h2>
         {#each everywhereRows as r (r.kind + r.rule)}
           <div class="row">
-            <span class="badge {r.kind}">{r.kind}</span><code>{r.rule}</code>
-            <button type="button" class="icon-btn" title="Remove" aria-label="Remove {r.rule}" onclick={() => run(() => removePermission(r.rule))} disabled={busy}><Icon name="trash" size={15} /></button>
+            <span class="badge {r.kind}">{t(`perm.${r.kind}`)}</span><code>{r.rule}</code>
+            <button type="button" class="icon-btn" title={t("common.remove")} aria-label={t("perm.removeRule", { rule: r.rule })} onclick={() => run(() => removePermission(r.rule))} disabled={busy}><Icon name="trash" size={15} /></button>
           </div>
         {/each}
       </section>
@@ -97,29 +97,28 @@
 
     {#if data?.project_file}
       <section>
-        <h2>From the project's own file <span class="path">.quark/permissions.json</span></h2>
+        <h2>{t("perm.fromFile")} <span class="path">.quark/permissions.json</span></h2>
         {#if waiting}
           <div class="warning">
             <Icon name="shield" size={15} />
             <span>
-              This file came with the project. Its deny rules count; its <b>allow</b> rules don't until you accept them,
-              so a repository you clone can't give itself permissions. If the file changes, you'll be asked again.
+              {t("perm.warning")}
             </span>
           </div>
         {/if}
         {#each theirs as r (r.kind + r.rule)}
           <div class="row" class:off={r.kind === "allow" && !data.project_trusted}>
-            <span class="badge {r.kind}">{r.kind}</span><code>{r.rule}</code>
-            {#if r.kind === "allow" && !data.project_trusted}<span class="state">not counting</span>{/if}
+            <span class="badge {r.kind}">{t(`perm.${r.kind}`)}</span><code>{r.rule}</code>
+            {#if r.kind === "allow" && !data.project_trusted}<span class="state">{t("perm.notCounting")}</span>{/if}
           </div>
         {/each}
         {#if data.project?.allow?.length}
           <div class="trust">
             {#if data.project_trusted}
-              <span class="ok"><Icon name="check" size={14} /> Accepted</span>
-              <button type="button" class="btn small" onclick={() => run(() => trustPermissions(false))} disabled={busy}>Stop accepting</button>
+              <span class="ok"><Icon name="check" size={14} /> {t("perm.accepted")}</span>
+              <button type="button" class="btn small" onclick={() => run(() => trustPermissions(false))} disabled={busy}>{t("perm.stopAccepting")}</button>
             {:else}
-              <button type="button" class="btn small primary" onclick={() => run(() => trustPermissions(true))} disabled={busy}>Accept its allow rules</button>
+              <button type="button" class="btn small primary" onclick={() => run(() => trustPermissions(true))} disabled={busy}>{t("perm.accept")}</button>
             {/if}
           </div>
         {/if}

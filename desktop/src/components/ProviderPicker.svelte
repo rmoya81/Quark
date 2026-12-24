@@ -3,6 +3,7 @@
   import { app, listProfiles, setProvider, openProfiles, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { under } from "../lib/under.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   let info = $state(null); // the core's `profiles` answer
   let error = $state(null);
@@ -27,7 +28,7 @@
     for (const p of out) p.on = p.name === current;
     if (info.duo.worker) {
       const [worker, expert] = duo ? [duo.worker, duo.expert] : [info.duo.worker, info.duo.expert];
-      out.unshift({ name: null, label: "Duo", text: `${worker} works, ${expert} is the expert`, on: !!duo });
+      out.unshift({ name: null, label: t("pp.duo"), text: t("pp.duoText", { worker, expert }), on: !!duo });
     }
     return out;
   });
@@ -63,20 +64,20 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay" onclick={close}>
-  <div class="picker" bind:this={menu} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label="Provider" use:under={".bar .provider"}>
-    <div class="items" role="radiogroup" aria-label="Provider">
+  <div class="picker" bind:this={menu} onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label={t("setup.provider")} use:under={".bar .provider"}>
+    <div class="items" role="radiogroup" aria-label={t("setup.provider")}>
       {#each providers as p (p.name)}
         <button class="item" role="radio" aria-checked={p.on} class:on={p.on} disabled={app.busy || switching} onclick={() => choose(p)}>
           <span class="text"><b>{p.label ?? p.name}</b><small>{p.text}</small></span>
           {#if p.on}<span class="cur"><Icon name="check" size={15} stroke={2.4} /></span>{/if}
         </button>
       {:else}
-        <p class="note">{error ? `Couldn't list the providers (${error}).` : "Loading…"}</p>
+        <p class="note">{error ? t("pp.cantList", { error }) : t("common.loading")}</p>
       {/each}
-      {#if app.busy}<p class="note">Wait for the reply to finish to change provider.</p>{/if}
+      {#if app.busy}<p class="note">{t("pp.wait")}</p>{/if}
     </div>
     <div class="foot">
-      <button class="item" onclick={openProfiles} disabled={app.busy}><Icon name="settings" size={15} /> Add or edit providers…</button>
+      <button class="item" onclick={openProfiles} disabled={app.busy}><Icon name="settings" size={15} /> {t("pp.edit")}</button>
     </div>
   </div>
 </div>

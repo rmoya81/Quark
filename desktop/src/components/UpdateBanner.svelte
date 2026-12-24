@@ -3,6 +3,7 @@
   import { toast } from "../lib/store.svelte.js";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
   import Icon from "./Icon.svelte";
+  import { t } from "../lib/i18n.svelte.js";
 
   let showNotes = $state(false);
   let busy = $derived(["downloading", "installing", "restarting"].includes(updater.phase));
@@ -13,9 +14,9 @@
   async function copy(text) {
     try {
       await navigator.clipboard.writeText(text);
-      toast("Copied.");
+      toast(t("common.copied"));
     } catch {
-      toast("Couldn't copy: select the command and copy it.", "error");
+      toast(t("upd.cantCopy"), "error");
     }
   }
 </script>
@@ -25,17 +26,17 @@
     <div class="head">
       <Icon name="download" size={16} />
       <div class="text">
-        <strong>Quark {updater.update.version} is available</strong>
+        <strong>{t("upd.available", { version: updater.update.version })}</strong>
         {#if updater.phase === "downloading"}
-          <span class="muted">Downloading{updater.progress >= 0 ? ` ${Math.round(updater.progress * 100)}%` : "…"}</span>
+          <span class="muted">{t("upd.downloading")}{updater.progress >= 0 ? ` ${Math.round(updater.progress * 100)}%` : "…"}</span>
         {:else if updater.phase === "waiting"}
-          <span class="muted">Waiting for the running task to finish, then Quark updates and restarts.</span>
+          <span class="muted">{t("upd.waiting")}</span>
         {:else if updater.phase === "installing"}
-          <span class="muted">Installing, Quark will restart…</span>
+          <span class="muted">{t("upd.installing")}</span>
         {:else if updater.phase === "restarting"}
-          <span class="muted">Restarting Quark, this page reloads by itself…</span>
+          <span class="muted">{t("upd.restarting")}</span>
         {:else if updater.update.notes}
-          <button class="link" onclick={() => (showNotes = !showNotes)}>{showNotes ? "Hide" : "What's new"}</button>
+          <button class="link" onclick={() => (showNotes = !showNotes)}>{showNotes ? t("setup.hide") : t("upd.whatsNew")}</button>
         {/if}
       </div>
     </div>
@@ -45,11 +46,11 @@
       </div>
     {:else if updater.phase === "waiting"}
       <div class="row">
-        <button class="btn" onclick={cancelWebUpdate}>Cancel</button>
+        <button class="btn" onclick={cancelWebUpdate}>{t("common.cancel")}</button>
       </div>
     {:else}
       {#if web}
-        <div class="muted where">You have {web.current}. {web.note}</div>
+        <div class="muted where">{t("upd.youHave", { version: web.current })} {web.note}</div>
         {#if manual && web.command}
           <div class="cmd selectable"><code>{web.command}</code></div>
         {/if}
@@ -58,11 +59,11 @@
         <div class="notes selectable" use:markdownClicks>{@html renderMarkdown(updater.update.notes)}</div>
       {/if}
       <div class="row">
-        <button class="btn" onclick={() => (updater.dismissed = true)}>Later</button>
+        <button class="btn" onclick={() => (updater.dismissed = true)}>{t("upd.later")}</button>
         {#if manual}
-          {#if web.command}<button class="btn primary" onclick={() => copy(web.command)}>Copy command</button>{/if}
+          {#if web.command}<button class="btn primary" onclick={() => copy(web.command)}>{t("upd.copyCommand")}</button>{/if}
         {:else}
-          <button class="btn primary" onclick={installUpdate}>Update and restart</button>
+          <button class="btn primary" onclick={installUpdate}>{t("upd.install")}</button>
         {/if}
       </div>
     {/if}

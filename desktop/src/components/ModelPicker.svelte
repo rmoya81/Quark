@@ -3,6 +3,7 @@
   import { app, listProfiles, listModels, setModel, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { under } from "../lib/under.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   let query = $state(app.modelQuery);
   let info = $state(null); // the core's `profiles` answer
@@ -112,15 +113,15 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay" onclick={close}>
-  <div class="picker" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label="Model" use:under={".bar .model:not(.provider)"}>
+  <div class="picker" onclick={(e) => e.stopPropagation()} role="dialog" tabindex="-1" aria-label={t("setup.model")} use:under={".bar .model:not(.provider)"}>
     <div class="search">
       <Icon name="search" size={16} />
-      <input bind:this={input} bind:value={query} placeholder="Search a model, or type any name" spellcheck="false" autocapitalize="off" autocomplete="off" />
+      <input bind:this={input} bind:value={query} placeholder={t("mp.search")} spellcheck="false" autocapitalize="off" autocomplete="off" />
     </div>
     {#if app.narrow}
       <!-- On a phone the header has no provider button: it's here. -->
       <button class="provider-row" onclick={() => { app.modelPicker = false; app.providerPicker = true; }}>
-        <span>Provider</span>
+        <span>{t("setup.provider")}</span>
         <b>{app.status.duo ? "Duo" : app.status.profile || "main"}</b>
         <Icon name="down" size={13} />
       </button>
@@ -128,29 +129,29 @@
     <div class="items" bind:this={items}>
       {#each shown as list (list.role)}
         {#if list.profile}
-          <div class="list-head">{#if list.role}<b>{list.role}</b>{/if} {list.profile} · {list.provider}</div>
+          <div class="list-head">{#if list.role}<b>{t(`mp.role.${list.role}`)}</b>{/if} {list.profile} · {list.provider}</div>
         {/if}
         {#if list.error}
-          <p class="note">Couldn't list the models of {list.profile} ({list.error}). You can type a name.</p>
+          <p class="note">{t("mp.cantList", { profile: list.profile, error: list.error })}</p>
         {:else if list.loading}
-          <p class="note">Loading models…</p>
+          <p class="note">{t("mp.loading")}</p>
         {/if}
         {#each list.rows as m (m.id)}
           {@const key = `${list.role}/${m.id}`}
           <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(m.id, list)}>
             <span class="id">{m.id}</span>
             {#if m.context_window}<span class="ctx">{fmt(m.context_window)}</span>{/if}
-            {#if m.images}<span class="cap" title="Accepts images"><Icon name="image" size={13} /></span>{/if}
+            {#if m.images}<span class="cap" title={t("mp.images")}><Icon name="image" size={13} /></span>{/if}
             {#if m.id === list.current}<span class="cur"><Icon name="check" size={14} stroke={2.4} /></span>{/if}
           </button>
         {:else}
-          {#if !list.loading && !list.error && list.closed}<p class="note">{list.profile} has no model with that name.</p>{/if}
+          {#if !list.loading && !list.error && list.closed}<p class="note">{t("mp.noSuch", { profile: list.profile })}</p>{/if}
         {/each}
       {/each}
       {#each shown.filter((l) => l.custom) as list (list.role)}
         {@const key = `${list.role}//`}
         <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(list.custom, list)}>
-          Use <span class="id">{list.custom}</span>{#if list.role}<span class="ctx">as the {list.role.toLowerCase()} ({list.profile})</span>{/if}
+          {t("mp.use")} <span class="id">{list.custom}</span>{#if list.role}<span class="ctx">{t(`mp.as.${list.role}`, { profile: list.profile })}</span>{/if}
         </button>
       {/each}
     </div>

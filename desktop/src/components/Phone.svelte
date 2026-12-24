@@ -4,6 +4,7 @@
   import { app, focusComposer } from "../lib/store.svelte.js";
   import { listDevices, phoneLink, revokeDevice } from "../lib/core.js";
   import Icon from "./Icon.svelte";
+  import { t, i18n } from "../lib/i18n.svelte.js";
 
   let code = $state(null); // { size, path, host, days, minutes, expires }
   let error = $state(null);
@@ -52,8 +53,8 @@
   const day = (seconds) => {
     const date = new Date(seconds * 1000);
     return date.toDateString() === new Date().toDateString()
-      ? date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })
-      : date.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+      ? date.toLocaleTimeString(i18n.lang, { hour: "2-digit", minute: "2-digit" })
+      : date.toLocaleDateString(i18n.lang, { day: "numeric", month: "short" });
   };
   const left = $derived(code ? Math.max(0, Math.floor((code.expires - now) / 1000)) : 0);
 
@@ -86,35 +87,35 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div class="overlay" onclick={close}>
-  <div class="card" bind:this={box} onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" tabindex="-1" aria-label="Open on your phone">
+  <div class="card" bind:this={box} onclick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" tabindex="-1" aria-label={t("side.openOnPhone")}>
     <div class="head">
-      <b>Open on your phone</b>
-      <button class="icon-btn" title="Close" aria-label="Close" onclick={close}><Icon name="x" /></button>
+      <b>{t("side.openOnPhone")}</b>
+      <button class="icon-btn" title={t("common.close")} aria-label={t("common.close")} onclick={close}><Icon name="x" /></button>
     </div>
     {#if paired}
-      <p class="done" role="status"><Icon name="check" size={14} /> <b>{paired.name}</b> is signed in.</p>
-      <button class="ghost" onclick={makeCode}>Sign in another device</button>
+      <p class="done" role="status"><Icon name="check" size={14} /> {t("phone.signedIn1")} <b>{paired.name}</b> {t("phone.signedIn2")}</p>
+      <button class="ghost" onclick={makeCode}>{t("phone.another")}</button>
     {:else if code && left > 0}
-      <svg class="qr" viewBox="0 0 {code.size} {code.size}" shape-rendering="crispEdges" role="img" aria-label="QR code">
+      <svg class="qr" viewBox="0 0 {code.size} {code.size}" shape-rendering="crispEdges" role="img" aria-label={t("phone.qr")}>
         <rect width={code.size} height={code.size} fill="#fff" />
         <path d={code.path} fill="#000" />
       </svg>
-      <p>Scan it with the phone's camera. The phone has to reach <span class="host">{code.host}</span>: if that's a private network such as Tailscale, turn it on there first.</p>
-      <p class="warn"><Icon name="key" size={14} /> The code works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} more. The phone gets a key of its own, which you can take back below, and stays signed in for {code.days} days after its last visit.</p>
+      <p>{t("phone.scan1")} <span class="host">{code.host}</span>{t("phone.scan2")}</p>
+      <p class="warn"><Icon name="key" size={14} /> {t("phone.works", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, days: code.days })}</p>
     {:else if code}
-      <p>The code has expired.</p>
-      <button class="ghost" onclick={makeCode}>New code</button>
+      <p>{t("phone.expired")}</p>
+      <button class="ghost" onclick={makeCode}>{t("phone.newCode")}</button>
     {:else}
-      <p>{error ? `Couldn't make the code (${error}).` : "Loading…"}</p>
+      <p>{error ? t("phone.cantMake", { error }) : t("common.loading")}</p>
     {/if}
     {#if devices?.length}
-      <h3>Signed-in devices</h3>
+      <h3>{t("phone.devices")}</h3>
       <ul class="devices">
         {#each devices as device (device.id)}
           <li>
-            <span class="name" title="Id {device.id}">{device.name}</span>
-            <span class="when">since {day(device.created)}, last {day(device.last_used)}</span>
-            <button class="ghost small" onclick={() => revoke(device)} aria-label="Sign out {device.name}">Sign out</button>
+            <span class="name" title={t("phone.id", { id: device.id })}>{device.name}</span>
+            <span class="when">{t("phone.since", { created: day(device.created), last: day(device.last_used) })}</span>
+            <button class="ghost small" onclick={() => revoke(device)} aria-label={t("phone.signOutName", { name: device.name })}>{t("phone.signOut")}</button>
           </li>
         {/each}
       </ul>

@@ -209,8 +209,18 @@ object Push {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         val id = (server.id + tag).hashCode()
         val tap = PendingIntent.getActivity(context, id, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val title = notice.optString("title").ifBlank { "Quark" }
-        val body = notice.optString("body")
+        // The kind of notice, written in the phone's language; title and body are the computer's
+        // English, for kinds this app doesn't know.
+        val words = when (notice.optString("kind")) {
+            "approval" -> R.string.notice_approval_title to R.string.notice_approval_text
+            "done" -> R.string.notice_done_title to R.string.notice_done_text
+            "error" -> R.string.notice_error_title to R.string.notice_error_text
+            else -> null
+        }
+        val where = notice.optString("where")
+        val title = words?.let { context.getString(it.first) } ?: notice.optString("title").ifBlank { "Quark" }
+        val body = words?.let { context.getString(it.second) + if (where.isNotBlank()) " ($where)" else "" }
+            ?: notice.optString("body")
         val many = Servers(context).all().size > 1
         val builder = NotificationCompat.Builder(context, if (urgent) CHANNEL_ASK else CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notice)

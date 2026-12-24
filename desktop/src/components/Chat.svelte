@@ -9,6 +9,7 @@
   import { webBoot } from "../lib/core.js";
   import Logo from "./Logo.svelte";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
+  import { t } from "../lib/i18n.svelte.js";
 
   let scroller;
   let sharedOpen = $state(false);
@@ -30,7 +31,7 @@
     const at = card.getBoundingClientRect();
     // In view = its buttons are: the bottom of the card is what has to be reachable.
     const seen = at.bottom <= box.bottom + 1 && at.bottom - 40 >= box.top;
-    waiting = seen ? null : card.getAttribute("aria-label") || "Quark is waiting for you";
+    waiting = seen ? null : card.getAttribute("aria-label") || t("chat.waiting");
   }
   function showWaiting() {
     const card = scroller?.querySelector(".approval.pending");
@@ -73,29 +74,25 @@
     await navigator.clipboard.writeText(text);
   }
 
-  const SUGGESTIONS = [
-    "Explain how this project is organized",
-    "Find and fix a bug in the tests",
-    "What would you improve first here?",
-  ];
+  const SUGGESTIONS = ["chat.suggest1", "chat.suggest2", "chat.suggest3"];
 </script>
 
 <main class="chat">
   <header class="bar" data-tauri-drag-region>
     {#if app.narrow}
-      <button class="icon-btn" title="Sessions and settings" aria-label="Open the sidebar" onclick={() => (app.drawer = true)}><Icon name="sidebar" /></button>
+      <button class="icon-btn" title={t("chat.sessionsAndSettings")} aria-label={t("chat.openSidebar")} onclick={() => (app.drawer = true)}><Icon name="sidebar" /></button>
     {:else if !app.sidebar}
-      <button class="icon-btn" title="Show sidebar" onclick={() => (app.sidebar = true)}><Icon name="sidebar" /></button>
+      <button class="icon-btn" title={t("chat.showSidebar")} onclick={() => (app.sidebar = true)}><Icon name="sidebar" /></button>
     {/if}
     <div class="title" data-tauri-drag-region>
       <h1 class="session" title={app.sessionsCurrent}>{app.sessionsCurrent ? currentSessionLabel() : "…"}</h1>
       {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
         <button class="shared" class:open={sharedOpen} onclick={() => (sharedOpen = !sharedOpen)}
-          title="Also open on another screen: both show it live" aria-label="Also open on another screen" aria-expanded={sharedOpen}>
+          title={t("chat.sharedTitle")} aria-label={t("chat.sharedLabel")} aria-expanded={sharedOpen}>
           <Icon name="monitor" size={14} />
         </button>
         {#if sharedOpen}
-          <button class="shared-note" onclick={() => (sharedOpen = false)}>Also open on another screen: both show it live, and either can answer.</button>
+          <button class="shared-note" onclick={() => (sharedOpen = false)}>{t("chat.sharedNote")}</button>
         {/if}
       {/if}
       <span class="sep">·</span>
@@ -103,20 +100,20 @@
     </div>
     <div class="spacer" data-tauri-drag-region></div>
     {#if !app.narrow}
-    <div class="modes" role="radiogroup" aria-label="Mode">
+    <div class="modes" role="radiogroup" aria-label={t("chat.mode")}>
       {#each modeList() as m (m.id)}
         <button role="radio" aria-checked={app.status.mode === m.id} class:on={app.status.mode === m.id}
           class:plan={m.id === "plan"} class:momentum={isMomentum(m.id)}
-          onclick={() => setMode(m.id)} title="{modeHint(m.id)} (Shift+Tab switches)">
-          {#if isMomentum(m.id)}<Icon name={modeIcon(m.id)} size={13} />{/if}{m.name}</button>
+          onclick={() => setMode(m.id)} title={t("chat.modeHintKey", { hint: modeHint(m.id) })}>
+          {#if isMomentum(m.id)}<Icon name={modeIcon(m.id)} size={13} />{/if}{modeName(m.id)}</button>
       {/each}
     </div>
-    <button class="model provider" onclick={() => (app.providerPicker = true)} title="Switch provider" aria-label="Provider: {app.status.duo ? "duo" : app.status.profile || "main"}">
+    <button class="model provider" onclick={() => (app.providerPicker = true)} title={t("chat.switchProvider")} aria-label={t("chat.providerLabel", { name: app.status.duo ? "duo" : app.status.profile || "main" })}>
       <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
       <Icon name="down" size={13} />
     </button>
     <button class="model" onclick={() => (app.modelPicker = true)}
-      title={app.status.duo ? `Duo: ${app.status.duo.worker_model} does the work, ${app.status.duo.expert_model} takes hard turns and reviews (/duo)` : "Switch model"}>
+      title={app.status.duo ? t("chat.duoTitle", { worker: app.status.duo.worker_model, expert: app.status.duo.expert_model }) : t("chat.switchModel")}>
       {#if app.status.duo}
         <span class="mname">{app.status.duo.worker_model} + {app.status.duo.expert_model}</span>
       {:else}
@@ -128,12 +125,12 @@
     <!-- On a phone the mode and the model sit above the message box (Composer.svelte). -->
     <ContextMeter />
     {#if app.sidebar && !app.narrow}
-      <button class="icon-btn" title="Hide sidebar" onclick={() => (app.sidebar = false)}><Icon name="sidebar" /></button>
+      <button class="icon-btn" title={t("chat.hideSidebar")} onclick={() => (app.sidebar = false)}><Icon name="sidebar" /></button>
     {/if}
   </header>
 
   {#if app.opening}
-    <div class="opening" role="status">Opening “{app.opening}”…</div>
+    <div class="opening" role="status">{t("chat.opening", { name: app.opening })}</div>
   {/if}
 
   <div class="scroller" bind:this={scroller} onscroll={onScroll}>
@@ -141,11 +138,11 @@
       {#if !app.timeline.length}
         <div class="empty">
           <Logo size={42} />
-          <h2>What are we building in {baseName(app.workspace)}?</h2>
-          <p>Mention files with <code>@</code>, paste screenshots, or type <code>/</code> for commands.</p>
+          <h2>{t("chat.emptyTitle", { project: baseName(app.workspace) })}</h2>
+          <p class="hint-keys">{t("chat.emptyHint1")} <code>@</code>{t("chat.emptyHint2")} <code>/</code> {t("chat.emptyHint3")}</p>
           <div class="suggestions">
             {#each SUGGESTIONS as s (s)}
-              <button onclick={() => { app.composer.text = s; app.composerFocus++; }}>{s}</button>
+              <button onclick={() => { app.composer.text = t(s); app.composerFocus++; }}>{t(s)}</button>
             {/each}
           </div>
         </div>
@@ -157,17 +154,17 @@
             <div class="user selectable">
               {#if item.mode && item.mode !== "build"}<span class="mode-tag" class:momentum={isMomentum(item.mode)}>{modeName(item.mode)}</span>{/if}
               <div class="utext">{item.text}</div>
-              {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {item.images} image{item.images > 1 ? "s" : ""}</div>{/if}
+              {#if item.images}<div class="imgs"><Icon name="image" size={13} /> {t("chat.images", { n: item.images })}</div>{/if}
               {#if item.files?.length}
                 <div class="imgs">{#each item.files as f (f)}<span class="fchip"><Icon name="file" size={13} /> {f}</span>{/each}</div>
               {/if}
             </div>
             {#if !app.busy}
               <div class="user-actions">
-                <button class="icon-btn" title="Copy" onclick={() => copy(item.text)}><Icon name="copy" size={14} /></button>
-                <button class="icon-btn" title="Edit and resend from here (the rest is kept as a rewound branch)"
+                <button class="icon-btn" title={t("common.copy")} onclick={() => copy(item.text)}><Icon name="copy" size={14} /></button>
+                <button class="icon-btn" title={t("chat.editResend")}
                   onclick={() => editFrom(ordinalOf(index))}><Icon name="edit" size={14} /></button>
-                <button class="icon-btn" title="Try this message another way in a new branch"
+                <button class="icon-btn" title={t("chat.fork")}
                   onclick={() => forkFrom(ordinalOf(index))}><Icon name="branch" size={14} /></button>
               </div>
             {/if}
@@ -183,19 +180,19 @@
 
       {#each app.queued as q (q.turn)}
         <div class="user-row queued">
-          <div class="user"><span class="mode-tag">Queued{q.mode && q.mode !== "build" ? ` · ${modeName(q.mode)}` : ""}</span>{q.text}{#if q.files?.length} · {q.files.join(", ")}{/if}</div>
+          <div class="user"><span class="mode-tag">{t("chat.queued")}{q.mode && q.mode !== "build" ? ` · ${modeName(q.mode)}` : ""}</span>{q.text}{#if q.files?.length} · {q.files.join(", ")}{/if}</div>
         </div>
       {/each}
     </div>
   </div>
 
   {#if !pinned}
-    <button class="jump" class:lifted={waiting} onclick={toBottom} title="Jump to the latest"><Icon name="down" size={16} /></button>
+    <button class="jump" class:lifted={waiting} onclick={toBottom} title={t("chat.jump")}><Icon name="down" size={16} /></button>
   {/if}
 
   {#if waiting}
     <button class="waiting" onclick={showWaiting}>
-      <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">Answer</span>
+      <Icon name="shield" size={15} /><span class="wq">{waiting}</span><span class="wgo">{t("chat.answer")}</span>
     </button>
   {/if}
   <Composer />

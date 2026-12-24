@@ -4,15 +4,15 @@
     <string name="device_name">Quark for Android (%1$s)</string>
 
     <string name="welcome">Control the Quark running on your computer from this phone.</string>
-    <string name="welcome_how">On the computer, run `quark web` and choose Open on your phone (or run `quark web --pair`). Then scan the QR code it shows, or paste its link here. The agent, your files and your keys stay on the computer.</string>
+    <string name="welcome_how">On the computer, run “quark web” and choose Open on your phone (or run “quark web --pair”). Then scan the QR code it shows, or paste its link here. The agent, your files and your keys stay on the computer.</string>
     <string name="computers">Computers</string>
     <string name="computer_current">%1$s · in use</string>
     <string name="scan_qr">Scan the QR code</string>
     <string name="scan_prompt">Scan the QR code of Open on your phone</string>
     <string name="paste_link">Paste the pairing link</string>
-    <string name="paste_explain">The link of Open on your phone, or the one `quark web --pair` prints. It works once, for 5 minutes.</string>
+    <string name="paste_explain">The link of Open on your phone, or the one “quark web --pair” prints. It works once, for 5 minutes.</string>
     <string name="next">Next</string>
-    <string name="not_a_pair_link">That isn\'t a pairing link of Quark. It looks like https://your-pc/?pair=… and comes from Open on your phone or `quark web --pair`.</string>
+    <string name="not_a_pair_link">That isn\'t a pairing link of Quark. It looks like https://your-pc/?pair=… and comes from Open on your phone or “quark web --pair”.</string>
     <string name="pair_title">Pair with this computer?</string>
     <string name="pair_confirm">This phone will control the Quark at %1$s.\n\nPair only with a link your own computer just made.</string>
     <string name="pair_http_warning">This address uses plain HTTP: anyone on the same network could read what travels. Use it only at home, or through Tailscale.</string>
@@ -20,14 +20,14 @@
     <string name="pairing_with">Pairing with %1$s…</string>
     <string name="paired_with">Paired with %1$s</string>
     <string name="pair_failed_title">Couldn\'t pair</string>
-    <string name="pair_unreachable">%1$s can\'t be reached (%2$s). Is `quark web` running, and is Tailscale on in this phone?</string>
+    <string name="pair_unreachable">%1$s can\'t be reached (%2$s). Is “quark web” running, and is Tailscale on in this phone?</string>
     <string name="pair_code_used">That code was already used or is over 5 minutes old. Make a new one on the computer.</string>
     <string name="pair_failed">The computer answered %1$d: %2$s</string>
-    <string name="pair_not_quark">That address doesn\'t answer like `quark web` (version 0.11 or newer is needed).</string>
+    <string name="pair_not_quark">That address doesn\'t answer like “quark web” (version 0.11 or newer is needed).</string>
     <string name="rename">Rename</string>
     <string name="forget">Forget</string>
     <string name="forget_title">Forget %1$s?</string>
-    <string name="forget_text">This phone stops using it. To also take its key back on the computer, run `quark web --revoke %1$s` there (or Open on your phone → Sign out).</string>
+    <string name="forget_text">This phone stops using it. To also take its key back on the computer, run “quark web --revoke %1$s” there (or Open on your phone → Sign out).</string>
     <string name="back_to_quark">Back to Quark</string>
 
     <string name="push_on">Notices: on</string>
@@ -44,7 +44,7 @@
     <string name="notices_other_app_hint">Advanced: on a phone without Google, or if you prefer it, notices can come through a UnifiedPush app such as ntfy.</string>
     <string name="notices_builtin">Built into Quark (Google\'s push service)</string>
     <string name="notices_get_ntfy">Get ntfy…</string>
-    <string name="notices_server_cant">The computer can\'t send them yet: on it, run `pipx inject quark-ai cryptography` and restart `quark web`.</string>
+    <string name="notices_server_cant">The computer can\'t send them yet: on it, run “pipx inject quark-ai cryptography” and restart “quark web”.</string>
     <string name="notices_failed">They couldn\'t be turned on: %1$s</string>
     <string name="channel_approvals">Needs your OK</string>
     <string name="channel_tasks">Tasks finished</string>
@@ -57,8 +57,8 @@
     <string name="biometric_subtitle">Confirm it\'s you</string>
 
     <string name="updates">Updates</string>
-    <string name="version_line">Quark for Android %1$s</string>
-    <string name="update_available">Quark for Android %1$s is available</string>
+    <string name="version_line">Quark %1$s</string>
+    <string name="update_available">Quark %1$s is available</string>
     <string name="update_now">Update</string>
     <string name="update_later">Later</string>
     <string name="update_check">Check for updates</string>
@@ -79,15 +79,21 @@
     <string name="retry">Try again</string>
     <string name="app_settings">Computers and settings</string>
     <string name="unreachable_title">%1$s can\'t be reached</string>
-    <string name="unreachable_text">Check that the computer is on, `quark web` is running and Tailscale is on in this phone.\n\n(%1$s)</string>
+    <string name="unreachable_text">Check that the computer is on, “quark web” is running and Tailscale is on in this phone.\n\n(%1$s)</string>
     <string name="revoked_title">This phone was signed out</string>
     <string name="revoked_text">The computer took this phone\'s key back (or it went 90 days unused). Pair it again from Open on your phone.</string>
     <string name="refused_title">The computer refused this address</string>
-    <string name="refused_text">Start `quark web` with --allow-host for the name this phone uses (for example the one of `tailscale serve`).</string>
+    <string name="refused_text">Start “quark web” with --allow-host for the name this phone uses (for example the one of “tailscale serve”).</string>
     <string name="key_lost_title">This phone\'s key can\'t be read</string>
     <string name="key_lost_text">Android\'s keystore lost it (after a reset of the screen lock, for example). Pair the phone again.</string>
     <string name="page_crashed_title">The page stopped</string>
     <string name="page_crashed_text">Its display process closed unexpectedly. Your conversation goes on on the computer: tap Try again.</string>
+    <string name="notice_approval_title">Quark needs your OK</string>
+    <string name="notice_approval_text">A step is waiting for your permission.</string>
+    <string name="notice_done_title">Quark finished</string>
+    <string name="notice_done_text">The task is done.</string>
+    <string name="notice_error_title">Quark stopped</string>
+    <string name="notice_error_text">The task ended with an error.</string>
     <string name="notice_deny">Deny</string>
     <string name="notice_tell">Tell it what to do</string>
     <string name="notice_tell_hint">What should it do instead?</string>
@@ -115,7 +121,7 @@
         <item quantity="other">%d working</item>
     </plurals>
     <string name="share_conversation">Share the conversation</string>
-    <string name="pair_unreachable_relay">The computer can\'t be reached through the relay %1$s (%2$s). Is `quark web --relay` running there?</string>
+    <string name="pair_unreachable_relay">The computer can\'t be reached through the relay %1$s (%2$s). Is “quark web --relay” running there?</string>
     <string name="pair_relay_note">Through a relay: the connection is encrypted from this phone to your computer, and the relay can\'t read it.</string>
     <string name="relay_name">%1$s (relay)</string>
     <string name="update_blocked_protection">Advanced Protection is on in this phone, so no app can install apps from outside the Play Store, Quark\'s own updates included (Settings > Security &amp; privacy > Advanced Protection). What works: update it from your computer with wireless debugging (Settings > System > Developer options): tap Copy the command and run it on the computer. You keep your paired computers and settings. You can also turn Advanced Protection off for a moment, update, and turn it on again.</string>

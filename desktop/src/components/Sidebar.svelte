@@ -8,6 +8,7 @@
   import { pwa, install, togglePush } from "../lib/pwa.svelte.js";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
+  import { t, i18n } from "../lib/i18n.svelte.js";
 
   let menu = $state(false);
   const closeDrawer = () => (app.drawer = false); // on a phone, what was chosen shows right away
@@ -47,11 +48,11 @@
 
   function when(mtime) {
     const seconds = Date.now() / 1000 - mtime;
-    if (seconds < 60) return "now";
-    if (seconds < 3600) return `${Math.floor(seconds / 60)}m`;
-    if (seconds < 86400) return `${Math.floor(seconds / 3600)}h`;
-    if (seconds < 86400 * 7) return `${Math.floor(seconds / 86400)}d`;
-    return new Date(mtime * 1000).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    if (seconds < 60) return t("when.now");
+    if (seconds < 3600) return t("when.minutes", { n: Math.floor(seconds / 60) });
+    if (seconds < 86400) return t("when.hours", { n: Math.floor(seconds / 3600) });
+    if (seconds < 86400 * 7) return t("when.days", { n: Math.floor(seconds / 86400) });
+    return new Date(mtime * 1000).toLocaleDateString(i18n.lang, { month: "short", day: "numeric" });
   }
 
   let searching = $derived(!!app.search.query.trim());
@@ -70,9 +71,9 @@
     }
   }
 
-  const STATE = { working: "Answering", waiting: "Needs your permission", done: "Finished", error: "Hit an error" };
+  const STATE = { working: "side.answering", waiting: "side.needsPermission", done: "side.finished", error: "side.hitError" };
 
-  const RELATION = { fork: "forked", clone: "copy", abandoned: "rewound" };
+  const RELATION = { fork: "side.forked", clone: "side.copy", abandoned: "side.rewound" };
 
   function cycleTheme() {
     setTheme(app.theme === "system" ? "dark" : app.theme === "dark" ? "light" : "system");
@@ -133,7 +134,7 @@
 
   async function confirmDelete(name) {
     options = null;
-    if (await confirmAction(`Delete the session “${name}”? This can't be undone.`)) deleteSession(name);
+    if (await confirmAction(t("side.confirmDelete", { name }))) deleteSession(name);
   }
 </script>
 
@@ -146,7 +147,7 @@
     {#if editing === row.name}
       <input
         class="rename"
-        aria-label="New name for {row.name}"
+        aria-label={t("side.newName", { name: row.name })}
         maxlength="100"
         bind:value={draft}
         onkeydown={renameKeys}
@@ -159,16 +160,16 @@
         title={row.summary || (sessionLabel(row.name, row.title) !== row.name ? `${row.title}\n(${row.name})` : row.name)}>
         {#if row.depth > 0}<span class="branch"><Icon name="branch" size={13} /></span>{/if}
         <span class="sname">{sessionLabel(row.name, row.title)}</span>
-        {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] || row.relation}</span>{/if}
+        {#if row.relation}<span class="tag tag-{row.relation}">{RELATION[row.relation] ? t(RELATION[row.relation]) : row.relation}</span>{/if}
         {#if state}
-          <span class="state {state}" role="img" title={STATE[state]} aria-label={STATE[state]}></span>
+          <span class="state {state}" role="img" title={t(STATE[state])} aria-label={t(STATE[state])}></span>
         {:else}
           <span class="meta">{when(row.mtime)}</span>
         {/if}
       </button>
       {#if !answering}
         <div class="actions">
-          <button class="icon-btn" title="Options" aria-label="Options for {row.name}" aria-expanded={options === row.name}
+          <button class="icon-btn" title={t("side.options")} aria-label={t("side.optionsFor", { name: row.name })} aria-expanded={options === row.name}
             onclick={() => (options = options === row.name ? null : row.name)}>
             <Icon name="dots" size={app.touch ? 18 : 15} stroke={2.6} />
           </button>
@@ -178,16 +179,16 @@
   </div>
   {#if options === row.name && editing !== row.name && !answering}
     <div class="options" use:showOptions>
-      <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> Rename</button>
-      <button title="One web page that opens in any browser, keys and tokens hidden"
-        onclick={() => { options = null; exportChat("html", row.name); }}><Icon name="share" size={15} /> Share</button>
+      <button onclick={() => startRename(row.name)}><Icon name="edit" size={15} /> {t("side.rename")}</button>
+      <button title={t("side.shareTitle")}
+        onclick={() => { options = null; exportChat("html", row.name); }}><Icon name="share" size={15} /> {t("side.share")}</button>
       <button onclick={() => mark(row.name, row.mark === "pinned" ? null : "pinned")}>
-        <Icon name="pin" size={15} /> {row.mark === "pinned" ? "Unpin" : "Pin"}
+        <Icon name="pin" size={15} /> {row.mark === "pinned" ? t("side.unpin") : t("side.pin")}
       </button>
       <button onclick={() => mark(row.name, row.mark === "archived" ? null : "archived")}>
-        <Icon name="archive" size={15} /> {row.mark === "archived" ? "Unarchive" : "Archive"}
+        <Icon name="archive" size={15} /> {row.mark === "archived" ? t("side.unarchive") : t("side.archive")}
       </button>
-      <button class="danger" onclick={() => confirmDelete(row.name)}><Icon name="trash" size={15} /> Delete</button>
+      <button class="danger" onclick={() => confirmDelete(row.name)}><Icon name="trash" size={15} /> {t("common.delete")}</button>
     </div>
   {/if}
 {/snippet}
@@ -205,8 +206,8 @@
         <div class="backdrop" onclick={() => (menu = false)}></div>
         <div class="menu" role="menu">
           <div class="menu-path">{app.workspace}</div>
-          <button role="menuitem" onclick={() => { menu = false; pickWorkspace(); }}><Icon name="folder" size={15} /> Open folder…</button>
-          <button role="menuitem" onclick={() => { menu = false; newWindow(); }}><Icon name="window" size={15} /> New window</button>
+          <button role="menuitem" onclick={() => { menu = false; pickWorkspace(); }}><Icon name="folder" size={15} /> {t("side.openFolder")}</button>
+          <button role="menuitem" onclick={() => { menu = false; newWindow(); }}><Icon name="window" size={15} /> {t("side.newWindow")}</button>
           {#if app.recent.filter((p) => p !== app.workspace).length}
             <div class="menu-sep"></div>
             {#each app.recent.filter((p) => p !== app.workspace).slice(0, 5) as path (path)}
@@ -216,22 +217,22 @@
             {/each}
           {/if}
           <div class="menu-sep"></div>
-          <button role="menuitem" onclick={() => { menu = false; closeWorkspace(); }}><Icon name="x" size={15} /> Close folder</button>
+          <button role="menuitem" onclick={() => { menu = false; closeWorkspace(); }}><Icon name="x" size={15} /> {t("side.closeFolder")}</button>
         </div>
       {/if}
     </div>
   </div>
 
   <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={!canLeave()}>
-    <Icon name="plus" size={16} /> New chat
+    <Icon name="plus" size={16} /> {t("side.newChat")}
   </button>
 
   <div class="search">
     <Icon name="search" size={14} />
     <input
       type="text"
-      aria-label="Search sessions"
-      placeholder="Search"
+      aria-label={t("side.searchSessions")}
+      placeholder={t("side.search")}
       enterkeyhint="search"
       autocomplete="off"
       spellcheck="false"
@@ -241,7 +242,7 @@
       onkeydown={searchKeys}
     />
     {#if app.search.query}
-      <button class="icon-btn" title="Clear the search" aria-label="Clear the search" onclick={clearSearch}>
+      <button class="icon-btn" title={t("side.clearSearch")} aria-label={t("side.clearSearch")} onclick={clearSearch}>
         <Icon name="x" size={14} />
       </button>
     {/if}
@@ -249,45 +250,45 @@
 
   <div class="list">
     {#if searching}
-      <div class="list-title" role="status">{app.search.results ? `Results (${app.search.results.length})` : "Searching…"}</div>
+      <div class="list-title" role="status">{app.search.results ? t("side.results", { n: app.search.results.length }) : t("side.searching")}</div>
       {#each app.search.results ?? [] as hit (hit.name)}
         <button class="hit" class:active={hit.name === app.sessionsCurrent} title={hit.name}
           disabled={!canLeave() && hit.name !== app.sessionsCurrent}
           onclick={() => { closeDrawer(); openSession(hit.name); }}>
           <span class="hit-head">
             <span class="sname">{hit.name}</span>
-            {#if hit.mark}<span class="tag">{hit.mark}</span>{/if}
+            {#if hit.mark}<span class="tag">{t(`side.mark.${hit.mark}`)}</span>{/if}
             <span class="meta">{when(hit.mtime)}</span>
           </span>
           {#if hit.snippet}<span class="snippet">{hit.snippet}</span>{/if}
         </button>
       {:else}
-        {#if app.search.results}<p class="empty">No session matches.</p>{/if}
+        {#if app.search.results}<p class="empty">{t("side.noMatch")}</p>{/if}
       {/each}
     {:else}
     {#if app.info?.panels?.length}
-      <div class="list-title">Panels</div>
+      <div class="list-title">{t("side.panels")}</div>
       {#each app.info.panels as p (`${p.plugin}/${p.id}`)}
         <button class="panel-row" class:active={app.panel?.plugin === p.plugin && app.panel?.id === p.id}
-          title="From the plugin “{p.plugin}”" aria-pressed={app.panel?.plugin === p.plugin && app.panel?.id === p.id}
+          title={t("side.fromPlugin", { name: p.plugin })} aria-pressed={app.panel?.plugin === p.plugin && app.panel?.id === p.id}
           onclick={() => { closeDrawer(); app.panel = app.panel?.plugin === p.plugin && app.panel?.id === p.id ? null : p; }}>
           <Icon name="panel" size={15} /><span class="sname">{p.title}</span>
         </button>
       {/each}
     {/if}
     {#if pinned.length}
-      <div class="list-title">Pinned</div>
+      <div class="list-title">{t("side.pinned")}</div>
       {#each pinned as row (row.name)}{@render session(row)}{/each}
     {/if}
-    <div class="list-title">Sessions</div>
+    <div class="list-title">{t("side.sessions")}</div>
     {#each others as row (row.name)}
       {@render session(row)}
     {:else}
-      {#if !app.sessions.length}<p class="empty">No saved sessions yet. Your first message starts one.</p>{/if}
+      {#if !app.sessions.length}<p class="empty">{t("side.noSessions")}</p>{/if}
     {/each}
     {#if archived.length}
       <button class="list-title fold" aria-expanded={showArchived} onclick={() => (showArchived = !showArchived)}>
-        <Icon name={showArchived ? "down" : "chevron"} size={12} /> Archived ({archived.length})
+        <Icon name={showArchived ? "down" : "chevron"} size={12} /> {t("side.archived", { n: archived.length })}
       </button>
       {#each archived as row (row.name)}
         {#if showArchived || row.name === app.sessionsCurrent || app.others[row.name]}{@render session(row)}{/if}
@@ -297,25 +298,25 @@
   </div>
 
   <div class="bottom">
-    <button class="icon-btn" title="Settings" onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /></button>
-    <button class="icon-btn" title="Theme: {app.theme}" onclick={cycleTheme}>
+    <button class="icon-btn" title={t("side.settings")} onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /></button>
+    <button class="icon-btn" title={t("side.theme", { theme: t(`theme.${app.theme}`) })} onclick={cycleTheme}>
       <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} />
     </button>
-    <button class="icon-btn" title="Commands" onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /></button>
+    <button class="icon-btn" title={t("side.commands")} onclick={() => { closeDrawer(); app.palette = true; }}><Icon name={app.touch ? "list" : "command"} /></button>
     {#if pwa.push}
       <button class="icon-btn" class:lit={pwa.subscribed} disabled={pwa.busy}
-        title={pwa.subscribed ? "Notices on this device: on (tap to turn off)" : "Notify this device when a task finishes or needs your OK"}
-        aria-label={pwa.subscribed ? "Turn off notices on this device" : "Turn on notices on this device"}
+        title={pwa.subscribed ? t("side.noticesOn") : t("side.noticesOffTitle")}
+        aria-label={pwa.subscribed ? t("side.noticesTurnOff") : t("side.noticesTurnOn")}
         aria-pressed={pwa.subscribed} onclick={togglePush}><Icon name={pwa.subscribed ? "bell-on" : "bell"} /></button>
     {/if}
     {#if pwa.canInstall}
-      <button class="icon-btn" title="Install Quark as an app" aria-label="Install Quark as an app" onclick={install}><Icon name="install" /></button>
+      <button class="icon-btn" title={t("side.install")} aria-label={t("side.install")} onclick={install}><Icon name="install" /></button>
     {/if}
     {#if android}
-      <button class="icon-btn" title="Phone app: computers, notices, updates" aria-label="Phone app settings" onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /></button>
+      <button class="icon-btn" title={t("side.phoneAppTitle")} aria-label={t("side.phoneApp")} onclick={() => { closeDrawer(); tellAndroid("settings"); }}><Icon name="phone" /></button>
     {/if}
     {#if webBoot?.phone}
-      <button class="icon-btn" title="Open on your phone" aria-label="Open on your phone" onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
+      <button class="icon-btn" title={t("side.openOnPhone")} aria-label={t("side.openOnPhone")} onclick={() => { closeDrawer(); app.phone = true; }}><Icon name="phone" /></button>
     {/if}
     <span class="version">v{app.info?.version}</span>
   </div>

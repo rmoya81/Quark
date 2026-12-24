@@ -4,6 +4,7 @@
   import ToolCard from "./ToolCard.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
+  import { t, localizeMomentum } from "../lib/i18n.svelte.js";
 
   let { item } = $props();
 
@@ -27,17 +28,17 @@
   <div class="who">
     <span class="avatar" class:live={!item.done}></span>
     <span>Quark</span>
-    {#if item.mode === "plan"}<span class="plan">Plan</span>{:else if isMomentum(item.mode)}<span class="plan momentum"><Icon name="momentum" size={11} />{modeName(item.mode)}</span>{/if}
+    {#if item.mode === "plan"}<span class="plan">{modeName("plan")}</span>{:else if isMomentum(item.mode)}<span class="plan momentum"><Icon name="momentum" size={11} />{modeName(item.mode)}</span>{/if}
     {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
   </div>
 
   <div class="body">
     {#each item.blocks as block, i (i)}
       {#if block.type === "text"}
-        <div class="md selectable" use:markdownClicks>{@html renderMarkdown(block.text)}</div>
+        <div class="md selectable" use:markdownClicks>{@html renderMarkdown(localizeMomentum(block.text))}</div>
       {:else if block.type === "reasoning" && block.text.trim()}
         <details class="reasoning" bind:open={block.open}>
-          <summary><Icon name="brain" size={14} /> Thinking{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
+          <summary><Icon name="brain" size={14} /> {t("turn.thinking")}{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
           <div class="reasoning-text selectable">{block.text}</div>
         </details>
       {:else if block.type === "tool"}
@@ -50,7 +51,7 @@
     {#if working}
       <div class="working">
         <span class="dots"><i></i><i></i><i></i></span>
-        {item.label || (item.blocks.length ? "Working" : "Thinking")}
+        {item.label || (item.blocks.length ? t("turn.working") : t("turn.thinking"))}
       </div>
     {/if}
 
@@ -60,7 +61,7 @@
 
     {#if item.done && lastText && !app.busy}
       <div class="actions">
-        <button class="icon-btn" title="Copy reply" onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /></button>
+        <button class="icon-btn" title={t("turn.copyReply")} onclick={copy}><Icon name={copied ? "check" : "copy"} size={14} /></button>
       </div>
     {/if}
   </div>
