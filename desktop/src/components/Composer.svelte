@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList } from "../lib/store.svelte.js";
+  import { app, send, cancel, setMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList, modeHint, modeIcon, modelName } from "../lib/store.svelte.js";
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
@@ -349,32 +349,52 @@
   }
 
   let attach;
+  let modesOpen = $state(false);
+  // "Plan: read only, …" under the word Plan: without the name again.
+  function bareHint(id) {
+    const hint = modeHint(id).replace(`${modeName(id)}: `, "");
+    return hint.charAt(0).toUpperCase() + hint.slice(1);
+  }
 </script>
 
 <div class="composer-wrap">
   {#if app.narrow}
     <!-- A phone: what the next message goes with (mode, model, effort) is one small line above
          the box, so the header keeps the conversation's name and the box is one line. -->
-    {@const modes = modeList()}
-    {@const next = modes[(modes.findIndex((m) => m.id === app.status.mode) + 1) % modes.length]}
+    {@const model = app.status.duo ? `${modelName(app.status.duo.worker_model)} + ${modelName(app.status.duo.expert_model)}` : modelName(app.status.model)}
     <div class="strip">
       <button class="chip mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
-        onclick={toggleMode} aria-label={t("composer.modeChip", { mode: modeName(app.status.mode), next: modeName(next.id) })}>
-        {#if isMomentum(app.status.mode)}<Icon name="momentum" size={13} />{/if}{modeName(app.status.mode)}
+        onclick={() => (modesOpen = !modesOpen)} aria-expanded={modesOpen}
+        aria-label={t("composer.modeChip", { mode: modeName(app.status.mode) })}>
+        <Icon name={modeIcon(app.status.mode)} size={13} /><span class="what">{t("composer.modeWord")}</span>{modeName(app.status.mode)}
+        <Icon name="down" size={12} />
       </button>
       <button class="chip model" onclick={() => (app.modelPicker = true)}
-        aria-label={t("composer.modelChip", { model: app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model })}>
-        <span class="mname">{app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}</span>
+        title={app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}
+        aria-label={t("composer.modelChip", { model })}>
+        <span class="mname">{model}</span>
         <Icon name="down" size={12} />
       </button>
       {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
           aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>
-          <Icon name="gauge" size={12} />{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+          <span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
         </button>
       {/if}
       {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}
     </div>
+    {#if modesOpen}
+      <!-- What each mode does, since "Momentum" says nothing by itself. -->
+      <div class="modes-menu" role="radiogroup" aria-label={t("chat.mode")}>
+        {#each modeList() as m (m.id)}
+          <button role="radio" aria-checked={app.status.mode === m.id} class:on={app.status.mode === m.id}
+            onclick={() => { setMode(m.id); modesOpen = false; }}>
+            <Icon name={modeIcon(m.id)} size={16} />
+            <span class="mtext"><b>{modeName(m.id)}</b><span>{bareHint(m.id)}</span></span>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/if}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
@@ -447,7 +467,11 @@
       <button class="icon-btn" title={t("composer.attach")} onclick={() => attach.click()}><Icon name="paperclip" /></button>
       <input bind:this={attach} type="file" accept={ACCEPT} multiple hidden
         onchange={(e) => { addFiles([...e.target.files]); e.target.value = ""; }} />
-      {#if webBoot?.voice}<Mic /><Talk />{/if}
+      {#if webBoot?.voice}<Mic /><Talk />{:else if webBoot}
+        <!-- Voice notes exist even when the computer hasn't set them up: say how. -->
+        <button class="icon-btn mic off" title={t("composer.voiceOff")} aria-label={t("composer.voiceOff")}
+          onclick={() => toast(t("composer.voiceOff"))}><Icon name="mic" /></button>
+      {/if}
       {#if !app.narrow && app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
@@ -616,8 +640,10 @@
   .send:hover:not(:disabled) {
     background: var(--accent-strong);
   }
+  /* Nothing to send yet: a quiet grey button, not a faded purple one that looks broken. */
   .send:disabled {
-    opacity: 0.35;
+    background: var(--surface-2);
+    color: var(--muted);
     cursor: default;
   }
   .send.stop {
@@ -751,10 +777,56 @@
     background: color-mix(in srgb, var(--warn) 13%, var(--bg-elev));
     color: var(--warn);
   }
+  /* One rule for every mode: the same chip, its own icon, and a colour only when it changes
+     what Quark may do (Plan: read only) or how long it goes on (Momentum). */
   .chip.mode-switch.momentum {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: #fff;
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .chip .what {
+    color: var(--muted);
+    font-weight: 500;
+    margin-right: 1px;
+  }
+  .modes-menu {
+    display: grid;
+    gap: 2px;
+    margin: 0 0 8px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    box-shadow: var(--shadow);
+    animation: fade-up 0.12s var(--ease);
+  }
+  .modes-menu button {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--text-2);
+    text-align: left;
+  }
+  .modes-menu button.on {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
+  .modes-menu .mtext {
+    display: grid;
+    gap: 1px;
+    font-size: 13px;
+  }
+  .modes-menu .mtext b {
+    color: var(--text);
+    font-size: 14px;
+  }
+  .mic.off {
+    color: var(--muted);
   }
   .chip.model {
     flex: 0 1 auto;
@@ -764,8 +836,6 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-family: var(--mono);
-    font-size: 12px;
   }
   .chip.effort {
     color: var(--muted);
