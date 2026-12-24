@@ -2,8 +2,10 @@
   import { app, approve, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { t, question, serverText } from "../lib/i18n.svelte.js";
+  import { approvalRisk } from "../lib/risk.js";
 
   let { block, inline = false } = $props();
+  let risk = $derived(approvalRisk(block));
 
   // The card never takes the focus: someone typing their next message when it appears would
   // otherwise allow the command with the next space or Enter. It's answered with a click (or a
@@ -141,6 +143,9 @@
     {#if block.state === "approved"}<span class="badge ok">{t("tool.allowed")}</span>{/if}
     {#if block.state === "denied"}<span class="badge no">{t("tool.denied")}</span>{/if}
   </div>
+  {#if block.state === "pending"}
+    <p class="risk {risk.level}"><span class="dot"></span>{t(risk.key)}</p>
+  {/if}
   {#if diffLines}
     <pre class="detail selectable diff"><span class="file">{diffLines.head}</span>{#each diffLines.lines as line}<span class={line.kind}>{line.text}</span>{/each}</pre>
   {:else}
@@ -229,8 +234,12 @@
     padding: 12px;
     animation: fade-up 0.2s var(--ease);
   }
+  /* Inside its step's card: no second box, the step's card wears the colour (ToolCard). */
   .approval.inline {
     animation: none;
+    border: 0;
+    background: transparent;
+    padding: 2px 0 0;
   }
   .approval.approved,
   .approval.denied {
@@ -334,5 +343,30 @@
     border-color: color-mix(in srgb, currentColor 30%, transparent);
     color: inherit;
     opacity: 0.8;
+  }
+  .risk {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0 8px;
+    font-size: 13px;
+    color: var(--text-2);
+  }
+  .risk .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .risk.change .dot {
+    background: var(--warn);
+  }
+  .risk.danger {
+    color: var(--danger);
+    font-weight: 600;
+  }
+  .risk.danger .dot {
+    background: var(--danger);
   }
 </style>

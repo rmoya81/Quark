@@ -381,3 +381,26 @@
 [data-touch] .chat .scroller::-webkit-scrollbar {
   display: none;
 }
+
+/* ---- a denser conversation: no "Quark" line over every answer, less air between messages,
+   a lighter bubble of yours, and a line height that doesn't stretch with big text. */
+[data-narrow] .chat .column {
+  gap: 12px;
+}
+[data-narrow] .turn .who {
+  display: none;
+}
+[data-narrow] .turn .body {
+  gap: 8px;
+}
+[data-narrow] .chat .md,
+[data-narrow] .chat .utext {
+  line-height: 1.45;
+}
+[data-narrow] .chat .user {
+  padding: 7px 12px;
+  border-color: transparent;
+}
+:root[data-narrow]:not([data-theme="light"]) .chat .user {
+  background: #2f2846;
+}
