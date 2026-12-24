@@ -58,6 +58,7 @@ def publish(uri, version):
         send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "diagnostics": []}})
         time.sleep(1.0)
         send({"jsonrpc": "2.0", "method": "$/progress", "params": {"token": "load", "value": {"kind": "end"}}})
+        time.sleep(0.15)  # the answer comes a moment after the work ends, as on a busy machine
     send({"jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": {"uri": uri, "version": version, "diagnostics": diagnostics(documents[uri])}})
 
 

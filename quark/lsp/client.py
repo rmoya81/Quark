@@ -397,6 +397,7 @@ class LspClient:
         deadline = time.monotonic() + timeout
         found: tuple[int, int | None, list[dict]] | None = None
         settle_until: float | None = None
+        was_busy = False
         with self._state:
             while True:
                 entry = self._diagnostics.get(uri)
@@ -407,8 +408,14 @@ class LspClient:
                 now = time.monotonic()
                 end = min(deadline, settle_until) if settle_until is not None else deadline
                 # A server still reporting work in progress may yet send newer ones: keep waiting
-                # past `settle` (not past `timeout`) on a slow machine.
-                if (now >= end and (now >= deadline or not self.busy)) or self._dead or is_cancelled():
+                # past `settle` (not past `timeout`), and once it's done, `settle` more for the
+                # answer it usually sends right after.
+                busy = self.busy
+                if was_busy and not busy and settle_until is not None:
+                    settle_until = max(settle_until, now + settle)
+                    end = min(deadline, settle_until)
+                was_busy = busy
+                if (now >= end and (now >= deadline or not busy)) or self._dead or is_cancelled():
                     break
                 self._state.wait(max(min(end - now, 0.1), 0.01))
         return found[2] if found is not None else None
