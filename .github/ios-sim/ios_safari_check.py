@@ -159,6 +159,36 @@ def step(name):
     return wrap
 
 
+def tap(driver, element):
+    """A finger tap (W3C touch pointer); safaridriver's plain click on the iOS Simulator can
+    turn into a text selection instead of a click."""
+    from selenium.webdriver.common.actions.action_builder import ActionBuilder
+    from selenium.webdriver.common.actions.pointer_input import PointerInput
+    from selenium.webdriver.common.actions import interaction
+
+    try:
+        finger = PointerInput(interaction.POINTER_TOUCH, "finger")
+        actions = ActionBuilder(driver, mouse=finger)
+        actions.pointer_action.move_to(element).pointer_down().pause(0.05).pointer_up()
+        actions.perform()
+        return "touch"
+    except Exception as exc:
+        log("touch tap failed:", exc)
+        element.click()
+        return "click"
+
+
+def js_click(driver, element):
+    driver.execute_script("arguments[0].click()", element)
+
+
+def type_into(driver, element, text):
+    """Sets a field's text the way typing would (an input event), for Svelte's binding."""
+    driver.execute_script(
+        "const e = arguments[0]; e.focus(); e.value = arguments[1];"
+        "e.dispatchEvent(new Event('input', { bubbles: true }));", element, text)
+
+
 def shot(driver, udid, name):
     try:
         driver.save_screenshot(str(OUT / f"{name}.png"))
@@ -209,11 +239,18 @@ b.onclick = () => {
 document.body.appendChild(b);
 """
 
-RECORD = """
-const done = arguments[arguments.length - 1];
+RECORD_SETUP = """
 const slice = arguments[0];
-(async () => {
-  const ctx = new AudioContext();
+window.__rec = null;
+let b = document.getElementById("rec-test");
+if (!b) {
+  b = document.createElement("button");
+  b.id = "rec-test"; b.textContent = "record test";
+  b.style = "position:fixed;top:220px;left:20px;z-index:9999;padding:20px;font-size:20px";
+  document.body.appendChild(b);
+}
+b.onclick = () => { const ctx = new AudioContext(); window.__recPromise = record(ctx, slice).then((r) => (window.__rec = r), (e) => (window.__rec = { error: String(e) })); };
+async function record(ctx, slice) {
   const osc = ctx.createOscillator();
   osc.frequency.value = 440;
   const dest = ctx.createMediaStreamDestination();
@@ -229,8 +266,8 @@ const slice = arguments[0];
   rec.stop(); await stopped; osc.stop();
   const blob = new Blob(chunks, { type: rec.mimeType || type });
   const data = await new Promise((r) => { const f = new FileReader(); f.onload = () => r(String(f.result).split(",")[1]); f.readAsDataURL(blob); });
-  return { type: blob.type, chunks: chunks.length, bytes: blob.size, data };
-})().then(done, (e) => done({ error: String(e) }));
+  return { type: blob.type, chunks: chunks.length, bytes: blob.size, data, contextState: ctx.state };
+}
 """
 
 
@@ -284,37 +321,41 @@ def main():
     @step("approval")
     def approval():
         box = driver.find_element(By.CSS_SELECTOR, "textarea")
-        box.click()
-        box.send_keys("run shell please")
-        driver.find_element(By.CSS_SELECTOR, "button.send:not(.stop)").click()
+        type_into(driver, box, "run shell please")
+        js_click(driver, driver.find_element(By.CSS_SELECTOR, "button.send:not(.stop)"))
         time.sleep(6)
         shot(driver, udid, "2-approval")
         allow = [b for b in driver.find_elements(By.TAG_NAME, "button") if b.text.strip() in ("Allow", "Permitir")]
         if not allow:
             return {"error": "no Allow button", "text": driver.find_element(By.TAG_NAME, "main").text[-500:]}
         time.sleep(1.5)
-        allow[0].click()
+        how = tap(driver, allow[0])
+        time.sleep(3)
+        if "Want me to go deeper" not in driver.find_element(By.TAG_NAME, "main").text and allow[0].is_displayed():
+            js_click(driver, allow[0])
+            how += "+js"
         time.sleep(6)
         shot(driver, udid, "3-answered")
         text = driver.find_element(By.TAG_NAME, "main").text
-        return {"answered": "Want me to go deeper" in text, "ran_git_status": "git status" in text}
+        return {"answered": "Want me to go deeper" in text, "ran_git_status": "git status" in text, "tap": how}
 
     @step("sound_unlock")
     def sound_unlock():
+        outside = driver.execute_script("const c = new AudioContext(); const s = c.state; c.close(); return s")
         driver.execute_script(UNLOCK_SETUP)
-        driver.find_element(By.ID, "unlock-test").click()
-        time.sleep(4)
-        return driver.execute_script("return window.__unlock")
+        how = tap(driver, driver.find_element(By.ID, "unlock-test"))
+        time.sleep(5)
+        return {"context_made_outside_a_tap": outside, "tap": how, "in_a_tap": driver.execute_script("return window.__unlock")}
 
     @step("install_hint")
     def install_hint():
-        driver.find_element(By.CSS_SELECTOR, "header button.icon-btn").click()
+        js_click(driver, driver.find_element(By.CSS_SELECTOR, "header button.icon-btn"))
         time.sleep(1.5)
         buttons = [b for b in driver.find_elements(By.TAG_NAME, "button") if (b.get_attribute("aria-label") or "").startswith("Install")]
         if not buttons:
             shot(driver, udid, "4-sidebar")
             return {"error": "no Install button in the sidebar"}
-        buttons[0].click()
+        js_click(driver, buttons[0])
         time.sleep(1)
         shot(driver, udid, "4-install-hint")
         return {"toast": driver.find_element(By.CSS_SELECTOR, ".toast").text}
@@ -325,7 +366,20 @@ def main():
 
         found = {}
         for slice_ in (False, True):
-            got = driver.execute_async_script(RECORD, slice_)
+            driver.execute_script(RECORD_SETUP, slice_)
+            tap(driver, driver.find_element(By.ID, "rec-test"))
+            got = None
+            for _ in range(20):
+                time.sleep(1)
+                got = driver.execute_script("return window.__rec")
+                if got:
+                    break
+            if not got or "error" in got:
+                found["sliced" if slice_ else "whole"] = got or {"error": "the tap didn't start it"}
+                continue
+            if got["bytes"] < 1000:
+                found["sliced" if slice_ else "whole"] = {k: v for k, v in got.items() if k != "data"}
+                continue
             if "error" in got:
                 found["sliced" if slice_ else "whole"] = got
                 continue
@@ -334,7 +388,7 @@ def main():
             path.write_bytes(base64.b64decode(got["data"]))
             samples = decode_audio(path)
             found["sliced" if slice_ else "whole"] = {
-                "type": got["type"], "chunks": got["chunks"], "bytes": got["bytes"],
+                "type": got["type"], "chunks": got["chunks"], "bytes": got["bytes"], "context": got["contextState"],
                 "decoded_seconds": round(len(samples) / 16000, 2), "peak": round(float(abs(samples).max()) if len(samples) else 0, 3),
             }
         return found
@@ -345,8 +399,8 @@ def main():
         driver.get("https://quark.test:8443/")
         time.sleep(4)
         shot(driver, udid, "5-signed-out")
-        driver.find_element(By.ID, "pl").send_keys(pair_link())
-        driver.find_element(By.CSS_SELECTOR, "#pf button").click()
+        type_into(driver, driver.find_element(By.ID, "pl"), pair_link())
+        js_click(driver, driver.find_element(By.CSS_SELECTOR, "#pf button"))
         time.sleep(6)
         shot(driver, udid, "6-pasted")
         return {"url": driver.current_url, "composer": len(driver.find_elements(By.CSS_SELECTOR, "textarea"))}
