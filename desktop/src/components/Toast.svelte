@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from "svelte";
   import { app } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { t } from "../lib/i18n.svelte.js";
@@ -8,8 +9,10 @@
   let { docked = false } = $props();
   $effect(() => {
     if (!docked) return;
-    app.dockedToasts++;
-    return () => app.dockedToasts--;
+    // Untracked: reading the count here would make this effect depend on what it changes, and
+    // Svelte stops the page with effect_update_depth_exceeded.
+    untrack(() => app.dockedToasts++);
+    return () => untrack(() => app.dockedToasts--);
   });
 </script>
 
