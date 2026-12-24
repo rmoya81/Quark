@@ -60,18 +60,37 @@
       (t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported?.(t),
     ) || "";
 
+  // 10 ms of silence (WAV): played once from the tap that starts talking, it lets the page play sound
+  // later on its own (iPhone Safari plays audio only from a tap, unless it was let once).
+  const SILENCE = "data:audio/wav;base64,UklGRnQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YVAAAACAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+
+  // Called straight from the tap, before anything is awaited: that's when iPhone Safari lets a
+  // page start sound (the level meter's AudioContext, the player, the browser's voice).
+  function unlockSound() {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume?.().catch(() => {});
+    player = new Audio(SILENCE);
+    player.play().catch(() => {});
+    if (webBoot?.speech !== "server" && window.speechSynthesis) {
+      speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    }
+  }
+
   async function begin() {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
       toast(t("voice.noRecord"), "error");
       return;
     }
+    unlockSound();
     try {
       stream = await openMic("talk", { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
     } catch (e) {
       toast(e.message, "error");
+      audioCtx?.close().catch(() => {});
+      audioCtx = player = null;
       return;
     }
-    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
     analyser = audioCtx.createAnalyser();
     analyser.fftSize = 1024;
     audioCtx.createMediaStreamSource(stream).connect(analyser);
@@ -88,7 +107,7 @@
     }
     releaseMic("talk", stream);
     audioCtx?.close().catch(() => {});
-    stream = audioCtx = analyser = recorder = null;
+    stream = audioCtx = analyser = recorder = player = null;
     sentAt = -1;
   }
 
@@ -304,7 +323,9 @@
   function play(url, token) {
     return new Promise((resolve) => {
       if (token !== speakToken) return resolve();
-      player = new Audio(url);
+      // The same player every time: the one the tap let play (see unlockSound).
+      player ||= new Audio();
+      player.src = url;
       player.onended = player.onerror = () => {
         URL.revokeObjectURL(url);
         resolve();
@@ -363,7 +384,6 @@
   function stopSpeaking() {
     speakToken++;
     player?.pause();
-    player = null;
     window.speechSynthesis?.cancel();
   }
 
