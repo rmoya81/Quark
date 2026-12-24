@@ -329,3 +329,18 @@ def test_sqlite_browser_panel(tmp_path, db):
     result = panel.actions["query"]({"path": "data/shop.db", "sql": "SELECT count(*) AS n FROM items"})
     assert result == {"columns": ["n"], "rows": [[300]], "more": False}
     assert "error" in panel.actions["query"]({"path": "data/shop.db", "sql": "DELETE FROM items"})
+
+
+def test_panels_have_a_terminal_version_where_quark_has_them(tmp_path, db):
+    import inspect
+
+    from quark.plugins import Panel
+
+    if "text" not in inspect.signature(Panel.__init__).parameters:
+        pytest.skip("this Quark has no terminal panels")
+    make_python_project(tmp_path)
+    for name in ("test_runner", "git_changes", "sqlite_browser"):
+        [panel] = plugin(name).panels(tmp_path)
+        assert isinstance(panel.text(), str) and panel.text().strip(), name
+    [panel] = plugin("sqlite_browser").panels(tmp_path)
+    assert "items (300 rows)" in panel.text()
