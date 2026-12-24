@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-24
+
 ### Added
 - Language servers without the setup: when the project uses Python, TypeScript/JavaScript, Rust or Go and
   no server for it is installed, Quark says so on the first edit and offers to install one
