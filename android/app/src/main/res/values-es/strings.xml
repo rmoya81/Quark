@@ -92,7 +92,7 @@
     <string name="notice_error_title">Quark se ha parado</string>
     <string name="notice_error_text">La tarea terminó con un error.</string>
     <string name="notice_deny">Denegar</string>
-    <string name="notice_tell">Decirle qué hacer</string>
+    <string name="notice_tell">Dile otra cosa</string>
     <string name="notice_tell_hint">¿Qué debe hacer en su lugar?</string>
     <string name="notice_denied">Denegado.</string>
     <string name="notice_denied_told">Denegado, con lo que debe hacer en su lugar.</string>

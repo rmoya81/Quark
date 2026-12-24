@@ -22,7 +22,7 @@
   "approval.ruleHelp": "* matches anything. You can change or remove it in Settings › Permission rules.",
   "approval.ruleLabel": "Allow without asking, in this project, everything that matches:",
   "approval.savedRule": "Saved for this project:",
-  "approval.tell": "Tell it what to do…",
+  "approval.tell": "Tell it something else…",
   "approval.tellTitle": "Deny, and tell the model what to do instead",
   "chat.alsoOpen": "also on another screen",
   "chat.answer": "Answer",

@@ -22,7 +22,7 @@
   "approval.ruleHelp": "* vale por cualquier cosa. Puedes cambiarla o quitarla en Ajustes › Reglas de permisos.",
   "approval.ruleLabel": "Permitir sin preguntar, en este proyecto, todo lo que encaje con:",
   "approval.savedRule": "Guardado para este proyecto:",
-  "approval.tell": "Dile qué hacer…",
+  "approval.tell": "Dile otra cosa…",
   "approval.tellTitle": "Denegar y decirle al modelo qué hacer en su lugar",
   "chat.alsoOpen": "también en otra pantalla",
   "chat.answer": "Responder",
