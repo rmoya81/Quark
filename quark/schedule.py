@@ -46,7 +46,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
 
 from . import config
 
@@ -867,6 +866,8 @@ def _hook_help(hook: dict, secret: str) -> str:
 
 
 def _run_now(name: str, port: int) -> int:
+    from urllib.request import Request, urlopen  # here: every command reads this module for its options
+
     from .webui import read_token
 
     token = read_token()

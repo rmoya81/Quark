@@ -31,13 +31,15 @@ def find_program(name: str, path: str | None = None) -> str | None:
         if not folder or not os.path.isabs(os.path.expanduser(folder)):
             continue  # "", "." or a relative folder: the current one, whatever it is then
         folder = os.path.expanduser(folder)
-        real = os.path.normcase(os.path.realpath(folder))
-        if real == here:
-            continue  # the current folder (the project) is never a place programs come from
         for extension in extensions:
             candidate = os.path.join(folder, name + extension)
-            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
-                return candidate
+            if not (os.path.isfile(candidate) and os.access(candidate, os.X_OK)):
+                continue
+            # Resolved only now, for a folder that has the program: every server Quark knows is
+            # looked up at start, and on WSL most of the PATH is slow Windows folders.
+            if os.path.normcase(os.path.realpath(folder)) == here:
+                break  # the current folder (the project) is never a place programs come from
+            return candidate
     return None
 
 

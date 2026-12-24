@@ -980,16 +980,17 @@ Quark estimates the session's token count (a `len(text) // 4` heuristic — no t
 
 ### Startup time
 
-No network call, no API key, just importing Quark's own modules — measured by `scripts/bench_startup.py` (median of 7 runs, on the machine these docs were written on; your numbers will differ but should land in the same order of magnitude):
+Offline, no API key: `scripts/footprint.py` runs Quark's real commands in fresh processes (a local fake model answers `quark chat`) and reports the median time, CPU, peak memory and modules loaded. On the machine these docs were written on (Linux, Python 3.13; yours will differ but land in the same order of magnitude):
 
-| Stage | Median |
-|---|---|
-| `python3 -c 'pass'` (interpreter baseline) | ~13 ms |
-| `import httpx` (Quark's only hard dependency) | ~85 ms |
-| `import quark.cli` (`quark chat`'s cold-start cost) | ~105 ms |
-| `import quark.tui` (`quark tui`'s cold-start cost, pulls in `textual`) | ~330 ms |
+| Command | Time | Memory |
+|---|---|---|
+| `python3 -c 'pass'` (interpreter baseline) | ~12 ms | ~14 MB |
+| `quark --version` / `quark --help` | ~145 ms | ~24 MB |
+| `quark chat "hello"` (a whole turn against the fake model, then exit) | ~200 ms | ~34 MB |
+| `quark serve` until ready (one conversation of `quark web`, the desktop app or the phone) | ~145 ms | ~26 MB |
+| `quark` until the terminal UI is painted (most of it is `textual`) | ~550 ms | ~46 MB |
 
-Almost all of `quark chat`'s own startup cost is `httpx`'s import, not Quark's code; `quark tui` costs more because of `textual`. Run `python scripts/bench_startup.py` yourself to reproduce these (it also prints the default system prompt's token count, see below).
+Heavy packages load when first used, not at start: `httpx` (a third of the old start) waits for the first request, the web server for `quark web`, asyncio for the relay. CI runs `python scripts/footprint.py --check` against [`scripts/footprint-budget.json`](https://github.com/rmoya81/Quark/blob/main/scripts/footprint-budget.json), so a version that gets slower or heavier fails instead of drifting. `scripts/bench_startup.py` still times the bare imports and prints the default system prompt's token count (see below).
 
 ### Token overhead
 
@@ -1091,7 +1092,7 @@ pytest
 
 Tests mock the HTTP layer (`httpx.stream`), so the suite runs offline with no API keys required. The TUI test uses Textual's headless `run_test()` (via `pytest-asyncio`, a dev-only dependency) and sticks to a smoke check — mount, type, submit, see the bubble — since asserting on the agent's actual reply would mean waiting on a background worker thread from the test, which is a source of flaky CI. `Agent.step()` itself already has non-flaky coverage in `tests/test_agent.py` and `tests/test_compact.py`.
 
-`scripts/bench_startup.py` backs the [Startup time](https://rmoya81.github.io/Quark/reference/#startup-time) numbers; also offline, no API key needed.
+`scripts/footprint.py` backs the [Startup time](https://rmoya81.github.io/Quark/reference/#startup-time) numbers (and `scripts/bench_startup.py` the import times); both offline, no API key needed.
 
 ### Live model evaluation
 

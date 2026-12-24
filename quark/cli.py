@@ -3,11 +3,10 @@ from __future__ import annotations
 import argparse
 import atexit
 import json
+import os
 import sys
 import time
 from pathlib import Path
-
-import httpx
 
 from . import __version__, config
 from .agent import Agent, DEFAULT_SYSTEM_PROMPT
@@ -23,12 +22,15 @@ from .commands import (
     read_dir_command,
 )
 from .compact import summarize_abandoned_branch
+from .lazy import lazy_import
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, limits_from_args as momentum_limits, mode_line
 from .pricing import estimate_cost
 from .providers import OLLAMA_DEFAULT_BASE_URL, PROVIDER_NAMES, get_provider
 from .session import Session, validate_name, workspace_dir
 from .tools import default_registry
 from .user_commands import command_roots, discover_commands, render_command
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -2047,9 +2049,13 @@ def main(argv: list[str] | None = None) -> int:
 
         return winsandbox_main(sys.argv[2:])
 
-    from .webui import child_args
+    core_args = None
+    # Only a core that `quark web` started has this set (webui.CHILD_ENV): checked here so that
+    # every other command doesn't import the whole web server just to find out.
+    if argv is None and "QUARK_WEB_CORE_ARGS" in os.environ:
+        from .webui import child_args
 
-    core_args = child_args() if argv is None else None
+        core_args = child_args()
     if core_args is not None:  # a core that `quark web` started for one browser tab
         from .server import serve
 

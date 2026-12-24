@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 
-import httpx
-
+from ..lazy import lazy_import
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
 from .base import CompletionResult, OnDelta, Provider, ProviderError, RetryableError, check_status
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"

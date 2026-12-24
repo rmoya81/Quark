@@ -111,6 +111,16 @@ def _quote(part: str) -> str:
 
 def _direct_url() -> dict:
     """pip's record of where quark-ai was installed from (a folder, editable or not), if any."""
+    # Next to the package, where pip puts it: much quicker than importlib.metadata, which
+    # takes longer to import than the rest of this check (and runs on every start).
+    record = Path(__file__).resolve().parent.parent / f"{PACKAGE.replace('-', '_')}-{__version__}.dist-info"
+    if record.is_dir():
+        try:
+            return json.loads((record / "direct_url.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}  # installed from PyPI
+        except (OSError, ValueError):
+            pass
     try:
         from importlib.metadata import distribution
 

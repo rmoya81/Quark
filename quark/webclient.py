@@ -18,9 +18,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
-from . import webui
 from .tools.base import _take_denial
 
 API_NEEDED = 2
@@ -39,13 +37,19 @@ class WebClient:
 
     def __init__(self, port: int = 8765, token: str | None = None, timeout: float = 5.0):
         self.base = f"http://127.0.0.1:{port}"
-        self.token = token if token is not None else webui.read_token()
+        if token is None:
+            from .webui import read_token  # not at import: webui pulls in the whole web server
+
+            token = read_token()
+        self.token = token
         self.timeout = timeout
         self.client = f"cli-{uuid.uuid4().hex[:12]}"
 
     def _call(self, method: str, path: str, body: Any = None, timeout: float | None = None) -> Any:
         if not self.token:
             raise WebError("No access token for `quark web`.")
+        from urllib.request import Request, urlopen  # not at import: the TUI loads this module at start
+
         data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode("utf-8"))
         request = Request(
             self.base + path, data=data, method=method,
@@ -142,6 +146,10 @@ class Follower:
             self.on_gone()
 
     def _stream(self) -> None:
+        from urllib.request import Request, urlopen
+
+        from .webui import HEARTBEAT  # not at import: webui pulls in the whole web server
+
         reconnects = 0
         while not self._closed.is_set():
             path = f"/api/events?client={self.web.client}"
@@ -150,7 +158,7 @@ class Follower:
                 headers["Last-Event-ID"] = str(self._since)
             request = Request(self.web.base + path, headers=headers)
             try:
-                with urlopen(request, timeout=webui.HEARTBEAT * 3) as res:
+                with urlopen(request, timeout=HEARTBEAT * 3) as res:
                     self._ready.set()
                     reconnects = 0
                     kind = None

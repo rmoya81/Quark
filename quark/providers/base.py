@@ -6,10 +6,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Callable, TypeVar
 
-import httpx
-
+from ..lazy import lazy_import
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 OnDelta = Callable[[str], None]
 T = TypeVar("T")

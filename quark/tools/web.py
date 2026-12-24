@@ -6,9 +6,10 @@ import re
 import time
 from typing import Any
 
-import httpx
-
+from ..lazy import lazy_import
 from .base import Tool
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 MAX_RESULTS = 8
 TIMEOUT = 15.0
