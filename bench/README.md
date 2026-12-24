@@ -140,7 +140,7 @@ python bench/run.py --reps 5 --home home-glm --proxy-log proxy-glm.jsonl --out r
 
 To compare an unreleased build with the published one in the same run, add `--quark-next-cmd "path/to/other/quark"`: it adds the agents `quark-next` and `quark-momentum-next`, with the same `--quark-args`.
 
-Runs must be sequential for the proxy columns (each run's requests are the ones logged while it ran); for two models at once, use two proxies, logs and homes. If a run is interrupted, rerun the same command with `--resume`.
+Runs must be sequential for the proxy columns (each run's requests are the ones logged while it ran); for two models at once, use two proxies, logs and homes. If a run is interrupted, rerun the same command with `--resume`. On a plan that limits usage (Ollama's session and weekly limits), `--stop-at-requests N` starts no new run past N requests, and a run where the server answers 429 is dropped and stops the runner cleanly, so `--resume` redoes it after the limit resets.
 
 ## Checking the harness
 
