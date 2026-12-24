@@ -2,9 +2,8 @@
 <resources>
     <string name="device_name">Quark para Android (%1$s)</string>
 
-    <string name="welcome">Maneja desde este móvil el Quark que corre en tu ordenador.</string>
+    <string name="welcome">Aprueba y sigue desde el móvil el trabajo de tu agente de código.</string>
     <string name="computers">Ordenadores</string>
-    <string name="computer_current">%1$s · en uso</string>
     <string name="scan_qr">Escanear el código QR</string>
     <string name="scan_prompt">Escanea el código QR de Abrir en el móvil</string>
     <string name="paste_link">Pegar el enlace de emparejamiento</string>
@@ -137,4 +136,14 @@
     <string name="copied">Copiado</string>
     <string name="tailscale_help">Instalar Tailscale</string>
     <string name="notice_allow_hint">Para permitirlo, toca el aviso: Quark te enseña antes el paso.</string>
+    <string name="in_use">En uso</string>
+    <string name="intro_1_title">Permite o deniega desde el móvil</string>
+    <string name="intro_1_text">Cuando el agente quiere ejecutar un comando, Quark te avisa. Ves qué es y decides tú.</string>
+    <string name="intro_2_title">Pide con la voz o escribiendo</string>
+    <string name="intro_2_text">Encárgale tareas desde cualquier sitio y comparte con Quark fotos, enlaces y archivos de otras apps.</string>
+    <string name="intro_3_title">Mira cómo trabaja</string>
+    <string name="intro_3_text">Cada paso en directo: qué archivo lee, qué comando ejecuta, qué cambia. El trabajo se queda en tu ordenador.</string>
+    <string name="intro_next">Siguiente</string>
+    <string name="intro_skip">Saltar</string>
+    <string name="intro_start">Empezar</string>
 </resources>
