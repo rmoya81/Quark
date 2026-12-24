@@ -46,7 +46,9 @@ def session_usage_cost(usage: dict[str, dict[str, int]]) -> float | None:
     total = 0.0
     any_known = False
     for key, entry in usage.items():
-        _, _, model = key.partition("/")
+        provider, _, model = key.partition("/")
+        if provider == "chatgpt":
+            continue  # paid by the user's ChatGPT plan, not per token
         cost = estimate_cost(model, entry.get("input", 0), entry.get("output", 0))
         if cost is not None:
             total += cost

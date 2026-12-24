@@ -10,6 +10,8 @@ from typing import Callable
 DEFAULT_MODELS = {
     "anthropic": "claude-sonnet-5-5",
     "openai": "gpt-4o",
+    # Empty: the first model the signed-in ChatGPT plan lists (see ChatGPTPlanProvider).
+    "chatgpt": "",
     "ollama": "llama3.2",
     "gemini": "gemini-2.5-flash",
     "openrouter": "openai/gpt-4o-mini",
@@ -50,8 +52,9 @@ API_KEY_ENV_VARS = {
 }
 
 # Providers that don't need a real key (local/self-hosted, OpenAI-compatible endpoints, or
-# credentials that come from elsewhere: Bedrock reads AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY).
-PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama", "custom", "bedrock"}
+# credentials that come from elsewhere: Bedrock reads AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY,
+# chatgpt signs in with `quark login chatgpt`).
+PROVIDERS_WITHOUT_REQUIRED_KEY = {"ollama", "custom", "bedrock", "chatgpt"}
 OPTIONAL_KEY_PLACEHOLDER = "ollama"
 
 AZURE_DEFAULT_API_VERSION = "2024-10-21"

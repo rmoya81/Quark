@@ -1166,6 +1166,10 @@ class Agent:
                 Message(role="assistant", content=result.content, tool_calls=result.tool_calls)
             )
             self._check_server_context()
+            notice = getattr(self.provider, "notice", None)
+            if notice:  # the ChatGPT plan's one-time "you're using your plan" notice
+                self.provider.notice = ""
+                self._notify(notice)
             if run is not None:
                 run.steps += 1
                 run.idle_steps += 1

@@ -4,6 +4,7 @@ from .anthropic import DEFAULT_VERTEX_REGION, AnthropicProvider, VertexProvider
 from .base import CompletionResult, Provider
 from .bedrock import DEFAULT_REGION as BEDROCK_DEFAULT_REGION
 from .bedrock import BedrockProvider
+from .chatgpt import ChatGPTPlanProvider
 from .openai import DEFAULT_AZURE_API_VERSION, AzureOpenAIProvider
 from .openai import DEFAULT_BASE_URL as OPENAI_DEFAULT_BASE_URL
 from .openai import OpenAIProvider
@@ -43,7 +44,7 @@ _OPENAI_COMPATIBLE_BASE_URLS = {
 }
 
 PROVIDER_NAMES = (
-    "anthropic", "openai", "ollama", "custom", "azure", "bedrock", "vertex", "cloudflare",
+    "anthropic", "openai", "chatgpt", "ollama", "custom", "azure", "bedrock", "vertex", "cloudflare",
     *_OPENAI_COMPATIBLE_BASE_URLS,
 )
 
@@ -67,6 +68,10 @@ def get_provider(
         return BedrockProvider(api_key=api_key, model=model, region=region)
     if name == "vertex":
         return VertexProvider(api_key=api_key, model=model, project=vertex_project or "", region=region)
+    if name == "chatgpt":
+        # Paid with the user's ChatGPT plan after `quark login chatgpt`: no API key, the
+        # OAuth token comes from ~/.quark/chatgpt-auth.json (see quark/chatgpt_auth.py).
+        return ChatGPTPlanProvider(model=model)
     if name == "openai":
         return OpenAIProvider(api_key=api_key, model=model, base_url=base_url or OPENAI_DEFAULT_BASE_URL)
     if name == "custom":
@@ -116,6 +121,7 @@ __all__ = [
     "AnthropicProvider",
     "OpenAIProvider",
     "BedrockProvider",
+    "ChatGPTPlanProvider",
     "VertexProvider",
     "BEDROCK_DEFAULT_REGION",
     "DEFAULT_VERTEX_REGION",
