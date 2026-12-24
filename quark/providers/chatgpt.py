@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import json
 
-import httpx
-
 from .. import chatgpt_auth
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
+from ..lazy import lazy_import
 from .base import CompletionResult, OnDelta, Provider, ProviderError, RetryableError
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 USAGE_URL = chatgpt_auth.USAGE_URL
 

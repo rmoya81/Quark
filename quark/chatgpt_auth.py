@@ -38,15 +38,14 @@ import tempfile
 import threading
 import time
 import uuid
-import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterator
 from urllib.parse import parse_qs, urlencode, urlparse
 
-import httpx
-
 from .config import CONFIG_DIR
+from .lazy import lazy_import
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 AUTH_PATH = CONFIG_DIR / "chatgpt-auth.json"
 LOCK_PATH = CONFIG_DIR / "chatgpt-auth.lock"
@@ -271,6 +270,7 @@ class _CallbackServer:
     def __init__(self, port: int):
         self.params: dict[str, str] | None = None
         owner = self
+        from http.server import BaseHTTPRequestHandler, HTTPServer  # only signing in needs it
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):  # noqa: N802 - stdlib name
@@ -374,7 +374,7 @@ def login(
     store: CredentialStore | None = None,
     new_account: bool = False,
     port: int | None = None,
-    open_browser: Callable[[str], Any] | None = webbrowser.open,
+    open_browser: Callable[[str], Any] | None | str = "default",
     paste: Callable[[], str] | None = None,
     say: Callable[[str], None] = print,
     http: httpx.Client | None = None,
@@ -384,6 +384,10 @@ def login(
     the credentials. With an account already saved, signs in to that one again unless
     `new_account`. `paste` reads the address the browser ended on instead of listening for
     it, for a browser on another machine. Returns the saved account record."""
+    if open_browser == "default":
+        import webbrowser  # here, not at start
+
+        open_browser = webbrowser.open
     store = store or CredentialStore()
     own_http = http is None
     http = http or httpx.Client(timeout=HTTP_TIMEOUT, follow_redirects=False)
