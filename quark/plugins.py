@@ -312,10 +312,15 @@ def is_index_name(source: str) -> bool:
 
 
 def _read_location(location: str) -> bytes:
+    if location.startswith("http://"):
+        host = urllib.parse.urlsplit(location).hostname or ""
+        if host not in ("localhost", "127.0.0.1", "::1"):
+            # Over plain http anyone on the way could swap the plugin and the sha256 that checks it.
+            raise OSError(f"{location} isn't https (plain http only for this computer)")
     if location.startswith(("https://", "http://")):
-        import urllib.request  # here, not at start: only reading a remote index needs it
+        from urllib.request import urlopen  # here, not at start: only reading a remote index needs it
 
-        with urllib.request.urlopen(location, timeout=30) as response:  # noqa: S310 - the index the user chose
+        with urlopen(location, timeout=30) as response:  # noqa: S310 - the index the user chose
             return response.read(4 * 1024 * 1024)
     return Path(location).expanduser().read_bytes()
 

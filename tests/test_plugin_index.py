@@ -181,3 +181,12 @@ def test_a_plugin_tool_that_runs_commands_follows_run_shell(tmp_path):
     progressive = default_registry(tmp_path, allow_shell=False, progressive=True, plugins_mode="auto", plugins=[Both()])
     progressive.execute("request_tools", {"topic": "plugins"})
     assert progressive.get("reads") is not None and progressive.get("runs") is None
+
+
+def test_index_over_plain_http_is_refused_except_on_this_computer():
+    import pytest as _pytest
+
+    from quark.plugins import load_index
+
+    with _pytest.raises(ValueError, match="isn't https"):
+        load_index("http://plugins.example.com/index.json")
