@@ -3,8 +3,9 @@
 Lists the TODO, FIXME, HACK, XXX and BUG notes in the project's code, beside the conversation
 in quark web and the desktop app, and gives the model a `find_todos` tool with the same list.
 Each note has an "Ask Quark" button that writes a request about it in the message box (you
-still send it yourself). The board refreshes after every answer, since Quark may have just
-fixed one.
+still send it yourself). The board refreshes as soon as Quark changes a file or runs a command
+(it may have just fixed a note), and again after every answer. In the terminal, `/panel todos`
+shows the same list beside the conversation.
 
 Install it and turn plugins on (quark web and the desktop app can't ask, so `auto`):
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 from quark.plugins import Panel, Plugin
@@ -184,19 +186,68 @@ PAGE = r"""<!doctype html>
   }
   $("q").oninput = render;
   quark.on("turn_end", load);
+  quark.on("push", (found) => { data = found; render(); });  // Quark just changed a file
   load();
 </script>
 </body></html>"""
 
 
+CHANGES_FILES = {"write_file", "edit_file", "delete_file", "delete_directory", "run_shell"}
+
+
+def as_markdown(found: dict) -> str:
+    """The terminal's version of the board (`/panel todos` in quark tui)."""
+    notes = found["notes"]
+    if not notes:
+        return "No notes left. Nice."
+    counts = ", ".join(f"{tag} {sum(n['tag'] == tag for n in notes)}" for tag in TAGS)
+    lines = [f"{len(notes)} notes in {found['files']} files: {counts}", ""]
+    file = None
+    for n in notes[:300]:
+        if n["file"] != file:
+            file = n["file"]
+            lines += ["", f"**{file}**", ""]
+        text = n["text"].replace("`", "'") or "(no text)"
+        lines.append(f"- `{n['tag']}` line {n['line']}: {text}")
+    if len(notes) > 300:
+        lines.append(f"\n... and {len(notes) - 300} more")
+    return "\n".join(lines)
+
+
 class TodoBoard(Plugin):
     name = "todo-board"
+
+    def __init__(self):
+        self.workspace: Path | None = None
+        self.panel: Panel | None = None
+        self._scanning = threading.Lock()
 
     def tools(self, workspace: Path) -> list[Tool]:
         return [FindTodos(workspace)]
 
     def panels(self, workspace: Path) -> list[Panel]:
-        return [Panel("todos", "TODO board", PAGE, actions={"scan": lambda args: find_notes(workspace)})]
+        self.workspace = workspace
+        self.panel = Panel(
+            "todos",
+            "TODO board",
+            PAGE,
+            actions={"scan": lambda args: find_notes(workspace)},
+            text=lambda: as_markdown(find_notes(workspace)),
+        )
+        return [self.panel]
+
+    def on_tool_result(self, name: str, arguments: dict, output: str) -> None:
+        # Quark changed a file (or ran a command that may have): show the board as it is now,
+        # without waiting for the end of the answer.
+        # Scanned on a thread of its own, so the answer doesn't wait for it; one at a time.
+        if name not in CHANGES_FILES or self.panel is None or self.workspace is None or self._scanning.locked():
+            return
+
+        def scan(panel=self.panel, workspace=self.workspace):
+            with self._scanning:
+                panel.push(find_notes(workspace))
+
+        threading.Thread(target=scan, name="todo-board-scan", daemon=True).start()
 
 
 PLUGIN = TodoBoard()

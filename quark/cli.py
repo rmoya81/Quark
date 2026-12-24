@@ -683,6 +683,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--user", action="store_true", help="Write to ~/.quark/plugins/ instead of ./.agents/plugins/."
     )
     plugin_init_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+    plugin_init_parser.add_argument(
+        "--panel",
+        action="store_true",
+        help="Start from a plugin with a panel of its own (quark web, the desktop app and /panel in the terminal).",
+    )
     plugin_install_parser = plugin_sub.add_parser(
         "install", help="Fetch a plugin from a local file, an http(s) URL, or a git repo."
     )
@@ -1599,12 +1604,15 @@ def run_plugin(args: argparse.Namespace) -> int:
         user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
         directory = user_root if args.user else workspace_root
         try:
-            path = scaffold_plugin(args.name, directory, force=args.force)
+            path = scaffold_plugin(args.name, directory, force=args.force, panel=args.panel)
         except (ValueError, FileExistsError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
         print(f"Wrote {path}")
-        print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
+        if args.panel:
+            print("Enable it with --plugins-mode ask (or auto), then make the panel show what you need.")
+        else:
+            print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
         if not args.user:
             print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
         return 0

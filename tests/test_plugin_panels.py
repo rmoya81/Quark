@@ -259,3 +259,108 @@ def test_quark_plugin_trust_command(tmp_path, monkeypatch, capsys):
     run("list")
     assert "project, trusted" in capsys.readouterr().out
     assert run("untrust") == 0 and not project_plugins_trusted(workspace, user_dir)
+
+
+# --- the template, the board's push and the terminal's version -----------------------------------
+
+def _load(path, name="loaded_plugin"):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_plugin_init_panel_template_works(tmp_path):
+    from quark.plugins import scaffold_plugin
+
+    path = scaffold_plugin("My board", tmp_path / "plugins", panel=True)
+    assert path.name == "my-board.py"
+    (tmp_path / "project").mkdir()
+    (tmp_path / "project" / "notes.txt").write_text("x")
+    (panel,) = _load(path).PLUGIN.panels(tmp_path / "project")
+    assert (panel.id, panel.title) == ("my-board", "My Board")
+    assert panel.actions["summary"]({}) == {"headline": "1 entries in project", "items": ["notes.txt"]}
+    assert panel.text() == "1 entries in project\n\n- notes.txt"
+    page = panel.page()
+    assert 'quark.call("summary")' in page and 'quark.on("push", load)' in page
+    assert "textContent" in page and "innerHTML" not in page
+
+
+def test_plugin_init_panel_from_the_cli(tmp_path, monkeypatch, capsys):
+    from quark import cli
+
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["plugin", "init", "stats", "--panel"]) in (0, None)
+    text = (tmp_path / ".agents" / "plugins" / "stats.py").read_text()
+    assert "Panel(" in text and "class StatsPlugin(Plugin)" in text
+    assert "make the panel show what you need" in capsys.readouterr().out
+
+
+def test_the_board_pushes_when_quark_changes_a_file(tmp_path):
+    import time
+
+    module = _load(ROOT / "examples" / "plugins" / "todo_board.py", "todo_board_push")
+    board = module.TodoBoard()
+    (tmp_path / "a.py").write_text("# TODO: first\n")
+    (panel,) = board.panels(tmp_path)
+    pushed = []
+    panel._listeners.append(pushed.append)
+    board.on_tool_result("read_file", {"path": "a.py"}, "...")  # reading changes nothing
+    (tmp_path / "a.py").write_text("# TODO: first\n# FIXME: second\n")
+    board.on_tool_result("edit_file", {"path": "a.py"}, "ok")
+    deadline = time.monotonic() + 5
+    while not pushed and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert len(pushed) == 1
+    assert [n["tag"] for n in pushed[0]["notes"]] == ["TODO", "FIXME"]
+    text = panel.text()
+    assert "2 notes in 1 files" in text and "**a.py**" in text and "`FIXME` line 2: second" in text
+
+
+async def test_tui_panel_command_shows_the_terminal_version(tmp_path, monkeypatch):
+    from textual.containers import VerticalScroll
+    from textual.widgets import Markdown
+
+    from tests.test_tui import make_app
+    from quark.tui import PromptArea
+
+    shown = {"text": "first version"}
+
+    class Stats(Plugin):
+        name = "stats"
+
+        def tools(self, workspace):
+            return []
+
+        def panels(self, workspace):
+            self.panel = Panel("stats", "Stats", "<p>x</p>", text=lambda: shown["text"])
+            return [self.panel, Panel("web-only", "Web only", "<p>y</p>")]
+
+    plugin = Stats()
+    app = make_app(tmp_path, monkeypatch)
+    app.agent.tools.plugins = [plugin]
+
+    async def command(pilot, text):
+        await pilot.press(*text)
+        await pilot.press("enter")
+        await pilot.pause()
+
+    async with app.run_test() as pilot:
+        pane = app.query_one("#panel", VerticalScroll)
+        assert not pane.display
+        await command(pilot, "/panel")
+        assert app.query_one("#prompt", PromptArea).value == ""
+        await command(pilot, "/panel web-only")
+        assert not pane.display
+        await command(pilot, "/panel stats")
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert pane.display
+        assert "first version" in app.query_one("#panel-body", Markdown).source
+        shown["text"] = "after a push"
+        plugin.panel.push({})  # from the UI thread here; a hook's thread in real use
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert "after a push" in app.query_one("#panel-body", Markdown).source
+        await command(pilot, "/panel off")
+        assert not pane.display
