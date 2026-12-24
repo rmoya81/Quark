@@ -30,6 +30,8 @@ All notable changes to this project are documented here. Format loosely follows
   turned on.
 
 ### Fixed
+- Language-server errors after an edit: a server still reporting work in progress is waited for,
+  so a slow machine no longer gets its early, empty answer ("no errors").
 - A sandboxed command that used `/tmp` (Linux) now hears that it has an empty `/tmp` of its own,
   thrown away when it ends, and that `write_paths` opens a folder under the real one. Before,
   writing to `/tmp/x/file` failed with "Directory nonexistent" and `/tmp/file` was lost unsaid.
