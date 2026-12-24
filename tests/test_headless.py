@@ -337,3 +337,16 @@ def test_a_real_pipe_on_stdin_is_read(tmp_path):
     os.close(write_end)
     with os.fdopen(read_end, "r") as stream:
         assert headless.read_message(["words"], stream) == "words\n\npiped text"
+
+
+def test_action_gives_an_unattended_turn_a_smaller_step_limit(monkeypatch):
+    """The Action passes max-steps (40 by default) as QUARK_MAX_STEPS, which older Quark
+    versions ignore instead of failing on an unknown flag."""
+    text = (Path(__file__).resolve().parents[1] / "action.yml").read_text(encoding="utf-8")
+    assert 'max-steps:' in text and 'default: "40"' in text
+    assert "QUARK_MAX_STEPS: ${{ inputs.max-steps }}" in text
+    monkeypatch.setenv("QUARK_MAX_STEPS", "40")
+    assert cli._env_steps() == 40
+    for bad in ("", "0", "-3", "many"):
+        monkeypatch.setenv("QUARK_MAX_STEPS", bad)
+        assert cli._env_steps() is None

@@ -216,3 +216,26 @@ def test_approval_prompt_names_the_agent(tmp_path):
     tool.run(task="check it", agent="reviewer")
 
     assert asked == ["[reviewer] check it"]
+
+
+def test_an_agent_file_cannot_raise_the_step_limit_above_a_build_turn(tmp_path, monkeypatch):
+    """maxTurns comes with the project, maybe a cloned repository: 100000 must not let a side
+    agent loop on a paid API longer than a Build turn would."""
+    from quark import agent as agent_module
+    from quark.message import ToolCall
+
+    class LoopingProvider(RecordingProvider):
+        def complete(self, messages, tools, system, on_delta=None) -> CompletionResult:
+            n = len(self.calls)
+            self.calls.append({"model": self.model})
+            return CompletionResult(content="", tool_calls=[ToolCall(id=f"c{n}", name="read_file", arguments={"path": f"missing-{n}.txt"})])
+
+    monkeypatch.setattr(agent_module, "MAX_TOOL_ITERATIONS", 5)
+    init_git_repo(tmp_path)
+    provider = LoopingProvider()
+    definition = AgentDefinition("looper", "Loops", "Keep reading.", tools=["Read"], max_turns=100000)
+    tool = SpawnAgentTool(tmp_path, provider, confirm=lambda detail: True, agents=[definition])
+
+    tool.run(task="read everything", agent="looper")
+
+    assert len(provider.calls) == 5
