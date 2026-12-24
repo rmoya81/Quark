@@ -123,7 +123,8 @@ export async function confirmAction(message, okLabel = t("common.delete")) {
 const MADE_UP_NAME = /^(default|chat-\d{12}(-\d+)?|acp-\d{8}-\d{6}-[0-9a-f]+)$/;
 
 export function sessionLabel(name, title) {
-  return title && MADE_UP_NAME.test(name || "") ? title : name;
+  if (!MADE_UP_NAME.test(name || "")) return name;
+  return title || t("chat.newConversation"); // "default", "chat-2026…": names nobody chose
 }
 
 export function currentSessionLabel() {
@@ -1291,6 +1292,21 @@ export async function runSlash(text) {
 
 export function baseName(path) {
   return (path || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path;
+}
+
+// Folder names that say nothing about the project: "este proyecto" reads better than them.
+const PLAIN_FOLDERS = /^(ws|proj|project|projects|src|code|app|work|workspace|repo|tmp|temp|home|test|dev|[a-z]?)$/i;
+
+/** The project's name for a sentence: "mi-web" -> "mi web", "proj" -> "este proyecto". */
+export function projectName(path) {
+  const name = baseName(path) || "";
+  if (PLAIN_FOLDERS.test(name) || /^[\d._-]+$/.test(name)) return t("chat.thisProject");
+  return name.replace(/[-_]+/g, " ").trim();
+}
+
+/** Where this window is: the computer's name (only in `quark web`) and the project's folder. */
+export function whereLabel() {
+  return [webBoot?.computer, baseName(app.workspace)].filter(Boolean).join(" · ");
 }
 
 const DRAFT_KEY = "quark.draft";
