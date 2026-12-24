@@ -298,6 +298,9 @@ class RunTests(Tool):
         if not command:
             found = detect_command(self.runner.workspace)
             command = found[0] if found else ""
+        only = arguments.get("only")
+        if command and only:
+            command = f"{command} {only}"  # what runs, `only` included: rules must see all of it
         return command or None
 
     def run(self, only: str | None = None, command: str | None = None, timeout: int | None = None) -> str:

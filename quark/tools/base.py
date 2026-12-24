@@ -211,6 +211,26 @@ class ToolRegistry:
         if subject is None:
             return None
         try:
+            if getattr(tool, "runs_commands", False):
+                return self._decide_command(tool, subject)
             return self.rules.decide(tool.name, subject, tool.permission_kind)
         except Exception:  # noqa: BLE001 - a broken rules file mustn't stop the agent; ask instead
             return None
+
+    def _decide_command(self, tool: Tool, command: str) -> tuple[str, str] | None:
+        """A plugin tool that runs commands (run_tests) is a shell command to the rules too: the
+        run_shell rules apply to its command (a deny of `run_shell(curl *)` isn't dodged by
+        calling run_tests with command="curl …"), and a rule naming the tool itself allows only
+        a plain command, never `pytest; curl …` through a `run_tests(pytest*)`."""
+        from quark.permissions import shell_parts, writes_to_a_file
+
+        shell = self.rules.decide("run_shell", command, "")
+        own = self.rules.decide(tool.name, command, tool.permission_kind)
+        for decision in (shell, own):
+            if decision is not None and decision[0] == "deny":
+                return decision
+        if shell is not None:
+            return shell
+        if own is not None and len(shell_parts(command)) == 1 and not writes_to_a_file(command):
+            return own
+        return None
