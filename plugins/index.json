@@ -64,7 +64,7 @@
       "name": "test-runner",
       "description": "A run_tests tool that finds the test command (pytest, npm, cargo, go…) and returns only the failures, plus a Tests panel with \"Ask Quark to fix\".",
       "file": "test_runner.py",
-      "sha256": "5682b72b87aaf298592bd1a4f8000bc49578cbbba0f38cc367fe53c03bf51e18",
+      "sha256": "834a8904d774b27c1dbb84183641b164b57238991d2b9d7b57513748b91028ba",
       "min_quark": "0.12.0",
       "author": "Quark",
       "tools": [

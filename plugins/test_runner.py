@@ -115,8 +115,11 @@ def summarize_pytest(output: str) -> dict:
             if m:
                 failures.append({"name": m.group(2), "where": "", "detail": _cut(m.group(3) or m.group(1), MAX_DETAIL)})
     counts = {}
+    # The summary line ("1 failed, 2 passed in 0.4s"), the last one: warnings a plugin of pytest
+    # writes on stderr can come after it.
+    summary = re.compile(r"\b\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed)\b.* in [\d.]+s")
     tail = [line for line in output.splitlines() if line.strip()]
-    final = tail[-1] if tail else ""
+    final = next((line for line in reversed(tail) if summary.search(line)), tail[-1] if tail else "")
     for number, word in re.findall(r"(\d+) (passed|failed|errors?|skipped|xfailed|xpassed)", final):
         counts["error" if word.startswith("error") else word] = int(number)
     return {"failures": failures, "counts": counts, "final": final.strip("= ")}
