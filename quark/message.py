@@ -40,6 +40,8 @@ class Message:
     checkpoint: str | None = None
     # On the last message of a turn that took a checkpoint: the snapshot taken when it ended.
     checkpoint_after: str | None = None
+    # When it was said (Unix seconds); set by Session.append. Older sessions have none.
+    at: float | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -49,7 +51,7 @@ class Message:
                 tc.pop("invalid_arguments", None)
         if not data.get("audio"):
             data.pop("audio", None)
-        for key in ("checkpoint", "checkpoint_after"):
+        for key in ("checkpoint", "checkpoint_after", "at"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -69,4 +71,5 @@ class Message:
             audio=list(data.get("audio", [])),
             checkpoint=data.get("checkpoint"),
             checkpoint_after=data.get("checkpoint_after"),
+            at=data.get("at") if isinstance(data.get("at"), (int, float)) else None,
         )
