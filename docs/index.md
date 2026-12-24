@@ -89,9 +89,9 @@ pipx install quark-ai
 
     ---
 
-    `quark telegram` lets you send tasks and approve commands from Telegram while Quark runs on your computer. No open port.
+    Quark keeps running on your computer and your phone becomes a screen for it: the Android app, `quark web` installed from the browser, or a Telegram bot. Follow conversations, approve steps and get a notice when it needs you.
 
-    [:octicons-arrow-right-24: Telegram](getting-started.md#telegram)
+    [:octicons-arrow-right-24: Your phone](phone.md)
 
 -   :material-puzzle-outline:{ .lg .middle } **Skills, MCP & plugins**
 

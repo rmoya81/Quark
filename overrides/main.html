@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block extrahead %}
+  {{ super() }}
+  {#-
+    The theme asks GitHub for the latest release (the version next to
+    rmoya81/Quark in the header) once per tab and keeps the answer in
+    sessionStorage with no expiry, so a tab that stays open or is restored by
+    the browser shows an old version forever. Forget that answer after an hour,
+    and at once in tabs that saved it before this script existed.
+  -#}
+  <script>
+    (function () {
+      try {
+        var key = __md_scope.pathname + ".__source";
+        var stamp = key + ".at";
+        var now = Date.now();
+        var saved = Number(sessionStorage.getItem(stamp)) || 0;
+        if (now - saved > 3600000 || saved > now) {
+          sessionStorage.removeItem(key);
+          sessionStorage.setItem(stamp, String(now));
+        }
+      } catch (e) {}
+    })();
+  </script>
+{% endblock %}
