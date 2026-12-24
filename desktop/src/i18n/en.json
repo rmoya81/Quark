@@ -24,7 +24,7 @@
   "approval.savedRule": "Saved for this project:",
   "approval.tell": "Tell it what to do…",
   "approval.tellTitle": "Deny, and tell the model what to do instead",
-  "chat.alsoOpen": "also open on another screen",
+  "chat.alsoOpen": "also on another screen",
   "chat.answer": "Answer",
   "chat.duoTitle": "Duo: {worker} does the work, {expert} takes hard turns and reviews (/duo)",
   "chat.editResend": "Edit and resend from here (the rest is kept as a rewound branch)",

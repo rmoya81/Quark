@@ -24,7 +24,7 @@
   "approval.savedRule": "Desat per a aquest projecte:",
   "approval.tell": "Digues-li què ha de fer…",
   "approval.tellTitle": "Denega i digues al model què ha de fer en lloc d'això",
-  "chat.alsoOpen": "també oberta en una altra pantalla",
+  "chat.alsoOpen": "també en una altra pantalla",
   "chat.answer": "Respon",
   "chat.duoTitle": "Duo: {worker} fa la feina i {expert} s'encarrega del que és difícil i revisa (/duo)",
   "chat.editResend": "Edita i torna a enviar des d'aquí (la resta es desa com una branca rebobinada)",

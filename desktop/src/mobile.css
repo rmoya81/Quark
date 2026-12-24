@@ -69,6 +69,13 @@
 [data-narrow] .chat .bar .title .sep {
   display: none;
 }
+[data-narrow] .chat .bar .title .where {
+  display: flex;
+  flex: 1 1 100%;
+  min-width: 0;
+  align-items: baseline;
+  white-space: nowrap;
+}
 [data-narrow] .chat .bar .title .ws,
 [data-narrow] .chat .bar .title .also {
   flex: 0 1 auto;
@@ -76,6 +83,10 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+[data-narrow] .chat .bar .title .ws {
+  flex: 0 0 auto; /* where you are comes first; "also on another screen" gives way */
+  max-width: 70%;
 }
 [data-narrow] .chat .bar .title .also {
   padding-left: 4px;
