@@ -1,5 +1,4 @@
 <script>
-  import { micProblem } from "../lib/micerror.js";
   // Hands-free spoken conversation in `quark web`: listen until you stop talking, transcribe it
   // on the computer (POST /api/transcribe), send it, read the answer aloud and listen again.
   // Quark's voice comes from the computer (POST /api/speak: Piper or a speech endpoint, see
@@ -9,6 +8,7 @@
   import { app, approve, send, toast } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import { t, i18n } from "../lib/i18n.svelte.js";
+  import { openMic, releaseMic } from "../lib/mic.js";
 
   const START_LEVEL = 0.02; // RMS that counts as speech, raised over the room's noise
   const END_SILENCE_MS = 1300; // this long quiet after speaking ends what you say
@@ -66,9 +66,9 @@
       return;
     }
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+      stream = await openMic("talk", { echoCancellation: true, noiseSuppression: true, autoGainControl: true });
     } catch (e) {
-      toast(micProblem(e), "error");
+      toast(e.message, "error");
       return;
     }
     audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -86,7 +86,7 @@
       recorder.onstop = null;
       recorder.stop();
     }
-    stream?.getTracks().forEach((t) => t.stop());
+    releaseMic("talk", stream);
     audioCtx?.close().catch(() => {});
     stream = audioCtx = analyser = recorder = null;
     sentAt = -1;

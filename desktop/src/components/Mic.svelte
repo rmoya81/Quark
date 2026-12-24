@@ -1,11 +1,11 @@
 <script>
-  import { micProblem } from "../lib/micerror.js";
   // Voice notes in `quark web`: record with the microphone, have the computer transcribe it
   // (POST /api/transcribe, quark/voice.py) and put the text in the box to read before sending.
   // Only shown when `quark web` says it has a speech-to-text engine (window.__QUARK_WEB__.voice).
   import { onDestroy } from "svelte";
   import { app, toast } from "../lib/store.svelte.js";
   import { t } from "../lib/i18n.svelte.js";
+  import { openMic, releaseMic } from "../lib/mic.js";
 
   const MAX_SECONDS = 5 * 60;
 
@@ -28,9 +28,9 @@
     }
     let stream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      stream = await openMic("note", { echoCancellation: true, noiseSuppression: true });
     } catch (e) {
-      toast(micProblem(e), "error");
+      toast(e.message, "error");
       return;
     }
     const type = pickType();
@@ -39,7 +39,7 @@
     cancelled = false;
     recorder.ondataavailable = (e) => e.data.size && chunks.push(e.data);
     recorder.onstop = () => {
-      stream.getTracks().forEach((t) => t.stop());
+      releaseMic("note", stream);
       clearInterval(timer);
       if (cancelled) {
         state = "idle";
