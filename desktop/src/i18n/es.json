@@ -24,7 +24,7 @@
   "approval.savedRule": "Guardado para este proyecto:",
   "approval.tell": "Dile qué hacer…",
   "approval.tellTitle": "Denegar y decirle al modelo qué hacer en su lugar",
-  "chat.alsoOpen": "también abierta en otra pantalla",
+  "chat.alsoOpen": "también en otra pantalla",
   "chat.answer": "Responder",
   "chat.duoTitle": "Dúo: {worker} hace el trabajo y {expert} se encarga de lo difícil y revisa (/duo)",
   "chat.editResend": "Editar y volver a enviar desde aquí (el resto se guarda como una rama rebobinada)",
