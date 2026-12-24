@@ -70,7 +70,6 @@ import subprocess
 import sys
 import tempfile
 import urllib.parse
-import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -240,6 +239,8 @@ def _fetch_plugin_source(source: str) -> str:
     if source.startswith("http://") or source.startswith("https://"):
         if not source.endswith(".py"):
             raise ValueError(f"'{source}' doesn't look like a *.py file or a git repo")
+        import urllib.request  # here, not at start: only installing from a URL needs it
+
         with urllib.request.urlopen(source, timeout=30) as response:  # noqa: S310 - a URL the user gave us
             return response.read().decode("utf-8")
     path = Path(source).expanduser()
@@ -311,6 +312,8 @@ def is_index_name(source: str) -> bool:
 
 def _read_location(location: str) -> bytes:
     if location.startswith(("https://", "http://")):
+        import urllib.request  # here, not at start: only reading a remote index needs it
+
         with urllib.request.urlopen(location, timeout=30) as response:  # noqa: S310 - the index the user chose
             return response.read(4 * 1024 * 1024)
     return Path(location).expanduser().read_bytes()

@@ -24,7 +24,6 @@ Needs the `relay` extra (`pip install "quark-ai[relay]"`): websockets and crypto
 from __future__ import annotations
 
 import argparse
-import asyncio
 import base64
 import hashlib
 import hmac
@@ -44,6 +43,11 @@ from typing import Callable
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from . import config
+from .lazy import lazy_import
+
+# asyncio only runs the relay itself: `quark --help` and every other command read this module
+# for its options, and shouldn't pay for loading asyncio (see quark/lazy.py).
+asyncio = lazy_import("asyncio")
 
 ROOM_KEY_HEADER = "X-Quark-Room-Key"
 LINK_PREFIX = "quark://relay"

@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 
-import httpx
-
+from ..lazy import lazy_import
 from ..message import Message, ToolCall
 from ..tools.base import ToolSpec
 from .base import CompletionResult, OnDelta, Provider, ProviderError, check_status
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 AUDIO_FORMATS = {"audio/wav": "wav", "audio/mpeg": "mp3"}

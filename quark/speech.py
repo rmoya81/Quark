@@ -42,10 +42,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-import httpx
-
 from . import config
+from .lazy import lazy_import
 from .voice import VoiceError
+
+httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
 
 ENGINES = ("auto", "piper", "api", "browser", "off")
 DEFAULT_VOICES = {  # Piper voices per language, the clearest "medium" ones

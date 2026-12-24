@@ -1,0 +1,11 @@
+{
+  "_comment": "Budget for scripts/footprint.py --check, measured on Linux with Python 3.13 (2026-12-24, after the lazy-import work). Module counts and package size are compared as they are, memory with 10% room, time with --slack. Raise a number in the same commit that makes Quark heavier on purpose, and say why.",
+  "scenarios": {
+    "version": {"ms": 160, "cpu_ms": 160, "rss_mb": 25, "modules": 220},
+    "help": {"ms": 160, "cpu_ms": 160, "rss_mb": 25, "modules": 220},
+    "chat": {"ms": 220, "cpu_ms": 220, "rss_mb": 35, "modules": 330},
+    "tui": {"ms": 620, "cpu_ms": 600, "rss_mb": 47, "modules": 610},
+    "serve": {"ms": 170, "cpu_ms": 170, "rss_mb": 27, "modules": 250}
+  },
+  "package": {"kb": 2500, "python_lines": 36500}
+}
