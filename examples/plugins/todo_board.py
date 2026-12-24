@@ -50,6 +50,24 @@ def project_files(root: Path) -> list[Path]:
     return files[:MAX_FILES]
 
 
+def inside_quotes(line: str, position: int) -> bool:
+    """Whether `position` falls inside a '...', "..." or `...` on this line: a note written in a
+    string (a test's sample code, say) isn't a note."""
+    quote = None
+    i = 0
+    while i < position:
+        char = line[i]
+        if char == "\\":
+            i += 2
+            continue
+        if quote is None and char in "'\"`":
+            quote = char
+        elif char == quote:
+            quote = None
+        i += 1
+    return quote is not None
+
+
 def find_notes(root: Path) -> dict:
     root = root.resolve()
     notes, scanned = [], 0
@@ -64,7 +82,7 @@ def find_notes(root: Path) -> dict:
         scanned += 1
         for number, line in enumerate(text.splitlines(), 1):
             match = NOTE.search(line)
-            if match:
+            if match and not inside_quotes(line, match.start()):
                 notes.append({
                     "file": real.relative_to(root).as_posix(),
                     "line": number,

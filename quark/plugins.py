@@ -55,7 +55,10 @@ any tool runs.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -349,6 +352,84 @@ def list_plugin_files(roots: list[Path]) -> list[Path]:
     return list(files.values())
 
 
+# --- trusting a project's plugins -----------------------------------------------------------
+# Same idea as a project's hooks (hooks.py): what's trusted is the exact content of every plugin
+# file in the project's .agents/plugins/, recorded per project folder. Any change (a git pull,
+# the agent editing one, a new file) makes them untrusted again until approved anew.
+
+
+def trusted_plugins_path(user_dir: Path) -> Path:
+    return user_dir / "trusted-plugins.json"
+
+
+def is_project_plugin(path: Path, workspace: Path, user_dir: Path) -> bool:
+    user_root, project_root = plugin_roots(workspace, user_dir)
+    return path.parent.resolve() == project_root.resolve() and project_root.resolve() != user_root.resolve()
+
+
+def project_plugin_files(workspace: Path, user_dir: Path) -> list[Path]:
+    """The project's plugin files that would load (not shadowed by a user plugin of that name)."""
+    return [p for p in list_plugin_files(plugin_roots(workspace, user_dir)) if is_project_plugin(p, workspace, user_dir)]
+
+
+def _project_digest(workspace: Path, user_dir: Path) -> str | None:
+    """A hash of every project plugin file's name and content; None if there are none."""
+    _, project_root = plugin_roots(workspace, user_dir)
+    if not project_root.is_dir():
+        return None
+    files = sorted(project_root.glob("*.py"))
+    if not files:
+        return None
+    digest = hashlib.sha256()
+    for path in files:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            data = b"\0unreadable"
+        digest.update(path.name.encode("utf-8") + b"\0" + hashlib.sha256(data).digest())
+    return digest.hexdigest()
+
+
+def _load_plugin_trust(user_dir: Path) -> dict:
+    try:
+        data = json.loads(trusted_plugins_path(user_dir).read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_plugin_trust(user_dir: Path, store: dict) -> None:
+    path = trusted_plugins_path(user_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(store, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+def project_plugins_trusted(workspace: Path, user_dir: Path) -> bool:
+    digest = _project_digest(workspace, user_dir)
+    return digest is not None and _load_plugin_trust(user_dir).get(str(Path(workspace).resolve())) == digest
+
+
+def trust_project_plugins(workspace: Path, user_dir: Path) -> bool:
+    """Trusts the project's plugin files exactly as they are now. False if it has none."""
+    digest = _project_digest(workspace, user_dir)
+    if digest is None:
+        return False
+    store = _load_plugin_trust(user_dir)
+    store[str(Path(workspace).resolve())] = digest
+    _save_plugin_trust(user_dir, store)
+    return True
+
+
+def untrust_project_plugins(workspace: Path, user_dir: Path) -> bool:
+    store = _load_plugin_trust(user_dir)
+    if store.pop(str(Path(workspace).resolve()), None) is None:
+        return False
+    _save_plugin_trust(user_dir, store)
+    return True
+
+
 def load_plugin(path: Path) -> Plugin | None:
     """Imports `path` and returns its module-level `PLUGIN`. None (with a warning on
     stderr, never an exception) if it fails to import or doesn't define a valid one —
@@ -377,13 +458,25 @@ def load_plugin(path: Path) -> Plugin | None:
 def load_plugins(workspace: Path, user_dir: Path, mode: str, confirm: ApprovalCallback | None = None) -> list[Plugin]:
     """off: nothing is even looked for. ask/auto: finds candidate files first (safe,
     no import yet); `ask` then asks for approval by filename before importing any of
-    them; `auto` imports them directly. Importing is the only step with side effects
+    them; `auto` imports them directly, except a project's own (`.agents/plugins/`),
+    which need `quark plugin trust` first (see `project_plugins_trusted()`). Importing is the only step with side effects
     (see the module docstring) — everything after this is just calling methods on
     the `Plugin` instances it returns, e.g. with `tools_from_plugins()` or
     `system_prompt_from_plugins()`."""
     if mode == "off":
         return []
     files = list_plugin_files(plugin_roots(workspace, user_dir))
+    if mode == "auto":
+        # A project's own plugins come with the repository: cloning one and opening it must
+        # not run its code. Without asking, they load only once trusted as they are now.
+        project = [path for path in files if is_project_plugin(path, workspace, user_dir)]
+        if project and not project_plugins_trusted(workspace, user_dir):
+            files = [path for path in files if path not in project]
+            print(
+                f"Not loading this project's plugins ({', '.join(p.name for p in project)}): "
+                "look at them, then trust them with `quark plugin trust`.",
+                file=sys.stderr,
+            )
     if not files:
         return []
     if mode == "ask":

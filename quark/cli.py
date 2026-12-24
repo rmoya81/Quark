@@ -673,7 +673,7 @@ def build_parser() -> argparse.ArgumentParser:
     usage_parser.add_argument("name", nargs="?", default=None, help="Session name (default: --session, or 'default').")
     usage_parser.add_argument("--all", action="store_true", help="Every saved session in the workspace.")
 
-    plugin_parser = subparsers.add_parser("plugin", help="Scaffold a Quark plugin.")
+    plugin_parser = subparsers.add_parser("plugin", help="Scaffold, install, list or trust Quark plugins.")
     plugin_sub = plugin_parser.add_subparsers(dest="plugin_command")
     plugin_init_parser = plugin_sub.add_parser(
         "init", help="Write a starter plugin file from a template."
@@ -696,6 +696,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--project", action="store_true", help="Install into ./.agents/plugins/ instead of ~/.quark/plugins/."
     )
     plugin_install_parser.add_argument("--force", action="store_true", help="Overwrite an existing file.")
+    plugin_sub.add_parser("list", help="List the plugins found for this folder, and whether they'd load.")
+    plugin_trust_parser = plugin_sub.add_parser(
+        "trust",
+        help="Trust this project's own plugins (./.agents/plugins/) as they are now, so "
+        "--plugins-mode auto loads them. Any change to them needs trusting again.",
+    )
+    plugin_trust_parser.add_argument("--yes", action="store_true", help="Don't ask (they're listed anyway).")
+    plugin_sub.add_parser("untrust", help="Stop trusting this project's own plugins.")
 
     mcp_parser = subparsers.add_parser(
         "mcp",
@@ -1597,6 +1605,8 @@ def run_plugin(args: argparse.Namespace) -> int:
             return 1
         print(f"Wrote {path}")
         print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
+        if not args.user:
+            print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
         return 0
     if args.plugin_command == "install":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -1609,9 +1619,64 @@ def run_plugin(args: argparse.Namespace) -> int:
             return 1
         print(f"Installed {path}")
         print("Enable it with --plugins-mode ask (or auto).")
+        if args.project:
+            print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
         return 0
-    print("Unknown plugin command. Use 'init' or 'install'.")
+    if args.plugin_command in ("list", "trust", "untrust"):
+        return _plugin_trust_command(args)
+    print("Unknown plugin command. Use 'init', 'install', 'list', 'trust' or 'untrust'.")
     return 1
+
+
+def _plugin_trust_command(args: argparse.Namespace) -> int:
+    from .plugins import (
+        is_project_plugin,
+        list_plugin_files,
+        plugin_roots,
+        project_plugin_files,
+        project_plugins_trusted,
+        trust_project_plugins,
+        untrust_project_plugins,
+    )
+
+    workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
+    user_dir = config.CONFIG_DIR
+    mode = config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", None)
+    if args.plugin_command == "untrust":
+        done = untrust_project_plugins(workspace, user_dir)
+        print("No longer trusted." if done else "This project's plugins weren't trusted.")
+        return 0
+    if args.plugin_command == "list":
+        files = list_plugin_files(plugin_roots(workspace, user_dir))
+        if not files:
+            print("No plugins found (~/.quark/plugins/ or ./.agents/plugins/).")
+        trusted = project_plugins_trusted(workspace, user_dir)
+        for path in files:
+            if is_project_plugin(path, workspace, user_dir):
+                state = "project, trusted" if trusted else "project, NOT trusted (quark plugin trust)"
+            else:
+                state = "yours"
+            print(f"{path}  [{state}]")
+        print(f"plugins_mode: {mode}" + ("  (nothing loads)" if mode == "off" else ""))
+        return 0
+    project = project_plugin_files(workspace, user_dir)
+    if not project:
+        print(f"This project has no plugins of its own ({workspace / '.agents' / 'plugins'}).")
+        return 0
+    print("This project's plugins run inside Quark with your permissions, without asking each time:")
+    for path in project:
+        print(f"  {path}  ({path.stat().st_size} bytes)")
+    print("Read them first. Any later change to them (a git pull, an edit) needs trusting again.")
+    if not args.yes:
+        if not sys.stdin.isatty():
+            print("No terminal to ask: run it again with --yes once you've read them.", file=sys.stderr)
+            return 1
+        if input("Trust them? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Not trusted.")
+            return 1
+    trust_project_plugins(workspace, user_dir)
+    print("Trusted. Restart quark web or the bot for them to load.")
+    return 0
 
 
 def run_mcp_catalog(args: argparse.Namespace) -> int:
