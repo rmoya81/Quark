@@ -93,6 +93,9 @@ All notable changes to this project are documented here. Format loosely follows
   plain settings. Affects 0.13.0 and earlier; update.
 - Tools that run commands for a plugin (such as `run_tests`) follow your `run_shell` permission
   rules for the whole command.
+- A permission rule saved for a plain command no longer covers that command running or deleting
+  through its options: `find *` doesn't allow `find -exec …` or `find -delete`, and `git *`
+  doesn't allow `git -c …`, unless the rule names that option itself.
 - Plugins load only from their source files, never from compiled files beside them, and the
   plugin index must be fetched over HTTPS (plain HTTP only on this computer).
 - The approval card no longer calls a command harmless when any of its lines changes files

@@ -73,6 +73,21 @@ def test_a_compound_command_needs_every_part_allowed(project):
     assert rules.decide("run_shell", "echo $(curl x)") == ("deny", "run_shell(curl *)")
 
 
+def test_a_rule_saved_for_a_search_does_not_cover_running_or_deleting_through_options(project):
+    """`find *` (what "Always" saves for a plain find) mustn't let `find -exec rm -rf .git`
+    through, nor `git *` a `git -c` that sets a program for git to run."""
+    rules = Rules(project)
+    rules.add("allow", "run_shell(find *)")
+    rules.add("allow", "run_shell(git *)")
+    assert rules.decide("run_shell", "find . -name '*.py'") == ("allow", "run_shell(find *)")
+    for command in ("find . -name .git -exec rm -rf {} +", "find . -execdir sh -c x {} ;", "find .git -delete",
+                    "git -c core.fsmonitor='touch x' status", "git --config-env=core.pager=X log"):
+        assert rules.decide("run_shell", command) is None, command
+    assert rules.decide("run_shell", "git log --oneline") == ("allow", "run_shell(git *)")
+    rules.add("allow", "run_shell(find * -delete)")  # named on purpose: allowed
+    assert rules.decide("run_shell", "find build -delete") == ("allow", "run_shell(find * -delete)")
+
+
 def test_deny_wins_even_in_auto_mode(project):
     Rules(project).add("deny", "run_shell(git push*)")
     registry = default_registry(workspace=project, allow_shell=True, shell_auto=True)
