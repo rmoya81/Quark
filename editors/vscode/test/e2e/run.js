@@ -148,7 +148,7 @@ async function command(page, title) {
     await chat.waitForSelector(".msg.agent table", { timeout: 30000 });
     await chat.waitForSelector("#stop[hidden]", { state: "attached" });
     const output = await chat.$$eval(".tool", (els) => els.map((e) => e.textContent));
-    assert.ok(output.some((t) => /run_shell python3 hello\.py.*✓/.test(t)), output.join("\n"));
+    assert.ok(output.some((t) => /Run a command: python3 hello\.py.*✓/.test(t)), output.join("\n"));
     assert.match(await chat.textContent(".permission .answer"), /Allow/);
     await shot(page, "2-respuesta.png");
 

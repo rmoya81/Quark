@@ -9,6 +9,7 @@ from pathlib import Path
 from textual import work
 from textual.app import App, ComposeResult
 from textual.binding import Binding
+from textual.command import DiscoveryHit, Hit, Hits, Provider
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.suggester import Suggester
@@ -18,6 +19,7 @@ from textual.message import Message as TextualMessage
 from textual.widgets import Button, Footer, Header, Input, Markdown, OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
+from .toolnames import describe_outcome, describe_step
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME, mode_line, mode_name
 from . import config, webclient
 from .agent import Agent
@@ -517,23 +519,77 @@ class MentionSuggester(Suggester):
 
 
 def describe_call(name: str, arguments: dict) -> str:
-    args = ", ".join(f"{k}={v!r}" for k, v in arguments.items())
-    if len(args) > 80:
-        args = args[:77] + "..."
-    return f"{name}({args})"
+    """'Read a file: README.md', as the page and the phone say it."""
+    return describe_step(name, arguments, width=80)
 
 
 def describe_result(output: str) -> str:
-    first = output.strip().splitlines()[0] if output.strip() else ""
-    if output.startswith("Error"):
-        return f"✗ {first[:120]}"
-    return f"✓ {len(output):,} chars"
+    return describe_outcome(output)
+
+
+# What each slash command does, for the command palette (Ctrl+P).
+COMMAND_HELP = {
+    "/model": "Show or change the model",
+    "/provider": "Change the provider",
+    "/profiles": "Model profiles",
+    "/duo": "Local worker + cloud expert",
+    "/expert": "Ask the expert model",
+    "/worker": "Back to the worker model",
+    "/equipo": "Work with the team of role agents",
+    "/compact": "Summarise the conversation to free memory",
+    "/context": "What fills the model's memory",
+    "/memory": "What Quark remembers about this project",
+    "/hooks": "Hooks that run around tools",
+    "/new": "Start a new conversation",
+    "/rename": "Rename this conversation",
+    "/fork": "Continue in a copy from an earlier message",
+    "/clone": "Copy this conversation",
+    "/rewind": "Go back to an earlier message, files included",
+    "/undo": "Undo the last change to files",
+    "/diff": "What changed in the files",
+    "/tree": "The conversations and their forks, as a tree",
+    "/resume": "Open a saved conversation",
+    "/export": "Save this conversation as Markdown",
+    "/share": "Save this conversation as a web page",
+    "/mcp": "MCP servers and their tools",
+    "/plan": "Plan mode: read only, Quark proposes",
+    "/build": "Build mode: Quark changes files",
+    f"/{MOMENTUM_MODE}": f"{MOMENTUM_NAME}: work until it's done and checked",
+    "/init": "Write the project guide (QUARK.md) for this project",
+    "/panel": "Show or hide the side panel",
+    "/read-dir": "Let Quark read another folder",
+    "/exit": "Quit",
+}
+
+
+class QuarkCommands(Provider):
+    """Quark's own commands in the palette, beside Textual's: picking one writes it into
+    the message box (some take an argument), Enter runs it."""
+
+    def _write(self, command: str) -> None:
+        prompt = self.app.query_one("#prompt", PromptArea)
+        prompt.value = command + " "
+        prompt.move_cursor(prompt.document.end)
+        prompt.focus()
+
+    async def discover(self) -> Hits:
+        for command in SLASH_COMMANDS:
+            yield DiscoveryHit(command, functools.partial(self._write, command), help=COMMAND_HELP.get(command, ""))
+
+    async def search(self, query: str) -> Hits:
+        matcher = self.matcher(query)
+        for command in SLASH_COMMANDS:
+            help_text = COMMAND_HELP.get(command, "")
+            score = max(matcher.match(command), matcher.match(help_text) * 0.8)
+            if score > 0:
+                yield Hit(score, matcher.highlight(command), functools.partial(self._write, command), help=help_text)
 
 
 class QuarkTUI(App):
     """Minimal chat TUI for Quark. A view layer only — all request, tool, and
     session logic stays in Agent; this just renders it and streams updates."""
 
+    COMMANDS = App.COMMANDS | {QuarkCommands}
     CSS = """
     #log {
         padding: 1 2;
@@ -589,6 +645,7 @@ class QuarkTUI(App):
     #bottom {
         dock: bottom;
         height: auto;
+        margin-bottom: 1; /* the Footer docks at the bottom too: without this it covers the box's lower edge */
     }
     #mentions {
         height: auto;

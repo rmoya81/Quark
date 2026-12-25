@@ -153,7 +153,7 @@ def test_chat_prints_a_final_reply_that_never_streamed(capsys):
     turn.finish("Stopped: read_file was called 3 times with the same arguments and got the same result.")
     out = capsys.readouterr()
     assert "Stopped: read_file was called 3 times" in out.out
-    assert "read_file a.py" in out.err and "✗ Error: a.py is not a file" in out.err
+    assert "Read a file: a.py" in out.err and "✗ Error: a.py is not a file" in out.err
 
     turn = _ChatTurn(stream=True)
     turn.delta("partial answ")
