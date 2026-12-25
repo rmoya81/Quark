@@ -19,12 +19,15 @@
   function serverName(url) {
     try {
       const u = new URL(url);
-      return u.port === "11434" || u.hostname.includes("ollama") ? "Ollama" : u.host;
+      if (u.port === "11434" || u.hostname.includes("ollama")) return "Ollama";
+      // An address on the computer itself says nothing to a person: call it what it is.
+      if (/^(localhost|127\.|\[::1\]$|0\.0\.0\.0$)/.test(u.hostname)) return t("setup.localServer");
+      return u.hostname.replace(/^(www|api)\./, "");
     } catch {
       return url;
     }
   }
-  const startedWith = started.base_url ? serverName(started.base_url) : started.provider ? providerName(started.provider) : "";
+  const startedWith = $derived(started.base_url ? serverName(started.base_url) : started.provider ? providerName(started.provider) : "");
   const fixed = $derived(
     started.model
       ? startedWith
