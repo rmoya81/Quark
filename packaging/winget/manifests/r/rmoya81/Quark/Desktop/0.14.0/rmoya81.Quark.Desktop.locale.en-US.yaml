@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 
 PackageIdentifier: rmoya81.Quark.Desktop
-PackageVersion: 0.13.0
+PackageVersion: 0.14.0
 PackageLocale: en-US
 Publisher: rmoya81
 PublisherUrl: https://github.com/rmoya81
@@ -22,7 +22,7 @@ Tags:
 - coding-assistant
 - llm
 - ollama
-ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.13.0
+ReleaseNotesUrl: https://github.com/rmoya81/Quark/releases/tag/v0.14.0
 Documentations:
 - DocumentLabel: Documentation
   DocumentUrl: https://rmoya81.github.io/Quark/
