@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-25
+
+### Security
+- The check Momentum runs itself (now also the project's own test command when the model sets
+  none) goes through your hooks and plugins' tool checks like any other command, so one that
+  blocks or rewrites commands sees it too.
+- A scheduled task or webhook in Momentum mode keeps the 40-step limit of turns nobody watches.
+
 ### Added
 - Benchmark: Codex CLI and Claude Code join Quark, pi and OpenCode in `bench/`, all on the same
   model. `bench/record_proxy.py` now understands the three APIs the agents use (OpenAI chat
@@ -18,9 +26,6 @@ All notable changes to this project are documented here. Format loosely follows
   with every run's diff, in `bench/published/`, and `bench/regrade.py` to grade saved runs again
   with the current hidden tests.
 
-### Fixed
-- Benchmark: the runner no longer passes other agents' and providers' environment variables to
-  the agents, so a run started from inside an agent's session doesn't inherit its settings.
 ### Changed
 - Momentum no longer takes the model's word that the work is done. Quark splits the
   request into numbered requirements, one per sentence or list item (plus the rules of a short
@@ -44,6 +49,11 @@ All notable changes to this project are documented here. Format loosely follows
 - Momentum asks the model for one criterion per requirement the request states (up to 12)
   instead of 2-6. With a request listing eight rules, merged criteria were ticked while one of
   the rules inside them was still wrong.
+
+### Fixed
+- Benchmark: the runner no longer passes other agents' and providers' environment variables to
+  the agents, so a run started from inside an agent's session doesn't inherit its settings.
+
 ## [0.14.1] - 2026-12-25
 
 ### Fixed
