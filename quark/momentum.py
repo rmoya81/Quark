@@ -1,17 +1,22 @@
-"""Momentum: a mode that keeps working until the request is done and checked.
+"""Momentum: a mode that keeps working until the request is done and proven.
 
-Build mode ends a turn whenever the model stops calling tools, which a small model does early:
-after a plan, after the first edit, after one failed command. In this mode Quark itself holds
-the model to the task instead of relying on a long prompt:
+The model works exactly as in Build mode. What changes is when it may stop, and who decides:
 
-- The model writes down checkable criteria (and, if it can, a command that proves the work)
-  with the `goal` tool before it starts. They live in a file next to the session, so they
-  survive compaction, a restart and a switch of front end, and they go into every request.
-- When the model tries to stop with criteria still open, Quark sends it back to work, saying
-  which ones are open. When it says it's done, Quark runs the check itself and, if it fails,
-  hands the output back.
-- Steps with no progress (no file changed, no criterion met) and repeated identical calls get
-  one nudge to change approach; if nothing changes after that, the turn ends as stuck.
+- Quark splits the user's request (and any short spec file it names, such as docs/RULES.md)
+  into numbered requirements: one per sentence or list item, in the user's own words. The
+  model doesn't write its own criteria, because it lumps several conditions into one and ticks
+  it while one of them is still wrong.
+- When the model stops after changing files, each requirement needs proof that Quark can
+  verify: a test that exists in the project (`tests/test_x.py::test_name`), a command the
+  model ran that passed after its last change (`run: command`), or `n/a: why` for a sentence
+  that isn't behaviour. A cited test must exist; a command must have passed since the last
+  change; one test can't prove more than a few requirements. Unproven ones are listed back.
+- The check (the model's or, if it set none, the project's test command) has to pass after the
+  last change; Quark runs it itself through run_shell, so approvals and the sandbox apply.
+- The proof and the check live in a file next to the session, so they survive compaction, a
+  restart and a switch of front end.
+- A loop gets one nudge to change approach, then the turn ends. A run of steps with no change
+  gets one nudge, but never ends the turn: debugging without editing is work.
 - A call the user or a deny rule refused is never retried in the same task: Quark answers it
   itself. Every tool still goes through the usual approvals, rules and sandbox.
 - Limits on steps, minutes and (for priced models) dollars, set by the user, end the turn with
@@ -46,29 +51,41 @@ DEFAULT_STEPS = 120
 DEFAULT_MINUTES = 60.0
 # Times Quark sends the model back to work in a row without anything getting done in between.
 MAX_IDLE_NUDGES = 3
-# Model requests in a row with no file changed and no criterion met before the first nudge.
+# Model requests in a row with no file changed and no proof given before the one nudge.
 STALL_STEPS = 8
+# Requirements Quark lists at most (longer requests get neighbouring sentences joined).
+MAX_REQUIREMENTS = 40
+# Requirements one test may prove: a test cited for more is a lumped criterion again.
+MAX_PER_TEST = 3
+# Spec files named in the request that Quark also splits into requirements, if this small.
+SPEC_MAX_BYTES = 8000
+SPEC_SUFFIXES = (".md", ".txt", ".rst")
 
 PROMPT = (
-    f"{NAME} mode: carry the request through to a finished, checked result.\n"
-    f"- To change anything, first call {TOOL} with short criteria a person could check, and "
-    "`check`: one command that proves the work (tests, build, running it), if there is one. "
-    "Give each requirement the request states its own criterion (up to 12): a criterion that "
-    "lumps several together gets ticked while one of them is still missing.\n"
-    f"- Then work. When you have evidence a criterion holds, call {TOOL} with done=[numbers].\n"
-    "- A plan, one edit or one passing command is a step, not the end. Don't ask whether to go on.\n"
+    f"{NAME} mode: carry the request through to a finished, proven result.\n"
+    "- Work as usual. A plan, one edit or one passing command is a step, not the end. Don't ask "
+    "whether to go on.\n"
+    "- Before you finish, Quark lists the request's requirements, one per sentence. Each needs "
+    "proof: a test in the project that exercises it (cite it as file::test_name), a command you "
+    "ran that passed after your last change (run: command), or n/a: why it isn't behaviour. "
+    "So write a test for each rule as you go.\n"
+    f"- Set {TOOL} check= to the command that runs all the tests; Quark runs it after your last change.\n"
     "- When something fails, read the error and try another way; never repeat an identical call.\n"
     "- A refused permission or deny rule is final: don't retry it or reach the same result another way.\n"
     f"- If you truly can't go on (information only the user has, a refusal), call {TOOL} with "
     "blocked=\"why\", then say what's done and what's missing.\n"
-    "- For a question, explanation or review, just answer: no criteria needed."
+    "- For a question, explanation or review, just answer."
 )
 
 
 REASSESS = (
-    f"[{NAME}] The last steps repeat themselves or get nothing done. Stop and rethink: what does "
-    "the evidence say, which assumption is wrong? Take a different approach, or if only the user "
-    f"can unblock this, call {TOOL} with blocked."
+    f"[{NAME}] The last steps repeat themselves. Stop and rethink: what does the evidence say, "
+    f"which assumption is wrong? Take a different approach, or if only the user can unblock this, "
+    f"call {TOOL} with blocked."
+)
+IDLE = (
+    f"[{NAME}] {STALL_STEPS} steps without changing a file. If you're still narrowing down a "
+    "cause, go on; if not, make the change now."
 )
 ALREADY_REFUSED = (
     "Error: this exact call was already refused in this task, so Quark didn't run or ask it again. "
@@ -78,6 +95,8 @@ ALREADY_REFUSED = (
 # lets the turn end.
 MAX_CHECKS = 6
 CHECK_OUTPUT_CHARS = 3000
+# Where proof for a requirement is listed back to the model, how much of each to show.
+REQUIREMENT_CHARS = 220
 
 
 def refused(output: str) -> bool:
@@ -110,29 +129,292 @@ def check_passed(output: str) -> bool:
     return bool(found) and found[-1] == "0"
 
 
+# -- requirements: the request, split by Quark --------------------------------------------
+
+_FENCE = re.compile(r"^\s*(```|~~~)")
+_ITEM = re.compile(r"^\s*(?:[-*+•]|\d+[.)]|[a-zA-Z][.)])\s+")
+# A sentence ends at . ! ? followed by a space and something that starts a sentence. Digits
+# don't ("e.g. 2027-W01", "1. 5"), so numbers and abbreviations before them stay whole. A
+# semicolon ends one too: in a spec it separates conditions ("`IS NULL`; `IN (...)`; `LIKE`").
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑÜ¿¡\"'`(\[*\x00])|(?<=;)\s+")
+_MIN_WORDS = 3
+
+
+def _clean(text: str) -> str:
+    text = re.sub(r"\*\*|__", "", text)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def _sentences(text: str) -> list[str]:
+    """Sentences of a paragraph; inline `code` (`SELECT a, ... FROM t`) and (asides; like
+    this one) are never cut."""
+    spans: list[str] = []
+
+    def hide(match: re.Match) -> str:
+        spans.append(match.group(0))
+        return f"\x00{len(spans) - 1}\x00"
+
+    hidden = re.sub(r"`[^`]*`", hide, text)
+    while True:
+        unbracketed = re.sub(r"\([^()]*\)", hide, hidden)
+        if unbracketed == hidden:
+            break
+        hidden = unbracketed
+    parts = [p for p in _SENTENCE_END.split(hidden) if p.strip()]
+    def show(part: str) -> str:
+        while "\x00" in part:
+            part = re.sub(r"\x00(\d+)\x00", lambda m: spans[int(m.group(1))], part)
+        return part
+
+    return [show(p) for p in parts]
+
+
+def _units(text: str) -> list[list[str]]:
+    """Paragraphs and list items (each a list of its sentences); a code block is one unit."""
+    units: list[list[str]] = []
+    current: list[str] = []
+    code: list[str] | None = None
+
+    def flush() -> None:
+        if current:
+            joined = _clean(" ".join(current))
+            if joined:
+                units.append(_sentences(joined))
+            current.clear()
+
+    for line in text.splitlines():
+        if code is not None:
+            if _FENCE.match(line):
+                body = _clean(" ".join(code))
+                if body:
+                    units.append([f"`{body}`"])
+                code = None
+            else:
+                code.append(line.strip())
+            continue
+        if _FENCE.match(line):
+            flush()
+            code = []
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            flush()
+            continue
+        if _ITEM.match(line):
+            flush()
+            line = _ITEM.sub("", line, count=1)
+        current.append(line.strip())
+    flush()
+    if code:
+        units.append([f"`{_clean(' '.join(code))}`"])
+    return units
+
+
+def split_requirements(text: str, limit: int = MAX_REQUIREMENTS) -> list[str]:
+    """The request as numbered requirements: one per sentence or list item, in its own words.
+    A fragment too short to be a requirement joins the sentence before it; past `limit`, the
+    sentences of a paragraph are joined in pairs (then paragraphs), so nothing is dropped."""
+    units = []
+    for unit in _units(text):
+        merged: list[str] = []
+        for sentence in unit:
+            sentence = sentence.strip()
+            if merged and len(sentence.split()) < _MIN_WORDS:
+                merged[-1] = f"{merged[-1]} {sentence}"
+            else:
+                merged.append(sentence)
+        if merged:
+            units.append(merged)
+    # A lead-in ("For each payment:", "Customers report two problems:") belongs to what follows.
+    for i, unit in enumerate(units):
+        j = 0
+        while j < len(unit):
+            if unit[j].endswith(":") and j + 1 < len(unit):
+                unit[j : j + 2] = [f"{unit[j]} {unit[j + 1]}"]
+            elif unit[j].endswith(":") and i + 1 < len(units):
+                units[i + 1][0] = f"{unit.pop(j)} {units[i + 1][0]}"
+            else:
+                j += 1
+    units = [u for u in units if u]
+
+    def total() -> int:
+        return sum(len(u) for u in units)
+
+    while total() > limit and any(len(u) > 1 for u in units):
+        longest = max(units, key=len)
+        longest[:] = [" ".join(longest[i : i + 2]) for i in range(0, len(longest), 2)]
+    flat = [s for u in units for s in u]
+    while len(flat) > limit:
+        flat = [" ".join(flat[i : i + 2]) for i in range(0, len(flat), 2)]
+    return flat
+
+
+def spec_files(text: str, root: Path | None) -> list[Path]:
+    """Small text files in the project that the request names (`docs/RULES.md`): their rules are
+    requirements too. Directories, code and big files aren't."""
+    if root is None:
+        return []
+    found: list[Path] = []
+    for name in re.findall(r"[\w./-]+\.(?:md|txt|rst)\b", text):
+        path = (root / name.strip("./")).resolve()
+        try:
+            path.relative_to(root.resolve())
+        except ValueError:
+            continue
+        if path.suffix in SPEC_SUFFIXES and path.is_file() and path not in found and path.stat().st_size <= SPEC_MAX_BYTES:
+            found.append(path)
+    return found
+
+
+def request_requirements(text: str, root: Path | None) -> list[str]:
+    """What the user asked for, as Quark lists it: the request's own sentences first, then
+    those of the spec files it names, labelled with the file."""
+    items = split_requirements(text)
+    for path in spec_files(text, root):
+        try:
+            spec = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        room = MAX_REQUIREMENTS - len(items)
+        if room <= 0:
+            break
+        label = path.relative_to(root.resolve()).as_posix() if root else path.name
+        items += [f"({label}) {s}" for s in split_requirements(spec, limit=room)]
+    return items
+
+
+def detect_check(root: Path | None) -> str:
+    """The project's own test command, for when the model set no check: what a person new to
+    the project would run. Empty if there's no clear one."""
+    if root is None or not root.is_dir():
+        return ""
+    names = {p.name for p in root.iterdir()}
+    package = root / "package.json"
+    if package.is_file():
+        try:
+            test = json.loads(package.read_text(encoding="utf-8")).get("scripts", {}).get("test", "")
+        except (OSError, ValueError, AttributeError):
+            test = ""
+        if test and "no test specified" not in test:
+            return "npm test"
+    if "Cargo.toml" in names:
+        return "cargo test"
+    if "go.mod" in names:
+        return "go test ./..."
+    python_tests = any(root.glob("test_*.py")) or any(root.glob("tests/**/test_*.py")) or any(root.glob("tests/**/*_test.py"))
+    if python_tests or ({"pytest.ini", "conftest.py"} & names):
+        return "python -m pytest -q"
+    return ""
+
+
+# -- proof -----------------------------------------------------------------------------------
+
+_TEST_FILE = re.compile(r"(^|[/_.-])(tests?|spec)([/_.-]|$)", re.IGNORECASE)
+
+
+def _test_files(root: Path) -> list[Path]:
+    files = []
+    for directory, subdirs, names in os.walk(root):
+        subdirs[:] = [d for d in subdirs if d not in _FINGERPRINT_SKIP]
+        for name in names:
+            path = Path(directory) / name
+            if _TEST_FILE.search(path.relative_to(root).as_posix()) and path.stat().st_size < 2_000_000:
+                files.append(path)
+                if len(files) > FINGERPRINT_MAX_FILES:
+                    return files
+    return files
+
+
+def find_test(reference: str, root: Path | None) -> str | None:
+    """Where a cited test is: None if it exists, else why not. `file::name`, `file::Class::name`
+    or a bare name; the name must appear as a whole word in that file, or in a test file."""
+    if root is None:
+        return None
+    reference = reference.strip().strip("`")
+    parts = [p for p in reference.split("::") if p]
+    name = parts[-1].split("[")[0].split("(")[0].strip() if parts else ""
+    if len(name) < 3:
+        return "no test name"
+    pattern = re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])")
+    if len(parts) > 1:
+        path = (root / parts[0]).resolve()
+        try:
+            path.relative_to(root.resolve())
+        except ValueError:
+            return f"{parts[0]} is outside the project"
+        if not path.is_file():
+            return f"{parts[0]} doesn't exist"
+        candidates = [path]
+    else:
+        candidates = _test_files(root)
+    for path in candidates:
+        try:
+            if pattern.search(path.read_text(encoding="utf-8", errors="replace")):
+                return None
+        except OSError:
+            continue
+    where = parts[0] if len(parts) > 1 else "any test file"
+    return f"{name} isn't in {where}"
+
+
+def proof_kind(text: str) -> str:
+    """"na", "run" or "test"."""
+    lowered = text.strip().lower()
+    if lowered.startswith(("n/a", "na:", "na ")):
+        return "na"
+    if lowered.startswith(("run:", "run ", "cmd:", "$ ")):
+        return "run"
+    return "test"
+
+
+def run_command(text: str) -> str:
+    text = text.strip()
+    for prefix in ("run:", "cmd:", "$ ", "run "):
+        if text.lower().startswith(prefix):
+            return text[len(prefix) :].strip().strip("`")
+    return text
+
+
+def _proof_key(proof: str) -> str:
+    """What two proofs share if they prove the same way: a command, or a test's name."""
+    kind = proof_kind(proof)
+    if kind == "na":
+        return f"na {id(proof)}"
+    if kind == "run":
+        return "run " + run_command(proof)
+    return "test " + proof.split("::")[-1].split("[")[0].strip().strip("`")
+
+
 @dataclass
 class Goal:
-    """What the model committed to, kept beside the session file."""
+    """The task's requirements and their proof, kept beside the session file."""
 
     request: str = ""
-    criteria: list[str] = field(default_factory=list)
-    done: list[int] = field(default_factory=list)  # 1-based criterion numbers
+    requirements: list[str] = field(default_factory=list)  # split by Quark, plus the model's additions
+    proof: dict[str, str] = field(default_factory=dict)  # "n" -> "file::test" | "run: cmd" | "n/a: why"
     check: str = ""
     check_result: str = ""  # "passed", "failed" or ""
+    check_auto: bool = False  # Quark chose the check (the project's test command)
     blocked: str = ""
     notes: list[str] = field(default_factory=list)
     refused: list[str] = field(default_factory=list)  # calls refused in this task, as "name args"
     finished: bool = False
-    changes: int = 0  # file changes that succeeded (write/edit/delete) while this goal was open
+    changes: int = 0  # file changes that succeeded while this goal was open
+    audited: bool = False  # the requirements have been listed to the model
 
-    def open_criteria(self) -> list[int]:
-        return [n for n in range(1, len(self.criteria) + 1) if n not in self.done]
+    def unproven(self) -> list[int]:
+        return [n for n in range(1, len(self.requirements) + 1) if str(n) not in self.proof]
+
+    def proven(self) -> list[int]:
+        return [n for n in range(1, len(self.requirements) + 1) if str(n) in self.proof]
 
     def summary(self) -> str:
-        """The goal as the model sees it in every request (short: local models pay for each token)."""
-        lines = [f"Current {NAME} goal (your own criteria):"]
-        for n, text in enumerate(self.criteria, 1):
-            lines.append(f"{n}. [{'x' if n in self.done else ' '}] {text}")
+        """The goal as the model sees it (short: local models pay for every token). Proven
+        requirements are only counted; the ones still missing proof are spelled out."""
+        lines = [f"{NAME}: {len(self.proven())}/{len(self.requirements)} requirements proven."]
+        missing = self.unproven()
+        if missing:
+            lines.append("Still without proof:")
+            lines += [f"{n}. {self.requirements[n - 1][:REQUIREMENT_CHARS]}" for n in missing]
         if self.check:
             state = f" (last run: {self.check_result})" if self.check_result else ""
             lines.append(f"check: {self.check}{state}")
@@ -148,6 +430,9 @@ class Goal:
     @classmethod
     def from_dict(cls, data: dict) -> "Goal":
         known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
+        if "requirements" not in data and isinstance(data.get("criteria"), list):
+            # A goal saved by an earlier version: its criteria carry on, to be proven.
+            known["requirements"] = [str(c) for c in data["criteria"]]
         return cls(**known)
 
 
@@ -189,14 +474,35 @@ class GoalStore:
         tmp.replace(path)
 
 
-def _criterion_text(item: Any) -> str:
-    """A criterion as plain text. Some models send objects ({"id": 1, "c": "..."}) instead of
-    strings: keep their words, not Python's repr of the object, which would then be repeated
-    in every request and shown to the user."""
+def _item_text(item: Any) -> str:
+    """A requirement or proof as plain text. Some models send objects ({"id": 1, "c": "..."})
+    instead of strings: keep their words, not Python's repr of the object."""
     if isinstance(item, dict):
         words = [str(v).strip() for k, v in item.items() if isinstance(v, str) and str(v).strip() and k != "id"]
         return " — ".join(words)
     return str(item).strip()
+
+
+def _proof_items(value: Any) -> list[tuple[str, str]]:
+    """{"1": "...", "2": "..."}, ["1: ...", "2: ..."] or [{"n": 1, "proof": "..."}] as pairs."""
+    pairs: list[tuple[str, str]] = []
+    if isinstance(value, str):
+        value = [line for line in value.splitlines() if line.strip()]
+    if isinstance(value, dict):
+        for key, proof in value.items():
+            pairs.append((str(key).strip().strip("#"), _item_text(proof)))
+    elif isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                number = next((item[k] for k in ("n", "number", "id", "requirement") if k in item), None)
+                proof = next((item[k] for k in ("proof", "test", "evidence", "p") if k in item), None)
+                if number is not None and proof is not None:
+                    pairs.append((str(number).strip().strip("#"), _item_text(proof)))
+            elif isinstance(item, str):
+                match = re.match(r"\s*#?(\d+)\s*[:.)=-]\s*(.+)", item)
+                if match:
+                    pairs.append((match.group(1), match.group(2).strip()))
+    return pairs
 
 
 class GoalTool(Tool):
@@ -204,20 +510,22 @@ class GoalTool(Tool):
 
     name = TOOL
     description = (
-        "Track the task you're doing. Set `criteria` (and `check`) before changing anything; then "
-        "mark criteria met with `done`, keep short `note`s of decisions and failed attempts, or "
-        "report `blocked` when only the user can unblock you. Returns the checklist."
+        "Prove the request's requirements before you finish: `proof` maps each requirement number "
+        "to a test (file::test_name), `run: command` you ran and that passed after your last change, "
+        "or `n/a: why`. Also: `check` (the command that runs all tests), `add` (requirements you "
+        "found that the list misses, such as rules in a file the request points to), `note` "
+        "(decisions, failed attempts) and `blocked` (only the user can unblock you)."
     )
     parameters = {
         "type": "object",
         "properties": {
-            "criteria": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "Checkable acceptance criteria for the whole request (replaces the list).",
+            "proof": {
+                "type": "object",
+                "additionalProperties": {"type": "string"},
+                "description": 'Requirement number -> proof, e.g. {"3": "tests/test_q.py::test_null_compare", "7": "n/a: naming only"}.',
             },
-            "check": {"type": "string", "description": "One shell command whose success proves the work."},
-            "done": {"type": "array", "items": {"type": "integer"}, "description": "Criterion numbers now met."},
+            "check": {"type": "string", "description": "One shell command whose success proves the work (runs all tests)."},
+            "add": {"type": "array", "items": {"type": "string"}, "description": "Requirements to add to the list."},
             "note": {"type": "string", "description": "A decision, finding or failed approach worth keeping."},
             "blocked": {"type": "string", "description": "Why you can't go on without the user."},
         },
@@ -226,39 +534,64 @@ class GoalTool(Tool):
     def __init__(self, store: GoalStore):
         self.store = store
         self.request = ""
+        self.root: Path | None = None
+        self.turn: "Run | None" = None  # the turn in progress: which commands passed since the last change
         self.touched = False  # set on each call, read by the agent to count progress
 
-    def run(self, **kwargs: Any) -> str:
+    def _validate(self, goal: Goal, number: str, proof: str) -> str | None:
+        """None if the proof holds, else why not."""
+        if not proof:
+            return "empty proof"
+        kind = proof_kind(proof)
+        if kind == "na":
+            reason = proof.split(":", 1)[1].strip() if ":" in proof else proof[3:].strip()
+            return None if len(reason) >= 3 else "n/a needs a reason"
+        if kind == "run":
+            command = run_command(proof)
+            if self.turn is None or not self.turn.passed_since_change(command):
+                return f"`{command}` hasn't passed since your last change: run it, then cite it"
+        else:
+            problem = find_test(proof, self.root)
+            if problem:
+                return problem
+        # The whole test suite, or one broad test, "proves" everything: that is the lumped
+        # criterion again, ticked while a rule inside it is still wrong.
+        same = [k for k, v in goal.proof.items() if k != number and _proof_key(v) == _proof_key(proof)]
+        if len(same) >= MAX_PER_TEST:
+            what = "that command" if kind == "run" else "that test"
+            return f"{what} already proves {len(same)} requirements: write a test for this one"
+        return None
+
+    def run(self, **kwargs: Any) -> str:  # noqa: C901 - one argument after another
         goal = self.store.load() or Goal(request=self.request)
-        criteria = kwargs.get("criteria")
-        if isinstance(criteria, str):
-            criteria = [line.strip("-* \t") for line in criteria.splitlines() if line.strip()]
         changed = False
-        if criteria:
-            fresh = [text for text in map(_criterion_text, criteria) if text][:12]
-            if fresh != goal.criteria:
-                # Restating the same list isn't progress (small models do it every few steps).
-                goal.criteria, goal.done, goal.check_result = fresh, [], ""
+        added = kwargs.get("add") or kwargs.get("criteria")  # "criteria": the earlier name
+        if isinstance(added, str):
+            added = [line.strip("-* \t") for line in added.splitlines() if line.strip()]
+        for text in map(_item_text, added or []):
+            if text and text not in goal.requirements and len(goal.requirements) < MAX_REQUIREMENTS + 12:
+                goal.requirements.append(text)
                 changed = True
-            goal.finished = False
         check = kwargs.get("check")
         if isinstance(check, str) and check.strip():
             if check.strip() != goal.check:
                 goal.check_result = ""
             goal.check = check.strip()
-        done = kwargs.get("done")
-        if isinstance(done, (int, str)):
-            done = [done]
+            goal.check_auto = False
+        problems: list[str] = []
         newly = []
-        for item in done or []:
-            try:
-                n = int(item)
-            except (TypeError, ValueError):
+        for number, proof in _proof_items(kwargs.get("proof")):
+            if not number.isdigit() or not 1 <= int(number) <= len(goal.requirements):
+                problems.append(f"{number}: no such requirement")
                 continue
-            if 1 <= n <= len(goal.criteria) and n not in goal.done:
-                goal.done.append(n)
-                newly.append(n)
-        goal.done.sort()
+            problem = self._validate(goal, number, proof)
+            if problem:
+                problems.append(f"{number}: {problem}")
+                goal.proof.pop(number, None)
+                continue
+            if goal.proof.get(number) != proof[:300]:
+                goal.proof[number] = proof[:300]
+                newly.append(number)
         note = kwargs.get("note")
         if isinstance(note, str) and note.strip() and note.strip()[:300] not in goal.notes:
             goal.notes = (goal.notes + [note.strip()[:300]])[-12:]
@@ -267,18 +600,21 @@ class GoalTool(Tool):
         if isinstance(blocked, str) and blocked.strip():
             newly_blocked = not goal.blocked
             goal.blocked = blocked.strip()[:500]
-        if not goal.criteria and not goal.blocked:
-            self.store.save(goal)
-            return "Error: no criteria yet. Call goal with criteria=[...] first."
+        # Restating the same proof isn't progress (small models do it every few steps).
         self.touched = bool(newly or changed or newly_blocked)
         self.store.save(goal)
-        left = goal.open_criteria()
-        tail = (
-            "Blocked: now tell the user what's done and what's missing."
-            if goal.blocked
-            else f"Open: {', '.join(map(str, left))}." if left else "All criteria met."
-        )
-        return f"{goal.summary()}\n{tail}"
+        if goal.blocked:
+            tail = "Blocked: now tell the user what's done and what's missing."
+        elif not goal.audited:
+            tail = "Noted. Quark lists the requirements to prove when you finish."
+        elif goal.unproven():
+            tail = ""
+        else:
+            tail = "Every requirement has proof."
+        out = goal.summary() if goal.audited else f"{NAME}: noted."
+        if problems:
+            out += "\nNot accepted:\n" + "\n".join(f"- {p}" for p in problems)
+        return f"{out}\n{tail}".rstrip()
 
 
 class OutOfTime(Exception):
@@ -368,8 +704,15 @@ class Run:
         self.changes = 0  # file changes that succeeded in this turn
         self.attempts = 0  # calls that tried to change files, whatever came of them
         self.challenged_block = False
+        self.idle_nudged = False
+        self.audits = 0  # times the unproven requirements were listed back
+        self.passed: dict[str, int] = {}  # command -> self.changes when it last exited 0
         self.stop_reason: str | None = None
         self.expired = False
+
+    def passed_since_change(self, command: str) -> bool:
+        """Whether the model ran `command` and it exited 0 with no file changed since."""
+        return self.passed.get(command.strip()) == self.changes
 
     def changed_on_disk(self) -> bool:
         """Whether any file in the workspace differs from the start of the turn."""
@@ -396,17 +739,22 @@ class Run:
         elif name == "run_shell" and isinstance(arguments, dict):
             goal = self.store.load()
             command = str(arguments.get("command") or "").strip()
+            disk_changed = self._disk_changed()
+            if disk_changed:
+                # Edits made with sed, a script or `git apply` are progress like edit_file's:
+                # without this, a model fixing files from the shell was stopped as stuck.
+                self._count_change()
+            if check_passed(output):
+                self.passed[command] = self.changes
+            else:
+                self.passed.pop(command, None)
             if goal is not None and goal.check and command == goal.check:
                 # The model ran the check itself: that result counts, Quark needn't repeat it.
                 goal.check_result = "passed" if check_passed(output) else "failed"
                 self.store.save(goal)
                 self.dirty = False
             else:
-                self.dirty = True  # a command can change files the edit tools never saw
-            if self._disk_changed():
-                # Edits made with sed, a script or `git apply` are progress like edit_file's:
-                # without this, a model fixing files from the shell was stopped as stuck.
-                self._count_change()
+                self.dirty = self.dirty or disk_changed or self.root is None
         elif name in STATE_CHANGING_TOOLS and not output.startswith("Error"):
             self.dirty = True
             self._disk_changed()  # this change is counted here, not again after the next command
@@ -433,15 +781,20 @@ class Run:
         self.progress()
 
     def stuck(self, repeating: bool) -> str | None:
-        """"nudge" the first time the model loops or goes STALL_STEPS steps with nothing done,
-        "stop" if it does again after that nudge, else None."""
-        if not repeating and self.idle_steps < STALL_STEPS:
-            return None
-        if not self.reassessed:
-            self.reassessed = True
-            self.idle_steps = 0
-            return "nudge"
-        return "stop"
+        """"nudge" the first time the model loops, "stop" if it loops again after that nudge.
+        STALL_STEPS steps with nothing changed get "idle" once per turn and never end it: a
+        model still reading and running commands may be narrowing down a bug (one run was cut
+        off that way while it debugged). Else None."""
+        if repeating:
+            if not self.reassessed:
+                self.reassessed = True
+                self.idle_steps = 0
+                return "nudge"
+            return "stop"
+        if self.idle_steps >= STALL_STEPS and not self.idle_nudged:
+            self.idle_nudged = True
+            return "idle"
+        return None
 
     def note_refusal(self, key: str) -> None:
         goal = self.store.load()
@@ -482,9 +835,10 @@ class Run:
         """One line Quark adds under the final answer: what is actually known, not claimed."""
         goal = self.store.load()
         parts = []
-        if goal is not None and goal.criteria:
-            parts.append(f"{len(goal.done)}/{len(goal.criteria)} criteria met")
-            if goal.check:
+        if goal is not None:
+            if goal.audited and goal.requirements:
+                parts.append(f"{len(goal.proven())}/{len(goal.requirements)} requirements proven")
+            if goal.check and (goal.audited or goal.check_result):
                 parts.append(f"check `{goal.check}` {goal.check_result or 'not run'}")
             if goal.blocked:
                 parts.append("blocked")
@@ -502,7 +856,7 @@ def mode_name(mode: str) -> str:
 def mode_line(mode: str) -> str:
     """What a front end says after switching mode."""
     if mode == MODE:
-        return f"{NAME} mode: Quark keeps working until its criteria hold and the check passes."
+        return f"{NAME} mode: Quark keeps working until every requirement has proof and the check passes."
     return f"{mode.capitalize()} mode."
 
 
@@ -517,3 +871,15 @@ def limits_from_args(args) -> "Limits | None":
         )
     except (TypeError, ValueError):
         return None
+
+
+def number_ranges(numbers: list[int]) -> str:
+    """[1, 2, 3, 5] -> "1-3, 5"."""
+    parts: list[str] = []
+    for n in sorted(numbers):
+        if parts and int(parts[-1].split("-")[-1]) == n - 1:
+            first = parts[-1].split("-")[0]
+            parts[-1] = f"{first}-{n}"
+        else:
+            parts.append(str(n))
+    return ", ".join(parts)

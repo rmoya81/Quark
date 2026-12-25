@@ -226,7 +226,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "cmd_plan": "Plan mode (read-only)",
         "cmd_build": "Build mode",
         f"cmd_{MOMENTUM_MODE}": f"{MOMENTUM_NAME} mode (works until done and checked)",
-        "mode_momentum": f"{MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: Quark keeps working until its criteria hold and the check passes. /stop stops it.",
+        "mode_momentum": f"{MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: Quark keeps working until every requirement has proof and the check passes. /stop stops it.",
         "cmd_sh": "Run a shell command",
         "cmd_help": "Help",
     },

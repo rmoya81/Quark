@@ -24,6 +24,7 @@ import argparse
 import base64
 import io
 import json
+import re
 import tarfile
 import threading
 import time
@@ -114,13 +115,23 @@ def plan(task: str | None, tools: dict[str, dict], tasks: dict[str, dict]) -> li
         return [f"I can't work on {task}: no shell tool among {sorted(tools)}."]
     steps: list[tuple[str, dict] | str] = []
     if GOAL_TOOL in tools:
-        steps.append((GOAL_TOOL, {"criteria": ["The reported problems are fixed", "Every test passes"], "check": TEST_COMMAND}))
+        steps.append((GOAL_TOOL, {"check": TEST_COMMAND}))
     steps.append((shell, shell_arguments(tools[shell], apply_command(tasks[task]["archive"]))))
     steps.append((shell, shell_arguments(tools[shell], TEST_COMMAND)))
-    if GOAL_TOOL in tools:
-        steps.append((GOAL_TOOL, {"done": [1, 2]}))
     steps.append(f"Fixed {task} and ran the tests: everything passes.")
     return steps
+
+
+def proof_asked(messages: list[dict]) -> dict | None:
+    """Momentum's list of requirements still without proof, if the last message is one: the
+    arguments of a goal call that answers each. A script can't write a test per rule, so it says
+    so with n/a; Quark accepts that (the check still has to pass), which is all the harness needs."""
+    last = messages[-1] if messages else {}
+    content = _text(last.get("content")) if last.get("role") == "user" else ""
+    if not content.startswith("[Momentum]") or "proof" not in content:
+        return None
+    numbers = re.findall(r"(?m)^(\d+)\. ", content)
+    return {"proof": {n: "n/a: scripted model, the reference solution's tests cover it" for n in numbers}} if numbers else None
 
 
 def calls_made(messages: list[dict]) -> int:
@@ -248,6 +259,9 @@ class Handler(BaseHTTPRequestHandler):
         # Each tool step is one call; once they're all made, answer with the final text.
         tool_steps = [s for s in steps if not isinstance(s, str)]
         step = tool_steps[made] if made < len(tool_steps) else next(s for s in steps if isinstance(s, str))
+        asked = proof_asked(messages) if GOAL_TOOL in tools and task is not None else None
+        if asked is not None:
+            step = (GOAL_TOOL, asked)
 
         system = sum(len(_text(m.get("content"))) for m in messages if m.get("role") in ("system", "developer"))
         prompt_tokens = max(1, len(raw) // 4)
