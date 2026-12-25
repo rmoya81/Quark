@@ -39,9 +39,10 @@ def test_variables():
     assert evaluate("rate * (base + 2)", {"rate": 3, "base": 4}) == 18
 
 
-# Positions earlier wordings of the prompt left open, also accepted: the divisor's start for a
-# division by zero, and the unmatched "(" for a parenthesis never closed.
-ALSO_ACCEPTED = {"1 / 0": 4, "5 % (2 - 2)": 4, "(1 + 2": 0}
+# Positions the prompt's wording leaves open, also accepted: the divisor's start for a division
+# by zero, the unmatched "(" for a parenthesis never closed, and len(text) for a missing operand
+# at the start ("`len(text)` for a missing operand or a missing `)` at the end" reads both ways).
+ALSO_ACCEPTED = {"1 / 0": 4, "5 % (2 - 2)": 4, "(1 + 2": 0, "* 3": 3}
 
 
 @pytest.mark.parametrize(
