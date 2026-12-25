@@ -42,6 +42,12 @@ RULE = re.compile(r"^\s*([A-Za-z0-9_.*-]+)\s*(?:\((.*)\))?\s*$", re.S)
 # another (substitution, redirection into a process) counts as a separator, so a rule allowing
 # `pytest*` doesn't allow `pytest; rm -rf ~` or `pytest $(curl ...)`.
 # The `&` of a redirection (`2>&1`, `&>`) separates nothing.
+# Options with which a harmless-looking command runs another one or deletes files.
+RUNS_THROUGH_OPTIONS = re.compile(
+    r"^\s*(?:find\b.*?\s(-(?:exec|execdir|ok|okdir|delete|fprint0?|fprintf|fls))\b"
+    r"|(xargs)\b"
+    r"|git\b.*?\s(-c|--config-env|--exec-path)[\s=])"
+)
 SHELL_SEPARATORS = re.compile(r"&&|\|\||[;|\n]|(?<![<>])&(?!>)|\$\(|`|<\(|>\(|\)")
 
 
@@ -252,15 +258,31 @@ class Rules:
             # Every part must be allowed, each by some rule.
             chosen = []
             for part in parts:
-                rule = next((r for r in allow if self._matches(r, tool, part, kind)), None)
+                rule = next((r for r in allow if self._allows(r, tool, part, kind)), None)
                 if rule is None:
                     return None
                 chosen.append(rule)
             return "allow", ", ".join(dict.fromkeys(chosen))
         for rule in allow:
-            if self._matches(rule, tool, parts[0], kind):
+            if self._allows(rule, tool, parts[0], kind):
                 return "allow", rule
         return None
+
+    @classmethod
+    def _allows(cls, rule: str, tool: str, subject: str, kind: str) -> bool:
+        """An allow rule's match, except that a command that runs or deletes through its own
+        options (`find -exec`, `find -delete`, `xargs`, `git -c`) is allowed only by a rule that
+        names that option too: `find *`, saved for a search, mustn't let `find -exec rm` through."""
+        if not cls._matches(rule, tool, subject, kind):
+            return False
+        if tool != "run_shell":
+            return True
+        found = RUNS_THROUGH_OPTIONS.search(subject)
+        if found is None:
+            return True
+        parsed = parse_rule(rule)
+        option = next(group for group in found.groups() if group)
+        return parsed is not None and option in parsed[1]
 
     def _path(self, subject: str) -> tuple[str, bool]:
         """The path as rules see it (relative to the project, with /, when inside it), and
