@@ -160,6 +160,49 @@ With Quark 0.11.1, pi 1.11.0 and OpenCode 2.6.7, the fixed part of every request
 
 ## Results
 
+### glm-5.3-flash on Ollama's cloud, six agents (December 2026)
+
+Run on 2026-12-24/25: Claude Code 2.1.358, Codex 0.180.0, OpenCode 2.6.7, pi 1.11.0 and Quark
+(0.13.0 plus the step-limit change that shipped in 0.14.0), in normal mode and in Momentum mode.
+Raw data, every diff and a script to regrade them: [published/2026-12-25-glm-5.3-flash](published/2026-12-25-glm-5.3-flash/).
+
+- **Model**: `glm-5.3-flash:cloud` through Ollama's OpenAI chat, OpenAI Responses (Codex) and
+  Anthropic messages (Claude Code) endpoints, behind `record_proxy.py --max-output 32000`, so every
+  agent got the same 32,000-token output cap per reply and was counted the same way.
+- **Machine**: Linux on WSL2. Every agent ran with a fresh home from `make_home.py`, with no user
+  settings, and under a 16 GB memory limit.
+- **Runs**: 5 tasks × 3 repetitions, then 7 more repetitions of the two tasks that separated the
+  agents (expr-eval and query-engine): 174 runs, 4,263 requests.
+
+The two tasks that separated the agents, 20 runs per agent:
+
+| Agent | expr-eval | query-engine | Solved | Requests | Output tok | Minutes |
+|---|---|---|---|---|---|---|
+| Claude Code | 10/10 | 10/10 | **20/20** | 393 | 591K | **43** |
+| Quark | 10/10 | 8/10 | 18/20 | 710 | 1,206K | 90 |
+| OpenCode | 10/10 | 7/10 | 17/20 | 444 | 1,574K | 109 |
+| Codex | 10/10 | 6/10 | 16/20 | 989 | 569K | 60 |
+| Quark (Momentum) | 10/10 | 4/10 | 14/20 | 794 | 1,355K | 102 |
+| pi | 3/10 | 1/10 | 4/20 | **106** | 688K | 55 |
+
+On tracker-priority, recon-bugs and lru-ttl (3 runs each) every agent solved every run except one
+Codex run of lru-ttl. Over all 29 runs: Claude Code 29, Quark 27, OpenCode 26, Codex 24, Quark
+(Momentum) 23, pi 13.
+
+How to read it:
+
+- Claude Code did best: every run solved, the least time, and about half Quark's requests.
+- Between Claude Code, Quark, OpenCode and Codex the differences are not statistically
+  significant with 20 runs each (Fisher's exact test, two-sided: Claude Code vs Quark p ≈ 0.49).
+  All four solved clearly more than pi (p < 0.001).
+- Every failed pi run, and OpenCode's three failed query-engine runs, changed no file: the model
+  reasoned up to the 32,000-token cap in its first reply, and pi stopped there (OpenCode after two
+  continuations). A higher cap would likely help both. The other failures are real bugs against
+  rules the prompt states.
+- Quark was changed after a short trial run on these same tasks (the 32-request limit per turn
+  was raised to 120). The fix is general, but Quark's result is not independent of that trial.
+- One model, five tasks written by Quark's author. Other models may order the agents differently.
+
 ### Qwen4-35B-A3B on a 4 GB laptop GPU (December 2026)
 
 Quark 0.9.0 and pi 1.7.0 (with `pi-subagents` 0.90), same model, same server, 3 runs per agent and task, run on 2026-12-06.

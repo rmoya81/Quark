@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-25 02:32",
+  "platform": "Linux 6.18.58.1-microsoft-standard-WSL2 (x86_64)",
+  "python": "3.12.3",
+  "reps": 10,
+  "versions": {
+    "quark-next": "quark 0.13.0",
+    "claude-code": "2.1.358 (Claude Code)",
+    "codex": "codex-cli 0.180.0",
+    "opencode": "opencode v2.6.7",
+    "pi": "1.11.0",
+    "quark-momentum-next": "quark 0.13.0"
+  },
+  "args": {
+    "quark-next": "--provider ollama --base-url http://127.0.0.1:8790/v1 --model glm-5.3-flash:cloud --context-window 131072 --max-tokens 32000 --request-timeout 600",
+    "claude-code": "",
+    "codex": "",
+    "opencode": "--model bench/glm-5.3-flash:cloud",
+    "pi": "--provider bench --model glm-5.3-flash:cloud",
+    "quark-momentum-next": "--provider ollama --base-url http://127.0.0.1:8790/v1 --model glm-5.3-flash:cloud --context-window 131072 --max-tokens 32000 --request-timeout 600 --momentum"
+  },
+  "proxy_log": "proxy.jsonl",
+  "home": "~/quark-bench2/home-m1"
+}

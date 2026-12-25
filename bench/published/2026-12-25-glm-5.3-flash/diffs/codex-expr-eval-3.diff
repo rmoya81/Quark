@@ -1,0 +1,233 @@
+diff --git a/calc/parser.py b/calc/parser.py
+index 6f23ddd..d393e51 100644
+--- a/calc/parser.py
++++ b/calc/parser.py
+@@ -10,27 +10,96 @@ def _apply(op, left, right, position):
+     if op == "*":
+         return left * right
+     if op == "/":
+-        return left / right
++        if right == 0:
++            raise CalcError("division by zero", position)
++        result = left / right
++        if isinstance(result, float) and result.is_integer():
++            return int(result)
++        return result
+     if op == "%":
++        if right == 0:
++            raise CalcError("division by zero", position)
+         return left % right
+     if op == "^":
++        if left == 0 and right < 0:
++            raise CalcError("division by zero", position)
+         return left ** right
+     raise CalcError(f"unknown operator {op}", position)
+ 
+ 
+-def evaluate(text: str, variables: dict | None = None):
+-    """Evaluate a formula, reading operators from left to right."""
+-    variables = variables or {}
+-    tokens = [t for t in tokenize(text) if t.kind != "end" and t.value not in ("(", ")")]
+-    result = None
+-    op = None
+-    for token in tokens:
++class _Parser:
++    def __init__(self, text, variables):
++        self.variables = variables
++        self.tokens = tokenize(text)
++        self.current = 0
++
++    @property
++    def token(self):
++        return self.tokens[self.current]
++
++    def advance(self):
++        token = self.token
++        self.current += 1
++        return token
++
++    def error(self, message, token):
++        raise CalcError(message, token.position)
++
++    def parse(self):
++        result = self.expression()
++        if self.token.kind != "end":
++            self.error(f"unexpected token {self.token.value!r}", self.token)
++        return result
++
++    def expression(self):
++        left = self.term()
++        while self.token.kind == "op" and self.token.value in ("+", "-"):
++            operator = self.advance()
++            right = self.term()
++            left = _apply(operator.value, left, right, operator.position)
++        return left
++
++    def term(self):
++        left = self.unary()
++        while self.token.kind == "op" and self.token.value in ("*", "/", "%"):
++            operator = self.advance()
++            right = self.unary()
++            left = _apply(operator.value, left, right, operator.position)
++        return left
++
++    def unary(self):
++        if self.token.kind == "op" and self.token.value == "-":
++            operator = self.advance()
++            return -self.unary()
++        return self.power()
++
++    def power(self):
++        left = self.atom()
++        if self.token.kind == "op" and self.token.value == "^":
++            operator = self.advance()
++            right = self.unary()
++            left = _apply(operator.value, left, right, operator.position)
++        return left
++
++    def atom(self):
++        token = self.advance()
+         if token.kind == "num":
+-            value = token.value
+-        elif token.kind == "name":
+-            value = variables[token.value]
+-        else:
+-            op = token
+-            continue
+-        result = value if result is None else _apply(op.value, result, value, op.position)
+-    return result
++            return token.value
++        if token.kind == "name":
++            try:
++                return self.variables[token.value]
++            except KeyError:
++                self.error(f"unknown name {token.value!r}", token)
++        if token.kind == "op" and token.value == "(":
++            value = self.expression()
++            if not (self.token.kind == "op" and self.token.value == ")"):
++                self.error("missing closing parenthesis", self.token)
++            self.advance()
++            return value
++        self.error(f"missing operand at {token.value!r}", token)
++
++
++def evaluate(text: str, variables: dict | None = None):
++    """Evaluate a formula using conventional operator precedence."""
++    parser = _Parser(text, variables if variables is not None else {})
++    return parser.parse()
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index 15c51e5..a2bcc10 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -1,4 +1,6 @@
+-from calc import evaluate, tokenize
++import pytest
++
++from calc import CalcError, evaluate, tokenize
+ 
+ 
+ def test_single_number():
+@@ -11,9 +13,102 @@ def test_addition():
+ 
+ def test_tokenize_positions():
+     tokens = tokenize("12 + x")
+-    assert [(t.kind, t.value, t.position) for t in tokens] == [
++    assert [(token.kind, token.value, token.position) for token in tokens] == [
+         ("num", 12, 0),
+         ("op", "+", 3),
+         ("name", "x", 5),
+         ("end", None, 6),
+     ]
++
++
++@pytest.mark.parametrize(
++    ("text", "expected"),
++    [
++        ("2 + 3 * 4", 14),
++        ("2 + 3 % 2", 3),
++        ("2 - 3 * 4", -10),
++        ("-2 ^ 2", -4),
++        ("2 * -3", -6),
++        ("2 - -3 / 2", 3.5),
++        ("2 ^ 3 * 2", 16),
++    ],
++)
++def test_precedence(text, expected):
++    assert evaluate(text) == expected
++
++
++@pytest.mark.parametrize(
++    ("text", "expected"),
++    [
++        ("10 - 4 - 3", 3),
++        ("24 / 4 / 2", 3),
++        ("20 / 4 * 2", 10),
++        ("5 % 3 % 2", 0),
++    ],
++)
++def test_left_associative_operators(text, expected):
++    assert evaluate(text) == expected
++
++
++def test_exponentiation_is_right_associative():
++    assert evaluate("2 ^ 3 ^ 2") == 512
++    assert evaluate("2 ^ (3 ^ 2)") == 512
++    assert evaluate("(2 ^ 3) ^ 2") == 64
++
++
++@pytest.mark.parametrize(
++    ("text", "expected"),
++    [
++        ("(2 + 3) * 4", 20),
++        ("2 * (3 + 4)", 14),
++        ("(1 + 2) / 2", 1.5),
++    ],
++)
++def test_parentheses_group_as_usual(text, expected):
++    assert evaluate(text) == expected
++
++
++def test_names_are_looked_up_in_variables():
++    assert evaluate("x + y * 2", {"x": 3, "y": 4}) == 11
++    assert evaluate("-x ^ 2", {"x": 3}) == -9
++    assert evaluate("name", {"name": 2}) == 2
++
++
++@pytest.mark.parametrize(
++    ("text", "result", "result_type"),
++    [
++        ("6 / 3", 2, int),
++        ("6 / 4", 1.5, float),
++        ("(6 / 3) * 2", 4, int),
++    ],
++)
++def test_true_division_return_types(text, result, result_type):
++    value = evaluate(text)
++    assert value == result
++    assert type(value) is result_type
++
++
++@pytest.mark.parametrize(
++    ("text", "expected_position"),
++    [
++        ("4 / 0", 2),
++        ("5 % 0", 2),
++        ("x + 1", 0),
++        ("1 + missing", 4),
++        (") 1", 0),
++        ("(1 + 2", 6),
++        ("2 * (3 + 2", 10),
++        ("(1 + 2))", 7),
++        ("2 +", 3),
++        ("2 *", 3),
++        ("2 ^", 3),
++        ("* 3", 0),
++        ("2 3", 2),
++        ("", 0),
++        ("   ", 3),
++    ],
++)
++def test_calc_error_positions(text, expected_position):
++    with pytest.raises(CalcError) as error_info:
++        evaluate(text)
++    assert error_info.value.position == expected_position

@@ -14,6 +14,9 @@ All notable changes to this project are documented here. Format loosely follows
   continues an interrupted run. Three harder tasks: `tracker-priority` (a feature through every
   layer of a CLI app), `query-engine` (a SQL-like engine to a written spec, 66 hidden tests) and
   `recon-bugs` (five causes behind four symptoms).
+- Benchmark results with glm-5.3-flash for Claude Code, Codex, OpenCode, pi and Quark (174 runs),
+  with every run's diff, in `bench/published/`, and `bench/regrade.py` to grade saved runs again
+  with the current hidden tests.
 
 ### Fixed
 - Benchmark: the runner no longer passes other agents' and providers' environment variables to
