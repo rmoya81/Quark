@@ -345,12 +345,13 @@ class McpTool(Tool):
             return RULE_REFUSED.format(rule=decision[1])
         if not (decision is not None and decision[0] == "allow") and not self.confirm(detail):
             return f"Error: MCP call {self.server.name}.{self.remote_name} was rejected by the user"
-        # An MCP server may change files, so nothing read before can be trusted.
-        self.evidence.clear()
         try:
             return _format_result(self.server.call("tools/call", {"name": self.remote_name, "arguments": arguments}))
         except (McpError, httpx.HTTPError) as exc:
             return f"Error: MCP server {self.server.name} failed: {exc}"
+        finally:
+            # An MCP server may change files: forget the ones it changed, keep the rest.
+            self.evidence.forget_changed()
 
 
 _SAFE_BUILTIN_NAMES = (

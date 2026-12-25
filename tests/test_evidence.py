@@ -148,16 +148,32 @@ def test_failed_write_verification_reports_error(tmp_path, monkeypatch):
     assert "does not contain the requested content" in result
 
 
-def test_approved_shell_command_clears_evidence(tmp_path):
+def test_shell_command_forgets_only_the_files_it_changed(tmp_path):
+    (tmp_path / "a.txt").write_text("hello\n")
+    (tmp_path / "b.txt").write_text("world\n")
+    (tmp_path / "c.txt").write_text("gone\n")
+    evidence = FileEvidence()
+    for name in ("a.txt", "b.txt", "c.txt"):
+        ReadFileTool(tmp_path, evidence).run(path=name)
+
+    RunShellTool(tmp_path, confirm=lambda command: True, evidence=evidence, sandbox=False).run(command="cat a.txt")
+    assert len(evidence) == 3
+
+    RunShellTool(tmp_path, confirm=lambda command: True, evidence=evidence, sandbox=False).run(
+        command="echo more >> b.txt && rm c.txt"
+    )
+    assert tmp_path / "a.txt" in evidence
+    assert tmp_path / "b.txt" not in evidence
+    assert tmp_path / "c.txt" not in evidence
+
+
+def test_refused_shell_command_keeps_evidence(tmp_path):
     (tmp_path / "a.txt").write_text("hello\n")
     evidence = FileEvidence()
     ReadFileTool(tmp_path, evidence).run(path="a.txt")
 
     RunShellTool(tmp_path, confirm=lambda command: False, evidence=evidence).run(command="true")
     assert len(evidence) == 1
-
-    RunShellTool(tmp_path, confirm=lambda command: True, evidence=evidence).run(command="true")
-    assert len(evidence) == 0
 
 
 def test_evidence_evicts_oldest_files(tmp_path):
@@ -178,8 +194,13 @@ def test_registry_shares_evidence_across_tools(tmp_path):
     registry.execute("read_file", {"path": "a.txt"})
     assert registry.execute("edit_file", {"path": "a.txt", "old_text": "hello", "new_text": "bye"}) == "Edited a.txt"
 
-    registry.execute("run_shell", {"command": "true"})
-    result = registry.execute("edit_file", {"path": "a.txt", "old_text": "bye", "new_text": "hi"})
+    # A command that leaves the file alone (a test run, say) doesn't make the model read it again.
+    registry.execute("run_shell", {"command": "cat a.txt"})
+    assert registry.execute("edit_file", {"path": "a.txt", "old_text": "bye", "new_text": "hi"}) == "Edited a.txt"
+
+    # One that changes it does.
+    registry.execute("run_shell", {"command": "echo more >> a.txt"})
+    result = registry.execute("edit_file", {"path": "a.txt", "old_text": "hi", "new_text": "ho"})
     assert "read a.txt with read_file" in result
 
 
