@@ -195,9 +195,11 @@ def quark_metrics(workspace: Path, result: RunResult, transcript: Path, home: Pa
     if goal_file.is_file():
         try:
             goal = json.loads(goal_file.read_text(encoding="utf-8"))
+            # "requirements"/"proof" since Momentum proves the request's own sentences;
+            # "criteria"/"done" in goals written by earlier versions (published runs).
             result.momentum = {
-                "criteria": len(goal.get("criteria") or []),
-                "met": len(goal.get("done") or []),
+                "criteria": len(goal.get("requirements") or goal.get("criteria") or []),
+                "met": len(goal.get("proof") or goal.get("done") or []),
                 "check": goal.get("check") or "",
                 "check_result": goal.get("check_result") or "",
                 "blocked": goal.get("blocked") or "",
@@ -620,9 +622,9 @@ def summarize(results: list[RunResult], meta: dict) -> str:
     if momentum:
         lines += [
             "",
-            "Momentum runs: criteria the model set and marked met, and Quark's own run of the model's check.",
+            "Momentum runs: the request's requirements with proof Quark accepted (criteria the model marked met, in earlier versions), and Quark's own run of the check.",
             "",
-            "| Task | Runs with a goal | Criteria met | Check passed |",
+            "| Task | Runs with a goal | Proven (met) | Check passed |",
             "|---|---|---|---|",
         ]
         for task in sorted({r.task for r in momentum}):

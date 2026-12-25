@@ -1,6 +1,7 @@
-"""Momentum mode: Quark holds the model to its own criteria and checks the work itself."""
+"""Momentum mode: Quark splits the request into requirements, wants proof for each and runs the check."""
 
-import json
+import re
+from pathlib import Path
 
 from quark import momentum
 from quark.agent import MODES, Agent
@@ -108,233 +109,10 @@ def test_a_plain_question_ends_at_once(tmp_path, monkeypatch):
     assert len(provider.systems) == 1
 
 
-def test_open_criteria_send_the_model_back_to_work(tmp_path, monkeypatch):
-    write = WriteTool()
-    agent, provider = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["a.py exists", "b.py exists"]),
-            call("write_file", 2, path="a.py"),
-            call("goal", 3, done=[1]),
-            text("I wrote a.py, shall I go on?"),  # stops early: criterion 2 open
-            call("write_file", 4, path="b.py"),
-            call("goal", 5, done=[2]),
-            text("Both done."),
-        ],
-        tools=[write],
-    )
-    reply = agent.step("make a.py and b.py")
-    assert write.calls == 2
-    assert reply.startswith("Both done.")
-    assert "2/2 criteria met" in reply
-    nudges = [t for t in user_texts(agent) if t.startswith(f"[{momentum.NAME}] Not finished")]
-    assert len(nudges) == 1 and "criteria 2" in nudges[0]
-
-
-def test_the_goal_is_in_every_request_and_survives_compaction(tmp_path, monkeypatch):
-    agent, provider = make(
-        tmp_path, monkeypatch, [call("goal", 1, criteria=["tests pass"], check="pytest -q"), text("blocked?")]
-    )
-    agent.momentum_limits.steps = 2
-    agent.step("fix the tests")
-    assert any("1. [ ] tests pass" in m for m in provider.last_messages[-1])
-    # The goal lives beside the session, not in its messages: dropping every message keeps it.
-    agent.session.messages = []
-    agent.session.save()
-    again = Agent(provider=provider, tools=ToolRegistry(), session=Session("m"), mode=M)
-    again.momentum_limits = momentum.Limits(steps=5, minutes=None)
-    provider._responses = [text("ok")]
-    again.step("continue")
-    # Compaction (here: every message gone) dropped it from the conversation; it comes back
-    # from the goal file as a note, once.
-    sent = provider.last_messages[-1]
-    notes = [m for m in sent if m.startswith(f"[{momentum.NAME}] Current")]
-    assert len(notes) == 1
-    assert "1. [ ] tests pass" in notes[0] and "check: pytest -q" in notes[0]
-
-
-def test_the_system_prompt_stays_the_same_while_the_goal_changes(tmp_path, monkeypatch):
-    # The goal changes every few steps; in the system prompt that made the server re-read the
-    # whole history each time instead of reusing its prompt cache.
-    write = WriteTool()
-    agent, provider = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["a.py exists"]),
-            call("write_file", 2, path="a.py"),
-            call("goal", 3, done=[1]),
-            text("Done."),
-        ],
-        tools=[write],
-    )
-    agent.step("make a.py")
-    assert len(set(provider.systems)) == 1
-    # Requests only grow at the end: each one starts with all of the previous one, which is
-    # what a server's prompt cache can reuse (Ollama re-read everything otherwise).
-    sent = provider.last_messages
-    for before, after in zip(sent, sent[1:]):
-        assert after[: len(before)] == before
-
-
-def test_a_goal_from_an_earlier_turn_is_shown_once_and_kept(tmp_path, monkeypatch):
-    write = WriteTool()
-    agent, provider = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["a.py exists", "b.py exists"]),
-            call("write_file", 2, path="a.py"),
-            call("goal", 3, done=[1]),
-            text("a.py done, b.py next time."),
-        ],
-        tools=[write],
-    )
-    agent.momentum_limits.steps = 4
-    agent.step("make a.py and b.py")
-    provider._responses = [call("write_file", 4, path="b.py"), call("goal", 5, done=[2]), text("Both done.")]
-    agent.momentum_limits.steps = 40
-    agent.step("go on")
-    sent = provider.last_messages
-    first_of_turn = next(i for i, msgs in enumerate(sent) if "go on" in msgs)
-    for before, after in zip(sent[first_of_turn:], sent[first_of_turn + 1 :]):
-        assert after[: len(before)] == before
-    notes = [m for m in sent[-1] if m.startswith(f"[{momentum.NAME}] Current")]
-    assert len(notes) <= 1
-
-
-def test_quark_runs_the_check_and_hands_back_a_failure(tmp_path, monkeypatch):
-    shell = FakeShell(["FAILED test_x\n[exit code 1]", "1 passed\n[exit code 0]"])
-    write = WriteTool()
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["tests pass"], check="pytest -q"),
-            call("write_file", 2, path="x.py"),
-            call("goal", 3, done=[1]),
-            text("Done."),  # Quark runs the check: it fails
-            call("write_file", 4, path="x.py"),
-            text("Fixed."),  # Quark runs the check again: it passes
-        ],
-        tools=[shell, write],
-    )
-    reply = agent.step("fix it")
-    assert shell.commands == ["pytest -q", "pytest -q"]
-    assert any("it failed" in t and "FAILED test_x" in t for t in user_texts(agent))
-    assert reply.startswith("Fixed.")
-    assert "check `pytest -q` passed" in reply
-
-
-def test_check_not_rerun_when_nothing_changed_since_it_passed(tmp_path, monkeypatch):
-    shell = FakeShell(["ok\n[exit code 0]"])
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["works"], check="make test"),
-            call("run_shell", 2, command="make test"),
-            call("goal", 3, done=[1]),
-            text("Done."),
-        ],
-        tools=[shell],
-    )
-    reply = agent.step("go")
-    # The model ran the check itself and nothing changed after: its result counts, Quark doesn't repeat it.
-    assert shell.commands == ["make test"]
-    assert "check `make test` passed" in reply
-
-
-def test_a_failed_check_is_not_rerun_until_something_changes(tmp_path, monkeypatch):
-    shell = FakeShell(["FAILED\n[exit code 1]", "ok\n[exit code 0]"])
-    write = WriteTool()
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["works"], check="make test"),
-            call("write_file", 9, path="x"),
-            call("goal", 2, done=[1]),
-            text("Done."),  # Quark runs the check: fails
-            text("I will now fix it."),  # only words: no rerun, a nudge instead
-            call("write_file", 3, path="x"),
-            text("Fixed."),  # something changed: Quark runs it again, it passes
-        ],
-        tools=[shell, write],
-    )
-    reply = agent.step("go")
-    assert shell.commands == ["make test", "make test"]
-    assert any("nothing has changed since" in t for t in user_texts(agent))
-    assert "check `make test` passed" in reply
-
-
-def test_a_shell_command_counts_as_a_change_for_the_check(tmp_path, monkeypatch):
-    shell = FakeShell(["ok\n[exit code 0]", "", "ok\n[exit code 0]"])
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["works"], check="make test"),
-            call("run_shell", 2, command="make test"),
-            call("run_shell", 3, command="sed -i s/a/b/ x.py"),
-            call("goal", 4, done=[1]),
-            text("Done."),
-        ],
-        tools=[shell],
-    )
-    agent.step("go")
-    assert shell.commands == ["make test", "sed -i s/a/b/ x.py", "make test"]
-
-
-def test_a_refused_call_is_never_retried_in_the_same_task(tmp_path, monkeypatch):
-    shell = FakeShell(["Error: command rejected by user: rm -rf build"])
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["build dir clean"]),
-            call("run_shell", 2, command="rm -rf build"),
-            call("run_shell", 3, command="rm -rf build"),  # tries again: Quark answers itself
-            call("goal", 4, blocked="the user refused deleting build/"),
-            text("Blocked: I may not delete build/."),
-        ],
-        tools=[shell],
-    )
-    reply = agent.step("clean the build")
-    assert shell.commands == ["rm -rf build"]  # asked once only
-    tool_outputs = [m.content for m in agent.session.messages if m.role == "tool"]
-    assert momentum.ALREADY_REFUSED in tool_outputs
-    assert "blocked" in reply
-    goal = momentum.GoalStore(agent.session).load()
-    assert goal.refused and goal.refused[0].startswith("run_shell")
-
-
 def test_deny_rule_refusals_count_too():
     assert momentum.refused("Error: refused by the permission rule `rm *` (deny). Don't retry it")
     assert momentum.refused("Error: the user rejected writing a.py")
     assert not momentum.refused("Error: command timed out after 120s")
-
-
-def test_stopping_early_three_times_without_progress_ends_the_turn(tmp_path, monkeypatch):
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [call("goal", 1, criteria=["x"]), text("a"), text("b"), text("c"), text("d")],
-    )
-    reply = agent.step("do x")
-    assert reply.startswith("d")
-    assert "stopped: criteria 1 still open" in reply
-
-
-def test_a_loop_gets_one_nudge_then_stops(tmp_path, monkeypatch):
-    shell = FakeShell(["same\n[exit code 1]"] * 20)
-    responses = [call("goal", 0, criteria=["x"])] + [call("run_shell", n, command="make") for n in range(1, 20)]
-    agent, _ = make(tmp_path, monkeypatch, responses, tools=[shell])
-    reply = agent.step("do x")
-    assert momentum.REASSESS in user_texts(agent)
-    assert "no progress" in reply.lower()
-    assert len(shell.commands) < 15
 
 
 def test_step_limit_ends_the_turn_with_a_report(tmp_path, monkeypatch):
@@ -374,52 +152,11 @@ def test_stop_ends_at_once(tmp_path, monkeypatch):
     assert len(provider.systems) == 1
 
 
-def test_files_changed_without_criteria_get_one_reminder(tmp_path, monkeypatch):
-    write = WriteTool()
-    agent, _ = make(
-        tmp_path, monkeypatch, [call("write_file", 1, path="a"), text("done"), text("really done")], tools=[write]
-    )
-    reply = agent.step("write a")
-    assert reply.startswith("really done")
-    assert sum("wrote no criteria" in t for t in user_texts(agent)) == 1
-
-
-def test_a_finished_goal_is_cleared_by_the_next_request(tmp_path, monkeypatch):
-    agent, provider = make(
-        tmp_path, monkeypatch, [call("goal", 1, criteria=["x"]), call("goal", 2, done=[1]), text("ok"), text("hi")]
-    )
-    agent.step("do x")
-    assert momentum.GoalStore(agent.session).load().finished
-    agent.step("something else")
-    assert momentum.GoalStore(agent.session).load() is None
-    assert "1. [x] x" not in provider.systems[-1]
-
-
 def test_limits_resolve_flags_over_config_over_defaults():
     assert momentum.Limits.resolve({}) == momentum.Limits()
     saved = {M: {"steps": 10, "minutes": 5, "cost": 0.5}}
     assert momentum.Limits.resolve(saved) == momentum.Limits(10, 5.0, 0.5)
     assert momentum.Limits.resolve(saved, steps=3, minutes=0) == momentum.Limits(3, None, 0.5)
-
-
-def test_goal_file_sits_beside_the_session(tmp_path, monkeypatch):
-    agent, _ = make(tmp_path, monkeypatch, [call("goal", 1, criteria=["x"], note="tried A"), text("a")] + [text("b")] * 4)
-    agent.step("go")
-    data = json.loads((tmp_path / ".m.goal.json").read_text())
-    assert data["criteria"] == ["x"] and data["notes"] == ["tried A"]
-
-
-def test_restating_the_same_criteria_is_not_progress(tmp_path, monkeypatch):
-    agent, _ = make(tmp_path, monkeypatch, [])
-    tool = momentum.GoalTool(momentum.GoalStore(agent.session))
-    tool.run(criteria=["a", "b"], note="first")
-    assert tool.touched
-    tool.touched = False
-    tool.run(criteria=["a", "b"], note="first")
-    assert not tool.touched
-    assert momentum.GoalStore(agent.session).load().notes == ["first"]
-    tool.run(done=[1])
-    assert tool.touched
 
 
 def test_server_accepts_momentum_and_lists_the_modes(tmp_path, monkeypatch):
@@ -463,66 +200,6 @@ def test_the_time_limit_holds_in_the_middle_of_a_long_reply(tmp_path, monkeypatc
     assert "time limit" in reply and "middle of a reply" in reply
 
 
-def test_criteria_met_with_no_file_changed_is_not_done(tmp_path, monkeypatch):
-    class FailingWrite(WriteTool):
-        def run(self, path=""):
-            return f"Error: read {path} with read_file before changing it"
-
-    shell = FakeShell(["1 passed\n[exit code 0]"])
-    write = WriteTool()
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["slug handles punctuation"], check="pytest -q"),
-            call("edit_file", 2, path="slug.py"),  # fails: not read first
-            call("goal", 3, done=[1]),
-            text("Done."),  # nothing changed: Quark doesn't take it
-            call("write_file", 4, path="slug.py"),
-            text("Done now."),
-        ],
-        tools=[shell, write, type("E", (FailingWrite,), {"name": "edit_file"})()],
-    )
-    reply = agent.step("fix slugify")
-    assert any("no file has been changed" in t for t in user_texts(agent))
-    assert shell.commands == ["pytest -q"]  # the check ran only after a real change
-    assert "check `pytest -q` passed" in reply
-
-
-def test_files_changed_with_run_shell_count_as_changes(tmp_path, monkeypatch):
-    # A model that edits with sed or a script (as the benchmark's scripted model does) did
-    # change files: Quark must not send it back three times saying nothing changed.
-    workspace = tmp_path / "project"
-    workspace.mkdir()
-    (workspace / "slug.py").write_text("old\n")
-
-    class EditingShell(FakeShell):
-        def run(self, command):
-            if command.startswith("sed"):
-                (workspace / "slug.py").write_text("new, longer\n")
-                self.commands.append(command)
-                return "[exit code 0]"
-            return super().run(command)
-
-    shell = EditingShell(["1 passed\n[exit code 0]"])
-    agent, provider = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["slug handles punctuation"], check="pytest -q"),
-            call("run_shell", 2, command="sed -i s/old/new/ slug.py"),
-            call("goal", 3, done=[1]),
-            text("Done."),
-        ],
-        tools=[shell, WriteTool()],
-    )
-    agent.workspace = workspace
-    reply = agent.step("fix slugify")
-    assert not any("no file has been changed" in t for t in user_texts(agent))
-    assert shell.commands == ["sed -i s/old/new/ slug.py", "pytest -q"]
-    assert "check `pytest -q` passed" in reply
-
-
 def test_fixing_files_from_the_shell_is_progress(tmp_path, monkeypatch):
     # Seen with glm-5.3-flash: a model editing its tests with `python - <<EOF` scripts, step
     # after step, was stopped as "no progress" though every step changed a file.
@@ -550,28 +227,6 @@ def test_fixing_files_from_the_shell_is_progress(tmp_path, monkeypatch):
     assert momentum.REASSESS not in user_texts(agent)
     assert "no progress" not in reply.lower()
     assert sum(c.startswith("python - ") for c in shell.commands) == 12
-
-
-def test_a_cut_off_reply_does_not_end_the_task(tmp_path, monkeypatch):
-    # Even when the reply has text and the overthinking retries are spent, criteria still open
-    # mean the work goes on (seen: 0/5 criteria met, check not run, turn over).
-    long_text = "I'll explain the plan in detail. " * 400
-    write = WriteTool()
-    agent, _ = make(
-        tmp_path,
-        monkeypatch,
-        [
-            call("goal", 1, criteria=["a.py exists"]),
-            CompletionResult(content=long_text, stop_reason="length", usage={"input": 10, "output": 3000}),
-            call("write_file", 2, path="a.py"),
-            call("goal", 3, done=[1]),
-            text("Done."),
-        ],
-        tools=[write],
-    )
-    reply = agent.step("make a.py")
-    assert write.calls == 1
-    assert "1/1 criteria met" in reply
 
 
 def test_workspace_fingerprint(tmp_path):
@@ -621,58 +276,450 @@ def test_reading_to_answer_a_question_needs_no_criteria(tmp_path, monkeypatch):
     assert len(provider.systems) == 2
 
 
-def test_a_blocker_without_any_refusal_is_questioned_once(tmp_path, monkeypatch):
-    write = WriteTool()
+
+
+# -- requirements: the request, split by Quark --------------------------------------------
+
+
+QUERY_PROMPT = (Path(__file__).resolve().parent.parent / "bench" / "tasks" / "query-engine" / "prompt.md")
+
+
+def test_the_request_is_split_into_its_own_sentences():
+    items = momentum.split_requirements(
+        "Fix both bugs. Prices must never go below 0, e.g. 2027-W01 stays whole.\n\n"
+        "1. **Grouping**: one row per group. NULL is a group of its own.\n"
+        "2. Errors raise `QueryError`.\n\n"
+        "```\nSELECT a\nFROM t\n```\nRun the tests."
+    )
+    assert items == [
+        "Fix both bugs.",
+        "Prices must never go below 0, e.g. 2027-W01 stays whole.",
+        "Grouping: one row per group.",
+        "NULL is a group of its own.",
+        "Errors raise `QueryError`.",
+        "`SELECT a FROM t`",
+        "Run the tests.",
+    ]
+
+
+def test_spanish_requests_split_too():
+    items = momentum.split_requirements("Arregla el cálculo del IVA en factura.py. ¿Puedes añadir también un test que lo pruebe?")
+    assert len(items) == 2 and items[1].startswith("¿Puedes")
+
+
+def test_a_long_spec_keeps_every_word_within_the_limit():
+    text = QUERY_PROMPT.read_text(encoding="utf-8")
+    items = momentum.split_requirements(text)
+    assert 20 <= len(items) <= momentum.MAX_REQUIREMENTS
+    # Rule 5's last sentence, the one runs kept missing, is its own requirement.
+    assert any(i.startswith("A plain column in a select list that has aggregates must be in `GROUP BY`") for i in items)
+    words = lambda t: re.sub(r"[*`\s]", "", t)  # noqa: E731
+    assert words("".join(items)) == words(re.sub(r"(?m)^\s*\d+\.\s+|```", "", text))
+    short = momentum.split_requirements(text, limit=10)
+    assert len(short) <= 10 and words("".join(short)) == words("".join(items))
+
+
+def test_a_spec_file_the_request_names_adds_its_rules(tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "RULES.md").write_text("# Rules\n\n- Totals round half up to cents.\n- Tax applies after the discount.\n")
+    (tmp_path / "BIG.md").write_text("x " * 6000)
+    items = momentum.request_requirements("Make invoices follow `docs/RULES.md` exactly (see also BIG.md and ../secret.md).", tmp_path)
+    assert items[0].startswith("Make invoices follow")
+    assert items[1:] == ["(docs/RULES.md) Totals round half up to cents.", "(docs/RULES.md) Tax applies after the discount."]
+
+
+def test_the_projects_own_test_command_is_found(tmp_path):
+    assert momentum.detect_check(tmp_path) == ""
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_a.py").write_text("def test_a(): pass\n")
+    assert momentum.detect_check(tmp_path) == "python -m pytest -q"
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
+    assert momentum.detect_check(tmp_path) == "npm test"
+    (tmp_path / "package.json").write_text('{"scripts": {"test": "echo \\"Error: no test specified\\" && exit 1"}}')
+    assert momentum.detect_check(tmp_path) == "python -m pytest -q"
+
+
+def test_a_cited_test_must_exist(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_q.py").write_text("def test_null_compare():\n    pass\n")
+    (tmp_path / "q.py").write_text("def helper(): pass\n")
+    assert momentum.find_test("tests/test_q.py::test_null_compare", tmp_path) is None
+    assert momentum.find_test("test_null_compare", tmp_path) is None
+    assert momentum.find_test("tests/test_q.py::TestX::test_null_compare[1]", tmp_path) is None
+    assert "isn't in" in momentum.find_test("tests/test_q.py::test_null", tmp_path)
+    assert "isn't in any test file" in momentum.find_test("helper", tmp_path)  # not a test file
+    assert "doesn't exist" in momentum.find_test("tests/test_x.py::test_a", tmp_path)
+    assert "outside" in momentum.find_test("../etc/passwd::root", tmp_path)
+
+
+def test_proof_is_checked_when_given(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_q.py").write_text("def test_one(): pass\n")
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.root = tmp_path
+    store = tool.store
+    store.save(momentum.Goal(request="r", requirements=[f"rule {n}" for n in range(1, 7)], audited=True))
+    run = momentum.Run(store, momentum.Limits(), lambda: 0.0, tmp_path)
+    tool.turn = run
+    out = tool.run(proof={"1": "tests/test_q.py::test_one", "2": "tests/test_q.py::test_two", "3": "n/a", "9": "n/a: x y"})
+    assert "2: test_two isn't in tests/test_q.py" in out and "3: n/a needs a reason" in out and "9: no such requirement" in out
+    out = tool.run(proof={"3": "run: make check"})
+    assert "hasn't passed since your last change" in out
+    run.after_tool("run_shell", {"command": "make check"}, "ok\n[exit code 0]", tool)
+    tool.run(proof=["3: run: make check", "4: test_one", "5: test_one"])
+    assert store.load().proven() == [1, 3, 4, 5]
+    out = tool.run(proof=[{"n": 6, "proof": "test_one"}])
+    assert "already proves 3 requirements" in out
+
+
+# -- the end of a turn ---------------------------------------------------------------------
+
+
+class DiskWrite(Tool):
+    """write_file that writes into a real workspace, so cited tests can be found."""
+
+    name = "write_file"
+    description = "write"
+    parameters = {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}}
+
+    def __init__(self, root):
+        self.root = root
+
+    def run(self, path: str = "", content: str = "x\n") -> str:
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content)
+        return f"Wrote {path}"
+
+
+def project(tmp_path):
+    root = tmp_path / "project"
+    (root / "tests").mkdir(parents=True)
+    (root / "tests" / "test_old.py").write_text("def test_old(): pass\n")
+    return root
+
+
+def test_work_is_proven_requirement_by_requirement(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["2 passed\n[exit code 0]"])
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("write_file", 1, path="calc.py", content="def add(): ...\n"),
+            text("Done."),  # Quark lists the requirements: nothing is proven yet
+            call("write_file", 2, path="tests/test_calc.py", content="def test_add():\n    pass\ndef test_neg():\n    pass\n"),
+            call("goal", 3, proof={"1": "tests/test_calc.py::test_add", "2": "tests/test_calc.py::test_neg"}),
+            text("Done, with tests."),  # Quark runs the project's tests itself: they pass
+        ],
+        tools=[shell, DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("Add an add() function to calc.py. Negative numbers must be rejected.")
+    audit = next(t for t in user_texts(agent) if "Before you finish" in t)
+    assert "1. Add an add() function to calc.py." in audit and "2. Negative numbers must be rejected." in audit
+    assert "python -m pytest -q" in audit  # the check Quark chose, since the model set none
+    assert shell.commands == ["python -m pytest -q"]
+    assert reply.startswith("Done, with tests.")
+    assert "2/2 requirements proven" in reply and "check `python -m pytest -q` passed" in reply
+    assert len(set(provider.systems)) == 1  # the system prompt never changes (prompt cache)
+
+
+def test_requests_only_grow_at_the_end(tmp_path, monkeypatch):
+    # Each request starts with all of the previous one, which is what a server's prompt cache
+    # can reuse (Ollama re-read everything otherwise).
+    root = project(tmp_path)
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [call("write_file", 1, path="a.py"), text("Done."), call("goal", 2, proof={"1": "n/a: trivial file"}), text("Done.")],
+        tools=[FakeShell([]), DiskWrite(root)],
+    )
+    agent.workspace = root
+    agent.step("Make a.py please.")
+    sent = provider.last_messages
+    for before, after in zip(sent, sent[1:]):
+        assert after[: len(before)] == before
+
+
+def test_unproven_requirements_send_it_back_then_end_the_turn(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [call("write_file", 1, path="a.py"), text("a"), text("b"), text("c"), text("d"), text("e")],
+        tools=[FakeShell([]), DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("Make a.py. It must print hello.")
+    texts = user_texts(agent)
+    assert sum("Before you finish" in t for t in texts) == 1
+    assert sum("have no proof yet" in t for t in texts) == momentum.MAX_IDLE_NUDGES
+    assert reply.startswith("e")
+    assert "0/2 requirements proven" in reply and "stopped: requirements 1-2 without proof" in reply
+
+
+def test_a_command_passing_before_the_last_change_is_no_proof(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["ok\n[exit code 0]"] * 3)
     agent, _ = make(
         tmp_path,
         monkeypatch,
         [
-            call("goal", 1, criteria=["x fixed"]),
+            call("write_file", 1, path="a.py"),
+            call("run_shell", 2, command="python a.py"),
+            call("goal", 3, proof={"1": "run: python a.py"}),
+            call("write_file", 4, path="a.py", content="changed\n"),  # after the proof
+            text("Done."),  # the proof is stale: it's asked for again
+            call("run_shell", 5, command="python a.py"),
+            call("goal", 6, proof={"1": "run: python a.py"}),
+            text("Done again."),
+        ],
+        tools=[shell, DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("Make a.py print hello.")
+    assert any("Before you finish" in t and "1. Make a.py print hello." in t for t in user_texts(agent))
+    assert reply.startswith("Done again.") and "1/1 requirements proven" in reply
+
+
+def test_a_failing_check_is_handed_back(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["FAILED test_x\n[exit code 1]", "1 passed\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, check="pytest -q"),
+            call("write_file", 2, path="x.py"),
+            call("goal", 3, proof={"1": "test_old"}),
+            text("Done."),  # Quark runs the check: it fails
+            text("I will now fix it."),  # only words: no rerun, a nudge instead
+            call("write_file", 4, path="x.py", content="fixed\n"),
+            text("Fixed."),  # something changed: Quark runs it again, it passes
+        ],
+        tools=[shell, DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("Fix the x module.")
+    assert shell.commands == ["pytest -q", "pytest -q"]
+    texts = user_texts(agent)
+    assert any("it failed" in t and "FAILED test_x" in t for t in texts)
+    assert any("nothing has changed since" in t for t in texts)
+    assert reply.startswith("Fixed.") and "check `pytest -q` passed" in reply
+
+
+def test_the_models_own_run_of_the_check_counts(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["ok\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("goal", 1, check="make test"),
+            call("write_file", 2, path="x.py"),
+            call("run_shell", 3, command="make test"),
+            call("goal", 4, proof={"1": "run: make test"}),
+            text("Done."),
+        ],
+        tools=[shell, DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("Fix the x module.")
+    assert shell.commands == ["make test"]
+    assert "check `make test` passed" in reply
+
+
+def test_a_question_has_nothing_to_prove(tmp_path, monkeypatch):
+    agent, provider = make(tmp_path, monkeypatch, [text("Paris, the capital of France.")])
+    reply = agent.step("What is the capital of France? Answer in one line please.")
+    assert "requirements" not in reply and len(provider.systems) == 1
+    assert momentum.GoalStore(agent.session).load().finished
+
+
+def test_steps_without_a_change_get_one_nudge_and_never_end_the_turn(tmp_path, monkeypatch):
+    # Seen with glm-5.3-flash: a run still debugging (reading, running commands) was ended as stuck.
+    root = project(tmp_path)
+    shell = FakeShell([f"trace {n}\n[exit code 1]" for n in range(20)])
+    responses = [call("run_shell", n, command=f"python -c 'probe({n})'") for n in range(20)]
+    responses += [call("write_file", 30, path="fix.py"), call("goal", 31, proof={"1": "n/a: a probe"}), text("Found and fixed.")]
+    agent, _ = make(tmp_path, monkeypatch, responses, tools=[shell, DiskWrite(root)])
+    agent.workspace = root
+    reply = agent.step("Find why it crashes.")
+    assert user_texts(agent).count(momentum.IDLE) == 1
+    assert momentum.REASSESS not in user_texts(agent)
+    assert reply.startswith("Found and fixed.")
+
+
+def test_a_loop_gets_one_nudge_then_stops(tmp_path, monkeypatch):
+    shell = FakeShell(["same\n[exit code 1]"] * 20)
+    responses = [call("run_shell", n, command="make") for n in range(1, 20)]
+    agent, _ = make(tmp_path, monkeypatch, responses, tools=[shell])
+    reply = agent.step("do x")
+    assert momentum.REASSESS in user_texts(agent)
+    assert "no progress" in reply.lower()
+    assert len(shell.commands) < 15
+
+
+def test_a_refused_call_is_never_retried_in_the_same_task(tmp_path, monkeypatch):
+    shell = FakeShell(["Error: command rejected by user: rm -rf build"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("run_shell", 2, command="rm -rf build"),
+            call("run_shell", 3, command="rm -rf build"),  # tries again: Quark answers itself
+            call("goal", 4, blocked="the user refused deleting build/"),
+            text("Blocked: I may not delete build/."),
+        ],
+        tools=[shell],
+    )
+    reply = agent.step("clean the build")
+    assert shell.commands == ["rm -rf build"]  # asked once only
+    assert momentum.ALREADY_REFUSED in [m.content for m in agent.session.messages if m.role == "tool"]
+    assert "blocked" in reply
+    goal = momentum.GoalStore(agent.session).load()
+    assert goal.refused and goal.refused[0].startswith("run_shell")
+
+
+def test_a_blocker_without_any_refusal_is_questioned_once(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
             call("goal", 2, blocked="old_text not found"),
             text("I'm blocked."),
             call("write_file", 3, path="x"),
-            call("goal", 4, done=[1]),
+            call("goal", 4, proof={"1": "test_old"}),
             text("Fixed after all."),
         ],
-        tools=[write],
+        tools=[FakeShell([]), DiskWrite(root)],
     )
+    agent.workspace = root
     reply = agent.step("fix x")
     assert any("nothing was refused" in t for t in user_texts(agent))
     assert reply.startswith("Fixed after all.")
-    # Asked once only: a second blocker ends the turn.
     agent2, _ = make(
         tmp_path / "b",
         monkeypatch,
-        [call("goal", 1, criteria=["x"]), call("goal", 2, blocked="need the API key"), text("blocked"),
-         call("goal", 3, blocked="need the API key"), text("still blocked: I need the API key")],
+        [call("goal", 2, blocked="need the API key"), text("blocked"), call("goal", 3, blocked="need the API key"), text("still blocked: I need the API key")],
     )
     assert agent2.step("go").startswith("still blocked")
 
 
+def test_the_goal_survives_compaction_and_a_restart(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    agent, provider = make(tmp_path, monkeypatch, [call("write_file", 1, path="a.py"), text("Done.")], tools=[DiskWrite(root)])
+    agent.workspace = root
+    agent.momentum_limits.steps = 2  # ends right after the audit was sent
+    agent.step("Make a.py. It prints hello.")
+    agent.session.messages = []  # compaction (here: every message gone)
+    agent.session.save()
+    again = Agent(provider=provider, tools=ToolRegistry([DiskWrite(root)]), session=Session("m"), mode=M)
+    again.workspace = root
+    again.momentum_limits = momentum.Limits(steps=3, minutes=None)
+    provider._responses = [text("ok")]
+    again.step("go on")
+    notes = [m for m in provider.last_messages[-1] if m.startswith(f"[{momentum.NAME}] {momentum.NAME}: 0/2")]
+    assert len(notes) == 1 and "1. Make a.py." in notes[0] and "2. It prints hello." in notes[0]
+
+
+def test_a_follow_up_adds_requirements_and_go_on_does_not(tmp_path, monkeypatch):
+    agent, _ = make(tmp_path, monkeypatch, [])
+    agent.workspace = None
+    agent._start_momentum("Make a.py. It prints hello. Short.")
+    store = agent._goal_tool.store
+    agent._start_momentum("go on")
+    assert len(store.load().requirements) == 2
+    agent._start_momentum("Also make b.py, which must print goodbye in capitals.")
+    assert store.load().requirements[-1] == "Also make b.py, which must print goodbye in capitals."
+    goal = store.load()
+    goal.finished = True
+    store.save(goal)
+    agent._start_momentum("Something new entirely, a fresh request.")
+    assert store.load().requirements == ["Something new entirely, a fresh request."]
+
+
+def test_requirements_the_model_adds_need_proof_too(tmp_path):
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.store.save(momentum.Goal(requirements=["a"]))
+    tool.run(add=[{"id": 1, "c": "Tax after discount"}, "a"], criteria=["ignored as a second list? no: add wins"])
+    assert tool.store.load().requirements == ["a", "Tax after discount"]
+    tool.run(criteria=["Totals round half up"])  # the earlier name still works
+    assert tool.store.load().requirements[-1] == "Totals round half up"
+
+
+def test_restating_the_same_proof_is_not_progress(tmp_path):
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.store.save(momentum.Goal(requirements=["a"], audited=True))
+    tool.run(proof={"1": "n/a: docs only"}, note="first")
+    assert tool.touched
+    tool.touched = False
+    tool.run(proof={"1": "n/a: docs only"}, note="first")
+    assert not tool.touched
+    assert tool.store.load().notes == ["first"]
+
+
+def test_a_cut_off_reply_does_not_end_the_task(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    long_text = "I'll explain the plan in detail. " * 400
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("write_file", 1, path="a.py"),
+            CompletionResult(content=long_text, stop_reason="length", usage={"input": 10, "output": 3000}),
+            call("goal", 3, proof={"1": "test_old"}),
+            text("Done."),
+        ],
+        tools=[FakeShell([]), DiskWrite(root)],
+    )
+    agent.workspace = root
+    reply = agent.step("make a.py")
+    assert "1/1 requirements proven" in reply
+
+
+def test_a_finished_goal_is_cleared_by_the_next_request(tmp_path, monkeypatch):
+    agent, _ = make(tmp_path, monkeypatch, [text("ok"), text("hi")])
+    agent.step("Explain the code, please, in detail.")
+    agent.step("Something else entirely now.")
+    assert momentum.GoalStore(agent.session).load().requirements == ["Something else entirely now."]
+
+
 def test_the_goal_follows_a_rename_and_goes_with_clear(tmp_path, monkeypatch):
-    # The goal lives beside the conversation as .NAME.goal.json: renaming it used to leave the
-    # goal behind (lost), and /clear kept it, so the next conversation got the old criteria.
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
     session = Session("tarea")
     session.save()
-    momentum.GoalStore(session).save(momentum.Goal(request="fix login", criteria=["tests pass"]))
+    momentum.GoalStore(session).save(momentum.Goal(request="fix login", requirements=["tests pass"]))
     session.rename("login")
-    assert momentum.GoalStore(session).load().criteria == ["tests pass"]
+    assert momentum.GoalStore(session).load().requirements == ["tests pass"]
     assert not (tmp_path / ".tarea.goal.json").exists()
     session.clear()
     assert momentum.GoalStore(session).load() is None
     assert not (tmp_path / ".login.goal.json").exists()
 
 
-def test_prompt_asks_for_one_criterion_per_stated_requirement():
-    # Merged criteria get ticked while a requirement inside them is still unmet.
-    assert "each requirement the request states its own criterion" in momentum.PROMPT
-    assert "2-6" not in momentum.PROMPT
+def test_number_ranges():
+    assert momentum.number_ranges([5, 1, 2, 3, 8, 9]) == "1-3, 5, 8-9"
 
 
-def test_criteria_sent_as_objects_keep_their_words(tmp_path):
-    # glm-5.3-flash sometimes sends [{"id": 1, "c": "..."}]: the goal must not show Python reprs.
+def test_inline_code_is_never_cut():
+    items = momentum.split_requirements("So far it only understands `SELECT * | col, ... FROM t`. Extend it now please.")
+    assert items == ["So far it only understands `SELECT * | col, ... FROM t`.", "Extend it now please."]
+
+
+def test_the_whole_test_suite_proves_at_most_three(tmp_path):
     tool = momentum.GoalTool(momentum.GoalStore(None))
-    tool.run(criteria=[{"id": 1, "c": "Keys follow the select list"}, {"id": 2, "short": "Errors are QueryError", "check_by": "tests"}, "Plain one"])
-    goal = tool.store.load()
-    assert goal.criteria == ["Keys follow the select list", "Errors are QueryError — tests", "Plain one"]
+    tool.store.save(momentum.Goal(requirements=[f"rule {n}" for n in range(1, 6)], audited=True))
+    run = momentum.Run(tool.store, momentum.Limits(), lambda: 0.0, None)
+    tool.turn = run
+    run.after_tool("run_shell", {"command": "pytest -q"}, "9 passed\n[exit code 0]", tool)
+    out = tool.run(proof={str(n): "run: pytest -q" for n in range(1, 6)})
+    assert tool.store.load().proven() == [1, 2, 3]
+    assert "4: that command already proves 3 requirements" in out
+
+
+def test_a_goal_saved_by_an_earlier_version_carries_on():
+    goal = momentum.Goal.from_dict({"request": "r", "criteria": ["a", "b"], "done": [1], "check": "pytest"})
+    assert goal.requirements == ["a", "b"] and goal.proof == {} and goal.check == "pytest"
