@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextvars
 import json
 import threading
+import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable
@@ -161,6 +162,9 @@ class Agent:
         self.compact_threshold = compact_threshold
         self.mode = mode
         self.max_tool_iterations = max_tool_iterations
+        # Set by quark web for a turn nobody watches (a scheduled task, a webhook): Momentum's own
+        # step limit is then capped at max_tool_iterations too (see _start_momentum).
+        self.unattended = False
         self.context_loader = context_loader
         # Markdown slash commands discovered from .claude/commands, .cursor/commands,
         # .agents/commands or ~/.quark/commands; see user_commands.py. Keyed by name,
@@ -680,7 +684,14 @@ class Agent:
             except (TypeError, ValueError) as exc:
                 self.momentum_limits = momentum.Limits()
                 self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
-        run = momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
+        limits = self.momentum_limits
+        if self.unattended and limits.steps > self.max_tool_iterations:
+            # Nobody can press Stop: the unattended cap applies to Momentum as to Build, since
+            # Momentum no longer ends a turn after a few idle steps by itself.
+            import dataclasses
+
+            limits = dataclasses.replace(limits, steps=self.max_tool_iterations)
+        run = momentum.Run(tool.store, limits, self.session_cost, root)
         tool.turn = run
         return run
 
@@ -832,9 +843,25 @@ class Agent:
         arguments = {"command": command}
         if self._momentum is not None and self._momentum.already_refused(momentum.call_key("run_shell", arguments)):
             return momentum.ALREADY_REFUSED
+        # The plugins' before_tool_call and the PreToolUse hooks see it too, as any run_shell
+        # call: a hook that blocks or rewrites a command isn't skipped because Quark ran it.
+        from .message import ToolCall
+
+        call = ToolCall(id=f"momentum-check-{uuid.uuid4().hex[:8]}", name="run_shell", arguments=arguments)
+        intercepted = self._pre_tool(call)
+        if intercepted.get("block"):
+            output = f"Error: {intercepted.get('reason') or 'blocked by a hook'}"
+            if on_tool:
+                on_tool("run_shell", arguments, None)
+                on_tool("run_shell", arguments, output)
+            if self._momentum is not None:
+                self._momentum.note_refusal(momentum.call_key("run_shell", arguments))
+            return output
+        arguments = intercepted.get("arguments", arguments)
         if on_tool:
             on_tool("run_shell", arguments, None)
-        output = head_and_tail(self.tools.execute("run_shell", arguments), MAX_TOOL_OUTPUT_CHARS)
+        output = head_and_tail(self._execute("run_shell", {**intercepted, "arguments": arguments}), MAX_TOOL_OUTPUT_CHARS)
+        output = self._post_tool(call, arguments, output)
         if on_tool:
             on_tool("run_shell", arguments, redact_secrets(output))
         if momentum.refused(output) and self._momentum is not None:
