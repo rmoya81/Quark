@@ -65,7 +65,8 @@ class ReopenConversationTest {
     private fun describe(scenario: ActivityScenario<MainActivity>): String {
         val text = js(scenario, "document.body ? document.body.innerText.slice(0, 1200) : ''")
         val requests = js(scenario, "JSON.stringify(performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/')).slice(-25).map((e) => [e.name.replace(location.origin, ''), Math.round(e.startTime), Math.round(e.duration), e.responseStatus]))")
-        return "URL: ${js(scenario, "location.href")}\nPage: $text\nAPI requests: $requests"
+        val toasts = js(scenario, "JSON.stringify([...document.querySelectorAll('.toast')].map((t) => t.textContent))")
+        return "URL: ${js(scenario, "location.href")}\nToasts: $toasts\nPage: $text\nAPI requests: $requests"
     }
 
     private fun title(scenario: ActivityScenario<MainActivity>) =
@@ -81,6 +82,7 @@ class ReopenConversationTest {
 
     /** Opens the left column (a drawer on a phone) and taps the conversation called [name]. */
     private fun openFromList(scenario: ActivityScenario<MainActivity>, name: String): Boolean {
+        js(scenario, "performance.clearResourceTimings(); true")
         val code = """(() => { const row = [...document.querySelectorAll('button.open')].find((b) => b.textContent.includes('$name'));
             if (row && !row.disabled) { row.click(); return true }
             const open = document.querySelector('button[aria-label="Open the sidebar"]'); if (open) open.click(); return false })()"""
@@ -147,6 +149,7 @@ class ReopenConversationTest {
         // 2. Android destroys the screen in the background and makes it again from what it saved.
         scenario.moveToState(Lifecycle.State.CREATED)
         scenario.recreate()
+        scenario.moveToState(Lifecycle.State.RESUMED)
         check("recreada")
 
         // 3. Back out of the app (the screen finishes), then the launcher icon again.

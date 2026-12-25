@@ -225,6 +225,29 @@ function flushText() {
 // address, so a reload comes back to it, until another session or folder is opened.
 let linked = isTauri ? null : new URLSearchParams(location.search).get("session");
 
+// In the phone app a page that starts afresh (Android remade the screen while it was in the
+// background, or the app was opened again after Back) comes back to the conversation it showed,
+// as an app does, instead of the one the new core starts on. Kept only once it has a message:
+// an empty one isn't saved anywhere yet.
+const LAST_KEY = "quark.lastConversation";
+let quietLink = false; // the remembered one may have been deleted since: no error for that
+
+function rememberLast() {
+  if (!android || !app.workspace || !app.sessionsCurrent || !app.timeline.length) return;
+  localStorage.setItem(LAST_KEY, JSON.stringify({ workspace: app.workspace, session: app.sessionsCurrent }));
+}
+
+if (android) {
+  $effect.root(() => {
+    $effect(rememberLast);
+  });
+}
+
+function lastConversation() {
+  const last = android ? readJson(LAST_KEY) : null;
+  return last?.workspace === app.workspace && typeof last.session === "string" ? last.session : null;
+}
+
 function forgetLink() {
   linked = null;
   const url = new URL(location.href);
@@ -315,17 +338,27 @@ let afterReady = Promise.resolve();
 
 async function openLinked() {
   const name = linked;
+  const quiet = quietLink;
   linked = null;
+  quietLink = false;
   let result = null;
+  if (quiet) {
+    // Deleted or renamed since (here or on another screen): stay where the core started.
+    const saved = await core.request("sessions").catch(() => null);
+    if (!saved?.nodes?.some((node) => node.name === name)) {
+      localStorage.removeItem(LAST_KEY);
+      return refreshHistory();
+    }
+  }
   try {
     result = await core.request("open_session", { name });
   } catch (err) {
     if (err?.code === "owned" && (await attachTo(err.core, name))) return;
-    if (err?.code !== "owned") toast(err.message || String(err), "error");
+    if (err?.code !== "owned" && !quiet) toast(err.message || String(err), "error");
     return refreshHistory();
   }
   applyHistory(result);
-  if (!result.messages?.length) toast(t("store.noMessages", { name }));
+  if (!result.messages?.length && !quiet) toast(t("store.noMessages", { name }));
 }
 
 core.on("ready", (info) => {
@@ -344,6 +377,13 @@ core.on("ready", (info) => {
   app.status = info.status || {};
   app.screen = "chat";
   restoreChoice();
+  if (!linked) {
+    const last = lastConversation();
+    if (last && last !== app.status.session) {
+      linked = last;
+      quietLink = true;
+    }
+  }
   if (linked) afterReady = openLinked();
   else if (isParked(app.status.session)) comeBack(app.status.session); // restarted on that one
   else refreshHistory();

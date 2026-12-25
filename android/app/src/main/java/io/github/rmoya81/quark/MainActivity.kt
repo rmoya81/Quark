@@ -136,6 +136,21 @@ class MainActivity : ComponentActivity() {
         Widget.refresh(this) // what you answered or started shows on the home screen
     }
 
+    /**
+     * The screen is gone (Back out of the app, or Android remade it in the background): its page
+     * must go too. A WebView nobody destroys keeps running in the app's process with its live
+     * connections to the computer, so the conversation it showed stays held by its old core and
+     * the next screen's page can run out of connections (6 per computer over http) and hang when
+     * it opens that conversation.
+     */
+    override fun onDestroy() {
+        (web.parent as? android.view.ViewGroup)?.removeView(web)
+        web.stopLoading()
+        web.loadUrl("about:blank")
+        web.destroy()
+        super.onDestroy()
+    }
+
     /** The WebView, made at start and again after its renderer process died. */
     @SuppressLint("SetJavaScriptEnabled")
     private fun newWebView() {
