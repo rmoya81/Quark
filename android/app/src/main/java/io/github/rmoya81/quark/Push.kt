@@ -285,5 +285,4 @@ class QuarkPushService : PushService() {
     override fun onUnregistered(instance: String) {
         Push.failed(applicationContext, instance, "UNREGISTERED")
     }
-    }
 }
