@@ -1,5 +1,5 @@
 <script>
-  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName } from "../lib/store.svelte.js";
+  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, modelName } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
@@ -11,13 +11,32 @@
   // even when the model comes from --model flags and nothing was saved.
   const firstRun = !setup.configured && !app.info?.ready;
   let allProviders = $state(firstRun);
-  const flags = Object.entries(setup.flags ?? {}).map(([k, v]) => `--${k.replace("_", "-")} ${v}`).join(" ");
 
-  let provider = $state(setup.provider || "anthropic");
-  let model = $state(setup.model || "");
+
+  // What the computer started Quark with (--provider/--model/--base-url). The form shows that,
+  // so it never says "Anthropic" while Quark runs something else; the note says it in words.
+  const started = setup.flags ?? {};
+  function serverName(url) {
+    try {
+      const u = new URL(url);
+      return u.port === "11434" || u.hostname.includes("ollama") ? "Ollama" : u.host;
+    } catch {
+      return url;
+    }
+  }
+  const startedWith = started.base_url ? serverName(started.base_url) : started.provider ? providerName(started.provider) : "";
+  const fixed = $derived(
+    started.model
+      ? startedWith
+        ? t("setup.fixedModel", { model: modelName(started.model), provider: startedWith })
+        : t("setup.fixedModelOnly", { model: modelName(started.model) })
+      : startedWith ? t("setup.fixedServer", { provider: startedWith }) : "",
+  );
+  let provider = $state(started.provider || setup.provider || "anthropic");
+  let model = $state(started.model || setup.model || "");
   let apiKey = $state("");
   let showKey = $state(false);
-  let baseUrl = $state(setup.base_url || "");
+  let baseUrl = $state(started.base_url || setup.base_url || "");
   let toolMode = $state(setup.tool_mode || "progressive");
   let shellMode = $state(setup.shell_mode || "ask");
   let saving = $state(false);
@@ -91,19 +110,20 @@
 
     <section>
       <h2>{t("setup.language")}</h2>
-      <div class="providers languages" role="radiogroup" aria-label={t("setup.language")}>
+      <!-- The three languages by their own names; the one in use is marked, the system's to begin with. -->
+      <div class="segmented" role="radiogroup" aria-label={t("setup.language")}>
         {#each LANGUAGES as [code, name] (code)}
-          <button type="button" role="radio" class="provider" class:active={i18n.choice === code} aria-checked={i18n.choice === code}
-            onclick={() => setLanguage(code)}><span class="pname">{name ?? t("setup.languageAuto")}</span></button>
+          <button type="button" role="radio" class:active={i18n.lang === code} aria-checked={i18n.lang === code}
+            onclick={() => setLanguage(code)}>{name}</button>
         {/each}
       </div>
     </section>
 
     <section>
       <h2>{t("setup.provider")}</h2>
-      {#if flags}
-        <p class="flags"><Icon name="alert" size={15} />
-          <span>{t("setup.flags1")} <code>{flags}</code>{t("setup.flags2")}</span></p>
+      {#if fixed}
+        <!-- Started with --provider/--model on the computer: say it in words, not as flags. -->
+        <p class="note"><Icon name="info" size={15} /><span>{fixed}</span></p>
       {/if}
       <div class="providers">
         {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
@@ -205,9 +225,7 @@
     padding: 32px 16px;
     row-gap: 18px;
     align-content: start;
-    background:
-      radial-gradient(1000px 500px at 50% -20%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 60%),
-      var(--bg);
+    background: var(--bg);
   }
   .topbar {
     position: sticky;
@@ -224,18 +242,45 @@
     display: inline-flex;
     transform: rotate(180deg);
   }
-  .flags {
+  /* A plain sentence with an icon, in the help size: what the computer started Quark with. */
+  .note {
     display: flex;
     gap: 8px;
+    align-items: flex-start;
     margin: 0 0 10px;
     padding: 10px 12px;
     border-radius: var(--radius);
-    border: 1px solid var(--border);
+    background: var(--surface);
     font-size: var(--fs-sm);
     color: var(--text-2);
   }
-  .flags code {
-    overflow-wrap: anywhere;
+  .note :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--muted);
+  }
+  /* Three languages, one control: the one in use is filled. */
+  .segmented {
+    display: inline-flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--radius);
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .segmented button {
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-weight: var(--fw-medium);
+  }
+  .segmented button.active {
+    background: var(--bg-elev);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
   }
   .panel {
     width: min(680px, 100%);
@@ -252,24 +297,26 @@
     align-items: center;
     margin-bottom: 22px;
   }
+  /* Roles, the same in Profiles and Permissions: page title, card title (h2 there), section
+     title, field label, help. */
   h1 {
     margin: 0;
     font-size: var(--fs-2xl);
-    font-weight: 680;
-    letter-spacing: -0.01em;
+    font-weight: var(--fw-strong);
   }
   header p {
     margin: 2px 0 0;
     color: var(--muted);
+    font-size: var(--fs-sm);
   }
   section {
     margin-bottom: 20px;
   }
   h2,
   legend {
-    font-size: var(--fs-sm);
-    color: var(--muted);
-    font-weight: 600;
+    font-size: var(--fs-md);
+    color: var(--text);
+    font-weight: var(--fw-strong);
     margin: 0 0 8px;
     padding: 0;
   }
@@ -284,7 +331,7 @@
     border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
-    font-weight: 520;
+    font-weight: var(--fw-medium);
     transition: border-color 0.15s, background 0.15s;
   }
   .provider:hover {
@@ -312,6 +359,7 @@
   }
   .about h2 {
     margin: 0 0 8px;
+    font-size: var(--fs-lg);
   }
   .about-line {
     display: flex;
@@ -336,7 +384,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-weight: 550;
+    font-weight: var(--fw-medium);
     font-size: var(--fs-sm);
   }
   input:not([type="radio"]) {
@@ -347,7 +395,6 @@
     border: 1px solid var(--border);
     background: var(--surface);
     outline: none;
-    font-family: var(--mono);
     font-size: var(--fs-sm);
   }
   input:focus {
@@ -398,9 +445,12 @@
   .radio span {
     display: grid;
   }
+  .radio b {
+    font-weight: var(--fw-medium);
+  }
   .radio small {
     color: var(--muted);
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
     line-height: 1.4;
   }
   .error {

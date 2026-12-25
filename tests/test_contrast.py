@@ -6,8 +6,9 @@ from pathlib import Path
 
 import pytest
 
-CSS = (Path(__file__).resolve().parent.parent / "desktop" / "src" / "app.css").read_text(encoding="utf-8")
-TEXT = ("text", "text-2", "muted", "faint", "accent-fg", "warn")
+CSS_PATH = Path(__file__).resolve().parent.parent / "desktop" / "src" / "app.css"
+CSS = CSS_PATH.read_text(encoding="utf-8")
+TEXT = ("text", "text-2", "muted", "accent-fg", "warn")
 BACKGROUNDS = ("bg", "panel", "surface", "surface-2")
 
 
@@ -46,3 +47,25 @@ def test_text_colours_reach_aa_on_every_background(theme):
         if _ratio(colours[fg], colours[bg]) < 4.5
     ]
     assert not low, f"{theme}: " + "; ".join(low)
+
+
+def test_three_greys_and_one_type_scale():
+    """One help grey (no fourth "faint" tone), no 11 px or 18 px steps, three weights."""
+    assert not re.search(r"--faint:\s*#", CSS)
+    assert "--fs-2xs" not in CSS and "--fs-xl:" not in CSS
+    src = CSS_PATH.parent
+    weights = set()
+    for f in [*src.glob("components/*.svelte"), src / "app.css", src / "mobile.css"]:
+        weights |= set(re.findall(r"font-weight:\s*(\d+)", f.read_text(encoding="utf-8")))
+    assert weights <= {"400", "500", "600"}, weights
+
+
+def test_sizes_come_from_the_scale():
+    """No hand-picked pixel sizes: every font size is a --fs-* step (or relative, inside rendered markdown)."""
+    src = CSS_PATH.parent
+    loose = []
+    for f in [*src.glob("*.svelte"), *src.glob("components/*.svelte"), src / "app.css", src / "mobile.css"]:
+        for line in f.read_text(encoding="utf-8").splitlines():
+            if re.search(r"font(-size)?:\s*[\d.]+px", line):
+                loose.append(f"{f.name}: {line.strip()}")
+    assert not loose, loose

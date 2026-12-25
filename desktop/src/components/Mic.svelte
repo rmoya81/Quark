@@ -151,7 +151,7 @@
   .time {
     font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   .spin {
     width: 14px;

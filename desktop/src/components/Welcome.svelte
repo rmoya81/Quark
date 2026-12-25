@@ -65,7 +65,7 @@
   .brand h1 {
     margin: 12px 0 4px;
     font-size: var(--fs-3xl);
-    font-weight: 700;
+    font-weight: var(--fw-strong);
     letter-spacing: -0.02em;
   }
   .brand p {
@@ -86,12 +86,12 @@
     margin-top: 28px;
   }
   .recent h2 {
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: var(--faint);
+    color: var(--muted);
     margin: 0 0 8px 4px;
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   ul {
     list-style: none;
@@ -130,7 +130,7 @@
     min-width: 0;
   }
   .name {
-    font-weight: 550;
+    font-weight: var(--fw-medium);
   }
   .path {
     font-size: var(--fs-xs);

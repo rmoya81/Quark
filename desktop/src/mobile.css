@@ -257,15 +257,16 @@
 }
 :root[data-narrow] .setup {
   grid-template-columns: minmax(0, 1fr);
-  padding: 0 12px calc(12px + env(safe-area-inset-bottom));
+  padding: 0 0 calc(12px + env(safe-area-inset-bottom));
+  row-gap: 0;
 }
 :root[data-narrow] .setup > .panel:first-child {
-  margin-top: calc(12px + env(safe-area-inset-top));
+  margin-top: env(safe-area-inset-top);
 }
 /* "Back to the chat" is a bar of its own across the top, not a button floating over the fields. */
 :root[data-narrow] .setup .topbar {
-  width: calc(100% + 24px);
-  margin: 0 -12px;
+  width: 100%;
+  margin: 0;
   padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
   background: var(--bg);
   border-bottom: 1px solid var(--border);
@@ -304,8 +305,20 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* On a phone Settings is one page, not a pile of cards: the parts are full width and a line
+   divides them. */
 :root[data-narrow] .setup .panel {
-  padding: 18px 16px;
+  padding: 20px 16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--bg);
+  animation: none;
+}
+:root[data-narrow] .setup .topbar + .panel,
+:root[data-narrow] .setup > .panel:first-child {
+  border-top: 0;
 }
 [data-narrow] .setup .panel > header,
 [data-narrow] .setup .panel .row {
@@ -465,4 +478,15 @@
 }
 :root[data-narrow]:not([data-theme="light"]) .chat .user {
   background: var(--user-bubble-narrow);
+}
+
+/* Language: three equal parts across the width, big enough for a thumb. */
+:root[data-narrow] .setup .segmented {
+  display: flex;
+}
+:root[data-narrow] .setup .segmented button {
+  flex: 1;
+}
+[data-touch] .setup .segmented button {
+  min-height: 40px;
 }

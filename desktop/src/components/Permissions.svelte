@@ -47,7 +47,7 @@
 
 <div class="panel">
   <header>
-    <h1>{t("perm.title")}</h1>
+    <h2>{t("perm.title")}</h2>
     <p>
       {t("perm.intro1")} <code>{t("perm.toolPattern")}</code>{t("perm.intro2")} <code>*</code> {t("perm.intro3")}
     </p>
@@ -72,7 +72,7 @@
     {#if error}<div class="error selectable"><Icon name="alert" size={15} /> {error}</div>{/if}
 
     <section>
-      <h2>{t("perm.thisProject")}{#if data?.workspace} <span class="path">{data.workspace}</span>{/if}</h2>
+      <h3>{t("perm.thisProject")}{#if data?.workspace} <span class="path">{data.workspace}</span>{/if}</h3>
       {#each mine as r (r.kind + r.rule)}
         <div class="row">
           <span class="badge {r.kind}">{t(`perm.${r.kind}`)}</span><code>{r.rule}</code>
@@ -85,7 +85,7 @@
 
     {#if everywhereRows.length}
       <section>
-        <h2>{t("perm.everyProject")}</h2>
+        <h3>{t("perm.everyProject")}</h3>
         {#each everywhereRows as r (r.kind + r.rule)}
           <div class="row">
             <span class="badge {r.kind}">{t(`perm.${r.kind}`)}</span><code>{r.rule}</code>
@@ -97,7 +97,7 @@
 
     {#if data?.project_file}
       <section>
-        <h2>{t("perm.fromFile")} <span class="path">.quark/permissions.json</span></h2>
+        <h3>{t("perm.fromFile")} <span class="path">.quark/permissions.json</span></h3>
         {#if waiting}
           <div class="warning">
             <Icon name="shield" size={15} />
@@ -136,10 +136,10 @@
     box-shadow: var(--shadow);
     padding: 24px 28px;
   }
-  h1 {
+  h2 {
     margin: 0;
-    font-size: var(--fs-xl);
-    font-weight: 680;
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-strong);
   }
   header p,
   .hint {
@@ -147,19 +147,19 @@
     color: var(--muted);
     font-size: var(--fs-sm);
   }
-  h2 {
-    font-size: var(--fs-sm);
-    color: var(--muted);
-    font-weight: 600;
-    margin: 18px 0 8px;
+  h3 {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-strong);
+    margin: 18px 0 6px;
   }
+  /* The folder goes under the title, as help, so a long path never breaks the title. */
   .path {
-    text-transform: none;
-    letter-spacing: 0;
-    font-family: var(--mono);
-    font-weight: 400;
+    display: block;
+    margin-top: 2px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-regular);
+    color: var(--muted);
     overflow-wrap: anywhere;
-    margin-left: 6px;
   }
   .add {
     display: flex;
@@ -244,8 +244,8 @@
     text-decoration: line-through;
   }
   .badge {
-    font-size: var(--fs-2xs);
-    font-weight: 600;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-strong);
     text-transform: uppercase;
     padding: 2px 6px;
     border-radius: var(--r-xs);
