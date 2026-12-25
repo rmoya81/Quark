@@ -204,7 +204,7 @@ def scaffold_plugin(name: str, directory: Path, force: bool = False, panel: bool
         text = PANEL_TEMPLATE.format(name=stem, class_name=class_name, panel_id=tool_name.replace("_", "-"), title=title)
     else:
         text = PLUGIN_TEMPLATE.format(name=stem, class_name=class_name, tool_name=tool_name)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     return path
 
 

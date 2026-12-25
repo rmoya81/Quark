@@ -90,7 +90,9 @@ def test_check_puts_back_worktree_and_submodule_git_files(project):
     before = gitguard.snapshot(project)
     assert {os.path.basename(os.path.dirname(p)) for p in before.links} == {"wt", "lib"}
     wt, lib = (project / "wt" / ".git").read_bytes(), (project / "lib" / ".git").read_bytes()
-    (project / "wt" / ".git").write_text("gitdir: ../evil\n")
+    with open(project / "wt" / ".git", "r+b") as handle:  # git hides it on Windows: no "w" there
+        handle.truncate(0)
+        handle.write(b"gitdir: ../evil\n")
     (project / "lib" / ".git").unlink()
     note = gitguard.check(project, before)
     assert "put it back" in note
