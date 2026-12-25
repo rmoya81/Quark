@@ -228,15 +228,18 @@
     color: var(--danger);
   }
   .approval {
-    border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
-    background: color-mix(in srgb, var(--warn) 7%, var(--surface));
-    border-radius: var(--radius);
-    padding: 12px;
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    border-radius: 20px;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+    padding: 14px;
     animation: fade-up 0.2s var(--ease);
   }
   /* Inside its step's card: no second box, the step's card wears the colour (ToolCard). */
   .approval.inline {
     animation: none;
+    box-shadow: none;
+    border-radius: 0;
     border: 0;
     background: transparent;
     padding: 2px 0 0;
@@ -254,7 +257,7 @@
     font-weight: var(--fw-strong);
   }
   .shield {
-    color: var(--warn);
+    color: var(--accent-fg);
   }
   .q {
     flex: 1;

@@ -2,9 +2,9 @@
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
   import { app } from "../lib/store.svelte.js";
   import ToolCard from "./ToolCard.svelte";
+  import Steps from "./Steps.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
-  import Logo from "./Logo.svelte";
   import { t, localizeMomentum } from "../lib/i18n.svelte.js";
 
   let { item, last = false } = $props();
@@ -17,6 +17,19 @@
         item.blocks.at(-1).type === "reasoning"),
   );
   let copied = $state(false);
+  // Quiet steps in a row fold into one line (Steps); the rest render as before.
+  const LOUD = new Set(["write_file", "edit_file", "delete_file", "delete_directory", "spawn_agent"]);
+  const quiet = (b) => b.type === "tool" && !b.running && !b.error && !b.approval && !LOUD.has(b.name) && b.output != null;
+  let parts = $derived.by(() => {
+    const out = [];
+    item.blocks.forEach((block, i) => {
+      const prev = out.at(-1);
+      if (quiet(block) && prev?.steps) prev.steps.push(block);
+      else if (quiet(block)) out.push({ i, steps: [block] });
+      else out.push({ i, block });
+    });
+    return out;
+  });
   // The end of a task (a turn that used tools), on the last one only: one clear "done" line
   // instead of nothing, and not under every answer. Momentum writes its own.
   let steps = $derived(item.blocks.filter((b) => b.type === "tool").length);
@@ -45,15 +58,18 @@
 
 <div class="turn" class:streaming={!item.done}
   oncontextmenu={(e) => { if (app.touch && item.done && lastText) { e.preventDefault(); actions = !actions; } }}>
-  <div class="who">
-    <span class="avatar" class:live={!item.done}><Logo size={18} tile /></span>
-    <span>Quark</span>
-    {#if item.job}<span class="job">{item.job === "init" ? "/init" : "/compact"}</span>{/if}
-  </div>
+  <!-- Calm: no name over every answer; only a job (/init, /compact) says what it is. -->
+  {#if item.job}
+    <div class="who"><span class="job">{item.job === "init" ? "/init" : "/compact"}</span></div>
+  {/if}
 
   <div class="body">
-    {#each item.blocks as block, i (i)}
-      {#if block.type === "text"}
+    {#each parts as part (part.i)}
+      {@const block = part.block}
+      {@const i = part.i}
+      {#if part.steps}
+        <Steps blocks={part.steps} />
+      {:else if block.type === "text"}
         {@const parts = split(block.text)}
         {#if parts.body.trim()}<div class="md selectable" use:markdownClicks>{@html renderMarkdown(localizeMomentum(parts.body))}</div>{/if}
         {#if parts.footer}

@@ -1,5 +1,5 @@
 <script>
-  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, modelName } from "../lib/store.svelte.js";
+  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, modelName, setTheme } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
@@ -16,18 +16,19 @@
   // What the computer started Quark with (--provider/--model/--base-url). The form shows that,
   // so it never says "Anthropic" while Quark runs something else; the note says it in words.
   const started = setup.flags ?? {};
-  function serverName(url) {
+  function serverName(url, short = false) {
     try {
       const u = new URL(url);
       if (u.port === "11434" || u.hostname.includes("ollama")) return "Ollama";
       // An address on the computer itself says nothing to a person: call it what it is.
-      if (/^(localhost|127\.|\[::1\]$|0\.0\.0\.0$)/.test(u.hostname)) return t("setup.localServer");
+      if (/^(localhost|127\.|\[::1\]$|0\.0\.0\.0$)/.test(u.hostname)) return short ? t("setup.thisComputer") : t("setup.localServer");
       return u.hostname.replace(/^(www|api)\./, "");
     } catch {
       return url;
     }
   }
   const startedWith = $derived(started.base_url ? serverName(started.base_url) : started.provider ? providerName(started.provider) : "");
+  const startedShort = $derived(started.base_url ? serverName(started.base_url, true) : startedWith);
   const fixed = $derived(
     started.model
       ? startedWith
@@ -54,8 +55,30 @@
     apiKey = "";
   }
 
+  // Calm Settings: one short page of grouped rows; each row opens its own page. The first run
+  // goes straight to the model, which is the one thing Quark can't start without.
+  let page = $state(firstRun ? "model" : "home");
+  const TITLES = { model: "setup.modelAndProvider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
+    theme: "setup.theme", profiles: "prof.title", perms: "perm.title", about: "setup.about" };
+  const THEMES = ["system", "light", "dark"];
+  let languageName = $derived(LANGUAGES.find(([code]) => code === i18n.lang)?.[1] ?? i18n.lang);
+  function cancel() {
+    provider = started.provider || setup.provider || "anthropic";
+    model = started.model || setup.model || "";
+    baseUrl = started.base_url || setup.base_url || "";
+    apiKey = "";
+    toolMode = setup.tool_mode || "progressive";
+    shellMode = setup.shell_mode || "ask";
+    error = null;
+    open("home");
+  }
+  function open(name) {
+    page = name;
+    document.querySelector(".setup")?.scrollTo(0, 0);
+  }
+
   async function save(event) {
-    event.preventDefault();
+    event?.preventDefault();
     saving = true;
     error = null;
     try {
@@ -92,188 +115,330 @@
   ];
 </script>
 
+{#snippet row(icon, tint, label, value, to)}
+  <button type="button" class="row" onclick={() => open(to)}>
+    <span class="tile" style="--tint: {tint}"><Icon name={icon} size={15} stroke={2} /></span>
+    <span class="label">{label}</span>
+    {#if value}<span class="value">{value}</span>{/if}
+    <span class="chev"><Icon name="chevron" size={15} /></span>
+  </button>
+{/snippet}
+
+{#snippet choices(list, chosen, pick)}
+  <div class="group" role="radiogroup">
+    {#each list as m (m.id)}
+      <button type="button" class="row choice" role="radio" aria-checked={chosen === m.id} onclick={() => pick(m.id)}>
+        <span class="text"><span class="label">{m.label}</span>{#if m.text}<small>{m.text}</small>{/if}</span>
+        <span class="tick">{#if chosen === m.id}<Icon name="check" size={18} stroke={2.4} />{/if}</span>
+      </button>
+    {/each}
+  </div>
+{/snippet}
+
 <div class="setup" data-tauri-drag-region>
-  {#if app.info?.ready}
-    <div class="topbar" data-tauri-drag-region>
-      <button type="button" class="btn" onclick={closeSetup}><span class="back"><Icon name="chevron" size={15} /></span> {t("setup.backToChat")}</button>
-    </div>
-  {/if}
-  <form class="panel" onsubmit={save}>
-    <header>
-      <Logo size={36} />
-      <div>
-        <h1>{firstRun ? t("setup.welcome") : t("side.settings")}</h1>
-        <p>
-          {firstRun
-            ? t("setup.welcomeText")
-            : t("setup.appliesAll", { name: baseName(app.workspace) })}
-        </p>
-      </div>
-    </header>
-
-    <section>
-      <h2>{t("setup.language")}</h2>
-      <!-- The three languages by their own names; the one in use is marked, the system's to begin with. -->
-      <div class="segmented" role="radiogroup" aria-label={t("setup.language")}>
-        {#each LANGUAGES as [code, name] (code)}
-          <button type="button" role="radio" class:active={i18n.lang === code} aria-checked={i18n.lang === code}
-            onclick={() => setLanguage(code)}>{name}</button>
-        {/each}
-      </div>
-    </section>
-
-    <section>
-      <h2>{t("setup.provider")}</h2>
-      {#if fixed}
-        <!-- Started with --provider/--model on the computer: say it in words, not as flags. -->
-        <p class="note"><Icon name="info" size={15} /><span>{fixed}</span></p>
-      {/if}
-      <div class="providers">
-        {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
-          <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
-            title={serverText(p.description)}>
-            <span class="pname">{providerName(p.name)}</span>
-            {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
-          </button>
-        {/each}
-        <!-- On the same line as the chosen one: "Anthropic  [Change provider]". -->
-        {#if !allProviders}
-          <button type="button" class="btn more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
-        {/if}
-      </div>
-      {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
-    </section>
-
-    <section class="fields">
-      {#if current?.needs_key}
-        <label>
-          <span class="label"><Icon name="key" size={14} /> {t("setup.apiKey")}</span>
-          <div class="input-wrap">
-            <input
-              type={showKey ? "text" : "password"}
-              bind:value={apiKey}
-              placeholder={current.has_key ? t("setup.keySet", { name: current.key_env_var }) : current.key_env_var}
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <button type="button" class="icon-btn" onclick={() => (showKey = !showKey)} title={showKey ? t("setup.hide") : t("setup.show")}>
-              <Icon name={showKey ? "eyeoff" : "eye"} size={15} />
-            </button>
-          </div>
-        </label>
-      {/if}
-      {#if provider === "ollama" || provider === "custom" || provider === "azure"}
-        <label>
-          <span class="label">{provider === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
-          <input bind:value={baseUrl} placeholder="http://localhost:11434/v1" spellcheck="false" />
-        </label>
-      {/if}
-      <label>
-        <span class="label">{t("setup.model")}</span>
-        <input bind:value={model} placeholder={modelPlaceholder} spellcheck="false" />
-      </label>
-    </section>
-
-    <section class="two">
-      <fieldset>
-        <legend>{t("setup.tools")}</legend>
-        {#each TOOL_MODES as m (m.id)}
-          <label class="radio" class:active={toolMode === m.id}>
-            <input type="radio" name="tool" value={m.id} bind:group={toolMode} />
-            <span><b>{t(m.label)}</b><small>{t(m.text)}</small></span>
-          </label>
-        {/each}
-      </fieldset>
-      <fieldset>
-        <legend>{t("setup.shellCommands")}</legend>
-        {#each SHELL_MODES as m (m.id)}
-          <label class="radio" class:active={shellMode === m.id}>
-            <input type="radio" name="shell" value={m.id} bind:group={shellMode} />
-            <span><b>{t(m.label)}</b><small>{t(m.text)}</small></span>
-          </label>
-        {/each}
-      </fieldset>
-    </section>
-
-    {#if error}
-      <div class="error selectable"><Icon name="alert" size={15} /> {error}</div>
+  <div class="bar" data-tauri-drag-region>
+    {#if page !== "home" && !firstRun}
+      <button type="button" class="back" onclick={cancel}><span class="flip"><Icon name="chevron" size={18} /></span>{t("side.settings")}</button>
+    {:else if app.info?.ready}
+      <button type="button" class="back" onclick={closeSetup}><span class="flip"><Icon name="chevron" size={18} /></span>{t("setup.chat")}</button>
+    {:else}
+      <span></span>
     {/if}
+    <b class="title">{page === "home" ? t("side.settings") : firstRun ? t("setup.welcome") : t(TITLES[page])}</b>
+    <span></span>
+  </div>
 
-    <footer>
-      <button type="button" class="btn ghost" onclick={() => (app.info?.ready ? closeSetup() : closeWorkspace())}>
-        {app.info?.ready ? t("common.cancel") : t("common.back")}
-      </button>
-      <button type="submit" class="btn primary" disabled={saving}>
-        {saving ? t("setup.starting") : firstRun ? t("setup.start") : t("common.save")}
-      </button>
-    </footer>
-  </form>
-  {#if app.info?.ready}
-    <Profiles />
-    <Permissions />
-    <section class="panel about">
-      <h2>{t("setup.about")}</h2>
-      <p class="about-line"><Logo size={18} tile /> <b>{t("setup.version", { version: app.info?.version ?? "" })}</b></p>
-      <p class="hint">{t("setup.aboutText")}</p>
-    </section>
-  {/if}
+  <div class="page">
+    {#if page === "home"}
+      <p class="lead">{t("setup.appliesAll", { name: baseName(app.workspace) })}</p>
+
+      <h2>{t("setup.groupModel")}</h2>
+      <div class="group">
+        {@render row("bot", "#7c55f5", t("setup.model"), modelName(started.model || model || current?.default_model || ""), "model")}
+        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerName(provider), "model")}
+        {@render row("list", "#14a37f", t("prof.title"), "", "profiles")}
+      </div>
+      {#if fixed}<p class="foot">{t("setup.fixedShort")}</p>{/if}
+
+      <h2>{t("setup.groupSafety")}</h2>
+      <div class="group">
+        {@render row("sparkle", "#f2994a", t("setup.tools"), t(TOOL_MODES.find((m) => m.id === toolMode)?.label ?? ""), "tools")}
+        {@render row("terminal", "#eb5757", t("setup.shellCommands"), t(SHELL_MODES.find((m) => m.id === shellMode)?.label ?? ""), "shell")}
+        {@render row("shield", "#5b6472", t("perm.title"), "", "perms")}
+      </div>
+
+      <h2>{t("setup.groupGeneral")}</h2>
+      <div class="group">
+        {@render row("message", "#2f80ed", t("setup.language"), languageName, "lang")}
+        {@render row(app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor", "#9b51e0", t("setup.theme"), t(`setup.themes.${app.theme}`), "theme")}
+      </div>
+
+      <div class="group lone">
+        {@render row("info", "#5b6472", t("setup.aboutQuark"), app.info?.version ?? "", "about")}
+      </div>
+
+    {:else if page === "model"}
+      <form onsubmit={save}>
+        {#if firstRun}
+          <div class="welcome"><Logo size={40} /><p>{t("setup.welcomeText")}</p></div>
+          <div class="segmented" role="radiogroup" aria-label={t("setup.language")}>
+            {#each LANGUAGES as [code, name] (code)}
+              <button type="button" role="radio" class:active={i18n.lang === code} aria-checked={i18n.lang === code}
+                onclick={() => setLanguage(code)}>{name}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if fixed}<p class="note"><Icon name="info" size={15} /><span>{fixed}</span></p>{/if}
+        <h2>{t("setup.provider")}</h2>
+        <div class="providers">
+          {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
+            <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
+              title={serverText(p.description)}>
+              <span class="pname">{providerName(p.name)}</span>
+              {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
+            </button>
+          {/each}
+          {#if !allProviders}
+            <button type="button" class="more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
+          {/if}
+        </div>
+        {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
+
+        <div class="fields">
+          {#if current?.needs_key}
+            <label>
+              <span class="flabel">{t("setup.apiKey")}</span>
+              <div class="input-wrap">
+                <input type={showKey ? "text" : "password"} bind:value={apiKey}
+                  placeholder={current.has_key ? t("setup.keySet", { name: current.key_env_var }) : current.key_env_var}
+                  autocomplete="off" spellcheck="false" />
+                <button type="button" class="icon-btn" onclick={() => (showKey = !showKey)} title={showKey ? t("setup.hide") : t("setup.show")}>
+                  <Icon name={showKey ? "eyeoff" : "eye"} size={15} />
+                </button>
+              </div>
+            </label>
+          {/if}
+          {#if provider === "ollama" || provider === "custom" || provider === "azure"}
+            <label>
+              <span class="flabel">{provider === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
+              <input bind:value={baseUrl} placeholder="http://localhost:11434/v1" spellcheck="false" />
+            </label>
+          {/if}
+          <label>
+            <span class="flabel">{t("setup.model")}</span>
+            <input bind:value={model} placeholder={modelPlaceholder} spellcheck="false" />
+          </label>
+        </div>
+        {@render actions()}
+      </form>
+
+    {:else if page === "tools"}
+      {@render choices(TOOL_MODES.map((m) => ({ id: m.id, label: t(m.label), text: t(m.text) })), toolMode, (id) => (toolMode = id))}
+      {@render actions()}
+
+    {:else if page === "shell"}
+      {@render choices(SHELL_MODES.map((m) => ({ id: m.id, label: t(m.label), text: t(m.text) })), shellMode, (id) => (shellMode = id))}
+      {@render actions()}
+
+    {:else if page === "lang"}
+      {@render choices(LANGUAGES.map(([code, name]) => ({ id: code, label: name })), i18n.lang, (code) => setLanguage(code))}
+      <p class="foot">{t("setup.languageFoot")}</p>
+
+    {:else if page === "theme"}
+      {@render choices(THEMES.map((id) => ({ id, label: t(`setup.themes.${id}`) })), app.theme, (id) => setTheme(id))}
+
+    {:else if page === "profiles"}
+      <div class="embedded"><Profiles /></div>
+
+    {:else if page === "perms"}
+      <div class="embedded"><Permissions /></div>
+
+    {:else if page === "about"}
+      <div class="about">
+        <Logo size={56} tile />
+        <b>{t("setup.version", { version: app.info?.version ?? "" })}</b>
+        <p>{t("setup.aboutText")}</p>
+      </div>
+    {/if}
+  </div>
 </div>
 
+{#snippet actions()}
+  {#if error}
+    <div class="error selectable"><Icon name="alert" size={15} /> {error}</div>
+  {/if}
+  <div class="actions">
+    <button type="button" class="btn ghost" onclick={() => (firstRun ? closeWorkspace() : cancel())}>
+      {firstRun ? t("common.back") : t("common.cancel")}
+    </button>
+    <button type="button" class="btn primary" disabled={saving} onclick={save}>
+      {saving ? t("setup.starting") : firstRun ? t("setup.start") : t("common.save")}
+    </button>
+  </div>
+  {#if !firstRun}<p class="foot">{t("setup.saveFoot")}</p>{/if}
+{/snippet}
+
 <style>
+  /* Calm: one column, grouped rows on cards, the page's own grey around them. Same roles as
+     everywhere: page title, group label, row, help. */
   .setup {
     height: 100%;
     overflow: auto;
-    display: grid;
-    place-items: center;
-    padding: 32px 16px;
-    row-gap: 18px;
-    align-content: start;
-    background: var(--bg);
+    background: var(--surface);
   }
-  .topbar {
+  .bar {
     position: sticky;
     top: 0;
     z-index: 5;
-    width: min(680px, 100%);
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    height: 52px;
+    padding: 0 8px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px);
   }
-  .topbar .btn {
-    box-shadow: var(--shadow);
-    background: var(--bg-elev);
+  .title {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-strong);
+    text-align: center;
+    white-space: nowrap;
   }
   .back {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 40px;
+    padding: 0 8px 0 2px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--accent-fg);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  .flip {
     display: inline-flex;
     transform: rotate(180deg);
   }
-  /* A plain sentence with an icon, in the help size: what the computer started Quark with. */
-  .note {
-    display: flex;
-    gap: 8px;
-    align-items: flex-start;
-    margin: 0 0 10px;
-    padding: 10px 12px;
-    border-radius: var(--radius);
-    background: var(--surface);
-    font-size: var(--fs-sm);
-    color: var(--text-2);
+  .page {
+    width: min(620px, 100%);
+    margin: 0 auto;
+    padding: 4px 16px 40px;
+    animation: fade-up 0.25s var(--ease);
   }
-  .note :global(svg) {
-    flex-shrink: 0;
-    margin-top: 2px;
+  .lead {
+    margin: 4px 4px 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  h2 {
+    margin: 22px 14px 6px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
     color: var(--muted);
   }
-  /* Three languages, one control: the one in use is filled. */
-  .segmented {
+  .group {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+  .group.lone {
+    margin-top: 22px;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 14px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: none;
+    color: var(--text);
+    font-size: var(--fs-md);
+    text-align: left;
+  }
+  .row:first-child {
+    border-top: 0;
+  }
+  .row:hover {
+    background: var(--surface);
+  }
+  .tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: var(--r-sm);
+    background: var(--tint);
+    color: #fff;
+  }
+  .row .label {
+    flex: 1;
+    min-width: 0;
+  }
+  .value {
+    color: var(--muted);
+    font-size: var(--fs-md);
+    min-width: 0;
+    max-width: 55%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chev {
     display: inline-flex;
+    color: var(--muted);
+  }
+  .choice .text {
+    flex: 1;
+    display: grid;
+    gap: 2px;
+  }
+  .choice small {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+  }
+  .tick {
+    width: 20px;
+    color: var(--accent-fg);
+  }
+  .foot {
+    margin: 8px 14px 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+  }
+  .welcome {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin: 8px 0 18px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .welcome p {
+    margin: 0;
+  }
+  .segmented {
+    display: flex;
     padding: 3px;
     gap: 2px;
     border-radius: var(--radius);
-    background: var(--surface);
-    border: 1px solid var(--border);
+    background: var(--surface-2);
   }
   .segmented button {
-    height: 32px;
-    padding: 0 14px;
+    flex: 1;
+    height: 36px;
     border: 0;
     border-radius: var(--r-sm);
     background: none;
@@ -283,122 +448,88 @@
   .segmented button.active {
     background: var(--bg-elev);
     color: var(--text);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
   }
-  .panel {
-    width: min(680px, 100%);
+  .note {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 12px 0 0;
+    padding: 12px 14px;
+    border-radius: var(--radius-lg);
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    border-radius: var(--r-xl);
-    box-shadow: var(--shadow);
-    padding: 28px;
-    animation: fade-up 0.35s var(--ease);
-  }
-  header {
-    display: flex;
-    gap: 14px;
-    align-items: center;
-    margin-bottom: 22px;
-  }
-  /* Roles, the same in Profiles and Permissions: page title, card title (h2 there), section
-     title, field label, help. */
-  h1 {
-    margin: 0;
-    font-size: var(--fs-2xl);
-    font-weight: var(--fw-strong);
-  }
-  header p {
-    margin: 2px 0 0;
-    color: var(--muted);
     font-size: var(--fs-sm);
+    color: var(--text-2);
   }
-  section {
-    margin-bottom: 20px;
-  }
-  h2,
-  legend {
-    font-size: var(--fs-md);
-    color: var(--text);
-    font-weight: var(--fw-strong);
-    margin: 0 0 8px;
-    padding: 0;
+  .note :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
+    color: var(--accent-fg);
   }
   .providers {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 6px;
   }
-  .provider {
+  .provider,
+  .more {
     position: relative;
-    height: 36px;
+    height: 38px;
+    padding: 0 14px;
     border-radius: var(--radius);
     border: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--bg-elev);
+    color: var(--text);
     font-weight: var(--fw-medium);
-    transition: border-color 0.15s, background 0.15s;
-  }
-  .provider:hover {
-    border-color: var(--border-strong);
   }
   .provider.active {
     border-color: var(--accent);
     background: var(--accent-soft);
-    color: var(--text);
+  }
+  .more {
+    border: 0;
+    background: none;
+    color: var(--accent-fg);
   }
   .dot {
     position: absolute;
-    top: 7px;
-    right: 7px;
+    top: 6px;
+    right: 6px;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background: var(--ok);
   }
-  .more {
-    grid-column: span 2;
-    justify-self: start;
-    height: 100%;
-    color: var(--muted);
-  }
-  .about h2 {
-    margin: 0 0 8px;
-    font-size: var(--fs-lg);
-  }
-  .about-line {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin: 0;
-  }
   .hint {
-    margin: 8px 2px 0;
+    margin: 8px 4px 0;
     color: var(--muted);
     font-size: var(--fs-sm);
   }
   .fields {
     display: grid;
-    gap: 12px;
+    gap: 14px;
+    margin-top: 18px;
   }
   .fields label {
     display: grid;
     gap: 6px;
   }
-  .label {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: var(--fw-medium);
+  .flabel {
+    margin-left: 4px;
     font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--text-2);
   }
-  input:not([type="radio"]) {
-    height: 38px;
+  input {
+    height: 44px;
     width: 100%;
-    padding: 0 12px;
+    padding: 0 14px;
     border-radius: var(--radius);
     border: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--bg-elev);
     outline: none;
-    font-size: var(--fs-sm);
+    font-size: var(--fs-md);
   }
   input:focus {
     border-color: var(--accent);
@@ -408,72 +539,60 @@
     position: relative;
   }
   .input-wrap input {
-    padding-right: 40px;
+    padding-right: 44px;
   }
   .input-wrap .icon-btn {
     position: absolute;
-    right: 4px;
-    top: 4px;
+    right: 6px;
+    top: 6px;
   }
-  .two {
+  .actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 16px;
+    gap: 8px;
+    margin-top: 22px;
   }
-  fieldset {
-    border: 0;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 6px;
-  }
-  .radio {
-    display: flex;
-    gap: 10px;
-    align-items: flex-start;
-    padding: 10px 10px;
-    border-radius: var(--radius);
-    border: 1px solid var(--border);
-    background: var(--surface);
-    cursor: pointer;
-  }
-  .radio.active {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-  }
-  .radio input {
-    margin: 4px 0 0;
-    accent-color: var(--accent);
-  }
-  .radio span {
-    display: grid;
-  }
-  .radio b {
-    font-weight: var(--fw-medium);
-  }
-  .radio small {
-    color: var(--muted);
-    font-size: var(--fs-sm);
-    line-height: 1.4;
+  .actions .btn {
+    height: 44px;
+    justify-content: center;
   }
   .error {
     display: flex;
     gap: 8px;
     align-items: flex-start;
+    margin-top: 16px;
     padding: 10px 12px;
     border-radius: var(--radius);
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 10%, transparent);
-    margin-bottom: 16px;
     font-size: var(--fs-sm);
   }
-  footer {
-    display: flex;
-    justify-content: space-between;
+  .about {
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin-top: 30px;
+    text-align: center;
   }
-  @media (max-width: 620px) {
-    .two {
-      grid-template-columns: 1fr;
-    }
+  .about b {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-strong);
+  }
+  .about p {
+    margin: 0;
+    max-width: 380px;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  /* Profiles and Permissions inside their own page: no card around them, no second title. */
+  .embedded :global(.panel) {
+    width: 100%;
+    border: 0;
+    box-shadow: none;
+    background: none;
+    padding: 8px 4px;
+  }
+  .embedded :global(.panel > header h2) {
+    display: none;
   }
 </style>
