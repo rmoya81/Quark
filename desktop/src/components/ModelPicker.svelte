@@ -189,7 +189,7 @@
   }
   .picker {
     width: min(460px, 92vw);
-    border-radius: 16px;
+    border-radius: var(--r-xl);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: var(--shadow);
@@ -210,18 +210,18 @@
     border: 0;
     outline: none;
     background: transparent;
-    font-size: 15px;
+    font-size: var(--fs-body);
     color: var(--text);
   }
   .note {
     margin: 0;
     padding: 6px 10px 8px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     overflow-wrap: anywhere;
   }
   .list-head {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     padding: 8px 10px 4px;
   }
@@ -241,7 +241,7 @@
     width: 100%;
     padding: 8px 10px;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--text-2);
     text-align: left;
@@ -258,7 +258,7 @@
   }
   .ctx {
     margin-left: auto;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }

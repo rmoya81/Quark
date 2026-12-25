@@ -1390,6 +1390,20 @@ const MODEL_WORDS = {
 
 /** "glm-5.3-flash:cloud" -> "GLM 5.3 Flash · cloud": the id is for machines, the chip for people.
  * The id stays in the chip's title. */
+const PROVIDER_NAMES = {
+  anthropic: "Anthropic", openai: "OpenAI", ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter",
+  mistral: "Mistral", groq: "Groq", xai: "xAI", deepseek: "DeepSeek", fireworks: "Fireworks",
+  together: "Together", cerebras: "Cerebras", huggingface: "Hugging Face", moonshot: "Moonshot", chatgpt: "ChatGPT",
+  azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
+};
+
+/** A provider's id as people write it: "openrouter" -> "OpenRouter", "custom" -> "Otro". */
+export function providerName(id) {
+  if (!id) return "";
+  if (id === "custom") return t("setup.custom");
+  return PROVIDER_NAMES[id] || id[0].toUpperCase() + id.slice(1);
+}
+
 export function modelName(id) {
   if (!id) return "";
   let [base, tag] = String(id).split(":");

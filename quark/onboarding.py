@@ -39,9 +39,12 @@ def _ask(prompt: str, default: str = "") -> str:
 
 def _ask_choice(prompt: str, options: dict[str, tuple[str, str]], default_key: str) -> str:
     print(prompt)
+    # A table: numbers right-aligned, names in one column, what each is in the next.
+    num_w = max(len(key) for key in options)
+    name_w = max(len(label) for label, _ in options.values())
     for key, (label, desc) in options.items():
-        marker = " (default)" if key == default_key else ""
-        print(f"  {key}) {label}{marker} — {desc}")
+        marker = "  (default)" if key == default_key else ""
+        print(f"  {key:>{num_w}}) {label:<{name_w}}  {desc}{marker}")
     raw = input(f"Choice [{default_key}]: ").strip()
     return options.get(raw, options[default_key])[0]
 

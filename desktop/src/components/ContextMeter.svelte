@@ -42,7 +42,7 @@
   .meter {
     border: 0;
     background: transparent;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     cursor: pointer;
     white-space: nowrap;
     display: flex;
@@ -50,7 +50,7 @@
     gap: 6px;
     height: 32px;
     padding: 0 8px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }

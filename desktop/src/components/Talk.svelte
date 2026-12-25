@@ -436,9 +436,9 @@
 
 <style>
   .talk.on {
-    color: #fff;
+    color: var(--accent-text);
     background: var(--accent);
-    border-radius: 8px;
+    border-radius: var(--r-sm);
   }
   .talk-bar {
     position: absolute;
@@ -449,7 +449,7 @@
     align-items: center;
     gap: 6px;
     padding: 6px;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
@@ -459,13 +459,13 @@
   .state {
     display: flex;
     align-items: center;
-    gap: 9px;
-    padding: 7px 14px;
+    gap: 10px;
+    padding: 8px 14px;
     border: 0;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: var(--accent-soft);
     color: var(--text);
-    font-size: 13.5px;
+    font-size: var(--fs-md);
     font-weight: 560;
     white-space: nowrap;
     overflow: hidden;
@@ -488,7 +488,7 @@
   }
   .state.listening .dot,
   .state.hearing .dot {
-    background: var(--danger, #d64545);
+    background: var(--danger);
   }
   .state.transcribing .dot,
   .state.waiting .dot {
@@ -497,9 +497,9 @@
   .end {
     border: 1px solid var(--border);
     background: transparent;
-    border-radius: 999px;
-    padding: 7px 12px;
-    font-size: 13px;
+    border-radius: var(--r-full);
+    padding: 8px 12px;
+    font-size: var(--fs-sm);
     font-weight: 560;
     color: var(--text-2);
   }

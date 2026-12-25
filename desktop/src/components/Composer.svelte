@@ -75,7 +75,9 @@
 
   // On a phone the hint fits one line (the mode is on the chip above the box).
   let placeholder = $derived(
-    app.status.mode === "plan"
+    app.narrow && app.busy
+      ? t("composer.busyShort") // the stop button takes the room of the longer hint
+      : app.status.mode === "plan"
       ? app.narrow ? t("composer.planShort") : t("composer.planLong")
       : isMomentum(app.status.mode)
         ? app.narrow
@@ -508,7 +510,7 @@
     max-width: 820px;
     margin: 0 auto;
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--r-xl);
     background: var(--bg-elev);
     box-shadow: 0 4px 18px rgba(0, 0, 0, 0.12);
     padding: 10px 10px 8px 14px;
@@ -538,7 +540,7 @@
     outline: none;
     background: transparent;
     padding: 4px 0 6px;
-    font-size: 14.5px;
+    font-size: var(--fs-body);
     line-height: 1.5;
     max-height: 280px;
     user-select: text;
@@ -561,10 +563,10 @@
     gap: 6px;
     height: 28px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: transparent;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 560;
     color: var(--text-2);
   }
@@ -577,7 +579,7 @@
   }
   .effort .off {
     color: var(--warn);
-    font-size: 11px;
+    font-size: var(--fs-2xs);
   }
   .files {
     display: flex;
@@ -590,11 +592,11 @@
     align-items: center;
     gap: 6px;
     max-width: 260px;
-    padding: 5px 6px 5px 9px;
-    border-radius: 8px;
+    padding: 6px 6px 6px 10px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--surface-2);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
   }
   .fname {
@@ -608,7 +610,7 @@
     width: 18px;
     height: 18px;
     border: 0;
-    border-radius: 5px;
+    border-radius: var(--r-xs);
     background: transparent;
     color: var(--muted);
   }
@@ -618,7 +620,7 @@
   }
   .hint {
     flex: 1;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--faint);
     white-space: nowrap;
     overflow: hidden;
@@ -631,10 +633,10 @@
     place-items: center;
     width: 34px;
     height: 34px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 0;
     background: var(--accent);
-    color: #fff;
+    color: var(--accent-text);
     transition: background 0.15s, opacity 0.15s;
   }
   .send:hover:not(:disabled) {
@@ -663,7 +665,7 @@
     position: relative;
     width: 64px;
     height: 64px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     overflow: hidden;
     border: 1px solid var(--border);
   }
@@ -692,8 +694,8 @@
     bottom: calc(100% + 6px);
     max-height: 320px;
     overflow-y: auto;
-    padding: 5px;
-    border-radius: 12px;
+    padding: 6px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: var(--shadow);
@@ -703,20 +705,20 @@
   .menu-hint {
     padding: 6px 8px;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .menu button {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     width: 100%;
-    padding: 6px 9px;
+    padding: 6px 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     background: transparent;
     text-align: left;
     color: var(--text-2);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .menu button.sel {
     background: var(--accent-soft);
@@ -725,7 +727,7 @@
   .cmd,
   .path {
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .cmd {
     font-weight: 600;
@@ -738,7 +740,7 @@
   .desc {
     margin-left: auto;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -754,17 +756,17 @@
   .chip {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     flex: none;
     min-width: 0;
     height: 30px;
     padding: 0 10px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: var(--bg-elev);
     color: var(--text-2);
     font: inherit;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 560;
     white-space: nowrap;
   }
@@ -821,11 +823,11 @@
   .modes-menu .mtext {
     display: grid;
     gap: 1px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .modes-menu .mtext b {
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-md);
   }
   .mic.off {
     color: var(--muted);
@@ -849,7 +851,7 @@
   .queued {
     flex: none;
     margin-left: auto;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
   }
 </style>

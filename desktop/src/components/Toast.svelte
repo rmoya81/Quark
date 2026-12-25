@@ -41,11 +41,11 @@
     gap: 10px;
     max-width: min(560px, 90vw);
     padding: 8px 8px 8px 14px;
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: var(--bg-elev);
     border: 1px solid var(--border);
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     animation: fade-up 0.2s var(--ease);
   }
   .toast.error {
@@ -73,6 +73,6 @@
   .act {
     flex: none;
     padding: 4px 10px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
 </style>

@@ -34,7 +34,21 @@ httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/l
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="quark", description="Quark: a lightning-fast micro-agent.")
+    parser = argparse.ArgumentParser(
+        prog="quark",
+        # The usage line names the shape, not all 40 options: they're listed below it.
+        usage="quark [options] [<command> ...]",
+        description="Quark: a lightning-fast micro-agent.",
+        epilog=(
+            "start here:\n"
+            "  quark                        chat in this folder\n"
+            "  quark chat \"fix the tests\"   one message, then exit (--json for scripts)\n"
+            "  quark init                   choose a provider and a model\n"
+            "  quark web                    in the browser; quark web --pair for a phone\n"
+            "  quark <command> --help       more about one command"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     parser.add_argument("--version", action="version", version=f"quark {__version__}")
     parser.add_argument(
         "--provider",
@@ -413,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
 
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", title="commands", metavar="<command>")
 
     chat_parser = subparsers.add_parser("chat", help="Send a message or start an interactive chat.")
     chat_parser.add_argument("message", nargs="*", help="Message to send. Omit for interactive mode.")
@@ -1077,8 +1091,12 @@ class _ChatTurn:
     def __init__(self, stream: bool):
         self.stream = stream
         self.streamed: list[str] = []
+        self.after_tools = False  # a blank line between the steps and the answer that follows
 
     def delta(self, text: str) -> None:
+        if self.after_tools and text.strip():
+            print(file=sys.stderr, flush=True)
+            self.after_tools = False
         self.streamed.append(text)
         print(text, end="", flush=True)
 
@@ -1089,13 +1107,16 @@ class _ChatTurn:
             if self.streamed and not "".join(self.streamed).endswith("\n"):
                 print(flush=True)
                 self.streamed.append("\n")
-            print(f"  · {describe_call(name, arguments)}", file=sys.stderr, flush=True)
+            print(_paint(f"  · {describe_call(name, arguments)}", DIM), file=sys.stderr, flush=True)
+            self.after_tools = True
         elif output.startswith("Error"):
             first = output.strip().splitlines()[0] if output.strip() else output
-            print(f"    ✗ {first[:160]}", file=sys.stderr, flush=True)
+            print(_paint(f"    ✗ {first[:160]}", RED), file=sys.stderr, flush=True)
 
     def finish(self, reply: str) -> None:
         if not self.stream:
+            if self.after_tools:
+                print(file=sys.stderr)
             print(reply)
             return
         shown = "".join(self.streamed).strip()
@@ -1113,7 +1134,21 @@ class _ChatTurn:
         reply = agent.step(text, on_delta=self.delta if self.stream else None, on_tool=self.tool)
         self.finish(reply)
         summary = turn_summary(before, agent.session.usage, time.monotonic() - started)
-        print(f"  ↳ {summary}", file=sys.stderr, flush=True)
+        print(_paint(f"  ↳ {summary}", DIM), file=sys.stderr, flush=True)
+
+
+DIM, RED = "2", "31"
+
+
+def _paint(text: str, code: str, stream=None) -> str:
+    """Steps and totals in a quieter tone than the answer, on a terminal only: never into a
+    file or a pipe, and never with NO_COLOR set (https://no-color.org) or TERM=dumb."""
+    stream = stream or sys.stderr
+    if os.environ.get("NO_COLOR") or os.environ.get("TERM") == "dumb":
+        return text
+    if not (hasattr(stream, "isatty") and stream.isatty()):
+        return text
+    return f"\033[{code}m{text}\033[0m"
 
 
 def turn_summary(before: dict, after: dict, seconds: float) -> str:

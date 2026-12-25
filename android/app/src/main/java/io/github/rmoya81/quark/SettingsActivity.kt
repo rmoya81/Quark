@@ -81,7 +81,8 @@ class SettingsActivity : ComponentActivity() {
             if (Updater.known(this) != null) updates()
             return
         }
-        if (servers.current() != null) button(getString(R.string.back_to_quark), primary = true) { openMain() }
+        // A way back, not the screen's main action: a quiet link at the top, as on the page.
+        if (servers.current() != null) backLink(getString(R.string.back_to_quark)) { openMain() }
 
         // Computers
         title(getString(R.string.computers))
@@ -563,6 +564,16 @@ class SettingsActivity : ComponentActivity() {
             setOnClickListener { action() }
         }
         column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)).apply { topMargin = dp(10) })
+    }
+
+    private fun backLink(label: String, action: () -> Unit) {
+        val view = Button(this, null, 0, R.style.Quark_TextButton).apply {
+            text = "‹  $label"
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(4), 0, dp(4), 0)
+            setOnClickListener { action() }
+        }
+        column.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
     }
 
     private fun textButton(label: String, action: () -> Unit) {

@@ -82,7 +82,7 @@
     background: var(--bg-elev);
     border: 1px solid var(--border);
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     animation: fade-up 0.2s var(--ease);
   }
   /* A phone: the bottom of the screen is the composer and its Send button, so the card goes on top. */
@@ -126,10 +126,10 @@
     padding: 2px 10px;
     border-radius: var(--radius);
     background: var(--code-bg);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .notes :global(h3) {
-    font-size: 13px;
+    font-size: var(--fs-sm);
     margin: 10px 0 4px;
   }
   .notes :global(ul) {
@@ -144,7 +144,7 @@
     padding: 6px 8px;
     border-radius: var(--radius);
     background: var(--code-bg);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     overflow-wrap: anywhere;
   }
   .row {

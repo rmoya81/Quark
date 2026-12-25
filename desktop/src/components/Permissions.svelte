@@ -132,23 +132,23 @@
     width: min(680px, 100%);
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: var(--r-xl);
     box-shadow: var(--shadow);
     padding: 24px 28px;
   }
   h1 {
     margin: 0;
-    font-size: 18px;
+    font-size: var(--fs-xl);
     font-weight: 680;
   }
   header p,
   .hint {
     margin: 4px 0 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   h2 {
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     font-weight: 600;
     margin: 18px 0 8px;
@@ -171,12 +171,12 @@
   .kind {
     display: inline-flex;
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     overflow: hidden;
   }
   .kind label {
     padding: 6px 10px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     cursor: pointer;
   }
   .kind label.active {
@@ -195,15 +195,15 @@
     flex: 1 1 220px;
     min-width: 0;
     font-family: var(--mono);
-    font-size: 13px;
-    padding: 7px 10px;
-    border-radius: 8px;
+    font-size: var(--fs-sm);
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
   }
   .everywhere {
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
     display: inline-flex;
     gap: 6px;
@@ -214,18 +214,18 @@
     flex-wrap: wrap;
     gap: 6px;
     align-items: center;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     margin: 10px 0 0;
   }
   .chip {
     height: 24px;
     padding: 0 8px;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--surface);
     font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
   .row {
     display: flex;
@@ -233,7 +233,7 @@
     align-items: center;
     padding: 6px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .row code {
     flex: 1;
@@ -244,11 +244,11 @@
     text-decoration: line-through;
   }
   .badge {
-    font-size: 11px;
+    font-size: var(--fs-2xs);
     font-weight: 600;
     text-transform: uppercase;
     padding: 2px 6px;
-    border-radius: 6px;
+    border-radius: var(--r-xs);
     min-width: 44px;
     text-align: center;
   }
@@ -261,17 +261,17 @@
     color: var(--text);
   }
   .state {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
   }
   .warning {
     display: flex;
     gap: 8px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
     background: color-mix(in srgb, var(--warn) 8%, var(--surface));
-    font-size: 13px;
+    font-size: var(--fs-sm);
     margin-bottom: 8px;
   }
   .trust {
@@ -285,7 +285,7 @@
     display: inline-flex;
     gap: 4px;
     align-items: center;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
   }
   .error {
@@ -294,14 +294,14 @@
     gap: 6px;
     align-items: center;
     color: var(--danger);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .icon-btn {
     border: none;
     background: none;
     color: var(--muted);
     padding: 4px;
-    border-radius: 6px;
+    border-radius: var(--r-xs);
   }
   .icon-btn:hover {
     color: var(--danger);

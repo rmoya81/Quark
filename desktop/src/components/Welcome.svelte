@@ -64,7 +64,7 @@
   }
   .brand h1 {
     margin: 12px 0 4px;
-    font-size: 28px;
+    font-size: var(--fs-3xl);
     font-weight: 700;
     letter-spacing: -0.02em;
   }
@@ -79,14 +79,14 @@
   .shortcut {
     position: absolute;
     right: 16px;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     opacity: 0.7;
   }
   .recent {
     margin-top: 28px;
   }
   .recent h2 {
-    font-size: 11px;
+    font-size: var(--fs-2xs);
     text-transform: uppercase;
     letter-spacing: 0.08em;
     color: var(--faint);
@@ -106,10 +106,10 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 9px 40px 9px 10px;
+    padding: 10px 40px 10px 10px;
     border: 0;
     background: transparent;
-    border-radius: 10px;
+    border-radius: var(--radius);
     text-align: left;
   }
   .item:hover {
@@ -121,7 +121,7 @@
     place-items: center;
     width: 32px;
     height: 32px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     background: var(--accent-soft);
   }
   .text {
@@ -133,7 +133,7 @@
     font-weight: 550;
   }
   .path {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;

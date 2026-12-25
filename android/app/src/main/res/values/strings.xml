@@ -151,4 +151,12 @@
     <string name="unreachable_tailscale">This phone can\'t reach the computer. Turn on Tailscale on this phone, and check that the computer is on with Quark running.</string>
     <string name="unreachable_text_short">Check that the computer is on, Quark is running there and this phone is on the same network.</string>
     <string name="open_tailscale">Open Tailscale</string>
+    <!-- Tool names in a notice, as the page writes them -->
+    <string name="tool_run_shell">Run a command</string>
+    <string name="tool_edit_file">Edit a file</string>
+    <string name="tool_write_file">Write a file</string>
+    <string name="tool_delete_file">Delete a file</string>
+    <string name="tool_delete_directory">Delete a folder</string>
+    <string name="tool_web_fetch">Read a web page</string>
+    <string name="tool_run_mcp_code">Run MCP code</string>
 </resources>

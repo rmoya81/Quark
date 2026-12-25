@@ -204,16 +204,16 @@
 <style>
   .rule-label {
     display: block;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
     margin-bottom: 6px;
   }
   .rule {
     width: 100%;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     padding: 8px 10px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     color: var(--text);
@@ -221,11 +221,11 @@
   .rule-help,
   .rule-error {
     margin: 6px 0 0;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
   }
   .rule-error {
-    color: var(--danger, #c0392b);
+    color: var(--danger);
   }
   .approval {
     border: 1px solid color-mix(in srgb, var(--warn) 50%, var(--border));
@@ -260,10 +260,10 @@
     flex: 1;
   }
   .badge {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     font-weight: 600;
     padding: 2px 8px;
-    border-radius: 6px;
+    border-radius: var(--r-xs);
   }
   .badge.ok {
     color: var(--ok);
@@ -275,8 +275,8 @@
   }
   .detail {
     margin: 8px 0 0;
-    padding: 9px 11px;
-    border-radius: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
     background: var(--code-bg);
     border: 1px solid var(--border);
     font: 12.5px/1.5 var(--mono);
@@ -320,7 +320,7 @@
     box-sizing: border-box;
     margin-top: 10px;
     padding: 8px 10px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border-strong);
     background: var(--bg-elev);
     color: var(--text);
@@ -330,7 +330,7 @@
   .note,
   .expires {
     margin: 6px 0 0;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
   }
   .note :global(.icon) {
@@ -349,7 +349,7 @@
     align-items: center;
     gap: 8px;
     margin: 2px 0 8px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
   }
   .risk .dot {

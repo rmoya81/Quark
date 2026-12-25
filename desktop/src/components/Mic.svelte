@@ -135,21 +135,21 @@
   .mic {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     width: auto;
     min-width: 30px;
   }
   .mic.recording {
-    color: #fff;
-    background: var(--danger, #d64545);
-    border-radius: 8px;
+    color: var(--accent-text);
+    background: var(--danger);
+    border-radius: var(--r-sm);
     padding: 0 8px;
   }
   .mic.recording svg {
     animation: pulse 1.2s ease-in-out infinite;
   }
   .time {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     font-variant-numeric: tabular-nums;
     font-weight: 600;
   }

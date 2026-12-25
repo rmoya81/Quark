@@ -129,7 +129,7 @@
     white-space: nowrap;
   }
   .from {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--faint);
   }
   iframe {

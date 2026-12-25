@@ -349,14 +349,14 @@
   .workspace {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     width: 100%;
-    padding: 7px 8px;
-    border-radius: 9px;
+    padding: 8px 8px;
+    border-radius: var(--radius);
     border: 0;
     background: transparent;
     font-weight: 650;
-    font-size: 14.5px;
+    font-size: var(--fs-body);
     text-align: left;
   }
   .workspace:hover {
@@ -379,8 +379,8 @@
     left: 0;
     right: 0;
     z-index: 11;
-    padding: 5px;
-    border-radius: 12px;
+    padding: 6px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: var(--shadow);
@@ -395,11 +395,11 @@
   .menu button {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     width: 100%;
-    padding: 7px 8px;
+    padding: 8px 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     background: transparent;
     text-align: left;
     color: var(--text-2);
@@ -411,7 +411,7 @@
   .menu-sep {
     height: 1px;
     background: var(--border);
-    margin: 5px 4px;
+    margin: 6px 4px;
   }
   .new-chat {
     margin: 4px 10px 10px;
@@ -420,7 +420,7 @@
     gap: 8px;
     height: 36px;
     padding: 0 12px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
     font-weight: 550;
@@ -438,7 +438,7 @@
     gap: 6px;
     margin: 0 10px 4px;
     padding-left: 10px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     color: var(--faint);
@@ -454,7 +454,7 @@
     background: transparent;
     color: var(--text);
     font: inherit;
-    font-size: 13.5px;
+    font-size: var(--fs-md);
     outline: none;
   }
   .search .icon-btn {
@@ -469,11 +469,11 @@
     width: 100%;
     padding: 6px 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     text-align: left;
-    font-size: 13.5px;
+    font-size: var(--fs-md);
   }
   .hit:hover:not(:disabled) {
     background: var(--surface-2);
@@ -499,7 +499,7 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     overflow-wrap: anywhere;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
   }
   .list {
@@ -508,7 +508,7 @@
     padding: 0 6px 10px;
   }
   .list-title {
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     font-weight: 600;
     padding: 8px 10px 6px;
@@ -528,20 +528,20 @@
     margin: 2px 4px 8px 10px;
     padding: 4px;
     border: 1px solid var(--border);
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--bg-elev);
   }
   .options button {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 10px;
     width: 100%;
     padding: 6px 8px;
     border: 0;
-    border-radius: 7px;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
-    font-size: 13.5px;
+    font-size: var(--fs-md);
     text-align: left;
   }
   .options button:hover {
@@ -550,7 +550,7 @@
   }
   /* Delete stands apart from the rest. */
   .options .danger {
-    margin-top: 9px;
+    margin-top: 10px;
     color: var(--danger);
   }
   .row {
@@ -564,11 +564,11 @@
     width: 100%;
     padding: 6px 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     background: transparent;
     color: var(--text-2);
     text-align: left;
-    font-size: 13.5px;
+    font-size: var(--fs-md);
   }
   .open:hover:not(:disabled) {
     background: var(--surface-2);
@@ -594,9 +594,9 @@
     white-space: nowrap;
   }
   .tag {
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
     padding: 1px 6px;
-    border-radius: 6px;
+    border-radius: var(--r-xs);
     background: var(--surface-2);
     color: var(--muted);
   }
@@ -604,7 +604,7 @@
     color: var(--warn);
   }
   .meta {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -649,8 +649,8 @@
   }
   .rename {
     width: 100%;
-    padding: 5px 9px;
-    border-radius: 8px;
+    padding: 6px 10px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--accent);
     background: var(--bg-elev);
     color: var(--text);
@@ -666,7 +666,7 @@
   }
   .empty {
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     padding: 4px 10px;
   }
   .bottom .lit {
@@ -692,9 +692,9 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     background: none;
     color: var(--text-2);
     text-align: left;
