@@ -513,7 +513,7 @@
   "voice.noRecord": "This browser can't record audio here (it needs HTTPS or localhost).",
   "voice.nothing": "I couldn't hear anything in that recording.",
   "voice.oldApp": "This version of the Quark app can't open the microphone. Update the app. Until then, open Quark in Chrome or send voice notes through Telegram.",
-  "voice.oldAppVersion": "This Quark app ({version}) is an old version and can't open the microphone. Use the updated Quark app (if you also have \"Quark debug\", that's the old one), or until then open Quark in Chrome or send voice notes through Telegram.",
+  "voice.oldAppVersion": "This Quark app ({version}) is an old version and can't open the microphone. Use the updated Quark app (if you have two Quark apps, the test one is the old one), or until then open Quark in Chrome or send voice notes through Telegram.",
   "voice.sayYesNo": "Say yes or no…",
   "voice.speaking": "Speaking · tap to interrupt",
   "voice.startTalk": "Start a spoken conversation",
