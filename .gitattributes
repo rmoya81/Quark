@@ -1,0 +1,3 @@
+# Plugin files are checked against the sha256 in plugins/index.json: keep them byte for byte
+# the same on every system (a Windows checkout would otherwise turn their line ends into CRLF).
+plugins/** text eol=lf

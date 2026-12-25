@@ -78,7 +78,7 @@ def test_run_tests_returns_only_the_failures(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "home")
     make_python_project(tmp_path)
     (tmp_path / ".agents").mkdir()
-    (tmp_path / ".agents" / "test-command").write_text(f"{sys.executable} -m pytest -q --tb=short -rfE -p no:cacheprovider\n")
+    (tmp_path / ".agents" / "test-command").write_text(f"{Path(sys.executable).as_posix()} -m pytest -q --tb=short -rfE -p no:cacheprovider\n")
     tr = plugin("test_runner")
     [tool] = tr.tools(tmp_path)
     assert tool.confirm is approve_all  # shell_mode auto
@@ -112,7 +112,7 @@ def test_run_tests_panel_shows_the_last_run(tmp_path, monkeypatch):
     monkeypatch.setenv("QUARK_SHELL_MODE", "ask")
     make_python_project(tmp_path)
     (tmp_path / ".agents").mkdir()
-    (tmp_path / ".agents" / "test-command").write_text(f"{sys.executable} -m pytest -q --tb=short -p no:cacheprovider\n")
+    (tmp_path / ".agents" / "test-command").write_text(f"{Path(sys.executable).as_posix()} -m pytest -q --tb=short -p no:cacheprovider\n")
     tr = plugin("test_runner")
     [panel] = tr.panels(tmp_path)
     pushed = []
