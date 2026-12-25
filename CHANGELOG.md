@@ -5,14 +5,32 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
-### Changed
-- **Quicker, lighter start.** Heavy packages now load when first used instead of at start:
-  `httpx` waits for the first request, the web server for `quark web`, asyncio for the relay,
-  `urllib.request` for the few places that use it, and the update check no longer imports
-  `importlib.metadata`. `quark --version`/`--help` start about 30% faster with 6 MB less memory,
-  each `quark web` conversation (`quark serve`) about 20% faster with 5 MB less, and the terminal
-  UI paints before loading `httpx` (Linux, Python 3.13). Looking for language servers on the PATH
-  no longer resolves every PATH folder, which is slow on WSL.
+## [0.14.0] - 2026-12-25
+
+### Security
+- `--plugins-mode auto` no longer loads a project's own plugins (`.agents/plugins/`) until you
+  trust them with `quark plugin trust`, so opening a cloned repository in quark web, the bot or
+  the terminal can't run its code without asking. Trust covers the files as they are; any change
+  needs trusting again. Your own plugins (`~/.quark/plugins/`) load as before. `quark plugin
+  list` shows what would load and `quark plugin untrust` withdraws it; quark web and the desktop
+  app say when a project's plugins were left out.
+- Git's own files are out of reach of the model. Since git runs programs that a repository's
+  settings and hooks name, and does so outside Quark's sandbox, a model misled by text it read
+  could arrange for a command to run unsandboxed at your next `git status`. The file tools now
+  refuse any path inside `.git` (in every spelling Windows and macOS treat as the same), and the
+  command sandbox on Linux, macOS and Windows now also keeps `.git` in place and protects the
+  settings of submodules and linked worktrees; anything a command leaves that would make git
+  read its settings from elsewhere is removed, and a repository a command creates keeps only
+  plain settings. Affects 0.13.0 and earlier; update.
+- Tools that run commands for a plugin (such as `run_tests`) follow your `run_shell` permission
+  rules for the whole command.
+- A permission rule saved for a plain command no longer covers that command running or deleting
+  through its options: `find *` doesn't allow `find -exec …` or `find -delete`, and `git *`
+  doesn't allow `git -c …`, unless the rule names that option itself.
+- Plugins load only from their source files, never from compiled files beside them, and the
+  plugin index must be fetched over HTTPS (plain HTTP only on this computer).
+- The approval card no longer calls a command harmless when any of its lines changes files
+  (including commands hidden in `env`, `find -exec` or `$(...)`).
 
 ### Added
 - `scripts/footprint.py`: start time, CPU, memory and modules loaded for `quark --version`,
@@ -20,21 +38,6 @@ All notable changes to this project are documented here. Format loosely follows
   and `quark serve`, plus the package's size. `--check` compares them with
   `scripts/footprint-budget.json`, and a new CI job runs it, so a version that gets slower or
   heavier fails instead of drifting.
-### Fixed
-- `quark web` on iPhone and iPad (Safari, and the app added to the Home Screen):
-  - An **Install** button explains how to add it to the Home Screen (Safari has no install prompt),
-    and that notices only work there.
-  - Notices: permission asked straight from the tap (Safari refuses otherwise); a push that arrives
-    while Quark is on screen still shows (silently, closed at once), since Safari ends the
-    subscription after pushes that show nothing; a subscription iOS drops is made again when Quark
-    opens. Apple's push service accepts Quark's VAPID signature (checked against it).
-  - Talking: sound is unlocked by the tap that starts it, so Quark's spoken replies and the
-    level meter work on iPhone, where audio started later is blocked.
-  - Coming back after a while in the background reopens the live stream from the last event, and
-    a page restored from the back/forward cache reloads instead of showing a stopped conversation.
-  - The installed app, which has cookies of its own, can be signed in by pasting a pairing link
-    on the signed-out page.
-### Added
 - **`quark sandbox setup` on Windows**: an optional, one-time setup with administrator rights that
   creates two hidden local accounts and a firewall rule. `run_shell` commands then run as one of
   them, so they can't read your home folder (`.ssh`, browser profiles, documents) and
@@ -76,31 +79,29 @@ All notable changes to this project are documented here. Format loosely follows
 - A plugin tool that runs commands sets `runs_commands = True`: Quark then offers it only when
   `run_shell` is on and gives it `run_shell`'s approval and sandbox settings.
 
-### Security
-- `--plugins-mode auto` no longer loads a project's own plugins (`.agents/plugins/`) until you
-  trust them with `quark plugin trust`, so opening a cloned repository in quark web, the bot or
-  the terminal can't run its code without asking. Trust covers the files as they are; any change
-  needs trusting again. Your own plugins (`~/.quark/plugins/`) load as before. `quark plugin
-  list` shows what would load and `quark plugin untrust` withdraws it; quark web and the desktop
-  app say when a project's plugins were left out.
-- Git's own files are out of reach of the model. Since git runs programs that a repository's
-  settings and hooks name, and does so outside Quark's sandbox, a model misled by text it read
-  could arrange for a command to run unsandboxed at your next `git status`. The file tools now
-  refuse any path inside `.git` (in every spelling Windows and macOS treat as the same), and the
-  command sandbox on Linux, macOS and Windows now also keeps `.git` in place and protects the
-  settings of submodules and linked worktrees; anything a command leaves that would make git
-  read its settings from elsewhere is removed, and a repository a command creates keeps only
-  plain settings. Affects 0.13.0 and earlier; update.
-- Tools that run commands for a plugin (such as `run_tests`) follow your `run_shell` permission
-  rules for the whole command.
-- A permission rule saved for a plain command no longer covers that command running or deleting
-  through its options: `find *` doesn't allow `find -exec …` or `find -delete`, and `git *`
-  doesn't allow `git -c …`, unless the rule names that option itself.
-- Plugins load only from their source files, never from compiled files beside them, and the
-  plugin index must be fetched over HTTPS (plain HTTP only on this computer).
-- The approval card no longer calls a command harmless when any of its lines changes files
-  (including commands hidden in `env`, `find -exec` or `$(...)`).
+### Changed
+- **Quicker, lighter start.** Heavy packages now load when first used instead of at start:
+  `httpx` waits for the first request, the web server for `quark web`, asyncio for the relay,
+  `urllib.request` for the few places that use it, and the update check no longer imports
+  `importlib.metadata`. `quark --version`/`--help` start about 30% faster with 6 MB less memory,
+  each `quark web` conversation (`quark serve`) about 20% faster with 5 MB less, and the terminal
+  UI paints before loading `httpx` (Linux, Python 3.13). Looking for language servers on the PATH
+  no longer resolves every PATH folder, which is slow on WSL.
+
 ### Fixed
+- `quark web` on iPhone and iPad (Safari, and the app added to the Home Screen):
+  - An **Install** button explains how to add it to the Home Screen (Safari has no install prompt),
+    and that notices only work there.
+  - Notices: permission asked straight from the tap (Safari refuses otherwise); a push that arrives
+    while Quark is on screen still shows (silently, closed at once), since Safari ends the
+    subscription after pushes that show nothing; a subscription iOS drops is made again when Quark
+    opens. Apple's push service accepts Quark's VAPID signature (checked against it).
+  - Talking: sound is unlocked by the tap that starts it, so Quark's spoken replies and the
+    level meter work on iPhone, where audio started later is blocked.
+  - Coming back after a while in the background reopens the live stream from the last event, and
+    a page restored from the back/forward cache reloads instead of showing a stopped conversation.
+  - The installed app, which has cookies of its own, can be signed in by pasting a pairing link
+    on the signed-out page.
 - A Build turn no longer stops at 32 model requests. Real tasks (a parser to a spec, a fix across
   several files) need more, and the benchmark showed Quark stopping half done where other agents
   went on to finish. The limit is now 120, a guard against a runaway loop, and `--max-steps N`
