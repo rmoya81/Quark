@@ -189,6 +189,16 @@ class GoalStore:
         tmp.replace(path)
 
 
+def _criterion_text(item: Any) -> str:
+    """A criterion as plain text. Some models send objects ({"id": 1, "c": "..."}) instead of
+    strings: keep their words, not Python's repr of the object, which would then be repeated
+    in every request and shown to the user."""
+    if isinstance(item, dict):
+        words = [str(v).strip() for k, v in item.items() if isinstance(v, str) and str(v).strip() and k != "id"]
+        return " — ".join(words)
+    return str(item).strip()
+
+
 class GoalTool(Tool):
     """The model's handle on its goal. Only offered in this mode."""
 
@@ -225,7 +235,7 @@ class GoalTool(Tool):
             criteria = [line.strip("-* \t") for line in criteria.splitlines() if line.strip()]
         changed = False
         if criteria:
-            fresh = [str(c).strip() for c in criteria if str(c).strip()][:12]
+            fresh = [text for text in map(_criterion_text, criteria) if text][:12]
             if fresh != goal.criteria:
                 # Restating the same list isn't progress (small models do it every few steps).
                 goal.criteria, goal.done, goal.check_result = fresh, [], ""
