@@ -1,0 +1,348 @@
+diff --git a/cachekit/lru.py b/cachekit/lru.py
+index 3f9b838..fce6e2e 100644
+--- a/cachekit/lru.py
++++ b/cachekit/lru.py
+@@ -1,47 +1,79 @@
++import time
+ from collections import OrderedDict
+ 
+ _MISSING = object()
+ 
+ 
+ class LRUCache:
+-    """A fixed-size cache that evicts the least recently used entry."""
++    """A fixed-size cache that evicts the least recently used entry.
+ 
+-    def __init__(self, maxsize: int):
++    Optionally, entries expire ``ttl`` seconds after they were last set;
++    an expired entry behaves exactly like a missing one.
++    """
++
++    def __init__(self, maxsize: int, ttl=None, clock=time.monotonic):
+         if maxsize <= 0:
+             raise ValueError("maxsize must be > 0")
+         self.maxsize = maxsize
++        self.ttl = ttl
++        self.clock = clock
++        # key -> (value, expires_at); expires_at is None when ttl is None.
++        # Insertion order is least- to most-recently used.
+         self._data: OrderedDict = OrderedDict()
+         self._hits = 0
+         self._misses = 0
+ 
+     def get(self, key, default=None):
+-        value = self._data.get(key, _MISSING)
+-        if value is _MISSING:
++        entry = self._data.get(key, _MISSING)
++        if entry is _MISSING or self._expired(entry):
++            if entry is not _MISSING:
++                del self._data[key]
+             self._misses += 1
+             return default
+         self._hits += 1
+-        return value
++        self._data.move_to_end(key)  # a successful read counts as use
++        return entry[0]
+ 
+     def set(self, key, value) -> None:
++        self._purge_expired()
++        now = self.clock()
+         if key in self._data:
+-            self._data[key] = value
+-            return
+-        if len(self._data) >= self.maxsize:
+-            self._data.popitem(last=True)
+-        self._data[key] = value
++            self._data.move_to_end(key)  # replacing a key counts as use
++        elif len(self._data) >= self.maxsize:
++            self._data.popitem(last=False)  # evict the least recently used
++        self._data[key] = (value, None if self.ttl is None else now + self.ttl)
+ 
+     def delete(self, key) -> bool:
+         return self._data.pop(key, _MISSING) is not _MISSING
+ 
+     def keys(self) -> list:
+-        """Keys from least to most recently used."""
++        """Keys from least to most recently used (expired ones excluded)."""
++        self._purge_expired()
+         return list(self._data)
+ 
+     def stats(self) -> dict:
+-        return {"hits": self._hits, "misses": self._misses, "size": len(self._data)}
++        return {"hits": self._hits, "misses": self._misses, "size": len(self)}
+ 
+     def __contains__(self, key) -> bool:
+-        return key in self._data
++        entry = self._data.get(key, _MISSING)
++        if entry is _MISSING or self._expired(entry):
++            return False
++        return True
+ 
+     def __len__(self) -> int:
++        self._purge_expired()
+         return len(self._data)
++
++    # -- internals ---------------------------------------------------------
++
++    def _expired(self, entry) -> bool:
++        expires_at = entry[1]
++        return expires_at is not None and self.clock() >= expires_at
++
++    def _purge_expired(self) -> None:
++        if self.ttl is None:
++            return
++        now = self.clock()
++        expired = [k for k, entry in self._data.items() if now >= entry[1]]
++        for key in expired:
++            del self._data[key]
+diff --git a/tests/test_lru.py b/tests/test_lru.py
+index a932407..977f4fd 100644
+--- a/tests/test_lru.py
++++ b/tests/test_lru.py
+@@ -3,6 +3,19 @@ import pytest
+ from cachekit import LRUCache
+ 
+ 
++class FakeClock:
++    """Controllable clock returning an adjustable float value."""
++
++    def __init__(self, start: float = 0.0):
++        self.now = start
++
++    def __call__(self) -> float:
++        return self.now
++
++    def advance(self, seconds: float) -> None:
++        self.now += seconds
++
++
+ def test_set_and_get():
+     c = LRUCache(2)
+     c.set("a", 1)
+@@ -29,3 +42,226 @@ def test_delete():
+ def test_bad_size():
+     with pytest.raises(ValueError):
+         LRUCache(0)
++
++
++# --- bug 1: eviction must remove the least recently used entry ----------
++
++
++def test_evicts_least_recently_used_on_insert():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.set("c", 3)  # full: "a" is least recently used and must go
++    assert "a" not in c
++    assert "b" in c
++    assert "c" in c
++    assert c.get("a") is None
++
++
++def test_eviction_order_round_robin():
++    c = LRUCache(3)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.set("c", 3)
++    c.set("d", 4)  # evicts "a"
++    assert "a" not in c
++    c.set("e", 5)  # evicts "b"
++    assert "b" not in c
++    assert c.keys() == ["c", "d", "e"]
++
++
++# --- bug 2: reads count as use -------------------------------------------
++
++
++def test_get_refreshes_recency():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.get("a")  # "a" now most recently used
++    c.set("c", 3)  # evicts "b", not "a"
++    assert "a" in c
++    assert "b" not in c
++    assert "c" in c
++
++
++def test_get_miss_does_not_refresh():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.get("missing")  # a miss touches nothing
++    c.set("c", 3)  # still evicts "a"
++    assert "a" not in c
++
++
++def test_set_existing_key_refreshes_recency():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.set("a", 10)  # re-setting "a" makes it most recently used
++    c.set("c", 3)  # evicts "b"
++    assert "a" in c
++    assert c.get("a") == 10
++    assert "b" not in c
++
++
++def test_contains_and_len_do_not_refresh():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    assert "a" in c
++    assert len(c) == 2
++    c.set("c", 3)  # "a" must still be evicted: probes are not use
++    assert "a" not in c
++    assert "b" in c
++    assert "c" in c
++
++
++def test_keys_orders_least_to_most_recent():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.get("a")  # "a" was read last
++    assert c.keys() == ["b", "a"]
++
++
++def test_stats_unchanged_by_recency_tracking():
++    c = LRUCache(2)
++    c.set("a", 1)
++    c.set("b", 2)
++    c.get("a")  # hit refreshes recency
++    assert c.stats() == {"hits": 1, "misses": 0, "size": 2}
++
++
++# --- feature: ttl ---------------------------------------------------------
++
++
++def test_ttl_entry_expires_after_ttl():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=10, clock=clock)
++    c.set("a", 1)
++    assert c.get("a") == 1
++    clock.advance(9)
++    assert "a" in c
++    assert c.get("a") == 1
++    clock.advance(1)  # exactly 10s after the set
++    assert c.get("a") is None
++    assert "a" not in c
++
++
++def test_ttl_reads_do_not_extend_expiry():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=10, clock=clock)
++    c.set("a", 1)
++    clock.advance(5)
++    c.get("a")  # reading must not refresh the ttl
++    clock.advance(5)  # 10s since the set, only 5s since the read
++    assert "a" not in c
++    assert c.get("a") is None
++
++
++def test_ttl_resets_on_re_set():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=10, clock=clock)
++    c.set("a", 1)
++    clock.advance(8)
++    c.set("a", 2)  # new expiry starts from this set
++    clock.advance(8)
++    assert c.get("a") == 2
++    clock.advance(2)
++    assert "a" not in c
++
++
++def test_ttl_no_ttl_never_expires():
++    clock = FakeClock()
++    c = LRUCache(2, clock=clock)
++    c.set("a", 1)
++    clock.advance(10_000)
++    assert c.get("a") == 1
++    assert "a" in c
++    assert len(c) == 1
++
++
++def test_ttl_default_clock_is_monotonic():
++    c = LRUCache(2, ttl=10)
++    c.set("a", 1)
++    assert c.get("a") == 1  # no expiry expected in a fast-moving test
++
++
++def test_ttl_expired_behaves_like_missing_for_all_api():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=5, clock=clock)
++    c.set("a", 1)
++    clock.advance(5)
++    assert "a" not in c
++    assert len(c) == 0
++    assert c.keys() == []
++    assert c.get("a") is None
++    assert c.get("a", "default") == "default"
++    assert c.stats() == {"hits": 0, "misses": 2, "size": 0}
++
++
++def test_ttl_expired_entry_does_not_displace_live_ones():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=5, clock=clock)
++    c.set("a", 1)
++    clock.advance(6)  # "a" is now expired
++    c.set("b", 2)
++    c.set("c", 3)  # room exists after the expired entry: "b" must survive
++    assert "b" in c
++    assert "c" in c
++    assert len(c) == 2
++    assert c.stats()["size"] == 2
++
++
++def test_ttl_expired_entry_never_causes_eviction_when_full():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=5, clock=clock)
++    c.set("a", 1)
++    clock.advance(1)
++    c.set("b", 2)  # cache full
++    clock.advance(4)  # "a" is 5s old: expired; "b" is 4s old: live
++    c.set("c", 3)  # must evict the expired "a", not the live "b"
++    assert "b" in c
++    assert "c" in c
++    assert c.get("a") is None
++
++
++def test_ttl_eviction_of_live_entries_still_falls_back_to_lru():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=100, clock=clock)
++    c.set("a", 1)
++    clock.advance(1)
++    c.set("b", 2)
++    c.get("a")  # "a" is most recently used
++    c.set("c", 3)  # nothing expired: evicts "b"
++    assert "b" not in c
++    assert "a" in c
++    assert "c" in c
++
++
++def test_ttl_keeps_counting_hits_and_misses():
++    clock = FakeClock()
++    c = LRUCache(2, ttl=10, clock=clock)
++    c.set("a", 1)
++    assert c.get("a") == 1  # hit
++    clock.advance(10)
++    assert c.get("a") is None  # expired: still a miss
++    c.set("b", 2)
++    assert c.get("b") == 2  # hit
++    # the expired entry was already dropped by the miss, so delete finds nothing
++    assert c.delete("a") is False
++    assert c.stats() == {"hits": 2, "misses": 1, "size": 1}
++
++
++def test_ttl_partial_expiry_in_keys_and_len():
++    clock = FakeClock()
++    c = LRUCache(3, ttl=10, clock=clock)
++    c.set("a", 1)
++    clock.advance(5)
++    c.set("b", 2)
++    clock.advance(5)  # "a" at exactly 10s: expired; "b" at 5s: live
++    assert c.keys() == ["b"]
++    assert len(c) == 1
++    clock.advance(5)
++    assert c.keys() == []
++    assert len(c) == 0

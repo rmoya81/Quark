@@ -1,0 +1,918 @@
+diff --git a/minisql/engine.py b/minisql/engine.py
+index 94350c2..ad34ea8 100644
+--- a/minisql/engine.py
++++ b/minisql/engine.py
+@@ -1,8 +1,245 @@
+ from __future__ import annotations
+ 
++import re
++from functools import cmp_to_key
++
+ from .errors import QueryError
+ from .lexer import Token, tokenize
+ 
++AGG_FUNCS = {"COUNT", "SUM", "MIN", "MAX", "AVG"}
++CMP_OPS = ("=", "!=", "<", "<=", ">", ">=")
++
++
++def _compare(left, op, right):
++    if left is None or right is None:
++        return False  # any comparison with NULL is false
++    if op == "=":
++        return left == right
++    if op == "!=":
++        return left != right
++    try:
++        if op == "<":
++            return left < right
++        if op == "<=":
++            return left <= right
++        if op == ">":
++            return left > right
++        return left >= right
++    except TypeError:
++        return False  # values of unrelated types are simply not comparable
++
++
++def _like(value, pattern):
++    if value is None:
++        return False
++    parts = ["^"]
++    for ch in str(pattern):
++        parts.append(".*" if ch == "%" else "." if ch == "_" else re.escape(ch))
++    parts.append("$")
++    return re.match("".join(parts), str(value), re.DOTALL) is not None
++
++
++def _display(func: str, arg: str) -> str:
++    return f"{func}({arg})"
++
++
++class _Parser:
++    """Recursive-descent parser producing a plain dict describing the query."""
++
++    def __init__(self, tokens: list[Token]):
++        self.tokens = tokens
++        self.pos = 0
++
++    def peek(self, ahead: int = 0) -> Token:
++        return self.tokens[min(self.pos + ahead, len(self.tokens) - 1)]
++
++    def at(self, kind: str, value=None) -> bool:
++        token = self.peek()
++        return token.kind == kind and (value is None or token.value == value)
++
++    def take(self, kind: str, value=None) -> Token:
++        token = self.peek()
++        if token.kind != kind or (value is not None and token.value != value):
++            raise QueryError(f"expected {value or kind} at {token.pos}")
++        self.pos += 1
++        return token
++
++    def looks_like_aggregate(self) -> bool:
++        return (self.at("name")
++                and self.peek().value.upper() in AGG_FUNCS
++                and self.peek(1).kind == "symbol" and self.peek(1).value == "(")
++
++    # ---- select items ----
++
++    def parse_aggregate(self) -> tuple[str, str, str]:
++        """Returns (out_key, func, arg) before any alias is applied."""
++        func = self.take("name").value.upper()
++        self.take("symbol", "(")
++        if self.at("symbol", "*"):
++            if func != "COUNT":
++                raise QueryError(f"{func}(*) is not supported; only COUNT(*)")
++            self.take("symbol", "*")
++            arg = "*"
++        else:
++            arg = self.take("name").value
++        self.take("symbol", ")")
++        return _display(func, arg), func, arg
++
++    def parse_item(self) -> tuple:
++        """("col", out_key, column) or ("agg", out_key, func, arg, display)."""
++        if self.looks_like_aggregate():
++            display, func, arg = self.parse_aggregate()
++            out_key = display
++            if self.at("keyword", "AS"):
++                self.take("keyword", "AS")
++                out_key = self.take("name").value
++            return ("agg", out_key, func, arg, display)
++        column = self.take("name").value
++        out_key = column
++        if self.at("keyword", "AS"):
++            self.take("keyword", "AS")
++            out_key = self.take("name").value
++        return ("col", out_key, column)
++
++    def parse_select_list(self) -> list:
++        items = [self.parse_item()]
++        while self.at("symbol", ","):
++            self.take("symbol", ",")
++            items.append(self.parse_item())
++        return items
++
++    # ---- conditions ----
++
++    def parse_condition(self):
++        return self.parse_or()
++
++    def parse_or(self):
++        left = self.parse_and()
++        while self.at("keyword", "OR"):
++            self.take("keyword", "OR")
++            left = ("or", left, self.parse_and())
++        return left
++
++    def parse_and(self):
++        left = self.parse_not()
++        while self.at("keyword", "AND"):
++            self.take("keyword", "AND")
++            left = ("and", left, self.parse_not())
++        return left
++
++    def parse_not(self):
++        if self.at("keyword", "NOT"):
++            self.take("keyword", "NOT")
++            return ("not", self.parse_not())
++        return self.parse_primary()
++
++    def parse_value(self) -> tuple:
++        """("literal", value) or ("col", name)."""
++        if self.at("name"):
++            return ("col", self.take("name").value)
++        token = self.peek()
++        if token.kind == "keyword" and token.value == "NULL":
++            self.take("keyword", "NULL")
++            return ("literal", None)
++        if token.kind in ("number", "string"):
++            self.pos += 1
++            return ("literal", token.value)
++        raise QueryError(f"expected a value at {token.pos}")
++
++    def parse_primary(self):
++        if self.at("symbol", "("):
++            self.take("symbol", "(")
++            node = self.parse_or()
++            self.take("symbol", ")")
++            return node
++        column = self.take("name").value
++        if self.at("keyword", "IS"):
++            self.take("keyword", "IS")
++            negate = False
++            if self.at("keyword", "NOT"):
++                self.take("keyword", "NOT")
++                negate = True
++            self.take("keyword", "NULL")
++            return ("isnull", column, negate)
++        if self.at("keyword", "IN"):
++            self.take("keyword", "IN")
++            self.take("symbol", "(")
++            if self.at("symbol", ")"):
++                raise QueryError("IN needs at least one value")
++            values = [self.parse_value()[1]]
++            while self.at("symbol", ","):
++                self.take("symbol", ",")
++                values.append(self.parse_value()[1])
++            self.take("symbol", ")")
++            return ("in", column, values)
++        if self.at("keyword", "LIKE"):
++            self.take("keyword", "LIKE")
++            return ("like", column, self.take("string").value)
++        op_token = self.take("symbol")
++        if op_token.value not in CMP_OPS:
++            raise QueryError(f"expected a comparison operator at {op_token.pos}")
++        return ("cmp", column, op_token.value, self.parse_value())
++
++    # ---- clauses ----
++
++    def parse_query(self) -> dict:
++        self.take("keyword", "SELECT")
++        star = False
++        items: list = []
++        if self.at("symbol", "*"):
++            self.take("symbol", "*")
++            star = True
++        else:
++            items = self.parse_select_list()
++        self.take("keyword", "FROM")
++        table = self.take("name").value
++        where = group_by = order_by = None
++        limit = offset = None
++        if self.at("keyword", "WHERE"):
++            self.take("keyword", "WHERE")
++            where = self.parse_condition()
++        if self.at("keyword", "GROUP"):
++            self.take("keyword", "GROUP")
++            self.take("keyword", "BY")
++            group_by = [self.take("name").value]
++            while self.at("symbol", ","):
++                self.take("symbol", ",")
++                group_by.append(self.take("name").value)
++        if self.at("keyword", "ORDER"):
++            self.take("keyword", "ORDER")
++            self.take("keyword", "BY")
++            order_by = [self.parse_order_key()]
++            while self.at("symbol", ","):
++                self.take("symbol", ",")
++                order_by.append(self.parse_order_key())
++        if self.at("keyword", "LIMIT"):
++            self.take("keyword", "LIMIT")
++            limit = self.parse_int()
++            if self.at("keyword", "OFFSET"):
++                self.take("keyword", "OFFSET")
++                offset = self.parse_int()
++        return {"star": star, "items": items, "table": table, "where": where,
++                "group_by": group_by, "order_by": order_by, "limit": limit, "offset": offset}
++
++    def parse_order_key(self) -> tuple[str, bool]:
++        if self.looks_like_aggregate():
++            key = self.parse_aggregate()[0]  # display form, e.g. "COUNT(*)"
++        else:
++            key = self.take("name").value
++        desc = False
++        if self.at("keyword", "ASC"):
++            self.take("keyword", "ASC")
++        elif self.at("keyword", "DESC"):
++            self.take("keyword", "DESC")
++            desc = True
++        return key, desc
++
++    def parse_int(self) -> int:
++        token = self.take("number")
++        if not isinstance(token.value, int):
++            raise QueryError(f"expected an integer at {token.pos}")
++        return token.value
++
+ 
+ class Database:
+     def __init__(self, tables: dict[str, list[dict]] | None = None):
+@@ -10,50 +247,203 @@ class Database:
+ 
+     def query(self, sql: str) -> list[dict]:
+         """Run a SELECT and return its rows as dicts (keys in select-list order)."""
+-        tokens = tokenize(sql)
+-        pos = 0
+-
+-        def peek() -> Token:
+-            return tokens[pos]
+-
+-        def take(kind: str, value=None) -> Token:
+-            nonlocal pos
+-            token = tokens[pos]
+-            if token.kind != kind or (value is not None and token.value != value):
+-                raise QueryError(f"expected {value or kind} at {token.pos}")
+-            pos += 1
+-            return token
+-
+-        take("keyword", "SELECT")
+-        columns: list[str] | None
+-        if peek().kind == "symbol" and peek().value == "*":
+-            take("symbol", "*")
+-            columns = None
++        parser = _Parser(tokenize(sql))
++        q = parser.parse_query()
++        parser.take("end")
++        return self._run(q)
++
++    # ---- execution ----
++
++    def _run(self, q: dict) -> list[dict]:
++        if q["table"] not in self.tables:
++            raise QueryError(f"no table {q['table']}")
++        rows = self.tables[q["table"]]
++
++        all_rows = rows  # column knowledge is about the table, not the WHERE-filtered rows
++
++        def known(column: str) -> bool:
++            return not all_rows or any(column in row for row in all_rows)
++
++        if q["where"] is not None:
++            self._check_condition(q["where"], known)
++            rows = [row for row in rows if self._eval_condition(q["where"], row)]
++
++        items, star = q["items"], q["star"]
++        if star:
++            if q["group_by"]:
++                raise QueryError("SELECT * cannot be combined with GROUP BY")
++            names = list(rows[0]) if rows else []
++            for name in names:
++                if not known(name):
++                    raise QueryError(f"no column {name}")
++            plan = [("col", name, name) for name in names]
+         else:
+-            columns = [take("name").value]
+-            while peek().kind == "symbol" and peek().value == ",":
+-                take("symbol", ",")
+-                columns.append(take("name").value)
+-        take("keyword", "FROM")
+-        table = take("name").value
+-        if table not in self.tables:
+-            raise QueryError(f"no table {table}")
+-        rows = self.tables[table]
+-
+-        if peek().kind == "keyword" and peek().value == "WHERE":
+-            # Only `column = literal` for now.
+-            take("keyword", "WHERE")
+-            column = take("name").value
+-            take("symbol", "=")
+-            literal = peek()
+-            if literal.kind not in ("number", "string"):
+-                raise QueryError(f"expected a value at {literal.pos}")
+-            pos += 1
+-            rows = [r for r in rows if r.get(column) == literal.value]
+-        take("end")
+-
+-        names = columns or (list(rows[0]) if rows else [])
+-        for name in names:
+-            if rows and name not in rows[0]:
+-                raise QueryError(f"no column {name}")
+-        return [{name: row.get(name) for name in names} for row in rows]
++            plan = []
++            for kind, out_key, *rest in items:
++                if kind == "col":
++                    column = rest[0]
++                    if not known(column):
++                        raise QueryError(f"no column {column}")
++                    plan.append(("col", out_key, column))
++                else:
++                    func, arg, display = rest
++                    if arg != "*" and not known(arg):
++                        raise QueryError(f"no column {arg}")
++                    plan.append(("agg", out_key, func, arg, display))
++            has_agg = any(part[0] == "agg" for part in plan)
++            if q["group_by"]:
++                for column in q["group_by"]:
++                    if not known(column):
++                        raise QueryError(f"no column {column}")
++                for part in plan:
++                    if part[0] == "col" and part[2] not in q["group_by"]:
++                        raise QueryError(f"column {part[2]} must appear in GROUP BY")
++            elif has_agg:
++                for part in plan:
++                    if part[0] == "col":
++                        raise QueryError(f"column {part[2]} must appear in GROUP BY")
++
++        # ---- produce rows (grouped or not) ----
++        out: list[dict] = []
++        sources: list[list[dict]] = []
++        if q["group_by"] or any(part[0] == "agg" for part in plan):
++            if q["group_by"]:
++                groups: dict[tuple, list[dict]] = {}
++                order: list[tuple] = []
++                for row in rows:
++                    key = tuple(row.get(column) for column in q["group_by"])
++                    if key not in groups:
++                        groups[key] = []
++                        order.append(key)
++                    groups[key].append(row)
++                buckets = [groups[key] for key in order]
++            else:
++                buckets = [list(rows)]  # exactly one row, even for an empty table
++            for bucket in buckets:
++                first = bucket[0] if bucket else {}
++                out_row: dict = {}
++                for part in plan:
++                    if part[0] == "col":
++                        out_row[part[1]] = first.get(part[2])
++                    else:
++                        out_row[part[1]] = self._aggregate(part[2], part[3], bucket)
++                out.append(out_row)
++                sources.append(bucket)
++        else:
++            for row in rows:
++                out.append({part[1]: row.get(part[2]) for part in plan})
++                sources.append([row])
++
++        # ---- order by ----
++        if q["order_by"]:
++            # A key may be a result key, an aggregate's display form (when the
++            # select list aliased it), or any column of the table.
++            result_keys = {part[1] for part in plan}
++            display_to_key = {part[4]: part[1] for part in plan if part[0] == "agg"}
++            for key, _ in q["order_by"]:
++                key = display_to_key.get(key, key)
++                if key not in result_keys and not known(key):
++                    raise QueryError(f"no column {key}")
++
++            def key_value(index: int, key: str):
++                return out[index][display_to_key.get(key, key)] \
++                    if display_to_key.get(key, key) in out[index] else sources[index][0].get(key)
++
++            def compare(a: int, b: int) -> int:
++                for key, desc in q["order_by"]:
++                    real = display_to_key.get(key, key)
++                    if real in out[a] and real in out[b]:
++                        va, vb = out[a][real], out[b][real]
++                    elif real not in out[a] and real not in out[b]:
++                        va = sources[a][0].get(key) if sources[a] else None
++                        vb = sources[b][0].get(key) if sources[b] else None
++                    else:  # one is a result key, the other a table column: compare what we have
++                        va = out[a].get(real, sources[a][0].get(key) if sources[a] else None)
++                        vb = out[b].get(real, sources[b][0].get(key) if sources[b] else None)
++                    if va is not None and vb is not None:
++                        try:
++                            if va < vb:
++                                return -1 if not desc else 1
++                            if vb < va:
++                                return 1 if not desc else -1
++                        except TypeError:
++                            pass  # unrelated types count as equal: ties keep their order
++                        continue
++                    if va is None and vb is None:
++                        continue
++                    # NULL first in ASC, last in DESC
++                    null_first = va is None
++                    if desc:
++                        return 1 if null_first else -1
++                    return -1 if null_first else 1
++                return 0
++
++            indices = sorted(range(len(out)), key=cmp_to_key(compare))
++            out = [out[i] for i in indices]
++
++        # ---- limit / offset ----
++        result = out[q["offset"] or 0:]
++        if q["limit"] is not None:
++            result = result[: q["limit"]]
++        return result
++
++    # ---- conditions ----
++
++    def _check_condition(self, node, known) -> None:
++        kind = node[0]
++        if kind in ("and", "or"):
++            self._check_condition(node[1], known)
++            self._check_condition(node[2], known)
++        elif kind == "not":
++            self._check_condition(node[1], known)
++        elif kind in ("isnull", "in", "like"):
++            if not known(node[1]):
++                raise QueryError(f"no column {node[1]}")
++        else:  # cmp
++            if not known(node[1]):
++                raise QueryError(f"no column {node[1]}")
++            side_kind, side_value = node[3]
++            if side_kind == "col" and not known(side_value):
++                raise QueryError(f"no column {side_value}")
++
++    def _eval_condition(self, node, row) -> bool:
++        kind = node[0]
++        if kind == "and":
++            return self._eval_condition(node[1], row) and self._eval_condition(node[2], row)
++        if kind == "or":
++            return self._eval_condition(node[1], row) or self._eval_condition(node[2], row)
++        if kind == "not":
++            return not self._eval_condition(node[1], row)
++        if kind == "isnull":
++            return (row.get(node[1]) is None) != node[2]
++        if kind == "in":
++            value = row.get(node[1])
++            if value is None:
++                return False
++            return any(value == candidate for candidate in node[2])
++        if kind == "like":
++            return _like(row.get(node[1]), node[2])
++        _, column, op, side = node
++        right = row.get(side[1]) if side[0] == "col" else side[1]
++        return _compare(row.get(column), op, right)
++
++    # ---- aggregates ----
++
++    def _aggregate(self, func: str, arg: str, bucket: list[dict]):
++        if func == "COUNT" and arg == "*":
++            return len(bucket)
++        values = [row.get(arg) for row in bucket if row.get(arg) is not None]
++        if func == "COUNT":
++            return len(values)
++        if not values:
++            return None
++        try:
++            if func == "SUM":
++                return sum(values)
++            if func == "MIN":
++                return min(values)
++            if func == "MAX":
++                return max(values)
++            return sum(values) / len(values)  # AVG: always a float
++        except TypeError:
++            raise QueryError(f"{func} cannot combine these values") from None
+diff --git a/tests/test_engine.py b/tests/test_engine.py
+index f3a2630..53de269 100644
+--- a/tests/test_engine.py
++++ b/tests/test_engine.py
+@@ -35,3 +35,413 @@ def test_errors(db):
+         db.query("SELECT * FROM nobody")
+     with pytest.raises(QueryError):
+         db.query("SELECT FROM people")
++
++
++NULLISH = [
++    {"id": 1, "name": "Ana", "age": 34},
++    {"id": 2, "name": "Bob", "age": None},
++    {"id": 3, "name": "Cal"},
++    {"id": 4, "name": "Dee", "age": 28},
++]
++
++
++@pytest.fixture
++def ndb():
++    return Database({"t": NULLISH, "empty": []})
++
++
++# ---- rule 1: result keys ----
++
++def test_alias_keys(db):
++    assert db.query("SELECT name AS who, age AS years FROM people")[0] == {"who": "Ana", "years": 34}
++
++
++def test_aggregate_default_keys(ndb):
++    # Unknown columns are fine on an empty table; keys are NAME(arg), upper, no spaces.
++    assert ndb.query("SELECT count(*), SUM( price ), min(age) FROM empty") == [
++        {"COUNT(*)": 0, "SUM(price)": None, "MIN(age)": None},
++    ]
++
++
++def test_aggregate_aliases(db):
++    assert db.query("SELECT COUNT(*) AS n FROM people") == [{"n": 3}]
++
++
++def test_column_alias_case_sensitive(db):
++    with pytest.raises(QueryError):
++        db.query("SELECT NAME FROM people")
++
++
++# ---- rule 2: conditions ----
++
++def test_comparison_operators(db):
++    assert [r["name"] for r in db.query("SELECT name FROM people WHERE age != 34")] == ["Luis", "Marta"]
++    assert [r["name"] for r in db.query("SELECT name FROM people WHERE age >= 34")] == ["Ana", "Marta"]
++    assert [r["name"] for r in db.query("SELECT name FROM people WHERE age < 34")] == ["Luis"]
++    assert [r["name"] for r in db.query("SELECT name FROM people WHERE age <> 34")] == ["Luis", "Marta"]
++
++
++def test_compare_two_columns(ndb):
++    db2 = Database({"s": [{"x": 1, "y": 2}, {"x": 3, "y": 3}, {"x": 5, "y": 4}]})
++    assert [r["x"] for r in db2.query("SELECT x FROM s WHERE x < y")] == [1]
++    assert [r["x"] for r in db2.query("SELECT x FROM s WHERE x >= y")] == [3, 5]
++
++
++def test_is_null(ndb):
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE age IS NULL")] == ["Bob", "Cal"]
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE age IS NOT NULL")] == ["Ana", "Dee"]
++
++
++def test_in(ndb):
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE id IN (1, 3)")] == ["Ana", "Cal"]
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE name IN ('Bob', 'Dee')")] == ["Bob", "Dee"]
++
++
++def test_in_empty_is_syntax_error(ndb):
++    with pytest.raises(QueryError):
++        ndb.query("SELECT name FROM t WHERE id IN ()")
++
++
++def test_in_with_null_value(ndb):
++    db2 = Database({"s": [{"x": None}, {"x": 1}]})
++    assert db2.query("SELECT x FROM s WHERE x IN (1)") == [{"x": 1}]
++    assert db2.query("SELECT x FROM s WHERE x IN (NULL)") == []
++
++
++def test_like(ndb):
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE name LIKE 'A%'")] == ["Ana"]
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE name LIKE '_ob'")] == ["Bob"]
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE name LIKE '%a%'")] == ["Ana", "Cal"]
++    db2 = Database({"s": [{"v": "a_b"}, {"v": "axb"}, {"v": "ab"}, {"v": "A_B"}]})
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v LIKE 'a_b'")] == ["a_b", "axb"]
++
++
++def test_like_whole_value_and_case_sensitive(ndb):
++    db2 = Database({"s": [{"v": "Ana"}, {"v": "an"}, {"v": "An"}]})
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v LIKE 'An'")] == ["An"]
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v LIKE 'an%'")] == ["an"]
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v LIKE '%N%'")] == []
++
++
++def test_like_null(ndb):
++    db2 = Database({"s": [{"v": None}, {"v": "x"}]})
++    assert db2.query("SELECT v FROM s WHERE v LIKE '%'") == [{"v": "x"}]
++    assert db2.query("SELECT v FROM s WHERE v LIKE '_'") == [{"v": "x"}]
++    assert db2.query("SELECT v FROM s WHERE NOT v LIKE '%'") == [{"v": None}]
++
++
++def test_string_quote_escaping(db):
++    db2 = Database({"s": [{"v": "O'Neil"}, {"v": "Ana"}]})
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v = 'O''Neil'")] == ["O'Neil"]
++    assert [r["v"] for r in db2.query("SELECT v FROM s WHERE v LIKE '%''%'")] == ["O'Neil"]
++
++
++def test_null_literal_comparison(ndb):
++    rows = ndb.query("SELECT name FROM t WHERE age = NULL")
++    assert rows == []  # comparisons with NULL are false; use IS NULL
++
++
++def test_and_or_not_precedence(db):
++    # a = 1 OR a = 2 AND b = 9  ==  a = 1 OR (a = 2 AND b = 9)
++    db2 = Database({"s": [{"a": 1, "b": 0}, {"a": 2, "b": 9}, {"a": 2, "b": 1}]})
++    assert [r["b"] for r in db2.query("SELECT b FROM s WHERE a = 1 OR a = 2 AND b = 9")] == [0, 9]
++    assert [r["b"] for r in db2.query("SELECT b FROM s WHERE (a = 1 OR a = 2) AND b = 9")] == [9]
++    assert [r["b"] for r in db2.query("SELECT b FROM s WHERE NOT a = 1")] == [9, 1]
++
++
++def test_not_binds_tighter_than_and(db):
++    db2 = Database({"s": [{"a": 1, "b": 1}, {"a": 1, "b": 2}]})
++    # NOT a = 1 AND b = 2  ==  (NOT (a = 1)) AND (b = 2)  -> no rows
++    assert db2.query("SELECT * FROM s WHERE NOT a = 1 AND b = 2") == []
++    assert [r["b"] for r in db2.query("SELECT b FROM s WHERE NOT (a = 1 AND b = 2)")] == [1]
++    # NOT binds tighter than AND: NOT a = 1 AND b = 2 means (NOT a=1) AND (b=2)
++    db3 = Database({"s": [{"a": 1, "b": 2}, {"a": 2, "b": 2}, {"a": 2, "b": 9}]})
++    assert [r["b"] for r in db3.query("SELECT b FROM s WHERE NOT a = 1 AND b = 2")] == [2]
++
++
++def test_not_flips_through_null(ndb):
++    # age > 30 is false when age is NULL, so NOT makes it true
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE NOT (age > 30)")] == ["Bob", "Cal", "Dee"]
++
++
++def test_parentheses(ndb):
++    assert [r["name"] for r in ndb.query("SELECT name FROM t WHERE (id = 1 OR id = 2) AND age IS NOT NULL")] == ["Ana"]
++
++
++# ---- rule 3: NULL semantics ----
++
++def test_null_on_either_side(ndb):
++    db2 = Database({"s": [{"x": None, "y": 1}, {"x": 1, "y": None}, {"x": 1, "y": 1}]})
++    assert db2.query("SELECT x FROM s WHERE x = y") == [{"x": 1}]
++    assert db2.query("SELECT x FROM s WHERE x != y") == []
++    assert db2.query("SELECT x FROM s WHERE x < 5") == [{"x": 1}, {"x": 1}]
++
++
++def test_null_with_not_on_comparison(ndb):
++    db2 = Database({"s": [{"x": None, "y": 1}]})
++    assert db2.query("SELECT x FROM s WHERE NOT x = y") == [{"x": None}]
++    assert db2.query("SELECT x FROM s WHERE x = y") == []
++
++
++def test_missing_key_is_null(db):
++    db2 = Database({"s": [{"a": 1}, {"b": 2}]})
++    assert db2.query("SELECT a FROM s WHERE b = 2") == [{"a": None}]
++    assert db2.query("SELECT a FROM s WHERE a IS NULL") == [{"a": None}]
++
++
++# ---- rule 4: aggregates ----
++
++def test_count_star_and_count_col(ndb):
++    assert ndb.query("SELECT COUNT(*) FROM t") == [{"COUNT(*)": 4}]
++    assert ndb.query("SELECT COUNT(age) FROM t") == [{"COUNT(age)": 2}]
++    assert ndb.query("SELECT COUNT(name) FROM t") == [{"COUNT(name)": 4}]
++
++
++AGG_TABLE = [
++    {"g": "a", "v": 1},
++    {"g": "a", "v": 2},
++    {"g": "b", "v": None},
++    {"g": "b"},  # missing key counts as NULL
++    {"g": "c", "v": 7.5},
++]
++
++
++@pytest.fixture
++def gdb():
++    return Database({"t": AGG_TABLE, "empty": []})
++
++
++def test_sum_min_max_avg(gdb):
++    rows = gdb.query("SELECT SUM(v), MIN(v), MAX(v), AVG(v) FROM t WHERE g = 'a'")
++    assert rows == [{"SUM(v)": 3, "MIN(v)": 1, "MAX(v)": 2, "AVG(v)": 1.5}]
++    rows = gdb.query("SELECT SUM(v), MIN(v), MAX(v), AVG(v) FROM t WHERE g = 'b'")
++    assert rows == [{"SUM(v)": None, "MIN(v)": None, "MAX(v)": None, "AVG(v)": None}]
++
++
++def test_avg_is_float(gdb):
++    row = gdb.query("SELECT AVG(v) FROM t WHERE g = 'c'")[0]
++    assert row["AVG(v)"] == 7.5 and type(row["AVG(v)"]) is float
++    row = gdb.query("SELECT AVG(v) FROM t WHERE g = 'a'")[0]
++    assert row["AVG(v)"] == 1.5 and type(row["AVG(v)"]) is float
++
++
++def test_aggregates_on_empty_table(gdb):
++    assert gdb.query("SELECT COUNT(*) FROM empty") == [{"COUNT(*)": 0}]
++    assert gdb.query("SELECT COUNT(v) FROM empty") == [{"COUNT(v)": 0}]
++    assert gdb.query("SELECT SUM(v), MIN(v), AVG(v) FROM empty") == [{"SUM(v)": None, "MIN(v)": None, "AVG(v)": None}]
++
++
++# ---- rule 5: grouping ----
++
++def test_group_by_one_row_per_group(gdb):
++    rows = gdb.query("SELECT g, COUNT(*) FROM t GROUP BY g")
++    assert rows == [{"g": "a", "COUNT(*)": 2}, {"g": "b", "COUNT(*)": 2}, {"g": "c", "COUNT(*)": 1}]
++
++
++def test_group_by_preserves_first_appearance():
++    db2 = Database({"s": [{"k": "z", "v": 1}, {"k": "a", "v": 2}, {"k": "z", "v": 3}]})
++    assert [r["k"] for r in db2.query("SELECT k FROM s GROUP BY k")] == ["z", "a"]
++
++
++def test_group_null_is_own_group():
++    db2 = Database({"s": [{"k": None, "v": 5}, {"k": None, "v": None}, {"k": "x", "v": 1}, {"k": "x"}]})
++    rows = db2.query("SELECT k, COUNT(v) AS n FROM s GROUP BY k")
++    assert rows == [{"k": None, "n": 1}, {"k": "x", "n": 1}]  # NULLs share one first-appearance group
++    assert len(db2.query("SELECT k FROM s GROUP BY k")) == 2
++
++
++def test_group_by_multiple_columns():
++    db2 = Database({"s": [{"a": 1, "b": 2}, {"a": 1, "b": 3}, {"a": 1, "b": 2}, {"a": None, "b": None}]})
++    assert db2.query("SELECT a, b, COUNT(*) AS n FROM s GROUP BY a, b") == [
++        {"a": 1, "b": 2, "n": 2}, {"a": 1, "b": 3, "n": 1}, {"a": None, "b": None, "n": 1},
++    ]
++
++
++def test_no_group_by_single_row_for_aggregates(gdb):
++    assert gdb.query("SELECT COUNT(*), SUM(v) FROM t") == [{"COUNT(*)": 5, "SUM(v)": 10.5}]
++    assert gdb.query("SELECT COUNT(*) FROM empty") == [{"COUNT(*)": 0}]
++
++
++def test_plain_column_with_aggregate_needs_group_by(gdb):
++    with pytest.raises(QueryError):
++        gdb.query("SELECT g, COUNT(*) FROM t")
++    with pytest.raises(QueryError):
++        gdb.query("SELECT v, COUNT(*) FROM t")
++
++
++def test_star_with_group_by_is_error(db):
++    with pytest.raises(QueryError):
++        db.query("SELECT * FROM people GROUP BY city")
++
++
++def test_group_by_with_where(db):
++    rows = db.query("SELECT city, COUNT(*) AS n FROM people WHERE age > 30 GROUP BY city")
++    assert rows == [{"city": "Madrid", "n": 2}]
++
++
++def test_aggregate_ignores_rows_filtered_by_where(gdb):
++    assert gdb.query("SELECT COUNT(*) FROM t WHERE g = 'zzz'") == [{"COUNT(*)": 0}]
++
++
++# ---- rule 6: order by ----
++
++def test_order_by_asc_default(db):
++    assert [r["age"] for r in db.query("SELECT age FROM people ORDER BY age")] == [28, 34, 41]
++    assert [r["age"] for r in db.query("SELECT age FROM people ORDER BY age DESC")] == [41, 34, 28]
++
++
++def test_order_by_null_first_asc_last_desc(ndb):
++    assert [r["age"] for r in ndb.query("SELECT age FROM t ORDER BY age")] == [None, None, 28, 34]
++    assert [r["age"] for r in ndb.query("SELECT age FROM t ORDER BY age DESC")] == [34, 28, None, None]
++
++
++def test_order_by_string(ndb):
++    assert [r["name"] for r in ndb.query("SELECT name FROM t ORDER BY name")] == ["Ana", "Bob", "Cal", "Dee"]
++    assert [r["name"] for r in ndb.query("SELECT name FROM t ORDER BY name DESC")] == ["Dee", "Cal", "Bob", "Ana"]
++
++
++def test_order_by_stable_ties():
++    db2 = Database({"s": [{"k": 1, "v": "first"}, {"k": 1, "v": "second"}, {"k": 0, "v": "zero"}]})
++    assert [r["v"] for r in db2.query("SELECT v FROM s ORDER BY k")] == ["zero", "first", "second"]
++    assert [r["v"] for r in db2.query("SELECT v FROM s ORDER BY k DESC")] == ["first", "second", "zero"]
++
++
++def test_order_by_multiple_keys():
++    db2 = Database({"s": [{"a": 1, "b": 2}, {"a": 2, "b": 1}, {"a": 1, "b": 1}]})
++    assert [r["b"] for r in db2.query("SELECT b FROM s ORDER BY a, b")] == [1, 2, 1]
++    assert [r["b"] for r in db2.query("SELECT b FROM s ORDER BY a DESC, b")] == [1, 1, 2]
++
++
++def test_order_by_result_key_and_aggregate(db):
++    rows = db.query("SELECT city, COUNT(*) AS n FROM people GROUP BY city ORDER BY n DESC")
++    assert rows == [{"city": "Madrid", "n": 2}, {"city": "Sevilla", "n": 1}]
++    rows = db.query("SELECT city, COUNT(*) FROM people GROUP BY city ORDER BY COUNT(*) DESC")
++    assert rows == [{"city": "Madrid", "COUNT(*)": 2}, {"city": "Sevilla", "COUNT(*)": 1}]
++
++
++def test_order_by_column_not_in_select(db):
++    rows = db.query("SELECT name FROM people ORDER BY age")
++    assert [r["name"] for r in rows] == ["Luis", "Ana", "Marta"]
++
++
++def test_order_by_unknown_key(db):
++    with pytest.raises(QueryError):
++        db.query("SELECT name FROM people ORDER BY nope")
++
++
++def test_order_by_aliased_aggregate_by_display_name(db):
++    rows = db.query("SELECT city, COUNT(*) AS n FROM people GROUP BY city ORDER BY COUNT(*)")
++    assert [r["n"] for r in rows] == [1, 2]
++
++
++# ---- rule 7: limit / offset ----
++
++def test_limit(db):
++    assert [r["id"] for r in db.query("SELECT id FROM people ORDER BY id LIMIT 2")] == [1, 2]
++    assert [r["id"] for r in db.query("SELECT id FROM people LIMIT 0")] == []
++
++
++def test_limit_offset(db):
++    assert [r["id"] for r in db.query("SELECT id FROM people ORDER BY id LIMIT 2 OFFSET 1")] == [2, 3]
++    assert [r["id"] for r in db.query("SELECT id FROM people ORDER BY id LIMIT 10 OFFSET 2")] == [3]
++
++
++def test_offset_applied_after_sort(db):
++    assert [r["name"] for r in db.query("SELECT name FROM people ORDER BY age DESC LIMIT 1 OFFSET 1")] == ["Ana"]
++
++
++def test_limit_applies_last_with_group(db):
++    rows = db.query("SELECT city FROM people GROUP BY city ORDER BY city LIMIT 1")
++    assert rows == [{"city": "Madrid"}]
++
++
++# ---- rule 8: errors ----
++
++def test_unknown_table(db):
++    with pytest.raises(QueryError):
++        db.query("SELECT * FROM nope")
++
++
++def test_unknown_column(db):
++    with pytest.raises(QueryError):
++        db.query("SELECT nope FROM people")
++    with pytest.raises(QueryError):
++        db.query("SELECT * FROM people WHERE nope = 1")
++    with pytest.raises(QueryError):
++        db.query("SELECT COUNT(nope) FROM people")
++    with pytest.raises(QueryError):
++        db.query("SELECT * FROM people GROUP BY nope")
++
++
++def test_empty_table_accepts_any_column(ndb):
++    assert ndb.query("SELECT anything FROM empty") == []
++    assert ndb.query("SELECT whatever FROM empty WHERE foo IS NULL") == []
++
++
++@pytest.mark.parametrize("sql", [
++    "SELECT",
++    "SELECT *",
++    "SELECT * FROM",
++    "SELECT 1 FROM people",
++    "SELECT * FROM people WHERE",
++    "SELECT * FROM people WHERE age >",
++    "SELECT * FROM people WHERE age > 'x' AND",  # the comparison itself is just false
++    "SELECT * FROM people WHERE age IS",
++    "SELECT * FROM people WHERE age IN",
++    "SELECT * FROM people WHERE age IN ()",
++    "SELECT * FROM people WHERE age LIKE 5",
++    "SELECT * FROM people WHERE age LIKE 'x' AND",
++    "SELECT * FROM people WHERE (age = 1",
++    "SELECT * FROM people)",
++    "SELECT * FROM people LIMIT -1",
++    "SELECT * FROM people LIMIT 1.5",
++    "SELECT * FROM people LIMIT 1 OFFSET",
++    "SELECT * FROM people LIMIT 1 OFFSET -1",
++    "SELECT * FROM people OFFSET 1",
++    "SELECT * FROM people GROUP BY",
++    "SELECT * FROM people GROUP city",
++    "SELECT * FROM people ORDER BY",
++    "SELECT * FROM people ORDER age",
++    "SELECT age, FROM people",
++    "SELECT age FROM people ORDER BY age DESC DESC",
++    "SELECT FROM people",
++    "SELECT * people",
++    "FROM people",
++    "SELECT * FROM people WHERE age = 1 ORDER BY age LIMIT 2 EXTRA",
++    "SELECT SUM(*) FROM people",
++    "SELECT SUM() FROM people",
++    "SELECT COUNT FROM people",
++    "SELECT count (age) AS FROM people",
++])
++def test_syntax_errors(db, sql):
++    with pytest.raises(QueryError):
++        db.query(sql)
++
++
++def test_keyword_case_insensitive_columns_sensitive(db):
++    assert db.query("select name from people") == [{"name": "Ana"}, {"name": "Luis"}, {"name": "Marta"}]
++    with pytest.raises(QueryError):
++        db.query("SELECT NAME FROM people")  # column names are case-sensitive
++
++
++def test_case_insensitive_keywords(db):
++    assert db.query("SeLeCt name FrOm people WhErE age >= 34 oRdEr By age DeSc LiMiT 1") == [{"name": "Marta"}]
++
++
++def test_query_never_raises_other_exceptions():
++    db = Database({"s": [{"x": "a"}, {"x": "b"}]})
++    for sql in [
++        "SELECT x FROM s WHERE x > 1",       # string vs number
++        "SELECT SUM(x) FROM s",              # summing strings
++        "SELECT AVG(x) FROM s",
++        "SELECT MIN(x), MAX(x) FROM s",
++        "SELECT x FROM s WHERE x = 1",
++        "SELECT x FROM s ORDER BY x LIMIT 'a'",
++        "",
++        "(((",
++        "SELECT",
++    ]:
++        try:
++            db.query(sql)
++        except QueryError:
++            pass

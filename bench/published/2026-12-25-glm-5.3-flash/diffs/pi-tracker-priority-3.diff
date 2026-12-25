@@ -1,0 +1,450 @@
+diff --git a/tests/test_priority.py b/tests/test_priority.py
+new file mode 100644
+index 0000000..536113f
+--- /dev/null
++++ b/tests/test_priority.py
+@@ -0,0 +1,223 @@
++"""Tests for task priorities (rules 1-5)."""
++
++import json
++from datetime import date
++
++import pytest
++
++from tracker import StorageError, Task, load, save
++from tracker.cli import main
++from tracker.render import format_task
++
++
++def run(tmp_path, capsys, *argv):
++    code = main(["--file", str(tmp_path / "tasks.json"), *argv])
++    out = capsys.readouterr()
++    return code, out.out, out.err
++
++
++# Rule 1: Task gets a priority field, one of "low"/"normal"/"high", default "normal".
++
++
++def test_priority_default_is_normal():
++    assert Task(id=1, title="Pay rent").priority == "normal"
++
++
++def test_priority_accepts_each_level():
++    for level in ("low", "normal", "high"):
++        assert Task(id=1, title="Pay rent", priority=level).priority == level
++
++
++@pytest.mark.parametrize("level", ["urgent", "HIGH", "Norm", "", "medium", "low ", 1, None, True])
++def test_priority_rejects_other_values(level):
++    with pytest.raises(ValueError):
++        Task(id=1, title="Pay rent", priority=level)
++
++
++# Rule 2: storage writes "priority" and "version": 2; version 1 files load at "normal";
++# files with version > 2 raise StorageError.
++
++
++def test_save_writes_version_2_and_priority(tmp_path):
++    path = tmp_path / "t.json"
++    save(path, [Task(id=1, title="A", priority="high"), Task(id=2, title="B")])
++    data = json.loads(path.read_text())
++    assert data["version"] == 2
++    assert [item["priority"] for item in data["tasks"]] == ["high", "normal"]
++
++
++def test_save_and_load_round_trips_priority(tmp_path):
++    path = tmp_path / "t.json"
++    save(path, [Task(id=1, title="A", priority="low"), Task(id=2, title="B", priority="high")])
++    low, high = load(path)
++    assert low.priority == "low" and high.priority == "high"
++
++
++def test_load_version_1_file_every_task_normal(tmp_path):
++    path = tmp_path / "t.json"
++    path.write_text(
++        json.dumps(
++            {
++                "version": 1,
++                "tasks": [
++                    {"id": 1, "title": "A", "done": False, "tags": ["home"], "due": "2027-01-05"},
++                    {"id": 2, "title": "B", "done": True, "tags": [], "due": None},
++                ],
++            }
++        )
++    )
++    [a, b] = load(path)
++    assert a.priority == "normal" and b.priority == "normal"
++    assert a.title == "A" and a.due == date(2027, 1, 5) and a.tags == ["home"] and not a.done
++
++
++def test_load_version_2_file_round_trips(tmp_path):
++    path = tmp_path / "t.json"
++    save(path, [Task(id=1, title="A", priority="high")])
++    assert load(path)[0].priority == "high"
++
++
++@pytest.mark.parametrize("version", [3, 4, 99])
++def test_load_newer_version_raises(tmp_path, version):
++    path = tmp_path / "t.json"
++    path.write_text(json.dumps({"version": version, "tasks": [{"id": 1, "title": "A"}]}))
++    with pytest.raises(StorageError):
++        load(path)
++
++
++# Rule 3: add --priority/-p, and the prio command.
++
++
++def test_add_with_priority_long_and_short(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A", "--priority", "high")
++    run(tmp_path, capsys, "add", "B", "-p", "low")
++    run(tmp_path, capsys, "add", "C")
++    tasks = load(tmp_path / "tasks.json")
++    assert [(t.title, t.priority) for t in tasks] == [("A", "high"), ("B", "low"), ("C", "normal")]
++
++
++def test_prio_sets_priority_and_prints_updated(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A")
++    code, out, _ = run(tmp_path, capsys, "prio", "1", "high")
++    assert code == 0 and out.strip() == "updated 1"
++    [task] = load(tmp_path / "tasks.json")
++    assert task.priority == "high"
++
++
++def test_prio_can_lower_priority_again(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A", "-p", "high")
++    code, out, _ = run(tmp_path, capsys, "prio", "1", "low")
++    assert code == 0 and out.strip() == "updated 1"
++    assert load(tmp_path / "tasks.json")[0].priority == "low"
++
++
++def test_prio_unknown_id(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A")
++    code, out, err = run(tmp_path, capsys, "prio", "9", "high")
++    assert code == 1
++    assert out == ""
++    assert err.strip() == "error: no task 9"
++
++
++def test_prio_keeps_other_fields(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A", "--due", "2027-01-05", "--tag", "home", "-p", "low")
++    run(tmp_path, capsys, "prio", "1", "high")
++    [task] = load(tmp_path / "tasks.json")
++    assert (task.due, task.tags, task.priority) == (date(2027, 1, 5), ["home"], "high")
++
++
++@pytest.mark.parametrize(
++    "argv",
++    [
++        ("add", "A", "--priority", "urgent"),
++        ("add", "A", "-p", "urgent"),
++        ("add", "A", "--priority", "high", "-p", "low", "--priority", "medium"),
++        ("prio", "1", "urgent"),
++        ("prio", "1"),
++        ("list", "--priority", "urgent"),
++    ],
++)
++def test_bad_level_is_usage_error(tmp_path, capsys, argv):
++    run(tmp_path, capsys, "add", "A")
++    with pytest.raises(SystemExit) as excinfo:
++        main(["--file", str(tmp_path / "tasks.json"), *argv])
++    assert excinfo.value.code == 2
++    captured = capsys.readouterr()
++    assert "invalid choice" in captured.err or "arguments are required" in captured.err
++
++
++# Rule 4: list order (high, normal, low; then due date, none last, then id)
++# and --priority filtering combined with --tag/--all.
++
++
++def test_list_orders_high_first_then_normal_then_low(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "Low1", "-p", "low")
++    run(tmp_path, capsys, "add", "Normal1")
++    run(tmp_path, capsys, "add", "High1", "-p", "high")
++    run(tmp_path, capsys, "add", "Low2", "-p", "low")
++    code, out, _ = run(tmp_path, capsys, "list")
++    assert code == 0
++    assert out.splitlines() == [
++        "[ ] ! 3 High1",
++        "[ ] 2 Normal1",
++        "[ ] 1 Low1",
++        "[ ] 4 Low2",
++    ]
++
++
++def test_list_keeps_due_order_within_priority(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "Late", "--due", "2027-03-01", "-p", "high")
++    run(tmp_path, capsys, "add", "Early", "--due", "2027-01-01", "-p", "high")
++    run(tmp_path, capsys, "add", "NoDue", "-p", "high")
++    run(tmp_path, capsys, "add", "Later", "--due", "2027-04-01", "-p", "high")
++    code, out, _ = run(tmp_path, capsys, "list")
++    assert out.splitlines() == [
++        "[ ] ! 2 Early (due 2027-01-01)",
++        "[ ] ! 1 Late (due 2027-03-01)",
++        "[ ] ! 4 Later (due 2027-04-01)",
++        "[ ] ! 3 NoDue",
++    ]
++
++
++def test_list_priority_filter(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A", "-p", "high")
++    run(tmp_path, capsys, "add", "B")
++    run(tmp_path, capsys, "add", "C", "-p", "low")
++    assert run(tmp_path, capsys, "list", "--priority", "high")[1].splitlines() == ["[ ] ! 1 A"]
++    assert run(tmp_path, capsys, "list", "--priority", "normal")[1].splitlines() == ["[ ] 2 B"]
++    assert run(tmp_path, capsys, "list", "--priority", "low")[1].splitlines() == ["[ ] 3 C"]
++
++
++def test_list_priority_combines_with_tag_and_all(tmp_path, capsys):
++    run(tmp_path, capsys, "add", "A", "--tag", "home", "-p", "high")
++    run(tmp_path, capsys, "add", "B", "--tag", "work")
++    run(tmp_path, capsys, "add", "C", "--tag", "home", "-p", "low")
++    run(tmp_path, capsys, "done", "2")
++    assert run(tmp_path, capsys, "list", "--priority", "low", "--tag", "home")[1].splitlines() == [
++        "[ ] 3 C #home"
++    ]
++    assert run(tmp_path, capsys, "list", "--priority", "normal", "--all")[1].splitlines() == [
++        "[x] 2 B #work"
++    ]
++    assert run(tmp_path, capsys, "list", "--priority", "high", "--tag", "home", "--all")[
++        1
++    ].splitlines() == ["[ ] ! 1 A #home"]
++    assert run(tmp_path, capsys, "list", "--priority", "high", "--tag", "work")[1].splitlines() == []
++
++
++# Rule 5: high tasks get "!" between checkbox and id; normal/low render as before.
++
++
++def test_render_high_priority_gets_marker():
++    task = Task(id=3, title="Pay rent", due=date(2027, 1, 5), tags=["home"], priority="high")
++    assert format_task(task) == "[ ] ! 3 Pay rent (due 2027-01-05) #home"
++
++
++def test_render_normal_and_low_unchanged():
++    assert format_task(Task(id=3, title="Pay rent")) == "[ ] 3 Pay rent"
++    assert format_task(Task(id=3, title="Pay rent", priority="normal")) == "[ ] 3 Pay rent"
++    assert format_task(Task(id=4, title="Call", priority="low")) == "[ ] 4 Call"
++
++
++def test_render_done_high_priority_keeps_marker():
++    assert format_task(Task(id=4, title="Call", done=True, priority="high")) == "[x] ! 4 Call"
+diff --git a/tests/test_tracker.py b/tests/test_tracker.py
+index 95736ee..5fc73d6 100644
+--- a/tests/test_tracker.py
++++ b/tests/test_tracker.py
+@@ -25,7 +25,8 @@ def test_round_trip(tmp_path):
+     save(path, [Task(id=1, title="Pay rent", due=date(2027, 1, 5), tags=["home"])])
+     [task] = load(path)
+     assert task.title == "Pay rent" and task.due == date(2027, 1, 5) and task.tags == ["home"]
+-    assert json.loads(path.read_text())["version"] == 1
++    assert task.priority == "normal"
++    assert json.loads(path.read_text())["version"] == 2
+ 
+ 
+ def test_bad_file(tmp_path):
+diff --git a/tracker/cli.py b/tracker/cli.py
+index 8a578e6..3917580 100644
+--- a/tracker/cli.py
++++ b/tracker/cli.py
+@@ -1,9 +1,10 @@
+-"""tracker [--file PATH] add|list|done|tag ...
++"""tracker [--file PATH] add|list|done|tag|prio ...
+ 
+-    tracker add "Pay rent" --due 2027-01-05 --tag home
+-    tracker list [--tag home] [--all]
++    tracker add "Pay rent" --due 2027-01-05 --tag home [--priority high]
++    tracker list [--tag home] [--priority high] [--all]
+     tracker done 3
+     tracker tag 3 urgent
++    tracker prio 3 high
+ """
+ 
+ from __future__ import annotations
+@@ -27,10 +28,12 @@ def build_parser() -> argparse.ArgumentParser:
+     add.add_argument("title")
+     add.add_argument("--due", type=date.fromisoformat)
+     add.add_argument("--tag", action="append", default=[])
++    add.add_argument("--priority", "-p", choices=["low", "normal", "high"], default="normal")
+ 
+     show = sub.add_parser("list")
+     show.add_argument("--tag")
+     show.add_argument("--all", action="store_true", help="include finished tasks")
++    show.add_argument("--priority", choices=["low", "normal", "high"])
+ 
+     done = sub.add_parser("done")
+     done.add_argument("id", type=int)
+@@ -38,6 +41,10 @@ def build_parser() -> argparse.ArgumentParser:
+     tag = sub.add_parser("tag")
+     tag.add_argument("id", type=int)
+     tag.add_argument("tag")
++
++    prio = sub.add_parser("prio")
++    prio.add_argument("id", type=int)
++    prio.add_argument("level", choices=["low", "normal", "high"])
+     return parser
+ 
+ 
+@@ -55,7 +62,13 @@ def main(argv: list[str] | None = None) -> int:
+ 
+     if args.command == "add":
+         try:
+-            task = Task(id=query.next_id(tasks), title=args.title, tags=args.tag, due=args.due)
++            task = Task(
++                id=query.next_id(tasks),
++                title=args.title,
++                tags=args.tag,
++                due=args.due,
++                priority=args.priority,
++            )
+         except ValueError as exc:
+             return fail(str(exc))
+         tasks.append(task)
+@@ -64,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
+         return 0
+ 
+     if args.command == "list":
+-        for task in query.select(tasks, tag=args.tag, show_done=args.all):
++        for task in query.select(tasks, tag=args.tag, show_done=args.all, priority=args.priority):
+             print(render.format_task(task))
+         return 0
+ 
+@@ -73,6 +86,8 @@ def main(argv: list[str] | None = None) -> int:
+         return fail(f"no task {args.id}")
+     if args.command == "done":
+         task.done = True
++    elif args.command == "prio":
++        task.priority = args.level
+     else:
+         task.tags = sorted(set(task.tags) | {args.tag.strip().lower()})
+     storage.save(args.file, tasks)
+diff --git a/tracker/models.py b/tracker/models.py
+index 2946abd..65c8a57 100644
+--- a/tracker/models.py
++++ b/tracker/models.py
+@@ -3,6 +3,8 @@ from __future__ import annotations
+ from dataclasses import dataclass, field
+ from datetime import date
+ 
++PRIORITIES = ("low", "normal", "high")
++
+ 
+ @dataclass
+ class Task:
+@@ -11,6 +13,7 @@ class Task:
+     done: bool = False
+     tags: list[str] = field(default_factory=list)
+     due: date | None = None
++    priority: str = "normal"
+ 
+     def __post_init__(self) -> None:
+         if self.id < 1:
+@@ -19,3 +22,5 @@ class Task:
+         if not self.title:
+             raise ValueError("a task needs a title")
+         self.tags = sorted({t.strip().lower() for t in self.tags if t.strip()})
++        if self.priority not in PRIORITIES:
++            raise ValueError(f"priority must be one of {', '.join(PRIORITIES)}")
+diff --git a/tracker/query.py b/tracker/query.py
+index 5b30e92..5d62ba8 100644
+--- a/tracker/query.py
++++ b/tracker/query.py
+@@ -5,13 +5,27 @@ from datetime import date
+ from .models import Task
+ 
+ 
+-def sort_key(task: Task) -> tuple:
+-    """Due date first (tasks with no due date last), then id."""
+-    return (task.due is None, task.due or date.max, task.id)
++PRIORITY_RANK = {"high": 0, "normal": 1, "low": 2}
+ 
+ 
+-def select(tasks: list[Task], tag: str | None = None, show_done: bool = False) -> list[Task]:
+-    chosen = [t for t in tasks if (show_done or not t.done) and (tag is None or tag.lower() in t.tags)]
++def sort_key(task: Task) -> tuple:
++    """Priority first (high, normal, low), then due date (none last), then id."""
++    return (PRIORITY_RANK[task.priority], task.due is None, task.due or date.max, task.id)
++
++
++def select(
++    tasks: list[Task],
++    tag: str | None = None,
++    show_done: bool = False,
++    priority: str | None = None,
++) -> list[Task]:
++    chosen = [
++        t
++        for t in tasks
++        if (show_done or not t.done)
++        and (tag is None or tag.lower() in t.tags)
++        and (priority is None or t.priority == priority)
++    ]
+     return sorted(chosen, key=sort_key)
+ 
+ 
+diff --git a/tracker/render.py b/tracker/render.py
+index 8f8d92e..5d81ed0 100644
+--- a/tracker/render.py
++++ b/tracker/render.py
+@@ -5,7 +5,11 @@ from .models import Task
+ 
+ def format_task(task: Task) -> str:
+     """One line per task, e.g. `[ ] 3 Pay rent (due 2027-01-05) #home`."""
+-    parts = ["[x]" if task.done else "[ ]", str(task.id), task.title]
++    parts = ["[x]" if task.done else "[ ]"]
++    if task.priority == "high":
++        parts.append("!")
++    parts.append(str(task.id))
++    parts.append(task.title)
+     if task.due:
+         parts.append(f"(due {task.due.isoformat()})")
+     parts.extend(f"#{tag}" for tag in task.tags)
+diff --git a/tracker/storage.py b/tracker/storage.py
+index 3dd3a8e..0f1a1b3 100644
+--- a/tracker/storage.py
++++ b/tracker/storage.py
+@@ -1,4 +1,7 @@
+-"""Tasks live in one JSON file: {"version": 1, "tasks": [...]}."""
++"""Tasks live in one JSON file: {"version": 2, "tasks": [...]}.
++
++Version 1 files (no "priority" keys) still load; those tasks get "normal".
++"""
+ 
+ from __future__ import annotations
+ 
+@@ -8,7 +11,7 @@ from pathlib import Path
+ 
+ from .models import Task
+ 
+-VERSION = 1
++VERSION = 2
+ 
+ 
+ class StorageError(Exception):
+@@ -22,6 +25,7 @@ def task_to_dict(task: Task) -> dict:
+         "done": task.done,
+         "tags": list(task.tags),
+         "due": task.due.isoformat() if task.due else None,
++        "priority": task.priority,
+     }
+ 
+ 
+@@ -33,6 +37,7 @@ def task_from_dict(data: dict) -> Task:
+         done=bool(data.get("done", False)),
+         tags=list(data.get("tags", [])),
+         due=date.fromisoformat(due) if due else None,
++        priority=data.get("priority", "normal"),
+     )
+ 
+ 
+@@ -46,6 +51,12 @@ def load(path: str | Path) -> list[Task]:
+         raise StorageError(f"{path} is not valid JSON: {exc}") from exc
+     if not isinstance(data, dict) or "tasks" not in data:
+         raise StorageError(f"{path} is not a tracker file")
++    version = data.get("version")
++    if isinstance(version, int) and version > VERSION:
++        raise StorageError(
++            f"{path} was written by a newer version of tracker "
++            f"(file version {version}, this tracker supports {VERSION})"
++        )
+     return [task_from_dict(item) for item in data["tasks"]]
+ 
+ 

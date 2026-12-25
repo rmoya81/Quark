@@ -1,0 +1,191 @@
+diff --git a/calc/parser.py b/calc/parser.py
+index 6f23ddd..fe945ae 100644
+--- a/calc/parser.py
++++ b/calc/parser.py
+@@ -1,5 +1,5 @@
+ from .errors import CalcError
+-from .tokens import tokenize
++from .tokens import Token, tokenize
+ 
+ 
+ def _apply(op, left, right, position):
+@@ -10,27 +10,94 @@ def _apply(op, left, right, position):
+     if op == "*":
+         return left * right
+     if op == "/":
+-        return left / right
++        if right == 0:
++            raise CalcError("division by zero", position)
++        result = left / right
++        return int(result) if result.is_integer() else result
+     if op == "%":
++        if right == 0:
++            raise CalcError("division by zero", position)
+         return left % right
+     if op == "^":
+-        return left ** right
++        return left**right
+     raise CalcError(f"unknown operator {op}", position)
+ 
+ 
+-def evaluate(text: str, variables: dict | None = None):
+-    """Evaluate a formula, reading operators from left to right."""
+-    variables = variables or {}
+-    tokens = [t for t in tokenize(text) if t.kind != "end" and t.value not in ("(", ")")]
+-    result = None
+-    op = None
+-    for token in tokens:
++class _Parser:
++    def __init__(self, tokens, variables):
++        self.tokens = tokens
++        self.variables = variables
++        self.index = 0
++
++    def evaluate(self):
++        result = self._additive()
++        if self._current.kind != "end":
++            raise CalcError("unexpected token", self._current.position)
++        return result
++
++    @property
++    def _current(self):
++        return self.tokens[self.index]
++
++    def _match_operator(self, operators):
++        token = self._current
++        if token.kind == "op" and token.value in operators:
++            self.index += 1
++            return token
++        return None
++
++    def _additive(self):
++        left = self._multiplicative()
++        while (operator := self._match_operator("+-")) is not None:
++            right = self._multiplicative()
++            left = _apply(operator.value, left, right, operator.position)
++        return left
++
++    def _multiplicative(self):
++        left = self._unary()
++        while (operator := self._match_operator("*/%")) is not None:
++            right = self._unary()
++            left = _apply(operator.value, left, right, operator.position)
++        return left
++
++    def _unary(self):
++        if self._match_operator("-") is not None:
++            return -self._unary()
++        return self._power()
++
++    def _power(self):
++        left = self._primary()
++        operator = self._match_operator("^")
++        if operator is not None:
++            right = self._unary()
++            return _apply("^", left, right, operator.position)
++        return left
++
++    def _primary(self):
++        token = self._current
+         if token.kind == "num":
+-            value = token.value
+-        elif token.kind == "name":
+-            value = variables[token.value]
+-        else:
+-            op = token
+-            continue
+-        result = value if result is None else _apply(op.value, result, value, op.position)
+-    return result
++            self.index += 1
++            return token.value
++        if token.kind == "name":
++            self.index += 1
++            if token.value not in self.variables:
++                raise CalcError(f"unknown name {token.value!r}", token.position)
++            return self.variables[token.value]
++        if token.kind == "op" and token.value == "(":
++            self.index += 1
++            result = self._additive()
++            closing = self._current
++            if closing.kind != "op" or closing.value != ")":
++                raise CalcError("missing )", closing.position)
++            self.index += 1
++            return result
++        raise CalcError("missing operand", token.position)
++
++
++def evaluate(text: str, variables: dict | None = None):
++    """Evaluate a formula using standard precedence and associativity."""
++    tokens = tokenize(text)
++    variable_values = {} if variables is None else variables
++    if len(tokens) == 1:
++        raise CalcError("empty input", tokens[0].position)
++    return _Parser(tokens, variable_values).evaluate()
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index 15c51e5..9b03e15 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -1,10 +1,16 @@
+ from calc import evaluate, tokenize
++from calc.errors import CalcError
++import pytest
+ 
+ 
+ def test_single_number():
+     assert evaluate("42") == 42
+ 
+ 
++def test_true_division_returns_int_for_whole_number():
++    assert type(evaluate("6 / 3")) is int
++
++
+ def test_addition():
+     assert evaluate("1 + 2 + 3") == 6
+ 
+@@ -17,3 +23,46 @@ def test_tokenize_positions():
+         ("name", "x", 5),
+         ("end", None, 6),
+     ]
++
++
++@pytest.mark.parametrize(
++    ("text", "expected"),
++    [
++        ("2 + 3 * 4", 14),
++        ("-2 ^ 2", -4),
++        ("2 * -3", -6),
++        ("20 - 6 + 2", 16),
++        ("8 / 4 * 2", 4),
++        ("8 % 5 * 3", 9),
++        ("2 ^ 3 ^ 2", 512),
++        ("(2 + 3) * 4", 20),
++        ("2 ^ (3 ^ 2)", 512),
++        ("x + y * -z", 1),
++        ("6 / 3", 2),
++        ("7 / 2", 3.5),
++        ("-8 / 4", -2),
++    ],
++)
++def test_evaluate(text, expected):
++    variables = {"x": 3, "y": 2, "z": 1}
++    assert evaluate(text, variables) == expected
++
++
++@pytest.mark.parametrize(
++    ("text", "variables", "position"),
++    [
++        ("1 / 0", {}, 2),
++        ("7 % 0", {}, 2),
++        ("x + 1", {}, 0),
++        ("(1 + 2", {}, 6),
++        ("1 + 2)", {}, 5),
++        ("2 +", {}, 3),
++        ("* 3", {}, 0),
++        ("2 3", {}, 2),
++        ("", {}, 0),
++    ],
++)
++def test_evaluate_errors(text, variables, position):
++    with pytest.raises(CalcError) as error:
++        evaluate(text, variables)
++    assert error.value.position == position
