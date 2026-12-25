@@ -9,8 +9,9 @@ All notable changes to this project are documented here. Format loosely follows
 - A shell command or an MCP call no longer makes the model read every file again before its
   next edit. Quark now forgets only the files the command actually changed (or removed); a test
   run or a `grep` leaves what the model has read intact. Edits still check the file's bytes, so a
-  change made later by something the command left running is caught as before. In a measured
-  task this rule caused about one refused edit and one extra read after each test run.
+  change made later by something the command left running is caught as before. On the
+  benchmark's query-engine task (glm-5.3-flash, 10 runs) requests per run fell from 59 to 38 on
+  average, with no change in tasks solved.
 - Momentum asks the model for one criterion per requirement the request states (up to 12)
   instead of 2-6. With a request listing eight rules, merged criteria were ticked while one of
   the rules inside them was still wrong.
@@ -22,6 +23,11 @@ All notable changes to this project are documented here. Format loosely follows
 - A commit that git couldn't sign inside the `run_shell` sandbox (the signing key in `~/.ssh` or
   `~/.gnupg` is hidden there) now says so, and tells the model to leave the commit to you
   rather than turn signing off.
+
+### Fixed
+- Momentum: criteria that a model sends as objects (`{"id": 1, "c": "..."}`) are kept as their
+  words instead of Python's text of the object, which was repeated in every request and shown to
+  the user.
 
 ## [0.14.0] - 2026-12-25
 

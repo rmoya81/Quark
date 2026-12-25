@@ -668,3 +668,11 @@ def test_prompt_asks_for_one_criterion_per_stated_requirement():
     # Merged criteria get ticked while a requirement inside them is still unmet.
     assert "each requirement the request states its own criterion" in momentum.PROMPT
     assert "2-6" not in momentum.PROMPT
+
+
+def test_criteria_sent_as_objects_keep_their_words(tmp_path):
+    # glm-5.3-flash sometimes sends [{"id": 1, "c": "..."}]: the goal must not show Python reprs.
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.run(criteria=[{"id": 1, "c": "Keys follow the select list"}, {"id": 2, "short": "Errors are QueryError", "check_by": "tests"}, "Plain one"])
+    goal = tool.store.load()
+    assert goal.criteria == ["Keys follow the select list", "Errors are QueryError — tests", "Plain one"]
