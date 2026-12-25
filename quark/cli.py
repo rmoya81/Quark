@@ -1101,13 +1101,13 @@ class _ChatTurn:
         print(text, end="", flush=True)
 
     def tool(self, name: str, arguments: dict, output: str | None) -> None:
-        from .server import describe_call
+        from .toolnames import describe_step
 
         if output is None:
             if self.streamed and not "".join(self.streamed).endswith("\n"):
                 print(flush=True)
                 self.streamed.append("\n")
-            print(_paint(f"  · {describe_call(name, arguments)}", DIM), file=sys.stderr, flush=True)
+            print(_paint(f"  · {describe_step(name, arguments)}", DIM), file=sys.stderr, flush=True)
             self.after_tools = True
         elif output.startswith("Error"):
             first = output.strip().splitlines()[0] if output.strip() else output

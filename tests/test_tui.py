@@ -508,7 +508,7 @@ async def test_tui_shows_tool_calls_in_the_reply(tmp_path, monkeypatch):
         assert await _wait_for(pilot, lambda: not app._busy)
 
         tool_line = str(app.query_one(".bubble.assistant .tool").render())
-        assert "read_file(path='a.txt')" in tool_line
+        assert "Read a file: a.txt" in tool_line  # as the page says it, not read_file(path=…)
         assert "✓" in tool_line
 
 
@@ -955,3 +955,17 @@ async def test_tui_always_in_this_project_saves_a_rule(tmp_path, monkeypatch):
         # Next time it isn't asked.
         assert agent.tools.execute("run_shell", {"command": "echo hello"}).startswith("hello")
     assert Rules(project).current()["user"]["allow"] == ["run_shell(echo h*)"]
+
+
+async def test_the_palette_lists_quarks_commands_and_writes_the_one_picked(tmp_path, monkeypatch):
+    from quark.tui import COMMAND_HELP, SLASH_COMMANDS, PromptArea, QuarkCommands
+
+    assert set(SLASH_COMMANDS) <= set(COMMAND_HELP), "every command needs a line in the palette"
+    app = make_app(tmp_path, monkeypatch)
+    async with app.run_test() as pilot:
+        provider = QuarkCommands(app.screen)
+        hits = [hit async for hit in provider.search("conversation")]
+        assert any("/new" in str(hit.match_display) for hit in hits)
+        provider._write("/rename")
+        await pilot.pause()
+        assert app.query_one("#prompt", PromptArea).value == "/rename "

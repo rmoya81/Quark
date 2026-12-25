@@ -37,7 +37,8 @@ from urllib.parse import unquote, urlparse
 from . import momentum
 from . import __version__, config
 from .agent import TRUNCATED_TEXT, Agent
-from .server import _describe_error, _protocol_streams, describe_call, save_pasted_images
+from .server import _describe_error, _protocol_streams, save_pasted_images
+from .toolnames import describe_step
 from .tools.base import deny_with
 from .session import validate_name, workspace_dir
 
@@ -772,7 +773,7 @@ class AcpServer:
         update: dict[str, Any] = {
             "sessionUpdate": "tool_call",
             "toolCallId": call_id,
-            "title": describe_call(name, arguments),
+            "title": describe_step(name, arguments),  # "Read a file: x.py", as in Quark's own views
             "kind": tool_kind(name),
             "status": "in_progress",
             "rawInput": arguments,
