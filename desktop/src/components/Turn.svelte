@@ -109,7 +109,7 @@
     align-items: center;
     gap: 8px;
     font-size: var(--fs-sm);
-    font-weight: 620;
+    font-weight: var(--fw-strong);
     color: var(--text-2);
     margin-bottom: 6px;
   }
@@ -123,11 +123,10 @@
     animation: pulse 1.6s ease-in-out infinite;
   }
   .job {
-    font-size: var(--fs-2xs);
-    font-weight: 650;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-strong);
     color: var(--accent-fg);
     text-transform: none;
-    font-family: var(--mono);
     letter-spacing: 0;
   }
   .body {

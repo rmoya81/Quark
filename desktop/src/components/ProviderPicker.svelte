@@ -144,7 +144,7 @@
     gap: 1px;
   }
   .text b {
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     font-size: var(--fs-md);
   }
   .text small {

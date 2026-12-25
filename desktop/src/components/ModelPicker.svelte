@@ -251,7 +251,7 @@
     color: var(--text);
   }
   .id {
-    font: 13px var(--mono);
+    font: var(--fs-sm) var(--font);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

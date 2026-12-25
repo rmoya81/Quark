@@ -123,14 +123,14 @@
     flex-direction: column;
   }
   .title {
-    font-weight: 600;
+    font-weight: var(--fw-strong);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .from {
     font-size: var(--fs-xs);
-    color: var(--faint);
+    color: var(--muted);
   }
   iframe {
     flex: 1;

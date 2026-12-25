@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { app, toast, confirmAction } from "../lib/store.svelte.js";
+  import { app, toast, confirmAction, providerName, modelName } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import { t } from "../lib/i18n.svelte.js";
@@ -153,7 +153,7 @@
 <div class="panel" bind:this={section}>
   <header>
     <div>
-      <h1>{t("prof.title")}</h1>
+      <h2>{t("prof.title")}</h2>
       <p>{t("prof.intro1")} <code>/provider</code>{t("prof.intro2")}</p>
     </div>
     {#if !form}
@@ -166,7 +166,7 @@
   {:else}
     {#if form}
       <form class="editor" onsubmit={save}>
-        <h2>{form.previous ? t("prof.edit", { name: form.previous }) : t("prof.new")}</h2>
+        <h3>{form.previous ? t("prof.edit", { name: form.previous }) : t("prof.new")}</h3>
         <div class="presets">
           {#each data.presets as p (p.provider)}
             <button type="button" class="chip" class:active={form.provider === p.provider} onclick={() => choosePreset(p.provider)} title={p.label}>
@@ -243,7 +243,7 @@
       <div class="row main">
         <div class="who">
           <b>main</b>
-          <small>{data.main.provider} · {data.main.model} — {t("prof.howStarted")}</small>
+          <small>{providerName(data.main.provider)} · {modelName(data.main.model)} — {t("prof.howStarted")}</small>
         </div>
         <div class="tags">
           {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
@@ -257,7 +257,7 @@
         <div class="row">
           <div class="who">
             <b>{p.name}</b>
-            <small>{p.provider} · {p.model || t("prof.defaultModel")}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${t("prof.tokens", { n: p.context_window.toLocaleString() })}` : ""}</small>
+            <small>{providerName(p.provider)} · {p.model ? modelName(p.model) : t("prof.defaultModel")}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${t("prof.tokens", { n: p.context_window.toLocaleString() })}` : ""}</small>
           </div>
           <div class="tags">
             {#if p.role}<span class="tag {p.role}">{t(`prof.role.${p.role}`)}</span>{/if}
@@ -275,7 +275,7 @@
     </div>
 
     <section class="duo">
-      <h2>{t("prof.duoTitle")}</h2>
+      <h3>{t("prof.duoTitle")}</h3>
       <p class="hint">
         {t("prof.duoText1")} <code>/expert</code> {t("prof.duoText2")}
       </p>
@@ -290,7 +290,7 @@
         <label>
           <span class="label">{t("prof.expert")}</span>
           <select bind:value={duoExpert}>
-            <option value="main">main ({data.main.model})</option>
+            <option value="main">main ({modelName(data.main.model)})</option>
             {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
           </select>
         </label>
@@ -326,10 +326,11 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
-  h1 {
+  /* Same roles as the rest of Settings: card title, section title, help. */
+  h2 {
     margin: 0;
-    font-size: var(--fs-xl);
-    font-weight: 680;
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-strong);
   }
   header p,
   .hint {
@@ -337,11 +338,10 @@
     color: var(--muted);
     font-size: var(--fs-sm);
   }
-  h2 {
-    font-size: var(--fs-sm);
-    color: var(--muted);
-    font-weight: 600;
-    margin: 0 0 8px;
+  h3 {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-strong);
+    margin: 0 0 6px;
   }
   .editor {
     border: 1px solid var(--accent);
@@ -372,7 +372,6 @@
   .chip.small {
     height: 26px;
     font-size: var(--fs-xs);
-    font-family: var(--mono);
   }
   .chip.active {
     border-color: var(--accent);
@@ -395,7 +394,7 @@
     display: flex;
     gap: 6px;
     align-items: center;
-    font-weight: 550;
+    font-weight: var(--fw-medium);
     font-size: var(--fs-sm);
   }
   input,
@@ -406,7 +405,6 @@
     border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--bg-elev);
-    font-family: var(--mono);
     font-size: var(--fs-sm);
     color: var(--text);
     outline: none;
@@ -461,7 +459,6 @@
   }
   .who small {
     color: var(--muted);
-    font-family: var(--mono);
     font-size: var(--fs-xs);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -474,7 +471,7 @@
     align-items: center;
   }
   .tag {
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-xs);
     padding: 2px 8px;
     border-radius: var(--r-full);
     border: 1px solid var(--border);

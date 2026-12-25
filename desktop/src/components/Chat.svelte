@@ -303,7 +303,7 @@
   .session {
     margin: 0;
     font-size: inherit;
-    font-weight: 620;
+    font-weight: var(--fw-strong);
     overflow: hidden;
     text-overflow: ellipsis;
   }
@@ -344,7 +344,7 @@
     padding: 4px 12px;
     border-radius: var(--r-sm);
     font-size: var(--fs-sm);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     color: var(--muted);
   }
   .modes button.on {
@@ -412,7 +412,7 @@
   .empty h2 {
     margin: 14px 0 6px;
     font-size: var(--fs-2xl);
-    font-weight: 650;
+    font-weight: var(--fw-strong);
     letter-spacing: -0.01em;
   }
   .empty p {
@@ -420,7 +420,7 @@
     margin: 0 0 22px;
   }
   .empty code {
-    font: 12px var(--mono);
+    font: var(--fs-xs) var(--mono);
     padding: 1px 6px;
     border-radius: var(--r-xs);
     background: var(--surface-2);
@@ -468,7 +468,7 @@
   .mode-tag {
     display: inline-block;
     font-size: var(--fs-xs);
-    font-weight: 650;
+    font-weight: var(--fw-strong);
     color: var(--ok);
     margin-bottom: 2px;
     margin-right: 6px;
@@ -521,7 +521,7 @@
     margin: 6px 0 -4px;
     color: var(--muted);
     font-size: var(--fs-xs);
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   .day::before,
   .day::after {
@@ -611,11 +611,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   .wgo {
     flex: none;
     color: var(--warn);
-    font-weight: 650;
+    font-weight: var(--fw-strong);
   }
 </style>

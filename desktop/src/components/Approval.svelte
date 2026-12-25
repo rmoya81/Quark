@@ -251,7 +251,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   .shield {
     color: var(--warn);
@@ -261,7 +261,7 @@
   }
   .badge {
     font-size: var(--fs-xs);
-    font-weight: 600;
+    font-weight: var(--fw-strong);
     padding: 2px 8px;
     border-radius: var(--r-xs);
   }
@@ -279,7 +279,7 @@
     border-radius: var(--r-sm);
     background: var(--code-bg);
     border: 1px solid var(--border);
-    font: 12.5px/1.5 var(--mono);
+    font: var(--fs-xs)/1.5 var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     max-height: 220px;
@@ -364,7 +364,7 @@
   }
   .risk.danger {
     color: var(--danger);
-    font-weight: 600;
+    font-weight: var(--fw-strong);
   }
   .risk.danger .dot {
     background: var(--danger);

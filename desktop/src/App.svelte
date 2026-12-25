@@ -209,7 +209,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 12px;
-    font: 12px/1.5 var(--mono);
+    font: var(--fs-xs)/1.5 var(--mono);
     white-space: pre-wrap;
   }
   .row {

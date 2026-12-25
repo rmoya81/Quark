@@ -3,6 +3,7 @@
   let { name, size = 16, stroke = 1.8 } = $props();
   const paths = {
     plus: "M12 5v14M5 12h14",
+    info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01",
     send: "M5 12h14M13 6l6 6-6 6",
     stop: "M7 7h10v10H7z",
     folder: "M3 7.5A1.5 1.5 0 0 1 4.5 6h4l2 2h9A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z",

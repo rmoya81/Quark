@@ -156,13 +156,15 @@
     flex: none;
     color: var(--muted);
   }
+  /* One line, one face: "Leer archivo  README.md  2 líneas". The file or command is code only
+     once the card is open. */
   .name {
     font-size: var(--fs-sm);
-    font-weight: 600;
+    font-weight: var(--fw-medium);
     flex: none;
   }
   .target {
-    font: 12.5px var(--mono);
+    font-size: var(--fs-sm);
     color: var(--text-2);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -195,11 +197,11 @@
     gap: 6px;
   }
   .out-label {
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
-    color: var(--faint);
-    font-weight: 600;
+    color: var(--muted);
+    font-weight: var(--fw-strong);
   }
   .code {
     margin: 0;
@@ -207,7 +209,7 @@
     border-radius: var(--r-sm);
     background: var(--code-bg);
     border: 1px solid var(--border);
-    font: 12px/1.55 var(--mono);
+    font: var(--fs-xs)/1.55 var(--mono);
     overflow: auto;
     max-height: 360px;
     white-space: pre;
@@ -218,8 +220,8 @@
     color: var(--text-2);
   }
   .verdict {
-    font-size: var(--fs-2xs);
-    font-weight: 600;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-strong);
     color: var(--ok);
     flex: none;
   }

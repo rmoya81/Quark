@@ -201,7 +201,7 @@
   h3 {
     margin: 16px 0 6px;
     font-size: var(--fs-sm);
-    font-weight: 600;
+    font-weight: var(--fw-strong);
     color: var(--text-2);
   }
   .devices {

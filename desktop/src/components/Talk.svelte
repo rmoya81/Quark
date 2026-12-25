@@ -466,7 +466,7 @@
     background: var(--accent-soft);
     color: var(--text);
     font-size: var(--fs-md);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -500,7 +500,7 @@
     border-radius: var(--r-full);
     padding: 8px 12px;
     font-size: var(--fs-sm);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     color: var(--text-2);
   }
   @keyframes pulse {
