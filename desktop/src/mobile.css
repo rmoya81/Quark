@@ -161,72 +161,105 @@
 
 /* ---- message box */
 
-/* One bottom bar: the chips and the box together on an opaque band with a line on top, so the
-   conversation ends where the bar starts instead of running under the chips. */
+/* Calm: the conversation runs to the box, which floats on the page: one rounded card with the
+   text on top and one quiet line under it (attach, mode, model, microphone, send). */
 [data-narrow] .chat .dock {
-  border-top: 1px solid var(--border);
-  background: var(--bg);
+  background: linear-gradient(to bottom, transparent, var(--bg) 14px);
 }
 [data-narrow] .chat .dock .waiting {
   margin-top: 8px;
 }
 [data-narrow] .chat .composer-wrap {
-  padding: 8px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
+  padding: 6px calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom))
     calc(10px + env(safe-area-inset-left));
 }
-/* One line, whatever the text size: the words "Mode:" and "Effort:" give way to their icons
-   (the full name is in each chip's label), and the model's name is the one that shortens. */
-:root[data-narrow] .composer-wrap .strip {
-  flex-wrap: nowrap;
+:root[data-narrow] .composer {
+  border-radius: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 6px 6px 4px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  box-shadow: 0 2px 14px rgb(0 0 0 / 0.07);
+}
+[data-narrow] .composer .icon-btn {
+  color: var(--text-2);
+}
+[data-narrow] .composer > .row {
+  display: contents;
+}
+[data-narrow] .composer > .row > * {
+  order: 4;
+}
+[data-narrow] .composer textarea {
+  order: 1;
+  flex: 1 1 100%;
+  width: 100%;
   min-width: 0;
+  max-height: 35dvh;
+  padding: 8px 10px 4px;
 }
-:root[data-narrow] .composer-wrap .strip .chip {
+[data-narrow] .composer > .row > .icon-btn:first-child {
+  order: 2;
+}
+:root[data-narrow] .composer .strip {
+  order: 3;
+  flex: 1 1 0;
+  overflow: hidden;
+  min-width: 0;
+  flex-wrap: nowrap;
+  gap: 0;
+  margin: 0;
+}
+/* Mode and model are words, not boxes: they say what the next message goes with. */
+:root[data-narrow] .composer .strip .chip {
   flex: 0 0 auto;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--text-2);
+  font-weight: var(--fw-medium);
+  padding: 0 8px;
 }
-:root[data-narrow] .composer-wrap .strip .chip .what {
+:root[data-narrow] .composer .strip .chip.mode-switch.plan,
+:root[data-narrow] .composer .strip .chip.mode-switch.momentum {
+  color: var(--accent-fg);
+}
+:root[data-narrow] .composer .strip .chip.effort {
   display: none;
 }
-:root[data-narrow] .composer-wrap .strip .chip.model {
+/* Like a messenger: with nothing written, the voice buttons; once you write, send. While
+   Quark works and the box is empty, stop is the one round button. */
+:root[data-narrow] .composer .send:disabled {
+  display: none;
+}
+:root[data-narrow] .composer:has(textarea:not(:placeholder-shown)) :is(.mic, .talk:not(.on)) {
+  display: none;
+}
+:root[data-narrow] .composer:has(.stop) .talk:not(.on) {
+  display: none;
+}
+/* The mode by its name alone: the icon would cost the model's name its room. */
+:root[data-narrow] .composer .strip .chip.mode-switch > svg:first-child {
+  display: none;
+}
+:root[data-narrow] .composer .strip .chip .what {
+  display: none;
+}
+:root[data-narrow] .composer .strip .chip.model {
   flex: 0 1 auto;
   min-width: 0;
 }
-:root[data-narrow] .composer-wrap .strip .chip.model .mname {
+:root[data-narrow] .composer .strip .chip.model .mname {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-[data-narrow] .composer {
-  box-shadow: none;
-}
-[data-narrow] .composer .icon-btn {
-  color: var(--text-2);
-}
-/* One line: attach, the text, the microphone and send; it grows as you write. */
-[data-narrow] .composer {
-  border-radius: var(--radius-lg) !important;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 2px;
-  padding: 4px;
-}
-[data-narrow] .composer > .row {
-  display: contents;
-}
-[data-narrow] .composer textarea {
-  order: 1;
-  flex: 1 1 0;
-  width: auto;
-  min-width: 0;
-  max-height: 35dvh;
-  padding: 10px 4px;
-}
-[data-narrow] .composer .mic {
-  order: 2;
-}
 [data-narrow] .composer .send {
-  order: 3;
+  order: 5;
   border-radius: 50%;
 }
 [data-narrow] .composer .hint {
@@ -234,6 +267,7 @@
 }
 [data-narrow] .composer > .images,
 [data-narrow] .composer > .files {
+  order: 0;
   flex: 1 1 100%;
   margin: 6px 6px 4px;
   padding: 0;
@@ -255,28 +289,6 @@
 [data-narrow] .overlay .items {
   max-height: 60dvh;
 }
-:root[data-narrow] .setup {
-  grid-template-columns: minmax(0, 1fr);
-  padding: 0 0 calc(12px + env(safe-area-inset-bottom));
-  row-gap: 0;
-}
-:root[data-narrow] .setup > .panel:first-child {
-  margin-top: env(safe-area-inset-top);
-}
-/* "Back to the chat" is a bar of its own across the top, not a button floating over the fields. */
-:root[data-narrow] .setup .topbar {
-  width: 100%;
-  margin: 0;
-  padding: calc(6px + env(safe-area-inset-top)) 8px 6px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
-}
-:root[data-narrow] .setup .topbar .btn {
-  box-shadow: none;
-  background: none;
-  border-color: transparent;
-}
-
 /* The sidebar's foot: each button says what it is. */
 [data-narrow] .sidebar .bottom {
   gap: 0;
@@ -305,26 +317,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* On a phone Settings is one page, not a pile of cards: the parts are full width and a line
-   divides them. */
-:root[data-narrow] .setup .panel {
-  padding: 20px 16px;
-  border: 0;
-  border-top: 1px solid var(--border);
-  border-radius: 0;
-  box-shadow: none;
-  background: var(--bg);
-  animation: none;
-}
-:root[data-narrow] .setup .topbar + .panel,
-:root[data-narrow] .setup > .panel:first-child {
-  border-top: 0;
-}
-[data-narrow] .setup .panel > header,
-[data-narrow] .setup .panel .row {
-  flex-wrap: wrap;
-}
-
 /* ---- fingers: bigger targets, nothing hidden behind a hover. 16px fields stop the browser from
    zooming in when one gets the focus. */
 
@@ -359,7 +351,6 @@
   height: 28px;
 }
 [data-touch] .btn,
-[data-touch] .setup .chip,
 [data-touch] .setup .provider {
   min-height: 42px;
 }
@@ -445,9 +436,6 @@
 [data-narrow] .approval {
   border-radius: var(--radius-lg);
 }
-[data-narrow] .composer-wrap .chip {
-  border-radius: var(--radius);
-}
 
 /* Touch screens scroll with the finger: no scrollbar standing on the right. */
 [data-touch] .chat .scroller {
@@ -480,13 +468,9 @@
   background: var(--user-bubble-narrow);
 }
 
-/* Language: three equal parts across the width, big enough for a thumb. */
-:root[data-narrow] .setup .segmented {
-  display: flex;
-}
-:root[data-narrow] .setup .segmented button {
-  flex: 1;
-}
-[data-touch] .setup .segmented button {
-  min-height: 40px;
+
+/* Settings' bar clears the phone's status bar. */
+:root[data-narrow] .setup .bar {
+  padding-top: env(safe-area-inset-top);
+  height: calc(52px + env(safe-area-inset-top));
 }

@@ -43,6 +43,28 @@
   );
   let pinned = $derived(treeRows(app.sessions.filter((n) => n.mark === "pinned")));
   let others = $derived(treeRows([...unlisted, ...app.sessions.filter((n) => !n.mark)]));
+  // Conversations by day, like a phone's history: Today, Yesterday, This week, Earlier. A
+  // branch stays under its conversation, whatever its own date.
+  function bucket(mtime) {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const day = start.getTime() / 1000;
+    if (mtime >= day) return "today";
+    if (mtime >= day - 86400) return "yesterday";
+    if (mtime >= day - 86400 * 6) return "week";
+    return "earlier";
+  }
+  let grouped = $derived.by(() => {
+    const out = [];
+    let last = null;
+    for (const row of others) {
+      const b = row.depth > 0 || !row.mtime ? last ?? "today" : bucket(row.mtime);
+      if (b !== last) out.push({ head: b });
+      out.push({ row });
+      last = b;
+    }
+    return out;
+  });
   let archived = $derived(treeRows(app.sessions.filter((n) => n.mark === "archived")));
   let showArchived = $state(false);
 
@@ -226,9 +248,6 @@
     </div>
   </div>
 
-  <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={!canLeave()}>
-    <Icon name="plus" size={16} /> {t("side.newChat")}
-  </button>
 
   <div class="search">
     <Icon name="search" size={14} />
@@ -250,6 +269,10 @@
       </button>
     {/if}
   </div>
+
+  <button class="new-chat" onclick={() => { closeDrawer(); newSession(); }} disabled={!canLeave()}>
+    <Icon name="plus" size={16} /> {t("side.newChat")}
+  </button>
 
   <div class="list">
     {#if searching}
@@ -283,9 +306,8 @@
       <div class="list-title">{t("side.pinned")}</div>
       {#each pinned as row (row.name)}{@render session(row)}{/each}
     {/if}
-    <div class="list-title">{t("side.sessions")}</div>
-    {#each others as row (row.name)}
-      {@render session(row)}
+    {#each grouped as g (g.head ? `head-${g.head}` : g.row.name)}
+      {#if g.head}<div class="list-title">{t(`side.day.${g.head}`)}</div>{:else}{@render session(g.row)}{/if}
     {:else}
       {#if !app.sessions.length}<p class="empty">{t("side.noSessions")}</p>{/if}
     {/each}
@@ -334,7 +356,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--panel);
+    background: var(--bg);
     border-right: 1px solid var(--border);
   }
   .top {
@@ -413,21 +435,22 @@
     background: var(--border);
     margin: 6px 4px;
   }
+  /* Calm: the one action of the list, in the accent's colour, without a box. */
   .new-chat {
-    margin: 4px 10px 10px;
+    margin: 2px 6px 4px;
     display: flex;
     align-items: center;
     gap: 8px;
     height: 36px;
-    padding: 0 12px;
+    padding: 0 10px;
     border-radius: var(--radius);
-    border: 1px solid var(--border);
-    background: var(--surface);
+    border: 0;
+    background: none;
+    color: var(--accent-fg);
     font-weight: var(--fw-medium);
   }
   .new-chat:hover:not(:disabled) {
-    border-color: var(--accent);
-    color: var(--accent-fg);
+    background: var(--surface-2);
   }
   .new-chat:disabled {
     opacity: 0.5;
@@ -508,10 +531,10 @@
     padding: 0 6px 10px;
   }
   .list-title {
-    font-size: var(--fs-sm);
+    font-size: var(--fs-xs);
     color: var(--muted);
-    font-weight: var(--fw-strong);
-    padding: 8px 10px 6px;
+    font-weight: var(--fw-medium);
+    padding: 14px 10px 4px;
   }
   .fold {
     display: flex;
@@ -579,7 +602,8 @@
     cursor: default;
   }
   .row.active .open {
-    background: var(--accent-soft);
+    background: var(--bg-elev);
+    box-shadow: 0 0 0 1px var(--border);
     color: var(--text);
     font-weight: var(--fw-medium);
   }
