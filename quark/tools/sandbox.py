@@ -248,8 +248,10 @@ def _seatbelt_git_rules(workspace: Path) -> list[str]:
     """`.git` itself can't be created, renamed, replaced or deleted, and nowhere inside it can a
     command write the config, the hooks or the files that make git read its config from
     elsewhere, whether they exist yet or not (in submodules' and linked worktrees' folders too).
-    macOS ignores case, so the patterns do too. Unlike Linux and Windows, a process a command
-    leaves behind keeps running, so this can't wait for gitguard.check after the command."""
+    No `.git` can be written anywhere in the project either, so on macOS a command can't make a
+    repository or add a submodule. macOS ignores case, so the patterns do too. Unlike Linux and
+    Windows, a process a command leaves behind keeps running, so this can't wait for
+    gitguard.check after the command."""
     def escape(c: str) -> str:
         return "\\" + c if c in ".^$*+?()[]{}|\\" else ('\\"' if c == '"' else c)
 
@@ -260,8 +262,14 @@ def _seatbelt_git_rules(workspace: Path) -> list[str]:
     git = root + "/" + nocase(".git")
     names = "|".join(nocase(n) for n in ("config", "config.worktree", "commondir", "hooks"))
     folder = f"{git}(/{nocase('modules')}/.+|/{nocase('worktrees')}/[^/]+)?"
+    dot_git = nocase(".git")
     return [
-        f'(deny file-write* (regex #"^{git}$"))',
+        # .git itself, and any .git anywhere in the project: no new repository, submodule
+        # checkout or .git file pointing git at a copy with its own config.
+        f'(deny file-write* (regex #"^{root}/(.*/)?{dot_git}$"))',
+        # The folders that hold submodules' and worktrees' git folders can't be moved or
+        # replaced (by a link to a copy outside .git, which these rules wouldn't cover).
+        f'(deny file-write* (regex #"^{git}/({nocase("modules")}|{nocase("worktrees")})$"))',
         f'(deny file-write* (regex #"^{folder}/({names})(/.*)?$"))',
     ]
 

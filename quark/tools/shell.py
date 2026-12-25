@@ -294,6 +294,15 @@ class RunShellTool(Tool):
         output = stdout or ""
         if stderr:
             output += ("\n" if output else "") + stderr
+        if git_before is not None and sys.platform == "darwin":
+            # As bwrap's own process namespace does on Linux and the job object on Windows: what
+            # the command left running in the background ends with it, so it can't change git's
+            # files after the check below. (A process that made itself a new session escapes;
+            # the Seatbelt rules still hold for it.)
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except OSError:
+                pass
         if git_before is not None:
             guarded = gitguard.check(self.workspace, git_before)
             if guarded:
