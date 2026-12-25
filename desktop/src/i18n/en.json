@@ -144,7 +144,7 @@
   "mode.build": "Build",
   "mode.buildHint": "Build: Quark can change files",
   "mode.momentum": "{name}",
-  "mode.momentumHint": "{name}: Quark writes down criteria and keeps working until they hold and the check passes",
+  "mode.momentumHint": "{name}: keeps working until each requirement of your request has a test or passing command behind it and the check passes",
   "mode.plan": "Plan",
   "mode.planHint": "Plan: read-only, Quark proposes changes",
   "model.cloud": "cloud",

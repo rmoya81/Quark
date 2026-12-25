@@ -22,7 +22,7 @@ All notable changes to this project are documented here. Format loosely follows
 - Benchmark: the runner no longer passes other agents' and providers' environment variables to
   the agents, so a run started from inside an agent's session doesn't inherit its settings.
 ### Changed
-- Momentum decides that the work is done from proof, not from the model's word. Quark splits the
+- Momentum no longer takes the model's word that the work is done. Quark splits the
   request into numbered requirements, one per sentence or list item (plus the rules of a short
   spec file the request names), instead of asking the model for its own criteria, which lumped
   several rules together and were ticked while one was still wrong. When the model stops after
@@ -31,7 +31,10 @@ All notable changes to this project are documented here. Format loosely follows
   prove at most 3. Then the check runs: the model's, or the project's own test command if it set
   none. The model works as in Build mode until then, with no criteria to write first. Steps
   without a change now get one reminder and never end the turn (a run still debugging was cut
-  off); a loop still does. The last line says `N/M requirements proven`.
+  off); a loop still does. The last line says `N/M requirements proven`. Quark checks that a
+  proof exists and passes, not that it tests the right thing: with glm-5.3-flash on the
+  benchmark's two hardest tasks (10 runs each) Momentum solved 16 of 20, against 14 before and
+  18 for Build in an earlier batch; too few runs to call it better, and not above Build.
 - A shell command or an MCP call no longer makes the model read every file again before its
   next edit. Quark now forgets only the files the command actually changed (or removed); a test
   run or a `grep` leaves what the model has read intact. Edits still check the file's bytes, so a

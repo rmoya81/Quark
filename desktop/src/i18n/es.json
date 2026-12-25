@@ -144,7 +144,7 @@
   "mode.build": "Construir",
   "mode.buildHint": "Construir: Quark puede cambiar archivos",
   "mode.momentum": "{name}",
-  "mode.momentumHint": "{name}: Quark anota unos criterios y sigue trabajando hasta que se cumplen y la comprobación pasa",
+  "mode.momentumHint": "{name}: sigue trabajando hasta que cada requisito de tu petición tiene detrás un test o un comando que pasa, y la comprobación pasa",
   "mode.plan": "Planificar",
   "mode.planHint": "Planificar: solo lectura, Quark propone cambios",
   "model.cloud": "nube",

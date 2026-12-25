@@ -144,7 +144,7 @@
   "mode.build": "Construir",
   "mode.buildHint": "Construir: Quark pot canviar fitxers",
   "mode.momentum": "{name}",
-  "mode.momentumHint": "{name}: Quark anota uns criteris i continua treballant fins que es compleixen i la comprovació passa",
+  "mode.momentumHint": "{name}: continua treballant fins que cada requisit de la teva petició té al darrere un test o una ordre que passa, i la comprovació passa",
   "mode.plan": "Planificar",
   "mode.planHint": "Planificar: només lectura, Quark proposa canvis",
   "model.cloud": "núvol",
