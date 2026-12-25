@@ -121,8 +121,8 @@
     <string name="pair_unreachable_relay">The computer can\'t be reached through the relay %1$s (%2$s). Is “quark web --relay” running there?</string>
     <string name="pair_relay_note">Through a relay: the connection is encrypted from this phone to your computer, and the relay can\'t read it.</string>
     <string name="relay_name">%1$s (relay)</string>
-    <string name="update_blocked_protection">Advanced Protection is on in this phone, so no app can install apps from outside the Play Store, Quark\'s own updates included (Settings > Security &amp; privacy > Advanced Protection). What works: update it from your computer with wireless debugging (Settings > System > Developer options): tap Copy the command and run it on the computer. You keep your paired computers and settings. You can also turn Advanced Protection off for a moment, update, and turn it on again.</string>
-    <string name="update_blocked_admin">This phone doesn\'t let apps install apps (a rule of its administrator or work profile), so Quark can\'t install its updates. What works: update it from a computer with USB or wireless debugging: tap Copy the command and run it on the computer. You keep your paired computers and settings.</string>
+    <string name="update_blocked_protection">Advanced Protection is on, so Android won\'t let any app install updates by itself.\n\nTo update: tap «Copy the command» and run it on your computer with wireless debugging on, or turn Advanced Protection off for a moment. Your computers and settings stay.</string>
+    <string name="update_blocked_admin">This phone doesn\'t let apps install apps (a rule of its administrator or work profile), so Quark can\'t update itself.\n\nTo update: tap «Copy the command» and run it on a computer with USB or wireless debugging on. Your computers and settings stay.</string>
     <string name="update_copy_command">Copy the command</string>
     <string name="update_command_copied">Command copied: run it on the computer, with the phone connected for debugging.</string>
     <string name="update_open_setting">Open the setting</string>
