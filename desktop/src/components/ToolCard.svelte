@@ -170,6 +170,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     min-width: 0;
+    flex: 0 1 auto;
   }
   .summary {
     margin-left: auto;
@@ -178,8 +179,9 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 45%;
-    flex: 0 1 auto;
+    /* When the line is short, the count gives way first: the file name matters more. */
+    min-width: 0;
+    flex: 0 1000 auto;
   }
   .chev {
     display: grid;
