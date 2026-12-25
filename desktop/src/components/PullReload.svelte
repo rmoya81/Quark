@@ -97,7 +97,7 @@
     transform: translateY(var(--pull)) rotate(var(--turn));
   }
   .disc.ready {
-    color: var(--accent);
+    color: var(--accent-fg);
     border-color: var(--accent);
   }
   .disc.loading {

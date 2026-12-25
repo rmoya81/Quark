@@ -362,7 +362,7 @@
   }
   .modes button.on.momentum,
   .mode-switch.momentum {
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .model {
     display: flex;
@@ -463,7 +463,7 @@
     overflow-wrap: anywhere;
   }
   .mode-tag.momentum {
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .mode-tag {
     display: inline-block;

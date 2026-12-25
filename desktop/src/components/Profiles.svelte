@@ -486,7 +486,7 @@
   }
   .tag.expert,
   .tag.on {
-    color: var(--accent);
+    color: var(--accent-fg);
     border-color: var(--accent);
   }
   .btn.small {

@@ -786,7 +786,7 @@
   .chip.mode-switch.momentum {
     border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .chip .what {
     color: var(--muted);

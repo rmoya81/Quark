@@ -116,7 +116,7 @@
     background: var(--surface);
   }
   .glyph {
-    color: var(--accent);
+    color: var(--accent-fg);
     display: grid;
     place-items: center;
     width: 32px;

@@ -125,7 +125,7 @@
   .job {
     font-size: var(--fs-2xs);
     font-weight: 650;
-    color: var(--accent);
+    color: var(--accent-fg);
     text-transform: none;
     font-family: var(--mono);
     letter-spacing: 0;
