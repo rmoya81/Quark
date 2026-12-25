@@ -723,3 +723,43 @@ def test_the_whole_test_suite_proves_at_most_three(tmp_path):
 def test_a_goal_saved_by_an_earlier_version_carries_on():
     goal = momentum.Goal.from_dict({"request": "r", "criteria": ["a", "b"], "done": [1], "check": "pytest"})
     assert goal.requirements == ["a", "b"] and goal.proof == {} and goal.check == "pytest"
+
+
+def test_quarks_own_check_goes_through_the_hooks_too(tmp_path, monkeypatch):
+    """The check Quark runs itself (here the project's own test command, chosen by Quark) is a
+    run_shell call like any other: a plugin's or hook's block applies to it."""
+    from quark.plugins import Plugin
+
+    class NoShell(Plugin):
+        name = "no-shell"
+
+        def tools(self, workspace):
+            return []
+
+        def before_tool_call(self, name, arguments):
+            if name == "run_shell":
+                return {"block": True, "reason": "no commands here"}
+            return None
+
+    root = project(tmp_path)
+    shell = FakeShell([])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [call("write_file", 1, path="x.py"), call("goal", 2, proof={"1": "test_old"}), text("Done.")],
+        tools=[shell, DiskWrite(root)],
+    )
+    agent.tools.plugins = [NoShell()]
+    agent.workspace = root
+    agent.step("Fix the x module.")
+    assert shell.commands == []  # the detected `python -m pytest -q` never ran
+
+
+def test_an_unattended_turn_caps_momentum_steps_too(tmp_path, monkeypatch):
+    write = WriteTool()
+    responses = [call("write_file", n, path=f"{n}.py") for n in range(1, 60)]
+    agent, _ = make(tmp_path, monkeypatch, responses, tools=[write])
+    agent.unattended, agent.max_tool_iterations = True, 6  # what quark web does for a webhook
+    reply = agent.step("do x")
+    assert "step limit (6)" in reply
+    assert write.calls <= 6
