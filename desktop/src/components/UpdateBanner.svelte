@@ -99,7 +99,7 @@
     display: flex;
     gap: 10px;
     align-items: flex-start;
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .text {
     display: flex;
@@ -113,7 +113,7 @@
   .link {
     all: unset;
     cursor: pointer;
-    color: var(--accent);
+    color: var(--accent-fg);
     width: fit-content;
   }
   .link:hover {

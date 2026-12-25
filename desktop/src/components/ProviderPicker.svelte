@@ -155,7 +155,7 @@
     white-space: nowrap;
   }
   .cur {
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .note {
     margin: 0;

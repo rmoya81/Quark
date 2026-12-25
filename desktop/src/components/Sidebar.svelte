@@ -427,7 +427,7 @@
   }
   .new-chat:hover:not(:disabled) {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .new-chat:disabled {
     opacity: 0.5;
@@ -670,7 +670,7 @@
     padding: 4px 10px;
   }
   .bottom .lit {
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .bottom {
     display: flex;

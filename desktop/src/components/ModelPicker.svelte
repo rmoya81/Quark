@@ -266,7 +266,7 @@
     color: var(--muted);
   }
   .cur {
-    color: var(--accent);
+    color: var(--accent-fg);
   }
   .id + .cap,
   .id + .cur {

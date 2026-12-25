@@ -51,6 +51,9 @@
   --faint: #8b8b9c;
   --user-bubble: #262033;
   --user-bubble-narrow: #2f2846; /* a phone's bubble has no border, so it needs more contrast */
+  /* The accent as text (links, chosen items): the violet itself is 4:1 on this background,
+     under WCAG AA's 4.5:1. This one is 6.6:1 on --bg and 5.3:1 on --surface-2. */
+  --accent-fg: #a283ff;
   --code-bg: #121218;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
   --hl-keyword: #c4a7ff;
@@ -78,10 +81,12 @@
   /* darker than the dark theme's, to stay readable as text on white */
   --ok: #17804f;
   --danger: #d1242f;
+  --warn: #8f5e00; /* the dark theme's amber is 2.8:1 on white: as text it needs to be darker */
   --user-bubble: #efe9ff;
   --code-bg: #f6f5fa;
   --accent: #6a3df0;
   --accent-strong: #5a2de0;
+  --accent-fg: #6a3df0; /* 5.7:1 on --bg */
   --shadow: 0 12px 32px rgba(30, 20, 60, 0.12), 0 2px 6px rgba(30, 20, 60, 0.06);
   --hl-keyword: #7a3ef0;
   --hl-string: #167a4a;
@@ -278,7 +283,7 @@ kbd {
   margin-top: 0.25em;
 }
 .md a {
-  color: var(--accent);
+  color: var(--accent-fg);
   text-decoration: none;
 }
 .md a:hover {
