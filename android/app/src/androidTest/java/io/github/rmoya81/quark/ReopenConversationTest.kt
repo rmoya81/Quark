@@ -3,6 +3,7 @@ package io.github.rmoya81.quark
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -51,9 +52,20 @@ class ReopenConversationTest {
     private fun holds(scenario: ActivityScenario<MainActivity>, condition: String) =
         js(scenario, "(() => { try { return !!($condition) } catch (e) { return false } })()") == "true"
 
+    /** The emulator's launcher sometimes stops answering and its dialog covers the app: Wait. */
+    private fun dismissSystemAnr() {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+        var wait: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+        while (wait != null && !wait.isClickable) wait = wait.parent
+        wait?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(1000)
+    }
+
     private fun waitFor(scenario: ActivityScenario<MainActivity>, what: String, seconds: Int, condition: String) {
         val until = System.currentTimeMillis() + seconds * 1000L
         while (System.currentTimeMillis() < until) {
+            dismissSystemAnr()
             if (holds(scenario, condition)) return
             Thread.sleep(1000)
         }
