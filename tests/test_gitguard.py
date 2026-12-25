@@ -208,3 +208,17 @@ def test_normal_git_work_still_runs_in_the_sandbox(project):
     )
     assert "[exit code 0]" in out and " x" in out and "b1" in out, out
     assert "quark-blocked" not in out
+
+
+def test_a_commit_that_could_not_be_signed_gets_a_hint_not_a_workaround():
+    from quark.tools.shell import signing_hint
+
+    for output in (
+        "error: gpg failed to sign the data:\n(no gpg output)\nfatal: failed to write commit object",
+        "error: Couldn't load public key /home/u/.ssh/id_ed25519.pub: No such file or directory?\n"
+        "fatal: failed to write commit object",
+    ):
+        hint = signing_hint(output)
+        assert "sign" in hint and "Don't turn signing off" in hint
+    assert signing_hint("fatal: not a git repository") == ""
+    assert signing_hint("error: pathspec 'x' did not match any file(s) known to git") == ""
