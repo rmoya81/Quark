@@ -113,9 +113,20 @@
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   }
   /* Waiting for you: one colour, the one every question uses. */
+  /* Waiting for you: a calm card of its own (the question says what it is, so no step line
+     over it), lifted a little from the page. */
   .tool.asking {
-    border-color: color-mix(in srgb, var(--warn) 55%, var(--border));
-    background: color-mix(in srgb, var(--warn) 7%, var(--surface));
+    border-color: var(--border);
+    background: var(--bg-elev);
+    border-radius: 20px;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.06);
+    padding: 14px;
+  }
+  .tool.asking > .head {
+    display: none;
+  }
+  .tool.asking .ask {
+    padding: 0;
   }
   .head {
     display: flex;

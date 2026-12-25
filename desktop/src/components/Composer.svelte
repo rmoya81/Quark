@@ -361,30 +361,6 @@
 
 <div class="composer-wrap">
   {#if app.narrow}
-    <!-- A phone: what the next message goes with (mode, model, effort) is one small line above
-         the box, so the header keeps the conversation's name and the box is one line. -->
-    {@const model = app.status.duo ? `${modelName(app.status.duo.worker_model)} + ${modelName(app.status.duo.expert_model)}` : modelName(app.status.model)}
-    <div class="strip">
-      <button class="chip mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
-        onclick={() => (modesOpen = !modesOpen)} aria-expanded={modesOpen}
-        aria-label={t("composer.modeChip", { mode: modeName(app.status.mode) })}>
-        <Icon name={modeIcon(app.status.mode)} size={13} /><span class="what">{t("composer.modeWord")}</span>{modeName(app.status.mode)}
-        <Icon name="down" size={12} />
-      </button>
-      <button class="chip model" onclick={() => (app.modelPicker = true)}
-        title={app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}
-        aria-label={t("composer.modelChip", { model })}>
-        <span class="mname">{model}</span>
-        <Icon name="down" size={12} />
-      </button>
-      {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
-        <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
-          aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>
-          <Icon name="gauge" size={13} /><span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
-        </button>
-      {/if}
-      {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}
-    </div>
     {#if modesOpen}
       <!-- What each mode does, since "Momentum" says nothing by itself. -->
       <div class="modes-menu" role="radiogroup" aria-label={t("chat.mode")}>
@@ -395,6 +371,13 @@
             <span class="mtext"><b>{modeName(m.id)}</b><span>{bareHint(m.id)}</span></span>
           </button>
         {/each}
+        {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+          <!-- On a phone the effort lives here, under the modes, not as a third word in the box. -->
+          <button class="effort-row" onclick={cycleEffort}>
+            <Icon name="gauge" size={16} />
+            <span class="mtext"><b>{t("composer.effortWord")} {effortLabel(app.status.effort)}</b><span>{app.status.effort_supported ? t("composer.effortHint") : t("composer.effortUnsupported")}</span></span>
+          </button>
+        {/if}
       </div>
     {/if}
   {/if}
@@ -452,6 +435,32 @@
       </div>
     {/if}
 
+  {#if app.narrow}
+      <!-- A phone: what the next message goes with (mode, model, effort) sits inside the box, on
+           the line under the text, as quiet words, next to attach, the microphone and send. -->
+      {@const model = app.status.duo ? `${modelName(app.status.duo.worker_model)} + ${modelName(app.status.duo.expert_model)}` : modelName(app.status.model)}
+      <div class="strip">
+        <button class="chip mode-switch" class:plan={app.status.mode === "plan"} class:momentum={isMomentum(app.status.mode)}
+          onclick={() => (modesOpen = !modesOpen)} aria-expanded={modesOpen}
+          aria-label={t("composer.modeChip", { mode: modeName(app.status.mode) })}>
+          <Icon name={modeIcon(app.status.mode)} size={13} /><span class="what">{t("composer.modeWord")}</span>{modeName(app.status.mode)}
+          <Icon name="down" size={12} />
+        </button>
+        <button class="chip model" onclick={() => (app.modelPicker = true)}
+          title={app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}
+          aria-label={t("composer.modelChip", { model })}>
+          <span class="mname">{model}</span>
+          <Icon name="down" size={12} />
+        </button>
+        {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+          <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
+            aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>
+            <Icon name="gauge" size={13} /><span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
+          </button>
+        {/if}
+        {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}
+      </div>
+  {/if}
     <textarea
       bind:this={textarea}
       bind:value={app.composer.text}
@@ -815,6 +824,12 @@
     background: transparent;
     color: var(--text-2);
     text-align: left;
+  }
+  .modes-menu .effort-row {
+    border-top: 1px solid var(--border);
+    border-radius: 0;
+    margin-top: 2px;
+    padding-top: 10px;
   }
   .modes-menu button.on {
     background: var(--accent-soft);
