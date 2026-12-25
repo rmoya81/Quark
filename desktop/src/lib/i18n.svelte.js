@@ -14,11 +14,12 @@ import ca from "../i18n/ca.json";
 import SERVER from "../i18n/server.json";
 
 const DICTS = { en, es, ca };
+// Each in its own name. There is no "system" entry: the one in use starts as the system's,
+// and picking the system's own language again means "follow the system" (see setLanguage).
 export const LANGUAGES = [
-  ["auto", null],
-  ["en", "English"],
   ["es", "Español"],
   ["ca", "Català"],
+  ["en", "English"],
 ];
 const KEY = "quark.lang";
 
@@ -44,9 +45,9 @@ export const i18n = $state({ choice: stored(), lang: "en" });
 i18n.lang = i18n.choice === "auto" ? systemLanguage() : i18n.choice;
 if (typeof document !== "undefined") document.documentElement.lang = i18n.lang;
 
-/** "auto" follows the system again. */
+/** "auto", or the system's own language, follows the system (again). */
 export function setLanguage(choice) {
-  i18n.choice = DICTS[choice] ? choice : "auto";
+  i18n.choice = DICTS[choice] && choice !== systemLanguage() ? choice : "auto";
   try {
     localStorage.setItem(KEY, i18n.choice);
   } catch {

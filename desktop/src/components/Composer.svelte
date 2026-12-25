@@ -547,7 +547,7 @@
     -webkit-user-select: text;
   }
   textarea::placeholder {
-    color: var(--faint);
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -567,7 +567,7 @@
     border: 1px solid var(--border);
     background: transparent;
     font-size: var(--fs-sm);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     color: var(--text-2);
   }
   .effort {
@@ -579,7 +579,7 @@
   }
   .effort .off {
     color: var(--warn);
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-xs);
   }
   .files {
     display: flex;
@@ -621,7 +621,7 @@
   .hint {
     flex: 1;
     font-size: var(--fs-xs);
-    color: var(--faint);
+    color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -730,12 +730,12 @@
     font-size: var(--fs-sm);
   }
   .cmd {
-    font-weight: 600;
+    font-weight: var(--fw-strong);
     color: var(--text);
   }
   .arg {
-    font: 12px var(--mono);
-    color: var(--faint);
+    font: var(--fs-xs) var(--mono);
+    color: var(--muted);
   }
   .desc {
     margin-left: auto;
@@ -767,12 +767,12 @@
     color: var(--text-2);
     font: inherit;
     font-size: var(--fs-sm);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
     white-space: nowrap;
   }
   .chip.mode-switch {
     color: var(--text);
-    font-weight: 620;
+    font-weight: var(--fw-medium);
   }
   /* Plan only reads: green, like "Only looks" on an approval. Amber stays for "waiting for
      you", so a mode never looks like a warning. */
@@ -790,7 +790,7 @@
   }
   .chip .what {
     color: var(--muted);
-    font-weight: 500;
+    font-weight: var(--fw-medium);
     margin-right: 1px;
   }
   .modes-menu {

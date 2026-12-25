@@ -355,7 +355,7 @@
     border-radius: var(--radius);
     border: 0;
     background: transparent;
-    font-weight: 650;
+    font-weight: var(--fw-strong);
     font-size: var(--fs-body);
     text-align: left;
   }
@@ -387,7 +387,7 @@
     animation: fade-up 0.14s var(--ease);
   }
   .menu-path {
-    font: 11px var(--mono);
+    font: var(--fs-xs) var(--font);
     color: var(--muted);
     padding: 6px 8px 8px;
     overflow-wrap: anywhere;
@@ -423,7 +423,7 @@
     border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
-    font-weight: 550;
+    font-weight: var(--fw-medium);
   }
   .new-chat:hover:not(:disabled) {
     border-color: var(--accent);
@@ -441,7 +441,7 @@
     border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--bg-elev);
-    color: var(--faint);
+    color: var(--muted);
   }
   .search:focus-within {
     border-color: var(--accent);
@@ -510,7 +510,7 @@
   .list-title {
     font-size: var(--fs-sm);
     color: var(--muted);
-    font-weight: 600;
+    font-weight: var(--fw-strong);
     padding: 8px 10px 6px;
   }
   .fold {
@@ -581,10 +581,10 @@
   .row.active .open {
     background: var(--accent-soft);
     color: var(--text);
-    font-weight: 560;
+    font-weight: var(--fw-medium);
   }
   .branch {
-    color: var(--faint);
+    color: var(--muted);
   }
   .sname {
     flex: 1;
@@ -594,7 +594,7 @@
     white-space: nowrap;
   }
   .tag {
-    font-size: var(--fs-2xs);
+    font-size: var(--fs-xs);
     padding: 1px 6px;
     border-radius: var(--r-xs);
     background: var(--surface-2);
