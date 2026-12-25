@@ -382,10 +382,11 @@
     color: #fff;
   }
   .row .label {
-    flex: 1;
-    min-width: 0;
+    flex: 1 0 auto;
+    white-space: nowrap;
   }
   .value {
+    margin-left: 12px;
     color: var(--muted);
     font-size: var(--fs-md);
     min-width: 0;
