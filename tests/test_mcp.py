@@ -41,15 +41,19 @@ def test_stdio_server_tools_are_discovered_and_called(stdio_manager):
     assert "Use echo for testing." in manager.instructions()
 
 
-def test_executed_mcp_call_forgets_read_evidence(stdio_manager, tmp_path):
+def test_executed_mcp_call_forgets_files_that_changed(stdio_manager, tmp_path):
     manager, evidence = stdio_manager
     (tmp_path / "a.txt").write_text("x")
+    (tmp_path / "b.txt").write_text("y")
     from quark.tools.fs import ReadFileTool
 
     ReadFileTool(tmp_path, evidence).run(path="a.txt")
+    ReadFileTool(tmp_path, evidence).run(path="b.txt")
+    (tmp_path / "b.txt").write_text("changed while the server worked")
     manager.tools[0].run(text="hi")
 
-    assert len(evidence) == 0
+    assert tmp_path / "a.txt" in evidence
+    assert tmp_path / "b.txt" not in evidence
 
 
 def test_ask_mode_rejected_call_is_not_sent(tmp_path):
