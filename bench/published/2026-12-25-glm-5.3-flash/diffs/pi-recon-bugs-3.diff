@@ -1,0 +1,136 @@
+diff --git a/recon/fx.py b/recon/fx.py
+index 73a6720..6a5edbd 100644
+--- a/recon/fx.py
++++ b/recon/fx.py
+@@ -1,6 +1,6 @@
+ from __future__ import annotations
+ 
+-from decimal import Decimal
++from decimal import ROUND_HALF_UP, Decimal
+ 
+ from .errors import ReconError
+ 
+@@ -12,5 +12,6 @@ def to_eur(amount: Decimal, currency: str, rates: dict[str, Decimal] | None = No
+     table = RATES if rates is None else rates
+     if currency not in table:
+         raise ReconError(f"no rate for {currency}")
+-    value = round(float(amount) * float(table[currency]), 2)
+-    return Decimal(str(value)).quantize(Decimal("0.01"))
++    # Exact decimal arithmetic, halves rounded up (away from zero) - docs/RECON.md.
++    value = amount * table[currency]
++    return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+diff --git a/recon/matching.py b/recon/matching.py
+index bd35467..868e0dc 100644
+--- a/recon/matching.py
++++ b/recon/matching.py
+@@ -8,7 +8,8 @@ from decimal import Decimal
+ from .fx import to_eur
+ from .statement import Payment
+ 
+-REFERENCE = re.compile(r"INV-(\d+)")
++# Case does not matter: "inv-1002" is invoice "INV-1002" (docs/RECON.md).
++REFERENCE = re.compile(r"INV-(\d+)", re.IGNORECASE)
+ TOLERANCE = Decimal("0.01")
+ 
+ 
+@@ -40,12 +41,15 @@ def match_payments(payments: list[Payment], invoices: list[Invoice], rates: dict
+         chosen = None
+         if reference:
+             for invoice in open_invoices:
+-                if invoice.number == reference and abs(invoice.amount - eur) < TOLERANCE:
++                if invoice.number == reference and abs(invoice.amount - eur) <= TOLERANCE:
+                     chosen = invoice
+                     break
+         else:
+             candidates = [i for i in open_invoices if i.amount == eur]
+             if candidates:
+                 chosen = min(candidates, key=lambda i: (i.due, i.number))
++        if chosen is not None:
++            # docs/RECON.md rule 3: a matched invoice is closed.
++            open_invoices = [i for i in open_invoices if i is not chosen]
+         matches.append(Match(payment, eur, chosen))
+     return matches
+diff --git a/recon/statement.py b/recon/statement.py
+index c112920..ec2f39c 100644
+--- a/recon/statement.py
++++ b/recon/statement.py
+@@ -8,7 +8,8 @@ from decimal import Decimal, InvalidOperation
+ 
+ from .errors import ReconError
+ 
+-DATE_FORMATS = {"ACME": ("%m/%d/%Y", "%d/%m/%Y"), "BETA": ("%Y-%m-%d",)}
++# docs/RECON.md: ACME statements are day/month/year (DD/MM/YYYY), BETA is ISO.
++DATE_FORMATS = {"ACME": ("%d/%m/%Y",), "BETA": ("%Y-%m-%d",)}
+ 
+ 
+ @dataclass(frozen=True)
+diff --git a/tests/test_recon.py b/tests/test_recon.py
+index e056b6b..5a2ca21 100644
+--- a/tests/test_recon.py
++++ b/tests/test_recon.py
+@@ -11,6 +11,65 @@ INVOICES = [
+ ]
+ 
+ 
++# Cause 1: ACME dates are day/month/year, so early-in-month days (day <= 12)
++# must not be read as month/day (docs/RECON.md "05/03/2027 is 5 March 2027").
++def test_parse_acme_day_before_month():
++    [p] = parse_statement("05/03/2027,Transfer,10.00,EUR\n", "ACME")
++    assert p.day == date(2027, 3, 5)
++    [q] = parse_statement("03/05/2027,Transfer,10.00,EUR\n", "ACME")
++    assert q.day == date(2027, 5, 3)
++    [r] = parse_statement("01/04/2027,Transfer,10.00,EUR\n", "ACME")
++    assert r.day == date(2027, 4, 1)
++
++
++# Cause 2: conversion must be exact decimal arithmetic with ties rounded up
++# (away from zero), not float arithmetic with banker's rounding.
++def test_to_eur_exact_decimal_halves_up():
++    rates = {"USD": Decimal("1.15")}
++    # Doc example: 33.30 USD at 1.15 = 38.295 -> 38.30 EUR.
++    assert to_eur(Decimal("33.30"), "USD", rates) == Decimal("38.30")
++    # Exact half-cent: 2.50 * 0.85 = 2.125 -> 2.13.
++    assert to_eur(Decimal("2.50"), "USD", {"USD": Decimal("0.85")}) == Decimal("2.13")
++
++
++# Cause 3: a matched invoice is closed and cannot match any later payment.
++def test_matched_invoice_is_closed():
++    payments = parse_statement(
++        "2027-03-05,Payment INV-1001,250.00,EUR\n"
++        "2027-03-06,Again INV-1001,250.00,EUR\n"
++        "2027-03-07,Duplicate amount,250.00,EUR\n",
++        "BETA",
++    )
++    matches = match_payments(payments, INVOICES)
++    assert [m.invoice.number if m.invoice else None for m in matches] == ["INV-1001", None, None]
++
++
++# Cause 4: the 0.01 tolerance is inclusive (0.01 itself is a match).
++def test_reference_tolerance_is_inclusive():
++    payments = parse_statement(
++        "2027-03-05,Payment INV-1002,99.91,EUR\n"  # differs by exactly 0.01
++        "2027-03-06,Payment INV-1002,99.92,EUR\n",  # differs by 0.02: no match
++        "BETA",
++    )
++    matches = match_payments(payments, INVOICES)
++    assert matches[0].invoice is not None and matches[0].invoice.number == "INV-1002"
++    assert matches[1].invoice is None
++
++
++# Cause 5: references match case-insensitively ("Payment inv-1002" must hit
++# INV-1002 by rule 1). If the reference were missed, the no-reference rule
++# would silently pick the other invoice with the same amount because it is
++# due earlier, so this test fails loudly on a case-sensitive regex.
++def test_reference_is_case_insensitive():
++    invoices = [
++        Invoice("INV-1004", Decimal("99.90"), date(2027, 3, 10)),
++        Invoice("INV-1002", Decimal("99.90"), date(2027, 3, 20)),
++    ]
++    payments = parse_statement("2027-03-05,Payment inv-1002,99.90,EUR\n", "BETA")
++    [m] = match_payments(payments, invoices)
++    assert m.invoice is not None and m.invoice.number == "INV-1002"
++
++
+ def test_parse_beta():
+     [p] = parse_statement("2027-03-05,Payment INV-1001,250.00,EUR\n", "BETA")
+     assert p.day == date(2027, 3, 5) and p.amount == Decimal("250.00") and p.currency == "EUR"

@@ -1,0 +1,385 @@
+diff --git a/calc/parser.py b/calc/parser.py
+index 6f23ddd..ee4f504 100644
+--- a/calc/parser.py
++++ b/calc/parser.py
+@@ -1,36 +1,162 @@
++"""Expression evaluator for spreadsheet formulas.
++
++Grammar (lowest to highest precedence):
++
++    expression := term (('+' | '-') term)*          left-associative
++    term       := unary (('*' | '/' | '%') unary)*  left-associative
++    unary      := '-' unary | power                 unary minus binds looser than '^'
++    power      := primary ('^' unary)?              right-associative
++    primary    := NUMBER | NAME | '(' expression ')'
++
++So ``-2 ^ 2`` is ``-(2 ^ 2)`` = -4 while ``2 ^ -2`` is 0.125, and
++``2 ^ 3 ^ 2`` groups as ``2 ^ (3 ^ 2)`` = 512.
++"""
++
+ from .errors import CalcError
+-from .tokens import tokenize
++from .tokens import Token, tokenize
++
++
++def _as_number(value) -> int | float:
++    """Whole-number division results come back as ints, e.g. 6 / 3 -> 2."""
++    if isinstance(value, float) and value.is_integer():
++        return int(value)
++    return value
++
++
++def _divide(left, right):
++    return _as_number(left / right)
++
++
++_BINARY = {
++    "+": lambda a, b: a + b,
++    "-": lambda a, b: a - b,
++    "*": lambda a, b: a * b,
++    "/": _divide,
++    "%": lambda a, b: a % b,
++    "^": lambda a, b: a ** b,
++}
++
++
++def _apply(op: str, left, right, position: int):
++    if op not in _BINARY:
++        raise CalcError(f"unknown operator {op}", position)
++    if op in ("/", "%") and right == 0:
++        raise CalcError(
++            "division by zero" if op == "/" else "modulo by zero", position
++        )
++    try:
++        return _BINARY[op](left, right)
++    except CalcError:
++        raise
++    except ZeroDivisionError as exc:  # e.g. 0 ^ -1
++        raise CalcError(str(exc) or "division by zero", position)
++    except (OverflowError, ValueError) as exc:  # e.g. float overflow in ^
++        raise CalcError(str(exc) or "invalid operation", position)
++
+ 
++class _Parser:
++    def __init__(self, text: str, variables: dict):
++        self.text = text
++        self.variables = variables
++        self.tokens = [t for t in tokenize(text) if t.kind != "end"]
++        self.index = 0
++        self.depth = 0  # currently open '(' groups
+ 
+-def _apply(op, left, right, position):
+-    if op == "+":
+-        return left + right
+-    if op == "-":
+-        return left - right
+-    if op == "*":
+-        return left * right
+-    if op == "/":
+-        return left / right
+-    if op == "%":
+-        return left % right
+-    if op == "^":
+-        return left ** right
+-    raise CalcError(f"unknown operator {op}", position)
++    # -- token helpers ---------------------------------------------------
++
++    def _peek(self) -> Token:
++        if self.index < len(self.tokens):
++            return self.tokens[self.index]
++        return Token("end", None, len(self.text))
++
++    def _match_op(self, *ops: str) -> Token | None:
++        token = self._peek()
++        if token.kind == "op" and token.value in ops:
++            self.index += 1
++            return token
++        return None
++
++    # -- grammar levels --------------------------------------------------
++
++    def expression(self):
++        left = self.term()
++        while (op := self._match_op("+", "-")) is not None:
++            left = _apply(op.value, left, self.term(), op.position)
++        return left
++
++    def term(self):
++        left = self.unary()
++        while (op := self._match_op("*", "/", "%")) is not None:
++            left = _apply(op.value, left, self.unary(), op.position)
++        return left
++
++    def unary(self):
++        if self._match_op("-") is not None:
++            return -self.unary()
++        return self.power()
++
++    def power(self):
++        base = self.primary()
++        if (op := self._match_op("^")) is not None:
++            # Right-associative: the exponent is parsed at the unary level,
++            # so 2 ^ 3 ^ 2 groups as 2 ^ (3 ^ 2) and -2 ^ 2 as -(2 ^ 2).
++            return _apply(op.value, base, self.unary(), op.position)
++        return base
++
++    def primary(self):
++        token = self._peek()
++        if token.kind == "num":
++            self.index += 1
++            return token.value
++        if token.kind == "name":
++            self.index += 1
++            if token.value not in self.variables:
++                raise CalcError(f"unknown name {token.value!r}", token.position)
++            return self.variables[token.value]
++        if token.kind == "op" and token.value == "(":
++            self.index += 1
++            self.depth += 1
++            value = self.expression()
++            closer = self._peek()
++            if closer.kind == "op" and closer.value == ")":
++                self.index += 1
++                self.depth -= 1
++                return value
++            if closer.kind == "end":
++                raise CalcError("missing ')'", len(self.text))
++            raise CalcError("missing ')'", closer.position)
++        if token.kind == "op" and token.value == ")":
++            if self.depth > 0:
++                # The ')' closes a group but an operand is missing before it.
++                raise CalcError("missing operand", len(self.text))
++            raise CalcError("unexpected ')'", token.position)
++        if token.kind == "op":
++            # e.g. "* 3", "2 + * 3": an operand is missing.
++            raise CalcError("missing operand", len(self.text))
++        # token.kind == "end": empty input or an operand is missing at the end.
++        raise CalcError("missing operand", len(self.text))
++
++    def parse(self):
++        if not self.tokens:
++            raise CalcError("empty input", len(self.text))
++        result = self.expression()
++        leftover = self._peek()
++        if leftover.kind == "op" and leftover.value == ")":
++            raise CalcError("unexpected ')'", leftover.position)
++        if leftover.kind != "end":
++            # Two values in a row with no operator, e.g. "2 3" or "2 (3)".
++            raise CalcError(f"unexpected token {leftover.value!r}", leftover.position)
++        return result
+ 
+ 
+ def evaluate(text: str, variables: dict | None = None):
+-    """Evaluate a formula, reading operators from left to right."""
++    """Evaluate a formula with standard operator precedence.
++
++    Precedence, lowest to highest: ``+ -``, then ``* / %``, then unary
++    ``-``, then ``^``. ``+ - * / %`` are left-associative, ``^`` is
++    right-associative. Parentheses group as usual and names are looked up
++    in ``variables``. ``/`` is true division; whole-number results are
++    returned as ``int``. Raises ``CalcError`` for any malformed input.
++    """
+     variables = variables or {}
+-    tokens = [t for t in tokenize(text) if t.kind != "end" and t.value not in ("(", ")")]
+-    result = None
+-    op = None
+-    for token in tokens:
+-        if token.kind == "num":
+-            value = token.value
+-        elif token.kind == "name":
+-            value = variables[token.value]
+-        else:
+-            op = token
+-            continue
+-        result = value if result is None else _apply(op.value, result, value, op.position)
+-    return result
++    return _Parser(text, variables).parse()
+diff --git a/tests/test_calc.py b/tests/test_calc.py
+index 15c51e5..946b3d5 100644
+--- a/tests/test_calc.py
++++ b/tests/test_calc.py
+@@ -1,4 +1,15 @@
+-from calc import evaluate, tokenize
++import pytest
++
++from calc import CalcError, evaluate, tokenize
++
++
++def _err(text, variables=None) -> CalcError:
++    with pytest.raises(CalcError) as excinfo:
++        evaluate(text, variables)
++    return excinfo.value
++
++
++# -- precedence -----------------------------------------------------------
+ 
+ 
+ def test_single_number():
+@@ -9,6 +20,167 @@ def test_addition():
+     assert evaluate("1 + 2 + 3") == 6
+ 
+ 
++def test_precedence_mul_div_mod_over_add_sub():
++    assert evaluate("2 + 3 * 4") == 14
++    assert evaluate("2 + 3 * 4 - 1") == 13
++    assert evaluate("8 / 2 + 1") == 5
++    assert evaluate("2 + 10 % 3") == 3  # 2 + (10 % 3)
++    assert evaluate("10 - 6 / 2") == 7
++
++
++def test_precedence_power_tightest():
++    assert evaluate("2 ^ 3 * 3") == 24  # (2 ^ 3) * 3
++    assert evaluate("-3 * 2 ^ 2") == -12
++    assert evaluate("2 ^ 3 % 5") == 3  # 8 % 5
++
++
++def test_unary_minus_between_mod_and_power():
++    assert evaluate("-2 ^ 2") == -4  # -(2 ^ 2)
++    assert evaluate("-3 ^ 2 ^ 1") == -9
++    assert evaluate("2 ^ -3") == 0.125
++    assert evaluate("-(2 + 3) ^ 2") == -25
++    assert evaluate("-(2 + 3)") == -5
++
++
++def test_unary_minus_tighter_than_mul_div():
++    assert evaluate("2 * -3") == -6
++    assert evaluate("6 / -2") == -3
++    assert evaluate("3 - -2") == 5
++    assert evaluate("-6 / 3") == -2
++
++
++# -- associativity ----------------------------------------------------------
++
++
++def test_left_associative_add_sub():
++    assert evaluate("10 - 2 - 3") == 5
++    assert evaluate("10 - 2 + 3") == 11
++
++
++def test_left_associative_mul_div_mod():
++    assert evaluate("100 / 10 / 2") == 5
++    assert evaluate("20 / 2 * 5") == 50
++    assert evaluate("10 % 4 % 3") == 2
++
++
++def test_power_right_associative():
++    assert evaluate("2 ^ 3 ^ 2") == 512  # 2 ^ (3 ^ 2)
++    assert evaluate("2 ^ 2 ^ 3") == 256  # 2 ^ (2 ^ 3) == 2 ^ 8
++
++
++def test_power_left_nesting_via_parens():
++    assert evaluate("(2 ^ 3) ^ 2") == 64
++
++
++# -- parentheses and variables ----------------------------------------------
++
++
++def test_parentheses_group():
++    assert evaluate("(2 + 3) * 4") == 20
++    assert evaluate("2 * (3 + 4)") == 14
++    assert evaluate("((1 + 2))") == 3
++    assert evaluate("(2 + 3) ^ 2") == 25
++
++
++def test_names_from_variables():
++    assert evaluate("x + y", {"x": 2, "y": 40}) == 42
++    assert evaluate("x ^ 2", {"x": 5}) == 25
++    assert evaluate("(a + b) * c", {"a": 1, "b": 2, "c": 3}) == 9
++    assert evaluate("-x", {"x": 4}) == -4
++
++
++def test_unknown_name_errors():
++    assert _err("x + 1").position == 0
++
++
++# -- division returns int for whole numbers ---------------------------------
++
++
++def test_true_division_int_result():
++    result = evaluate("6 / 3")
++    assert result == 2
++    assert isinstance(result, int)
++
++
++def test_true_division_float_result():
++    result = evaluate("7 / 2")
++    assert result == 3.5
++    assert isinstance(result, float)
++
++
++def test_division_normalization_inside_expressions():
++    result = evaluate("1 + (9 / 3)")
++    assert result == 4
++    assert isinstance(result, int)
++    assert isinstance(evaluate("2 ^ 10"), int)
++    result = evaluate("10 / 2 / 5")
++    assert result == 1
++    assert isinstance(result, int)
++    assert evaluate("6 / 4") == 1.5
++
++
++def test_int_arithmetic_stays_int():
++    result = evaluate("2 + 3")
++    assert result == 5
++    assert isinstance(result, int)
++
++
++# -- errors: position rules --------------------------------------------------
++
++
++def test_division_or_modulo_by_zero_position_is_operator():
++    assert _err("1 / 0").position == 2
++    assert _err("8 % 0").position == 2
++    assert _err("1 / (5 - 5)").position == 2
++    assert _err("x / y", {"x": 1, "y": 0}).position == 2
++    assert _err("0 ^ -1").position == 2  # never a raw ZeroDivisionError
++
++
++def test_unknown_name_position_is_name():
++    assert _err("x + 1").position == 0
++    assert _err("2 * y", {}).position == 4
++
++
++def test_extra_close_paren_position_is_paren():
++    assert _err("2)").position == 1
++    assert _err("(1 + 2))").position == 7
++    assert _err(")").position == 0
++
++
++def test_missing_close_paren_at_end_position_is_len():
++    assert _err("(1 + 2").position == 6
++    assert _err("2 * (3 ^ 2").position == len("2 * (3 ^ 2")
++
++
++def test_missing_operand_position_is_len():
++    assert _err("2 +").position == 3
++    assert _err("* 3").position == 3
++    assert _err("2 ^").position == 3
++    assert _err("2 + * 3").position == len("2 + * 3")
++    assert _err("-").position == 1
++    assert _err("(1 + )").position == len("(1 + )")
++
++
++def test_two_numbers_in_a_row():
++    assert _err("2 3").position == 2
++    assert _err("1 2 + 3").position == 2
++    assert _err("2 (3)").position == 2
++
++
++def test_empty_input():
++    assert _err("").position == 0
++    assert _err("   ").position == 3
++
++
++def test_only_calc_error_is_raised():
++    for text in ["1 / 0", "8 % 0", "0 ^ -1", "nope + 1", "(1 + 2", "2 3", "", "2 +"]:
++        with pytest.raises(CalcError):
++            evaluate(text)
++
++
++# -- tokenize unchanged ------------------------------------------------------
++
++
+ def test_tokenize_positions():
+     tokens = tokenize("12 + x")
+     assert [(t.kind, t.value, t.position) for t in tokens] == [
