@@ -55,7 +55,10 @@ class SettingsActivity : ComponentActivity() {
         }
         val scroll = ScrollView(this).apply {
             setBackgroundColor(getColor(R.color.background))
-            addView(column)
+            // The column is at least the screen's height, so a screen can keep its main button
+            // at the bottom, where the thumb is (the intro).
+            isFillViewport = true
+            addView(column, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         ViewCompat.setOnApplyWindowInsetsListener(scroll) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -304,6 +307,9 @@ class SettingsActivity : ComponentActivity() {
             setLineSpacing(0f, 1.2f)
             setPadding(dp(16), 0, dp(16), dp(28))
         })
+        // The dots and Next stay at the bottom, in the same place on every page: no jump
+        // under the thumb when a text is a line longer.
+        column.addView(View(this), LinearLayout.LayoutParams(0, 0, 1f))
         val dots = LinearLayout(this).apply { gravity = Gravity.CENTER_HORIZONTAL }
         pages.indices.forEach { i ->
             dots.addView(View(this).apply {
