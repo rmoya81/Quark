@@ -103,19 +103,16 @@ class MainActivity : ComponentActivity() {
         ) {
             askNotices.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        // A screen Android remade loads the page once, afresh: the page itself comes back to the
+        // conversation it showed. (Restoring the WebView's saved state on top loaded it twice and
+        // left a step in its history, so the first Back reloaded the page instead of leaving.)
         handle(intent, fresh = savedInstanceState == null)
-        if (savedInstanceState != null && server != null) web.restoreState(savedInstanceState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handle(intent, fresh = true)
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        web.saveState(outState)
     }
 
     override fun onResume() {
