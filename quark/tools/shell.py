@@ -244,6 +244,10 @@ class RunShellTool(Tool):
         try:
             return self._run_pinned(command, timeout, proxy, grants)
         finally:
+            # A command can change any file: forget what it changed, so the model reads that again
+            # before editing it. A file it left alone (a test run, a grep) stays known. An edit also
+            # checks the file's bytes, so a later change by something still running is caught too.
+            self.evidence.forget_changed()
             pathgrants.release(grants)
 
     def _run_pinned(self, command: str, timeout: int, proxy: DomainProxy | None, grants: list) -> str:
@@ -253,8 +257,6 @@ class RunShellTool(Tool):
         argv, use_shell = target
         fds = [fd for grant in grants for fd in grant.fds]
 
-        # A command can change any file, so nothing read before it can be trusted.
-        self.evidence.clear()
         # What git would run later, outside the sandbox, because of this command (gitguard.py).
         git_before = None
         if self.sandbox and find_sandbox():

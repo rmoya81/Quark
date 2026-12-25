@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- A shell command or an MCP call no longer makes the model read every file again before its
+  next edit. Quark now forgets only the files the command actually changed (or removed); a test
+  run or a `grep` leaves what the model has read intact. Edits still check the file's bytes, so a
+  change made later by something the command left running is caught as before. In a measured
+  task this rule caused about one refused edit and one extra read after each test run.
+- Momentum asks the model for one criterion per requirement the request states (up to 12)
+  instead of 2-6. With a request listing eight rules, merged criteria were ticked while one of
+  the rules inside them was still wrong.
 ## [0.14.1] - 2026-12-25
 
 ### Fixed

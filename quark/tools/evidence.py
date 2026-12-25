@@ -59,6 +59,21 @@ class FileEvidence:
     def forget(self, path: Path) -> None:
         self._entries.pop(path, None)
 
+    def forget_changed(self) -> list[Path]:
+        """Forgets the files whose bytes changed (or that went away) since they were read, and
+        returns them. Used after a command or an MCP call, which may change any file: a file it
+        left alone stays known, so the model needn't read it again before the next edit."""
+        changed = []
+        for path, entry in list(self._entries.items()):
+            try:
+                same = digest(path.read_bytes()) == entry.digest
+            except OSError:
+                same = False
+            if not same:
+                changed.append(path)
+                self.forget(path)
+        return changed
+
     def record_read(self, path: Path, data: bytes, lines: list[str], start: int, end: int) -> None:
         """Records that lines[start:end] of a file whose bytes are `data` were shown."""
         file_digest = digest(data)

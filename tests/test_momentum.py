@@ -662,3 +662,9 @@ def test_the_goal_follows_a_rename_and_goes_with_clear(tmp_path, monkeypatch):
     session.clear()
     assert momentum.GoalStore(session).load() is None
     assert not (tmp_path / ".login.goal.json").exists()
+
+
+def test_prompt_asks_for_one_criterion_per_stated_requirement():
+    # Merged criteria get ticked while a requirement inside them is still unmet.
+    assert "each requirement the request states its own criterion" in momentum.PROMPT
+    assert "2-6" not in momentum.PROMPT

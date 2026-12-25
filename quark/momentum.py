@@ -51,8 +51,10 @@ STALL_STEPS = 8
 
 PROMPT = (
     f"{NAME} mode: carry the request through to a finished, checked result.\n"
-    f"- To change anything, first call {TOOL} with 2-6 short criteria a person could check, and "
-    "`check`: one command that proves the work (tests, build, running it), if there is one.\n"
+    f"- To change anything, first call {TOOL} with short criteria a person could check, and "
+    "`check`: one command that proves the work (tests, build, running it), if there is one. "
+    "Give each requirement the request states its own criterion (up to 12): a criterion that "
+    "lumps several together gets ticked while one of them is still missing.\n"
     f"- Then work. When you have evidence a criterion holds, call {TOOL} with done=[numbers].\n"
     "- A plan, one edit or one passing command is a step, not the end. Don't ask whether to go on.\n"
     "- When something fails, read the error and try another way; never repeat an identical call.\n"
