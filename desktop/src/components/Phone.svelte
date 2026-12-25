@@ -138,7 +138,7 @@
     max-height: 100%;
     overflow-y: auto;
     padding: 14px 18px 16px;
-    border-radius: 14px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: var(--shadow);
@@ -154,11 +154,11 @@
   .qr {
     display: block;
     width: 100%;
-    border-radius: 10px;
+    border-radius: var(--radius);
   }
   p {
     margin: 12px 0 0;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     line-height: 1.45;
     color: var(--text-2);
   }
@@ -168,7 +168,7 @@
   }
   .warn {
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .warn :global(.icon),
   .done :global(.icon) {
@@ -177,14 +177,14 @@
   }
   .done {
     color: var(--text);
-    font-size: 14px;
+    font-size: var(--fs-md);
   }
   .ghost {
     margin-top: 10px;
     font: inherit;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     padding: 6px 12px;
-    border-radius: 8px;
+    border-radius: var(--r-sm);
     border: 1px solid var(--border);
     background: transparent;
     color: var(--text);
@@ -195,12 +195,12 @@
   }
   .ghost.small {
     margin: 0;
-    padding: 3px 8px;
-    font-size: 12px;
+    padding: 4px 8px;
+    font-size: var(--fs-xs);
   }
   h3 {
     margin: 16px 0 6px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     color: var(--text-2);
   }
@@ -216,7 +216,7 @@
     column-gap: 8px;
     padding: 6px 0;
     border-top: 1px solid var(--border);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .devices .name {
     color: var(--text);
@@ -225,7 +225,7 @@
   .devices .when {
     grid-row: 2;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-xs);
   }
   .devices button {
     grid-row: 1 / span 2;

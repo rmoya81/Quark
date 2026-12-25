@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerName } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -53,8 +53,16 @@
     return starts;
   });
 
+  // Pinned to the latest until the user scrolls UP. A scroll event alone isn't enough: the one
+  // that following the stream causes can arrive after the next step has already grown the
+  // page, and then it looked like the user had left the bottom (an approval ended up hidden
+  // under the message box).
+  let lastTop = 0;
   function onScroll() {
-    pinned = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+    const top = scroller.scrollTop;
+    if (scroller.scrollHeight - top - scroller.clientHeight < 80) pinned = true;
+    else if (top < lastTop - 2) pinned = false;
+    lastTop = top;
     findWaiting();
   }
 
@@ -85,14 +93,16 @@
       findWaiting();
     });
     observer.observe(column);
-    // A phone's keyboard shrinks the conversation: stay at the latest if that's where you were.
-    if (app.narrow) observer.observe(scroller);
+    // Whatever shrinks the conversation (a phone's keyboard, the message box growing, the
+    // stop button and its hint while Quark answers): stay at the latest if that's where you were.
+    observer.observe(scroller);
     return () => observer.disconnect();
   });
 
   $effect(() => {
     void app.sessionsCurrent;
     pinned = true;
+    lastTop = 0; // another conversation: its own scroll, not the last one's
     tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
   });
 
@@ -146,15 +156,16 @@
       {/each}
     </div>
     <button class="model provider" onclick={() => (app.providerPicker = true)} title={t("chat.switchProvider")} aria-label={t("chat.providerLabel", { name: app.status.duo ? "duo" : app.status.profile || "main" })}>
-      <span class="pname">{app.status.duo ? "Duo" : app.status.profile || "main"}</span>
+      <!-- The default profile is called "main", which reads like a git branch: name its provider. -->
+      <span class="pname">{app.status.duo ? "Duo" : !app.status.profile || app.status.profile === "main" ? providerName(app.status.provider) || "main" : app.status.profile}</span>
       <Icon name="down" size={13} />
     </button>
     <button class="model" onclick={() => (app.modelPicker = true)}
       title={app.status.duo ? t("chat.duoTitle", { worker: app.status.duo.worker_model, expert: app.status.duo.expert_model }) : t("chat.switchModel")}>
       {#if app.status.duo}
-        <span class="mname">{app.status.duo.worker_model} + {app.status.duo.expert_model}</span>
+        <span class="mname">{modelName(app.status.duo.worker_model)} + {modelName(app.status.duo.expert_model)}</span>
       {:else}
-        <span class="mname">{app.status.model}</span>
+        <span class="mname">{modelName(app.status.model)}</span>
       {/if}
       <Icon name="down" size={13} />
     </button>
@@ -254,9 +265,9 @@
     align-self: center;
     margin: 8px 0 -8px;
     padding: 4px 12px;
-    border-radius: 999px;
+    border-radius: var(--r-full);
     background: var(--accent-soft);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     animation: fade-up 0.14s var(--ease);
   }
   .chat {
@@ -299,7 +310,7 @@
   .sep,
   .ws {
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .ws {
     overflow: hidden;
@@ -310,7 +321,7 @@
   }
   .also {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     white-space: nowrap;
   }
   .also::before {
@@ -322,17 +333,17 @@
   }
   .modes {
     display: flex;
-    padding: 3px;
-    border-radius: 10px;
+    padding: 4px;
+    border-radius: var(--radius);
     background: var(--surface-2);
     border: 1px solid var(--border);
   }
   .modes button {
     border: 0;
     background: transparent;
-    padding: 3px 12px;
-    border-radius: 7px;
-    font-size: 12.5px;
+    padding: 4px 12px;
+    border-radius: var(--r-sm);
+    font-size: var(--fs-sm);
     font-weight: 560;
     color: var(--muted);
   }
@@ -344,7 +355,7 @@
   .modes button {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
   }
   .modes button.on.plan {
     color: var(--ok);
@@ -360,10 +371,10 @@
     max-width: 280px;
     height: 32px;
     padding: 0 10px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
   }
   .model:hover {
     border-color: var(--border-strong);
@@ -373,9 +384,9 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The model as people say it ("GLM 5.3 Flash"), like on a phone; the id is in the picker. */
   .mname {
-    font-family: var(--mono);
-    font-size: 12px;
+    font-size: var(--fs-sm);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -400,7 +411,7 @@
   }
   .empty h2 {
     margin: 14px 0 6px;
-    font-size: 20px;
+    font-size: var(--fs-2xl);
     font-weight: 650;
     letter-spacing: -0.01em;
   }
@@ -410,8 +421,8 @@
   }
   .empty code {
     font: 12px var(--mono);
-    padding: 1px 5px;
-    border-radius: 5px;
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
     background: var(--surface-2);
     border: 1px solid var(--border);
   }
@@ -423,11 +434,11 @@
   }
   .suggestions button {
     padding: 8px 14px;
-    border-radius: 20px;
+    border-radius: var(--r-xl);
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text-2);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .suggestions button:hover {
     border-color: var(--accent);
@@ -456,7 +467,7 @@
   }
   .mode-tag {
     display: inline-block;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     font-weight: 650;
     color: var(--ok);
     margin-bottom: 2px;
@@ -465,8 +476,8 @@
   .imgs {
     display: flex;
     align-items: center;
-    gap: 5px;
-    font-size: 12px;
+    gap: 6px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     margin-top: 4px;
   }
@@ -509,7 +520,7 @@
     gap: 10px;
     margin: 6px 0 -4px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     font-weight: 600;
   }
   .day::before,
@@ -523,7 +534,7 @@
     text-transform: uppercase;
   }
   .time {
-    font-size: 11.5px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
@@ -534,10 +545,10 @@
   .system {
     align-self: center;
     max-width: 90%;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     padding: 6px 14px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     background: var(--surface);
     border: 1px solid var(--border);
   }
@@ -582,11 +593,11 @@
     min-height: 40px;
     padding: 6px 12px;
     border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
-    border-radius: 12px;
+    border-radius: var(--radius-lg);
     background: color-mix(in srgb, var(--warn) 12%, var(--bg-elev));
     color: var(--text);
     font: inherit;
-    font-size: 13.5px;
+    font-size: var(--fs-md);
     text-align: left;
     animation: fade-up 0.16s var(--ease);
   }

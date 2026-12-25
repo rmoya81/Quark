@@ -1,5 +1,5 @@
 <script>
-  import { app, saveSetup, closeSetup, closeWorkspace, baseName } from "../lib/store.svelte.js";
+  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
@@ -57,12 +57,6 @@
     }
   }
 
-  const LABELS = {
-    anthropic: "Anthropic", openai: "OpenAI", ollama: "Ollama", gemini: "Gemini", openrouter: "OpenRouter",
-    mistral: "Mistral", groq: "Groq", xai: "xAI", deepseek: "DeepSeek", fireworks: "Fireworks",
-    together: "Together", cerebras: "Cerebras", huggingface: "Hugging Face", moonshot: "Moonshot", chatgpt: "ChatGPT",
-    custom: t("setup.custom"), azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
-  };
 
   const TOOL_MODES = [
     { id: "progressive", label: "setup.tools.progressive", text: "setup.tools.progressiveText" },
@@ -115,14 +109,15 @@
         {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
           <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
             title={serverText(p.description)}>
-            <span class="pname">{LABELS[p.name] ?? p.name}</span>
+            <span class="pname">{providerName(p.name)}</span>
             {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
           </button>
         {/each}
+        <!-- On the same line as the chosen one: "Anthropic  [Change provider]". -->
+        {#if !allProviders}
+          <button type="button" class="btn more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
+        {/if}
       </div>
-      {#if !allProviders}
-        <button type="button" class="btn more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
-      {/if}
       {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
     </section>
 
@@ -234,9 +229,9 @@
     gap: 8px;
     margin: 0 0 10px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--text-2);
   }
   .flags code {
@@ -246,7 +241,7 @@
     width: min(680px, 100%);
     background: var(--bg-elev);
     border: 1px solid var(--border);
-    border-radius: 18px;
+    border-radius: var(--r-xl);
     box-shadow: var(--shadow);
     padding: 28px;
     animation: fade-up 0.35s var(--ease);
@@ -259,7 +254,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--fs-2xl);
     font-weight: 680;
     letter-spacing: -0.01em;
   }
@@ -272,7 +267,7 @@
   }
   h2,
   legend {
-    font-size: 13px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     font-weight: 600;
     margin: 0 0 8px;
@@ -286,7 +281,7 @@
   .provider {
     position: relative;
     height: 36px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
     font-weight: 520;
@@ -310,7 +305,10 @@
     background: var(--ok);
   }
   .more {
-    margin-top: 10px;
+    grid-column: span 2;
+    justify-self: start;
+    height: 100%;
+    color: var(--muted);
   }
   .about h2 {
     margin: 0 0 8px;
@@ -324,7 +322,7 @@
   .hint {
     margin: 8px 2px 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .fields {
     display: grid;
@@ -339,18 +337,18 @@
     align-items: center;
     gap: 6px;
     font-weight: 550;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   input:not([type="radio"]) {
     height: 38px;
     width: 100%;
     padding: 0 12px;
-    border-radius: 9px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
     outline: none;
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   input:focus {
     border-color: var(--accent);
@@ -383,8 +381,8 @@
     display: flex;
     gap: 10px;
     align-items: flex-start;
-    padding: 9px 10px;
-    border-radius: 10px;
+    padding: 10px 10px;
+    border-radius: var(--radius);
     border: 1px solid var(--border);
     background: var(--surface);
     cursor: pointer;
@@ -394,7 +392,7 @@
     background: var(--accent-soft);
   }
   .radio input {
-    margin: 3px 0 0;
+    margin: 4px 0 0;
     accent-color: var(--accent);
   }
   .radio span {
@@ -402,7 +400,7 @@
   }
   .radio small {
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     line-height: 1.4;
   }
   .error {
@@ -410,11 +408,11 @@
     gap: 8px;
     align-items: flex-start;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 10%, transparent);
     margin-bottom: 16px;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   footer {
     display: flex;

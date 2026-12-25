@@ -3,7 +3,7 @@
 // to the network as usual: the app is a remote control, it has nothing to show offline, and an
 // old copy of the interface must never talk to a newer Quark. It also shows the Web Push notices
 // (a task finished, Quark needs your OK) and opens the conversation when one is tapped.
-const CACHE = "quark-v2"; // v2: the offline page in the device's language
+const CACHE = "quark-v3"; // v2: the offline page in the device's language; v3: tool names in notices
 const KEEP = ["/offline.html", "/offline.js", "/icons/icon-192.png"];
 
 self.addEventListener("install", (event) => {
@@ -52,13 +52,46 @@ const NOTICES = {
   },
 };
 
+// Tool ids in "where" ("run_shell: git status"), as the page names them.
+const TOOLS = {
+  "en": {
+    "run_shell": "Run a command",
+    "edit_file": "Edit a file",
+    "write_file": "Write a file",
+    "delete_file": "Delete a file",
+    "delete_directory": "Delete a folder",
+    "web_fetch": "Read a web page",
+    "run_mcp_code": "Run MCP code"
+  },
+  "es": {
+    "run_shell": "Ejecutar comando",
+    "edit_file": "Editar archivo",
+    "write_file": "Escribir archivo",
+    "delete_file": "Borrar archivo",
+    "delete_directory": "Borrar carpeta",
+    "web_fetch": "Leer página web",
+    "run_mcp_code": "Ejecutar código MCP"
+  },
+  "ca": {
+    "run_shell": "Executar ordre",
+    "edit_file": "Editar fitxer",
+    "write_file": "Escriure fitxer",
+    "delete_file": "Esborrar fitxer",
+    "delete_directory": "Esborrar carpeta",
+    "web_fetch": "Llegir pàgina web",
+    "run_mcp_code": "Executar codi MCP"
+  }
+};
+
 function localized(notice) {
   const lang = (self.navigator.languages || [self.navigator.language])
     .map((tag) => String(tag || "").toLowerCase().split("-")[0])
     .find((code) => NOTICES[code]);
   const words = lang && NOTICES[lang][notice.kind];
   if (!words) return notice;
-  return { ...notice, title: words[0], body: notice.where ? `${words[1]} (${notice.where})` : words[1] };
+  const names = TOOLS[lang];
+  const where = String(notice.where || "").replace(/\b(run_shell|edit_file|write_file|delete_file|delete_directory|web_fetch|run_mcp_code)\b/g, (id) => names[id] || id);
+  return { ...notice, title: words[0], body: where ? `${words[1]} (${where})` : words[1] };
 }
 
 self.addEventListener("push", (event) => {

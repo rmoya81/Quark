@@ -95,7 +95,7 @@
   }
   .picker {
     width: min(340px, 92vw);
-    border-radius: 14px;
+    border-radius: var(--radius-lg);
     border: 1px solid var(--border);
     background: var(--bg-elev);
     box-shadow: var(--shadow);
@@ -119,7 +119,7 @@
     width: 100%;
     padding: 8px 10px;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius);
     background: transparent;
     color: var(--text-2);
     text-align: left;
@@ -145,10 +145,10 @@
   }
   .text b {
     font-weight: 560;
-    font-size: 13.5px;
+    font-size: var(--fs-md);
   }
   .text small {
-    font-size: 12px;
+    font-size: var(--fs-xs);
     color: var(--muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -160,7 +160,7 @@
   .note {
     margin: 0;
     padding: 6px 10px 8px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     overflow-wrap: anywhere;
   }

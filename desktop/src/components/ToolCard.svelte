@@ -15,7 +15,11 @@
   let icon = $derived(ICONS[block.name] || "tool");
 
   // The label is "<tool> <main argument>"; show the argument on its own.
-  let target = $derived(block.label?.startsWith(block.name) ? block.label.slice(block.name.length).trim() : "");
+  // "." and "./" are the project itself, which the card's title already says: no lone dot.
+  let target = $derived.by(() => {
+    const rest = block.label?.startsWith(block.name) ? block.label.slice(block.name.length).trim() : "";
+    return rest === "." || rest === "./" ? "" : rest;
+  });
 
   let summary = $derived.by(() => {
     if (block.running) return t("tool.running");
@@ -94,7 +98,7 @@
 <style>
   .told {
     margin: 4px 0 2px 30px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -103,7 +107,7 @@
     border-radius: var(--radius);
     background: var(--surface);
     overflow: hidden;
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .tool.running {
     border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
@@ -118,7 +122,7 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 7px 10px;
+    padding: 8px 10px;
     border: 0;
     background: transparent;
     text-align: left;
@@ -129,8 +133,8 @@
   /* A failed step is normal (a file that isn't there): grey, not alarm red. Only a refusal
      of yours is marked. */
   .why {
-    margin: -2px 10px 8px 33px;
-    font-size: 12.5px;
+    margin: -2px 10px 8px 32px;
+    font-size: var(--fs-sm);
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -153,7 +157,7 @@
     color: var(--muted);
   }
   .name {
-    font-size: 13px;
+    font-size: var(--fs-sm);
     font-weight: 600;
     flex: none;
   }
@@ -168,7 +172,7 @@
   .summary {
     margin-left: auto;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--fs-xs);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -191,7 +195,7 @@
     gap: 6px;
   }
   .out-label {
-    font-size: 11px;
+    font-size: var(--fs-2xs);
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--faint);
@@ -199,8 +203,8 @@
   }
   .code {
     margin: 0;
-    padding: 9px 11px;
-    border-radius: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-sm);
     background: var(--code-bg);
     border: 1px solid var(--border);
     font: 12px/1.55 var(--mono);
@@ -214,7 +218,7 @@
     color: var(--text-2);
   }
   .verdict {
-    font-size: 11px;
+    font-size: var(--fs-2xs);
     font-weight: 600;
     color: var(--ok);
     flex: none;

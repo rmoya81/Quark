@@ -150,4 +150,12 @@
     <string name="unreachable_tailscale">Aquest mòbil no arriba a l\'ordinador. Activa Tailscale en aquest mòbil i comprova que l\'ordinador està engegat amb Quark en marxa.</string>
     <string name="unreachable_text_short">Comprova que l\'ordinador està engegat, que Quark hi està en marxa i que el mòbil és a la mateixa xarxa.</string>
     <string name="open_tailscale">Obre Tailscale</string>
+    <!-- Tool names in a notice, as the page writes them -->
+    <string name="tool_run_shell">Executar ordre</string>
+    <string name="tool_edit_file">Editar fitxer</string>
+    <string name="tool_write_file">Escriure fitxer</string>
+    <string name="tool_delete_file">Esborrar fitxer</string>
+    <string name="tool_delete_directory">Esborrar carpeta</string>
+    <string name="tool_web_fetch">Llegir pàgina web</string>
+    <string name="tool_run_mcp_code">Executar codi MCP</string>
 </resources>

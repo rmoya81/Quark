@@ -217,10 +217,10 @@ object Push {
             "error" -> R.string.notice_error_title to R.string.notice_error_text
             else -> null
         }
-        val where = notice.optString("where")
+        val where = toolsForPeople(context, notice.optString("where"))
         val title = words?.let { context.getString(it.first) } ?: notice.optString("title").ifBlank { "Quark" }
         val body = words?.let { context.getString(it.second) + if (where.isNotBlank()) " ($where)" else "" }
-            ?: notice.optString("body")
+            ?: toolsForPeople(context, notice.optString("body"))
         val many = Servers(context).all().size > 1
         val builder = NotificationCompat.Builder(context, if (urgent) CHANNEL_ASK else CHANNEL_DONE)
             .setSmallIcon(R.drawable.ic_notice)
@@ -246,6 +246,22 @@ object Push {
             // Notices are off for the app in Android's settings.
         }
     }
+
+    /** "run_shell: git status" -> "Run a command: git status", in the phone's language. */
+    internal fun toolsForPeople(context: Context, text: String): String {
+        val names = mapOf(
+            "run_shell" to R.string.tool_run_shell,
+            "edit_file" to R.string.tool_edit_file,
+            "write_file" to R.string.tool_write_file,
+            "delete_file" to R.string.tool_delete_file,
+            "delete_directory" to R.string.tool_delete_directory,
+            "web_fetch" to R.string.tool_web_fetch,
+            "run_mcp_code" to R.string.tool_run_mcp_code,
+        )
+        return Regex("\\b(" + names.keys.joinToString("|") + ")\\b").replace(text) { m ->
+            context.getString(names.getValue(m.value))
+        }
+    }
 }
 
 /** Receives UnifiedPush events from the distributor (declared in the manifest). */
@@ -268,5 +284,6 @@ class QuarkPushService : PushService() {
 
     override fun onUnregistered(instance: String) {
         Push.failed(applicationContext, instance, "UNREGISTERED")
+    }
     }
 }

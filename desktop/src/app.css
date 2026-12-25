@@ -2,8 +2,25 @@
   --font: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text",
     "Helvetica Neue", Ubuntu, Cantarell, sans-serif;
   --mono: "JetBrains Mono", "SF Mono", "Cascadia Code", "Cascadia Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  /* One type scale for every surface: small steps where the interface lives (labels, chips,
+     meta), bigger ones for reading and titles. Nothing in between. */
+  --fs-2xs: 11px;
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-body: 15px;
+  --fs-lg: 16px;
+  --fs-xl: 18px;
+  --fs-2xl: 20px;
+  --fs-3xl: 28px;
+  /* Corners: tiny (tags, keys), small (what you tap inside a box), normal, large (what holds
+     content), extra (sheets, dialogs), and round. */
+  --r-xs: 6px;
+  --r-sm: 8px;
   --radius: 10px;
   --radius-lg: 14px;
+  --r-xl: 18px;
+  --r-full: 999px;
   --sidebar-w: 268px;
   --titlebar-h: 0px;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -33,6 +50,7 @@
   /* faint is still text: kept at 4.5:1 or more against the panels (WCAG AA) */
   --faint: #8b8b9c;
   --user-bubble: #262033;
+  --user-bubble-narrow: #2f2846; /* a phone's bubble has no border, so it needs more contrast */
   --code-bg: #121218;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.3);
   --hl-keyword: #c4a7ff;
@@ -130,7 +148,7 @@ select {
 }
 ::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--text) 14%, transparent);
-  border-radius: 10px;
+  border-radius: var(--radius);
   border: 3px solid transparent;
   background-clip: content-box;
 }
@@ -143,8 +161,8 @@ select {
 
 kbd {
   font: 11px/1 var(--mono);
-  padding: 3px 5px;
-  border-radius: 5px;
+  padding: 4px 6px;
+  border-radius: var(--r-xs);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--muted);
@@ -159,7 +177,7 @@ kbd {
   gap: 8px;
   height: 34px;
   padding: 0 14px;
-  border-radius: 9px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface);
   font-weight: 500;
@@ -193,8 +211,8 @@ kbd {
 .btn.lg {
   height: 42px;
   padding: 0 20px;
-  border-radius: 11px;
-  font-size: 15px;
+  border-radius: var(--radius);
+  font-size: var(--fs-body);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -206,7 +224,7 @@ kbd {
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -271,7 +289,7 @@ kbd {
   background: var(--surface-2);
   border: 1px solid var(--border);
   padding: 0.1em 0.35em;
-  border-radius: 5px;
+  border-radius: var(--r-xs);
 }
 .md blockquote {
   border-left: 3px solid var(--border-strong);
@@ -320,8 +338,8 @@ kbd {
   background: transparent;
   color: var(--muted);
   font: 12px var(--font);
-  padding: 3px 8px;
-  border-radius: 6px;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
 }
 .code-copy:hover {
   background: var(--surface-2);

@@ -587,3 +587,25 @@ def test_version_flag_matches_pyproject(capsys):
         main(["--version"])
     assert exit_info.value.code == 0
     assert capsys.readouterr().out.strip() == f"quark {expected}"
+
+
+def test_steps_are_dimmed_only_on_a_terminal_without_no_color(monkeypatch):
+    from quark.cli import DIM, _paint
+
+    class Tty:
+        def isatty(self):
+            return True
+
+    class Pipe:
+        def isatty(self):
+            return False
+
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setenv("TERM", "xterm-256color")
+    assert _paint("· read_file", DIM, Tty()) == "\033[2m· read_file\033[0m"
+    assert _paint("· read_file", DIM, Pipe()) == "· read_file"
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert _paint("· read_file", DIM, Tty()) == "· read_file"
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setenv("TERM", "dumb")
+    assert _paint("· read_file", DIM, Tty()) == "· read_file"

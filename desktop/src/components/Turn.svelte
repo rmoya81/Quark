@@ -108,7 +108,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     font-weight: 620;
     color: var(--text-2);
     margin-bottom: 6px;
@@ -123,7 +123,7 @@
     animation: pulse 1.6s ease-in-out infinite;
   }
   .job {
-    font-size: 10.5px;
+    font-size: var(--fs-2xs);
     font-weight: 650;
     color: var(--accent);
     text-transform: none;
@@ -146,7 +146,7 @@
     align-items: center;
     gap: 6px;
     cursor: pointer;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     list-style: none;
   }
   .reasoning summary::-webkit-details-marker {
@@ -155,7 +155,7 @@
   .reasoning-text {
     margin-top: 6px;
     white-space: pre-wrap;
-    font-size: 13px;
+    font-size: var(--fs-sm);
     line-height: 1.55;
     max-height: 320px;
     overflow-y: auto;
@@ -165,7 +165,7 @@
     align-items: center;
     gap: 10px;
     color: var(--muted);
-    font-size: 13px;
+    font-size: var(--fs-sm);
   }
   .dots {
     display: inline-flex;
@@ -189,11 +189,11 @@
     gap: 8px;
     align-items: flex-start;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: var(--radius);
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 9%, transparent);
     border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
-    font-size: 13px;
+    font-size: var(--fs-sm);
     overflow-wrap: anywhere;
   }
   .actions {
@@ -221,7 +221,7 @@
     align-items: center;
     gap: 6px;
     margin: 0;
-    font-size: 12.5px;
+    font-size: var(--fs-sm);
     color: var(--muted);
   }
   .footer :global(svg) {

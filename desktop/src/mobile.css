@@ -59,7 +59,7 @@
   min-width: 0;
   flex-wrap: wrap;
   gap: 0;
-  font-size: 16px;
+  font-size: var(--fs-lg);
   line-height: 1.25;
 }
 [data-narrow] .chat .bar .title .session {
@@ -79,7 +79,7 @@
 [data-narrow] .chat .bar .title .ws,
 [data-narrow] .chat .bar .title .also {
   flex: 0 1 auto;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -99,7 +99,7 @@
   height: auto;
   margin-left: auto;
   padding: 0 0 0 8px;
-  font-size: 12.5px;
+  font-size: var(--fs-sm);
   gap: 4px;
 }
 
@@ -128,7 +128,7 @@
 }
 [data-narrow] .chat .md,
 [data-narrow] .chat .utext {
-  font-size: 15px;
+  font-size: var(--fs-body);
 }
 /* Wide tables scroll inside their own box instead of breaking words. */
 [data-narrow] .md th,
@@ -153,7 +153,7 @@
   border-color: transparent;
   background: transparent;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
@@ -209,7 +209,7 @@
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 2px;
-  padding: 3px;
+  padding: 4px;
 }
 [data-narrow] .composer > .row {
   display: contents;
@@ -220,7 +220,7 @@
   width: auto;
   min-width: 0;
   max-height: 35dvh;
-  padding: 9px 4px;
+  padding: 10px 4px;
 }
 [data-narrow] .composer .mic {
   order: 2;
@@ -291,12 +291,12 @@
   height: auto;
   min-height: 52px;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   padding: 6px 2px;
 }
 [data-narrow] .sidebar .bottom .blabel {
   display: block;
-  font-size: 11.5px;
+  font-size: var(--fs-xs);
   line-height: 1.1;
   color: var(--text-2);
   white-space: nowrap;
@@ -318,7 +318,7 @@
 [data-touch] input:not([type="radio"], [type="checkbox"]),
 [data-touch] select,
 [data-touch] textarea {
-  font-size: 16px !important;
+  font-size: var(--fs-lg) !important;
 }
 [data-touch] kbd {
   display: none;
@@ -360,6 +360,10 @@
 [data-touch] .tool .head,
 [data-touch] .reasoning summary {
   min-height: 44px;
+}
+/* Same size as the search field next to it (16px there, so the browser doesn't zoom). */
+[data-touch] .sidebar .new-chat {
+  font-size: var(--fs-lg);
 }
 [data-touch] .sidebar .search .icon-btn {
   width: 44px;
@@ -403,7 +407,7 @@
   min-height: 36px;
   min-width: 56px;
   padding: 6px 12px;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 /* Notices and errors come down from under the header, not over the message box. */
@@ -456,9 +460,9 @@
   line-height: 1.45;
 }
 [data-narrow] .chat .user {
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-color: transparent;
 }
 :root[data-narrow]:not([data-theme="light"]) .chat .user {
-  background: #2f2846;
+  background: var(--user-bubble-narrow);
 }
