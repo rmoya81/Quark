@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.14.1] - 2026-12-25
+
+### Fixed
+- Android app: a new conversation opens again after leaving the app and coming back (it went
+  back to the previous one), and Back on a remade screen leaves the app instead of reloading.
+- A commit that git couldn't sign inside the `run_shell` sandbox (the signing key in `~/.ssh` or
+  `~/.gnupg` is hidden there) now says so, and tells the model to leave the commit to you
+  rather than turn signing off.
+
 ## [0.14.0] - 2026-12-25
 
 ### Security
