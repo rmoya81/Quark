@@ -1555,6 +1555,7 @@ class Server:
         steps = agent.max_tool_iterations
         if unattended:
             agent.max_tool_iterations = min(steps, UNATTENDED_MAX_STEPS)
+            agent.unattended = True
         chosen = getattr(self, "_effort", None)  # (effort,) once the client picked one
         if chosen is not None:  # providers swapped in since (/provider, the duo) get it too
             for provider in self._effort_providers(agent):
@@ -1582,6 +1583,7 @@ class Server:
             agent.on_notice = None
             if unattended:
                 agent.max_tool_iterations = steps
+                agent.unattended = False
         if agent.session.name != name:  # renamed by another front end during the turn
             self.emit("session_changed", session=agent.session.name)
         # Deleted by another front end during the turn: its save was skipped (see Session.save).
