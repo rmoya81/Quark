@@ -1,0 +1,14 @@
+{
+  "client_id": "https://rmoya81.github.io/Quark/oauth/client-metadata.json",
+  "client_name": "Quark",
+  "client_uri": "https://github.com/rmoya81/Quark",
+  "logo_uri": "https://rmoya81.github.io/Quark/assets/favicon.png",
+  "redirect_uris": [
+    "http://127.0.0.1:33418/callback",
+    "http://localhost:33418/callback"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "application_type": "native"
+}

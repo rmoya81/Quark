@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Quark logo">
+  <g stroke="#7C4DFF" stroke-width="3.2" stroke-linecap="round">
+    <line x1="32" y1="9" x2="13" y2="47"/>
+    <line x1="32" y1="9" x2="51" y2="47"/>
+    <line x1="13" y1="47" x2="51" y2="47"/>
+  </g>
+  <circle cx="32" cy="9" r="7.5" fill="#7C4DFF"/>
+  <circle cx="13" cy="47" r="7.5" fill="#7C4DFF"/>
+  <circle cx="51" cy="47" r="7.5" fill="#7C4DFF"/>
+</svg>

@@ -1,0 +1,2604 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents.">
+      
+      
+      
+        <link rel="canonical" href="https://rmoya81.github.io/Quark/reference/">
+      
+      
+      
+      
+        <link rel="prev" href="../scripting/">
+      
+      
+        <link rel="next" href="../plugin-panels/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.png">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>Configuration & tools - Quark</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/classic/main.87aac699.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/classic/palette.813d4b3f.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  <script>
+    (function () {
+      try {
+        var key = __md_scope.pathname + ".__source";
+        var stamp = key + ".at";
+        var now = Date.now();
+        var saved = Number(sessionStorage.getItem(stamp)) || 0;
+        if (now - saved > 3600000 || saved > now) {
+          sessionStorage.removeItem(key);
+          sessionStorage.setItem(stamp, String(now));
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="Quark" class="md-header__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Quark">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Quark
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Configuration & tools
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Quark" class="md-nav__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Quark">
+
+    </a>
+    Quark
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use Quark
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Use Quark
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Start in five minutes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chatgpt-plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use your ChatGPT plan
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Permissions and hooks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../desktop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Desktop app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../phone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  From your phone
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../relay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Phone without Tailscale (relay)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a server (computer off)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../telegram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Telegram
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../team/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The team (/equipo)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../editors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Editors (VS Code, Zed, JetBrains, Neovim)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../remote-api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Remote API (phone, scripts)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schedule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Scheduled tasks and webhooks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Scripts and CI (JSON, GitHub Action)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+        <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration & tools
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration & tools
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#project-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project context
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#memory-between-sessions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Memory between sessions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-and-plan-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Build and Plan modes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#momentum-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Momentum mode
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#read-only-directories" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Read-only directories
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shell-permissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Shell permissions
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Shell permissions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#answering-a-permission" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Answering a permission
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#permission-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Permission rules
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sandboxing-run_shell" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sandboxing <code>run_shell</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#opening-one-path-outside-the-project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Opening one path outside the project
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#language-servers-errors-after-every-edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Language servers: errors after every edit
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hooks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Skills
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mcp-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        MCP servers
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#side-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Side agents
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Side agents">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#named-subagents" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Named subagents
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-team-equipo" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The team: <code>/equipo</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plugins" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Plugins
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plugin-panels-in-quark-web-and-the-desktop-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Plugin panels in quark web and the desktop app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#standard-mcp-servers-from-a-built-in-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Standard MCP servers from a built-in catalog
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Standard MCP servers from a built-in catalog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ocr-for-scanned-pdfs-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OCR for scanned PDFs (optional)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#importing-mcp-servers-from-another-tool" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Importing MCP servers from another tool
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remote-mcp-servers-that-need-a-login-oauth" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Remote MCP servers that need a login (OAuth)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#custom-slash-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Custom slash commands
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#progressive-tool-disclosure" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Progressive tool disclosure
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading-web-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reading web pages
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tool-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Tool limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#loop-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Loop limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#timeouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Timeouts
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-counts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Token counts
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#streaming" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Streaming
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-compaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Context compaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#startup-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Startup time
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-overhead" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Token overhead
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugin-panels/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Plugin panels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../PLUGINS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Community plugins
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Project
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Project
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture & development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../demo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Recording the demo GIF
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#project-context" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Project context
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#memory-between-sessions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Memory between sessions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#build-and-plan-modes" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Build and Plan modes
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#momentum-mode" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Momentum mode
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#read-only-directories" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Read-only directories
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#shell-permissions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Shell permissions
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Shell permissions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#answering-a-permission" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Answering a permission
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#permission-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Permission rules
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#sandboxing-run_shell" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Sandboxing <code>run_shell</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#opening-one-path-outside-the-project" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Opening one path outside the project
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#language-servers-errors-after-every-edit" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Language servers: errors after every edit
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#hooks" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Hooks
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#skills" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Skills
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#mcp-servers" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        MCP servers
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#side-agents" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Side agents
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Side agents">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#named-subagents" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Named subagents
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#the-team-equipo" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The team: <code>/equipo</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plugins" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Plugins
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#plugin-panels-in-quark-web-and-the-desktop-app" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Plugin panels in quark web and the desktop app
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#standard-mcp-servers-from-a-built-in-catalog" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Standard MCP servers from a built-in catalog
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Standard MCP servers from a built-in catalog">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#ocr-for-scanned-pdfs-optional" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        OCR for scanned PDFs (optional)
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#importing-mcp-servers-from-another-tool" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Importing MCP servers from another tool
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#remote-mcp-servers-that-need-a-login-oauth" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Remote MCP servers that need a login (OAuth)
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#custom-slash-commands" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Custom slash commands
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#progressive-tool-disclosure" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Progressive tool disclosure
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#reading-web-pages" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Reading web pages
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#tool-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Tool limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#loop-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Loop limits
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#timeouts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Timeouts
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-counts" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Token counts
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#streaming" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Streaming
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#context-compaction" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Context compaction
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#startup-time" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Startup time
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#token-overhead" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Token overhead
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="configuration-tools">Configuration &amp; tools<a class="headerlink" href="#configuration-tools" title="Permanent link">&para;</a></h1>
+<h3 id="project-context">Project context<a class="headerlink" href="#project-context" title="Permanent link">&para;</a></h3>
+<p>If a <code>QUARK.md</code> or <code>AGENTS.md</code> file exists at the workspace root, its contents (up to 64KB) are appended to the system prompt automatically — a cheap way to give the agent standing context (stack, conventions, gotchas) without repeating it every session. It's reread before every request, so edits apply from the next message.</p>
+<p><code>/init [focus]</code> (in <code>quark tui</code> and the <code>quark chat</code> REPL) writes that guide for you. The model investigates the workspace with <code>read_file</code>, <code>list_dir</code>, and <code>search_files</code> only (each call is shown), then Quark saves its answer to the existing <code>QUARK.md</code>, else the existing <code>AGENTS.md</code>, else a new <code>QUARK.md</code>. Nothing is saved if the model read no files, produced nothing usable, was stopped with Esc, or the guide changed on disk meanwhile. An empty workspace gets a minimal guide. <code>/init</code> isn't available in Plan mode, since it writes a file. (<code>quark init</code>, the command, is the setup wizard, unrelated.)</p>
+<h3 id="memory-between-sessions">Memory between sessions<a class="headerlink" href="#memory-between-sessions" title="Permanent link">&para;</a></h3>
+<p>Quark keeps short facts from one session to the next, so you don't have to repeat them: how to run this project's tests, a decision you took, that you want answers in Spanish. The agent saves and corrects them itself with the <code>remember</code> tool, and deletes them with <code>forget</code>, when you tell it a preference, correct it, or it learns something a later session would have to ask again; you can also just say "remember that…". Every session, in the terminal, the TUI, <code>quark web</code>, the desktop app, Telegram or an editor over ACP, starts with them in its system prompt, and a fact saved in one conversation reaches the others on their next message.</p>
+<p>There are two memories, both plain Markdown with one fact per line:</p>
+<ul>
+<li><strong>Project</strong>: <code>~/.quark/memory/projects/&lt;folder&gt;-&lt;hash&gt;.md</code>, one per workspace (two folders with the same name don't share one).</li>
+<li><strong>User</strong>: <code>~/.quark/memory/user.md</code>, preferences that hold in every project.</li>
+</ul>
+<p>They live under <code>~/.quark</code>, never in the workspace, so they don't end up in a commit. Each file holds up to 6,000 characters (they go into every request, so they stay small enough for a local model); when one is full the agent is asked to merge or drop facts first. Facts that look like a password, key or token are refused. Both tools also work in Plan mode, since they don't touch the workspace.</p>
+<p><code>/memory</code> (terminal, TUI, <code>quark web</code>, desktop app, Telegram and editors over ACP) lists both with their paths, numbered <code>P1, P2…</code> and <code>U1, U2…</code>; <code>/memory add TEXT</code> saves a project fact, <code>/memory add --user TEXT</code> a user one, <code>/memory forget P2</code> removes one, <code>/memory move P2</code> moves it to the other memory (say, a preference the model saved for this project only), and <code>/memory clear project</code> or <code>/memory clear user</code> empties one. You can also edit the files by hand. Turn it off with <code>--no-memory</code>, <code>QUARK_MEMORY=0</code> or <code>"memory": false</code> in <code>~/.quark/config.json</code>. With <code>--minimal-tools</code> the memory is read but the agent can't change it.</p>
+<h3 id="build-and-plan-modes">Build and Plan modes<a class="headerlink" href="#build-and-plan-modes" title="Permanent link">&para;</a></h3>
+<p>Quark starts in <strong>Build</strong> mode with every tool you enabled. In <strong>Plan</strong> mode the model only gets <code>read_file</code>, <code>list_dir</code>, and <code>search_files</code>, plus an instruction to investigate and propose changes (steps, affected files, interfaces, expected behavior) rather than write full implementations. Any other tool the model calls in Plan mode is refused before it runs, even one outside the catalog it was shown.</p>
+<p>Switch with <strong>Tab</strong> in <code>quark tui</code>, or <code>/plan</code> and <code>/build</code> in <code>quark tui</code> and the <code>quark chat</code> REPL; <code>--plan</code> starts in Plan mode. A Build or Plan turn stops after 120 model requests, a guard against a runaway loop; <code>--max-steps N</code> (or <code>QUARK_MAX_STEPS</code>) changes it. Turns that nobody watches get 40: scheduled tasks, webhooks and the GitHub Action. Side agents keep their own smaller limit. Both modes share the conversation, so a plan made in Plan mode is there to implement after switching to Build. A switch during a reply applies to the next message.</p>
+<h3 id="momentum-mode">Momentum mode<a class="headerlink" href="#momentum-mode" title="Permanent link">&para;</a></h3>
+<p><strong>Momentum</strong> is Build mode that doesn't stop halfway, and doesn't take the model's word alone that it's done. Small models in particular end a turn after a plan, after the first edit or after one failed command, and any model will call its work finished while a rule of the request is still wrong. In Momentum, the model has to back each requirement with proof that Quark checks, instead of relying on a long prompt (the mode adds about 250 tokens):</p>
+<ul>
+<li><strong>The requirements are your words.</strong> Quark splits your request into numbered requirements, one per sentence or list item (a code block stays whole), plus the rules of any short spec file the request names (<code>docs/RULES.md</code>, up to 8 KB). The model doesn't write its own criteria: in the benchmark it lumped several rules into one and ticked it while one of them was still wrong. It can add requirements it finds elsewhere (<code>goal</code> with <code>add</code>).</li>
+<li><strong>Each requirement needs proof Quark can verify.</strong> The model works as in Build mode. When it stops after changing files, Quark lists the requirements and asks for proof of each, with the <code>goal</code> tool: a test in the project that exercises it (<code>tests/test_q.py::test_null_compare</code>; Quark checks that it exists), a command the model ran that passed after its last change (<code>run: python demo.py</code>; a later change makes it stale), or <code>n/a: why</code> for a sentence that isn't behaviour. One test can prove at most 3 requirements, so a test that covers "everything" doesn't count for everything. The list shrinks as proof comes in; after 3 rounds with no new proof and no change, the turn ends and says which ones are unproven. Quark checks that a proof exists and passes, not that it tests the right thing: a requirement the model misread can still come with a passing test.</li>
+<li><strong>Then the check.</strong> <strong>Quark runs the check itself</strong>: the command the model set with <code>goal</code> <code>check=</code>, or else the project's own test command (<code>python -m pytest -q</code>, <code>npm test</code>, <code>cargo test</code>, <code>go test ./...</code>). It goes through <code>run_shell</code> with the same approvals, permission rules and sandbox as any other command; if it fails, the output goes back to the model to fix. It isn't run again until a file changes, and if the model ran the exact check itself since the last change, that result counts.</li>
+<li><strong>A question is just answered.</strong> With no file changed there is nothing to prove. A model that tried to change files and gave up after failed edits is sent back once.</li>
+<li><strong>Kept beside the session.</strong> The requirements, the proof and the check live in a file next to the session (<code>.NAME.goal.json</code>), so compaction, a restart or switching from the terminal to the phone doesn't lose them.</li>
+<li><strong>Stuck is noticed, debugging isn't stopped.</strong> Identical calls in a loop get one nudge to rethink the approach; if the loop goes on, the turn ends and says so. Eight steps with no file changed get one reminder, but never end the turn: a model still reading and running commands may be narrowing down a bug.</li>
+<li><strong>A no stays a no.</strong> A call refused by you, a deny rule or a hook is remembered for the rest of the task: if the model tries the same call again, Quark refuses it without asking you again. The model is told to report a refusal as a blocker (<code>goal</code> with <code>blocked</code>) instead of working around it. A blocker reported when nothing was refused (a failed edit, say) is questioned once before the turn ends.</li>
+<li><strong>Limits you set:</strong> steps (model requests, default 120), minutes (default 60) and, for models with a known price, dollars (no default). <code>--momentum-steps</code>, <code>--momentum-minutes</code>, <code>--momentum-cost</code>, or <code>"momentum": {"steps": 80, "minutes": 30, "cost": 2}</code> in <code>~/.quark/config.json</code>; <code>0</code> turns minutes or dollars off. <strong>Esc</strong> (terminal), <strong>Stop</strong> (web, desktop) or <code>/stop</code> (Telegram) ends a turn at once, as in any mode.</li>
+<li><strong>An honest last line.</strong> Under the final answer Quark adds what it checked, not what the model claims: <code>— Momentum: 9/9 requirements proven · check</code>python -m pytest -q<code>passed · 34 steps, 6m 12s</code>, plus the reason if a limit or a loop stopped it.</li>
+</ul>
+<p>Pick it with <code>--momentum</code>, <code>/momentum</code> (terminal, TUI, Telegram), <strong>Tab</strong> in the TUI (Build → Plan → Momentum), the mode switch or Shift+Tab in <code>quark web</code> and the desktop app, or the mode menu of an editor over ACP. A new message after a finished task starts a new goal; after a stop (a limit, Esc, a blocker you've now answered) the open goal carries on, and what a longer follow-up asks for joins its requirements ("go on" adds nothing).</p>
+<h3 id="read-only-directories">Read-only directories<a class="headerlink" href="#read-only-directories" title="Permanent link">&para;</a></h3>
+<p>The file tools only see the workspace. To let the model also read files elsewhere on your computer without being able to change them, add read-only directories:</p>
+<div class="highlight"><pre><span></span><code>quark<span class="w"> </span>--read-dir<span class="w"> </span>~/Documents<span class="w"> </span>--read-dir<span class="w"> </span>~/notes<span class="w"> </span>tui
+</code></pre></div>
+<p>Also <code>QUARK_READ_DIRS</code> (separated like <code>PATH</code>) or <code>"read_dirs": [...]</code> in <code>~/.quark/config.json</code>. In <code>quark tui</code> and the <code>quark chat</code> REPL, <code>/read-dir</code> lists them, <code>/read-dir add PATH</code> adds one and <code>/read-dir remove PATH</code> removes it, for the current session, from the next message on.</p>
+<ul>
+<li><code>read_file</code>, <code>list_dir</code>, <code>search_files</code> and <code>@file</code> attachments work in them, given an absolute (or <code>~</code>) path; relative paths still mean the workspace. The model is told which directories it may read.</li>
+<li><code>write_file</code>, <code>edit_file</code> and <code>delete_file</code> never reach them, and symlinks inside them that point elsewhere are refused.</li>
+<li><code>run_shell</code> isn't limited by them: with the shell enabled, commands can read whatever your account can.</li>
+</ul>
+<h3 id="shell-permissions">Shell permissions<a class="headerlink" href="#shell-permissions" title="Permanent link">&para;</a></h3>
+<p><code>--shell-mode</code> (also <code>QUARK_SHELL_MODE</code>, or <code>shell_mode</code> in <code>~/.quark/config.json</code>) decides what <code>run_shell</code> may do:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>off</code> (default)</td>
+<td><code>run_shell</code> isn't offered to the model at all.</td>
+</tr>
+<tr>
+<td><code>ask</code></td>
+<td>Each command needs your approval: a <code>[y/N]</code> prompt in <code>quark chat</code>, a dialog in <code>quark tui</code>. Without a terminal to ask (piped input, CI), commands are rejected.</td>
+</tr>
+<tr>
+<td><code>auto</code></td>
+<td>Commands run without asking. Only for prompts and providers you trust.</td>
+</tr>
+</tbody>
+</table>
+<p><code>--allow-shell</code>, <code>QUARK_ALLOW_SHELL=1</code>, and allowing the shell in <code>quark init</code> all mean <code>ask</code>.</p>
+<h4 id="answering-a-permission">Answering a permission<a class="headerlink" href="#answering-a-permission" title="Permanent link">&para;</a></h4>
+<p>Wherever it asks (the TUI, <code>quark web</code>, the desktop app, Telegram, an editor), a permission can be <strong>allowed</strong>, allowed <strong>always</strong> for the rest of the conversation, <strong>denied</strong>, or denied with <strong>Tell it what to do</strong>: you write what it should do instead ("use <code>pytest -x</code>"), and the model gets that with the refusal, so its next step follows it. In the TUI that's the <code>t</code> key; in Telegram, the ✍️ button and then your next message; editors (ACP) only offer allow, always and reject, so write the instruction in the chat after rejecting.</p>
+<p>By default an unanswered permission waits as long as it takes (<code>quark web</code> can push a reminder to your phone: see <a href="https://rmoya81.github.io/Quark/remote-api/#push-notices">the remote API</a>). <code>"approval_deny_after": 15</code> in <code>~/.quark/config.json</code> (minutes, also <code>QUARK_APPROVAL_DENY_AFTER</code>) refuses it by itself after that long, telling the model nobody answered; the card shows the time left.</p>
+<h4 id="permission-rules">Permission rules<a class="headerlink" href="#permission-rules" title="Permanent link">&para;</a></h4>
+<p>Rules let the agent do some things in a project without asking, and refuse others outright, even with <code>--shell-mode auto</code> or <code>--edit-mode auto</code>. A rule is <code>TOOL(PATTERN)</code>, where <code>*</code> matches anything:</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Matches</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>run_shell(pytest *)</code></td>
+<td><code>pytest</code>, <code>pytest -x tests/</code></td>
+</tr>
+<tr>
+<td><code>run_shell(git push*)</code></td>
+<td>any <code>git push</code></td>
+</tr>
+<tr>
+<td><code>files(docs/*)</code></td>
+<td>writing, editing or deleting anything under <code>docs/</code> (<code>write_file(...)</code>, <code>edit_file(...)</code>, <code>delete_file(...)</code> for one kind)</td>
+</tr>
+<tr>
+<td><code>read_file(*.env)</code></td>
+<td>reading <code>.env</code> files (a deny rule here keeps secrets out of the conversation)</td>
+</tr>
+<tr>
+<td><code>mcp(github.*)</code></td>
+<td>any tool of the <code>github</code> MCP server (<code>mcp(github.delete_*)</code> for some)</td>
+</tr>
+<tr>
+<td><code>load_skill(NAME)</code>, <code>spawn_agent(NAME)</code></td>
+<td>that skill, that subagent</td>
+</tr>
+</tbody>
+</table>
+<p>The <a href="https://rmoya81.github.io/Quark/permissions/">permissions and hooks guide</a> puts modes, rules and hooks together on one page.</p>
+<p>Deny wins over allow. A shell command with several parts (<code>a &amp;&amp; b</code>, <code>a | b</code>, <code>$(...)</code>, backticks) is allowed only if every part is, and refused if any part is. A change to a <code>permissions.json</code> file is always asked, whatever the rules say.</p>
+<div class="highlight"><pre><span></span><code>quark<span class="w"> </span>permissions<span class="w">                                </span><span class="c1"># list them</span>
+quark<span class="w"> </span>permissions<span class="w"> </span>allow<span class="w"> </span><span class="s1">'run_shell(pytest *)'</span><span class="w">    </span><span class="c1"># this project</span>
+quark<span class="w"> </span>permissions<span class="w"> </span>deny<span class="w"> </span><span class="s1">'run_shell(rm *)'</span><span class="w"> </span>--everywhere
+quark<span class="w"> </span>permissions<span class="w"> </span>remove<span class="w"> </span><span class="s1">'run_shell(pytest *)'</span>
+</code></pre></div>
+<p>Where Quark asks, <strong>Always in this project</strong> allows it and saves a rule for requests like it: on the <code>quark web</code> and desktop card it's shown first and editable, in the TUI it's the <code>p</code> key (also editable), in Telegram the 📁 button, which shows the rule. In <code>quark web</code> and the desktop app, <em>Settings › Permission rules</em> lists, adds and removes them. Yours are kept in <code>~/.quark/permissions.json</code>.</p>
+<p>A project can bring its own in <code>.quark/permissions.json</code> (<code>{"allow": [...], "deny": [...]}</code>). Its <strong>deny</strong> rules always count. Its <strong>allow</strong> rules don't count until you accept them (<code>quark permissions trust</code>, or <em>Accept its allow rules</em> in Settings), so a repository you clone can't give itself permissions. Acceptance is for that exact file: if it changes, it stops counting until you accept it again.</p>
+<h4 id="sandboxing-run_shell">Sandboxing <code>run_shell</code><a class="headerlink" href="#sandboxing-run_shell" title="Permanent link">&para;</a></h4>
+<p><code>--shell-sandbox</code> (also <code>QUARK_SHELL_SANDBOX=1</code>, or <code>shell_sandbox</code> in <code>~/.quark/config.json</code>) confines what <code>run_shell</code> commands can write. The command can still read anything it could before (so <code>pip</code>, <code>git</code>, <code>curl</code> etc. keep working), but a write anywhere outside the workspace fails instead of landing on <code>$HOME</code>, <code>/etc</code>, or another project:</p>
+<ul>
+<li><strong>Linux</strong>, with <a href="https://github.com/containers/bubblewrap">bubblewrap</a> (<code>bwrap</code>) installed: the whole filesystem is bound read-only, the workspace is re-bound read-write, and <code>/tmp</code> is a throwaway tmpfs.</li>
+<li><strong>macOS</strong>: a Seatbelt profile run through the built-in <code>sandbox-exec</code> denies every file write except under the workspace, the system temp directories (<code>/tmp</code>, <code>$TMPDIR</code>) and <code>/dev</code>. Nothing to install.</li>
+<li><strong>On every system</strong>, git's own files stay out of reach, because git runs what a repository's settings and hooks name outside the sandbox: <code>.git</code> can't be renamed, replaced or deleted; the settings and hooks of the project, its submodules and its linked worktrees can't be changed; anything a command leaves that would make git read its settings from elsewhere is removed; and a repository a command creates keeps only plain settings (remote, branch, user). Commits, branches and stashes work as usual. On macOS a command can't create a new repository or add a submodule at all, and what it leaves running in the background ends with it; a process that detaches itself into a new session can outlive the command, and then only the Seatbelt rules (not the check after the command) hold for it. Change git's settings yourself, from a terminal.</li>
+<li><strong>Windows</strong>, nothing to install and no administrator rights: the command runs at low integrity (the mechanism browsers use for their sandboxes), which can't write anything that isn't labelled for it, registry included. Quark labels the workspace and a temp folder of its own (set as <code>TEMP</code>). Each workspace also gets a SID of its own that the command's token carries, so <code>.git/hooks</code> and <code>.git/config</code> can't be changed, <code>.git</code> can't be renamed or deleted, and other projects where you've used the sandbox are out of reach too. The command also gets a desktop of its own and a job object that ends everything it started. Git Bash, PowerShell, <code>git</code>, <code>pip</code> and <code>pytest</code> work inside. What it can't do: cut or filter the network (Windows can't single out one process tree without administrator rights), hide secrets such as <code>~/.ssh</code> from reads, or keep the command out of <code>%USERPROFILE%\AppData\LocalLow</code>, which Windows leaves writable at low integrity. The labels stay on the workspace after Quark exits, and the first labelling of a big project can take a moment.</li>
+<li><strong>Windows, stronger, optional</strong>: <code>quark sandbox setup</code> asks for administrator rights once (the usual Windows prompt) and creates two hidden local accounts, <code>QuarkSandboxOff</code> and <code>QuarkSandboxOn</code>, plus a Windows Firewall rule that blocks all outbound traffic of the first. From then on <code>run_shell</code> commands run as one of them (the second stage of the launcher starts there and applies everything above on top). Because they aren't you, your home folder is closed to them: <code>.ssh</code>, browser profiles, documents, other projects; Quark opens only the workspace, the program folders on your <code>PATH</code> and its own Python inside your home folder, and <code>~/.gitconfig</code> (read only). And <code>--shell-network off</code> and <code>--shell-allow-domain</code> now work on Windows: the command runs as the offline account, whose only way out is Quark's filtering proxy on <code>127.0.0.1</code>. The passwords are random and kept encrypted with your Windows login (DPAPI). <code>quark sandbox status</code> says whether it's set up; <code>quark sandbox remove</code> takes it all away. Limits: DNS lookups go through Windows' own resolver, so names still resolve; loopback is never filtered, so a command can reach services on <code>127.0.0.1</code>; your own Git credentials and SSH keys aren't available inside, so <code>git push</code> from a sandboxed command fails.</li>
+</ul>
+<p><code>--shell-network off</code> (also <code>QUARK_SHELL_NETWORK=off</code>, or <code>"shell_network": "off"</code> in <code>~/.quark/config.json</code>) also cuts the network for <code>run_shell</code>: a new, empty network namespace on Linux (<code>bwrap --unshare-net</code>, only a private loopback) and <code>(deny network*)</code> on macOS. It implies <code>--shell-sandbox</code>. A network cut is never skipped quietly: if there's no sandbox to enforce it (Linux without <code>bwrap</code>), or the sandbox can't cut the network (Windows without <code>quark sandbox setup</code>), commands are refused with an error rather than run with the network on. The default is <code>on</code>.</p>
+<p>Between all and nothing, <code>--shell-allow-domain</code> lets commands reach only the domains you list, and their subdomains (<code>github.com</code> covers <code>api.github.com</code>). Repeat the flag or separate with commas; presets cover the usual needs: <code>@python</code> (PyPI), <code>@node</code> (npm, yarn), <code>@github</code>, <code>@gitlab</code>, <code>@rust</code>, <code>@go</code>, and <code>@dev</code> for all of them. Also <code>QUARK_SHELL_ALLOW_DOMAINS=github.com,@python</code>, or <code>"shell_allow_domains": ["@dev"]</code> in <code>~/.quark/config.json</code>.</p>
+<div class="highlight"><pre><span></span><code>quark<span class="w"> </span>--shell-mode<span class="w"> </span>auto<span class="w"> </span>--shell-allow-domain<span class="w"> </span>@python<span class="w"> </span>--shell-allow-domain<span class="w"> </span>github.com
+</code></pre></div>
+<p>The command runs in the sandbox with no network of its own, and Quark runs a small proxy outside it for the length of the command: <code>HTTP_PROXY</code>/<code>HTTPS_PROXY</code> point at it, so <code>pip</code>, <code>npm</code>, <code>git</code>, <code>curl</code> and most other tools go through it without any setup. It lets HTTPS (<code>CONNECT</code>) and plain HTTP through to the listed hosts only; any other host gets <code>403</code>, and the command's output ends with a line naming what was blocked, so the model (and you) can tell why it failed. A program that ignores the proxy variables simply has no network. The proxy resolves names itself and refuses allowed names that point at the computer's own loopback or link-local addresses, so a listed domain can't be used to reach <code>quark web</code> or other local services. If Quark itself runs behind a company proxy (<code>HTTPS_PROXY</code> in its environment), allowed connections go through that proxy. Like <code>--shell-network off</code>, it implies <code>--shell-sandbox</code> and is never skipped quietly: without a sandbox, commands are refused. <code>--shell-network off</code> wins over a domain list. Telegram's <code>/sh</code> follows the same rule.</p>
+<h4 id="opening-one-path-outside-the-project">Opening one path outside the project<a class="headerlink" href="#opening-one-path-outside-the-project" title="Permanent link">&para;</a></h4>
+<p>Some commands need to write one place outside the workspace: a package manager's cache, a build folder next to the project, a tool's own settings. Instead of turning the sandbox off for them, the model names that path in <code>run_shell</code>'s <code>write_paths</code>, and you approve that exact path for that command. A separate card asks it, even with <code>--shell-mode auto</code>. <strong>Always</strong> on that card means that path for the rest of the conversation, never any other path. Everything else stays closed. When a sandboxed command fails on a write outside the project, its output says so and mentions <code>write_paths</code>, so the model knows it can ask.</p>
+<ul>
+<li><strong>What you're shown</strong> is the real path, after <code>~</code>, relative paths, <code>..</code> and symlinks are resolved, plus what the model asked for if that differs. A folder that doesn't exist yet is created by Quark once you approve it.</li>
+<li><strong>What is never offered</strong>, so the model can't even ask: the root of a drive, the home folder or anything above the project, the project itself (it's already writable), credentials (<code>~/.ssh</code>, <code>~/.gnupg</code>, <code>~/.aws</code>, <code>~/.docker</code>, <code>.netrc</code>, … and any folder called <code>.ssh</code> and the like, wherever a link points), Quark's own folder (<code>~/.quark</code>, with its keys, hooks and plugins), places whose contents run later outside the sandbox (<code>~/.bashrc</code> and the other shell startup files, <code>~/.local/bin</code>, <code>~/bin</code>, <code>~/.cargo/bin</code>, <code>~/.gitconfig</code>, autostart, systemd units, LaunchAgents, the Windows Startup folder, editor and agent settings), folders that hold many programs' settings (<code>~/.config</code>, <code>~/.cache</code>, <code>AppData</code>; one folder inside them is fine), the code Quark and its Python run from, and system folders.</li>
+<li><strong>Between your yes and the run</strong>, the path is checked again: it must still lead to the same folder (device and inode), with no symlink anywhere along it. On Linux the folder is opened one component at a time without following links and that open folder is what bubblewrap mounts (<code>--bind-fd</code>), so swapping it for a link afterwards changes nothing. On macOS Seatbelt checks the real path of every write. On Windows the folder is held open so it can't be moved, Windows' own name for it must match, a junction is refused, and its low-integrity label is put on only for that command and taken off afterwards.</li>
+<li><code>--shell-allow-path PATH</code> (repeatable; also <code>QUARK_SHELL_ALLOW_PATHS</code>, separated like <code>PATH</code>, or <code>"shell_allow_paths": [...]</code> in <code>~/.quark/config.json</code>) opens a path for every sandboxed command without asking, for paths you always want writable. System folders are allowed there (it's your choice), but credentials, Quark's own folder and the rest of the list above are still never opened. It also applies to Telegram's <code>/sh</code> and to runs with nobody to ask (<code>quark chat --json</code>), where a path that isn't listed is refused.</li>
+</ul>
+<p>Reading was never limited (except the hidden credentials on Linux and macOS, which stay hidden), and a grant doesn't change the network rules. On Windows, files the command creates in a granted folder keep a low-integrity label after it ends, and other low-integrity programs of yours could write into that folder while the command runs.</p>
+<p>It's defense-in-depth on top of approval and the workspace-as-cwd default, not a replacement for either: a command you approve can still read broadly, and with the network on it can reach anything the network can. Without <code>--shell-network off</code>, if no sandbox is available (Linux without <code>bwrap</code>), Quark warns once and runs commands unsandboxed, same as without the flag.</p>
+<h3 id="language-servers-errors-after-every-edit">Language servers: errors after every edit<a class="headerlink" href="#language-servers-errors-after-every-edit" title="Permanent link">&para;</a></h3>
+<p>If you have a language server installed, Quark uses it: after every <code>write_file</code> or <code>edit_file</code> on a file it handles, the server's errors and warnings for that file are added to the tool's result, so the model sees <code>line 12, col 5: error: "total" is not defined</code> right away instead of finding out with a <code>run_shell</code> round trip (or not at all). Two more tools ask the server instead of searching text: <code>find_definition</code> (where a function, class or variable is defined) and <code>find_references</code> (every place it's used). With <code>--progressive-tools</code> they sit behind a <code>code</code> topic.</p>
+<p>Quark installs no server; it uses the first one on your <code>PATH</code> for each kind of file:</p>
+<table>
+<thead>
+<tr>
+<th>Files</th>
+<th>Servers, in order</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.py</code>, <code>.pyi</code></td>
+<td><code>pyright-langserver</code> (<code>pip install pyright</code> or <code>npm i -g pyright</code>), <code>basedpyright-langserver</code>, <code>pylsp</code></td>
+</tr>
+<tr>
+<td><code>.ts</code>, <code>.tsx</code>, <code>.js</code>, <code>.jsx</code>, <code>.mjs</code>, <code>.cjs</code>, <code>.mts</code>, <code>.cts</code></td>
+<td><code>typescript-language-server</code> (with TypeScript in the project or installed globally), TypeScript 7's own <code>tsc --lsp</code></td>
+</tr>
+<tr>
+<td><code>.rs</code></td>
+<td><code>rust-analyzer</code> (<code>rustup component add rust-analyzer</code>)</td>
+</tr>
+<tr>
+<td><code>.go</code></td>
+<td><code>gopls</code></td>
+</tr>
+<tr>
+<td><code>.c</code>, <code>.h</code>, <code>.cpp</code>, <code>.cc</code>, <code>.hpp</code>…</td>
+<td><code>clangd</code></td>
+</tr>
+</tbody>
+</table>
+<p>When the project uses a language that has no server installed (Quark looks at files like <code>pyproject.toml</code>, <code>package.json</code>, <code>Cargo.toml</code> or <code>go.mod</code>, and at the code itself), the first edit to such a file says it wasn't checked, and the agent gets an <code>install_language_server</code> tool. It always asks you first, on the usual permission card, showing the exact command: <code>pipx install pyright</code> (or <code>uv tool install pyright</code>, or <code>npm install -g pyright</code>), <code>npm install -g typescript typescript-language-server</code>, <code>rustup component add rust-analyzer</code> or <code>go install golang.org/x/tools/gopls@latest</code>, whichever package manager you have. It installs for your user, from an empty temporary folder, so nothing in the project (its code, <code>.npmrc</code> or <code>go.mod</code>) takes part, and the server works straight away, without restarting Quark. For C and C++ it only says to install <code>clangd</code> from your system's packages. From a terminal, <code>quark lsp</code> lists what the project needs and what's installed, and <code>quark lsp install</code> installs what's missing, asking for each. <code>"lsp_offer_install": false</code> in <code>~/.quark/config.json</code> turns the offer off.</p>
+<p>A server starts the first time it's needed and stays up for the session; <code>quark web</code> and Telegram share one per workspace across conversations. The first check waits for the server to load the project (a few seconds for pyright, around ten for rust-analyzer); later ones take under a second. If a server fails to start, the next one installed for that kind of file is tried. Only errors and warnings are shown (at most 20), not hints.</p>
+<p><code>rust-analyzer</code> starts with build scripts, proc macros and <code>cargo check</code> turned off, because those run the project's own code. Language servers are only ever taken from your own configuration, never from the project's files, so opening a repository can't make Quark run a command it chose.</p>
+<p><code>--lsp off</code> (also <code>QUARK_LSP=off</code>, or <code>"lsp": "off"</code> in <code>~/.quark/config.json</code>) never starts one. <code>"lsp_timeout"</code> sets how many seconds to wait for an answer (default 8; the first wait is at least 25). To add a server or change how one starts, use <code>"lsp_servers"</code>; an entry named like a built-in replaces it, and <code>false</code> turns a built-in off:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"lsp_servers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"ruby-lsp"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"ruby-lsp"</span><span class="p">],</span><span class="w"> </span><span class="nt">"extensions"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">".rb"</span><span class="p">],</span><span class="w"> </span><span class="nt">"language_id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"ruby"</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">"rust-analyzer"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"rust-analyzer"</span><span class="p">],</span><span class="w"> </span><span class="nt">"extensions"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">".rs"</span><span class="p">:</span><span class="w"> </span><span class="s2">"rust"</span><span class="p">},</span>
+<span class="w">                      </span><span class="nt">"initialization_options"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"cargo"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"buildScripts"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"enable"</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">}}}},</span>
+<span class="w">    </span><span class="nt">"pylsp"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<h3 id="hooks">Hooks<a class="headerlink" href="#hooks" title="Permanent link">&para;</a></h3>
+<p>Hooks are your own commands that Quark runs at fixed points of a turn: block <code>rm -rf</code> before it runs, format a file right after the agent edits it, add the current branch to every message, or keep the agent going until the tests pass. The format is Claude Code's <code>hooks</code> setting, so a block can be copied across:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"hooks"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"PreToolUse"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"matcher"</span><span class="p">:</span><span class="w"> </span><span class="s2">"run_shell"</span><span class="p">,</span><span class="w"> </span><span class="nt">"hooks"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"command"</span><span class="p">,</span><span class="w"> </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"~/.quark/hooks/no-rm.sh"</span><span class="p">}]}</span>
+<span class="w">    </span><span class="p">],</span>
+<span class="w">    </span><span class="nt">"PostToolUse"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
+<span class="w">      </span><span class="p">{</span><span class="nt">"matcher"</span><span class="p">:</span><span class="w"> </span><span class="s2">"edit_file|write_file"</span><span class="p">,</span>
+<span class="w">       </span><span class="nt">"hooks"</span><span class="p">:</span><span class="w"> </span><span class="p">[{</span><span class="nt">"type"</span><span class="p">:</span><span class="w"> </span><span class="s2">"command"</span><span class="p">,</span><span class="w"> </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"jq -r .tool_input.path | xargs ruff format"</span><span class="p">,</span><span class="w"> </span><span class="nt">"timeout"</span><span class="p">:</span><span class="w"> </span><span class="mi">30</span><span class="p">}]}</span>
+<span class="w">    </span><span class="p">]</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<p>See also the <a href="https://rmoya81.github.io/Quark/permissions/">permissions and hooks guide</a>, which says in what order hooks and rules decide.</p>
+<p>They go in <code>~/.quark/config.json</code> (yours: they always run) or in the project's <code>.quark/hooks.json</code>. <strong>Project hooks don't run until you approve them</strong>: a repository you clone could carry that file, so Quark tells you it's there and skips it until you look at it with <code>/hooks</code> and approve it with <code>/hooks trust</code> (in the terminal, the TUI or the web). The approval is for that exact content: if the file changes, by a <code>git pull</code> or by the agent itself, the hooks stop running until you approve it again. <code>/hooks untrust</code> withdraws it.</p>
+<table>
+<thead>
+<tr>
+<th>Event</th>
+<th>When</th>
+<th>Exit code 2 (or <code>"decision": "block"</code>)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>PreToolUse</code></td>
+<td>before a tool call; <code>matcher</code> is a regular expression on the tool's name</td>
+<td>the call isn't run, and stderr (the reason) goes to the model</td>
+</tr>
+<tr>
+<td><code>PostToolUse</code></td>
+<td>after a tool call</td>
+<td>stderr goes to the model with the result</td>
+</tr>
+<tr>
+<td><code>UserPromptSubmit</code></td>
+<td>when you send a message</td>
+<td>the message isn't sent; you see why</td>
+</tr>
+<tr>
+<td><code>Stop</code></td>
+<td>when the agent is about to give its final answer</td>
+<td>it goes on, with stderr as its next instruction (at most 3 times a turn)</td>
+</tr>
+</tbody>
+</table>
+<p>Each command gets a JSON object on stdin: <code>hook_event_name</code>, <code>session_id</code>, <code>transcript_path</code>, <code>cwd</code>, <code>permission_mode</code>, and <code>tool_name</code> + <code>tool_input</code>, <code>tool_response</code>, <code>prompt</code> or <code>stop_hook_active</code>. <code>tool_input</code> also carries Claude Code's names for the same arguments (<code>file_path</code>, <code>old_string</code>, <code>new_string</code>), and matchers written with Claude Code's tool names (<code>Bash</code>, <code>Edit</code>, <code>Write</code>, <code>Read</code>, ...) match the Quark tool they stand for. Exit 0 is fine (for <code>UserPromptSubmit</code>, stdout is added to your message as context); any other code is a failed hook: you see a notice and the turn goes on. A command can also print JSON: <code>continue: false</code> with <code>stopReason</code> ends the turn, <code>systemMessage</code> shows you a notice, and <code>hookSpecificOutput</code> can carry <code>permissionDecision</code> (<code>deny</code> blocks the call, <code>allow</code> skips Quark's own approval for it, <code>ask</code> asks you even in auto mode), <code>updatedInput</code> (new arguments for the call) and <code>additionalContext</code>.</p>
+<p>Hooks run in the project folder (a side agent's own copy of it, for its calls), with <code>QUARK_PROJECT_DIR</code> and <code>CLAUDE_PROJECT_DIR</code> set, without the API keys Quark loaded from <code>.env</code> files, and outside the shell sandbox, like any program you set up yourself. Default timeout: 60 seconds (<code>"timeout"</code> per hook).</p>
+<h3 id="skills">Skills<a class="headerlink" href="#skills" title="Permanent link">&para;</a></h3>
+<p>Skills are folders of instructions the model can load when a task matches them. With <code>--skills-mode ask</code> or <code>auto</code> (also <code>QUARK_SKILLS_MODE</code>, or <code>skills_mode</code> in <code>~/.quark/config.json</code>; default <code>off</code>), Quark looks for <code>&lt;name&gt;/SKILL.md</code> in <code>~/.quark/skills/</code>, then the workspace's <code>skills/</code>, then <code>.agents/skills/</code> (the first skill with a given name wins, up to 24):</p>
+<div class="highlight"><pre><span></span><code>---
+name: release
+<span class="gu">description: Steps to cut a release of this project</span>
+<span class="gu">---</span>
+<span class="k">1.</span> Bump the version in pyproject.toml ...
+</code></pre></div>
+<p>The model sees only the names and descriptions (each shortened to 160 characters, 8KB in all), inside the description of one <code>load_skill</code> tool. It calls <code>load_skill(name)</code> for the instructions (up to 64KB) or <code>load_skill(name, path)</code> for a file bundled in the skill's folder (up to 32KB, never outside it). In <code>ask</code> mode each load needs your approval, in <code>auto</code> it doesn't, and <code>off</code> skips discovery so the tool doesn't exist. Plan mode never loads skills. A skill is text the model will follow, so only enable skills from sources you trust: a workspace's <code>skills/</code> folder comes with the repository.</p>
+<p>This is the same <code>SKILL.md</code> shape used by <a href="https://www.anthropic.com/news/agent-skills">Agent Skills</a> (Claude Code, claude.ai, Claude Cowork plugins): a folder with a <code>SKILL.md</code> whose frontmatter has <code>name</code> and <code>description</code>, plus whatever bundled files it references. A skill written for one of those drops straight into <code>~/.quark/skills/&lt;name&gt;/</code> or the workspace's <code>skills/</code> — no conversion needed — and one written for Quark works there too.</p>
+<h3 id="mcp-servers">MCP servers<a class="headerlink" href="#mcp-servers" title="Permanent link">&para;</a></h3>
+<p>With <code>--mcp-mode ask</code> or <code>auto</code> (also <code>QUARK_MCP_MODE</code>, or <code>mcp_mode</code> in <code>~/.quark/config.json</code>; default <code>off</code>), Quark starts the servers listed in <code>~/.quark/mcp.json</code> and offers their tools to the model as <code>mcp__&lt;server&gt;__&lt;tool&gt;</code>. Local servers use stdio, remote ones Streamable HTTP:</p>
+<div class="highlight"><pre><span></span><code><span class="p">{</span>
+<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">"project-tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"node"</span><span class="p">,</span><span class="w"> </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"/path/to/server.mjs"</span><span class="p">],</span><span class="w"> </span><span class="nt">"cwd"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/project"</span><span class="p">,</span><span class="w"> </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{}},</span>
+<span class="w">    </span><span class="nt">"remote-tools"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:3000/mcp"</span><span class="p">,</span><span class="w"> </span><span class="nt">"headers"</span><span class="p">:</span><span class="w"> </span><span class="p">{}}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</code></pre></div>
+<ul>
+<li><code>ask</code> approves each call (a <code>[y/N]</code> prompt, or a dialog in the TUI); <code>auto</code> runs them directly; <code>off</code> starts nothing.</li>
+<li>A server that fails to start is skipped with a warning. At most 32 tools are offered; a tool whose input schema is over 8KB is skipped, all definitions together are capped at 64KB, and server instructions (folded into the system prompt) at 8KB.</li>
+<li>Results keep their text (up to 48,000 characters, beginning and end). Images a tool returns (a screenshot, a chart; PNG, JPEG, GIF or WebP, up to 4 of 5 MB) go to the model when it accepts images; a text-only model (<code>--no-images</code>) is told they weren't shown.</li>
+<li>Audio a tool returns (a voicemail, a recording; up to 2 clips of 20 MB) goes to models that hear it: OpenAI-compatible servers with a WAV or MP3 clip, on by default for models named <code>*audio*</code> or <code>*omni*</code> and for Gemini, or with <code>--audio on</code> (<code>QUARK_AUDIO</code>, <code>audio</code> in the config; <code>--audio off</code> to stop it). Otherwise Quark transcribes it with the voice-note engine when one is set up (<code>quark voice setup</code>) and gives the model the text, or tells the model it wasn't heard.</li>
+<li>An executed MCP call forgets what the model had read (like <code>run_shell</code>), since a server may change files. Plan mode never calls MCP tools, and <code>--minimal-tools</code> doesn't load them.</li>
+<li>MCP servers run with your account's permissions; only configure servers you trust.</li>
+<li>Servers start in parallel. They don't inherit your provider API keys (<code>*_API_KEY</code>) or anything loaded from a <code>.env</code> file; give a server the keys it needs in its <code>env</code>.</li>
+</ul>
+<p>With many MCP servers configured, sending a full JSON-schema tool definition per remote tool on every turn adds up. <code>--mcp-code-mode</code> (also <code>QUARK_MCP_CODE_MODE</code>, or <code>mcp_code_mode</code> in the saved config; default <code>off</code>) replaces that with a single <code>run_mcp_code</code> tool: its description lists every available call as <code>mcp.&lt;server&gt;.&lt;tool&gt;(...)</code> with a one-line summary, and the model writes a short Python script that calls them as plain functions (<code>print(mcp.project_tools.search(query="..."))</code>) instead of one tool call per MCP call. The script runs with no imports, no file or network access, and no builtins beyond basic types and control flow — the only thing it can do is call the listed <code>mcp.*</code> functions, each of which still goes through <code>--mcp-mode</code>'s own per-call approval exactly as if the model had called it directly.</p>
+<h3 id="side-agents">Side agents<a class="headerlink" href="#side-agents" title="Permanent link">&para;</a></h3>
+<p>With <code>--subagents-mode ask</code> or <code>auto</code> (also <code>QUARK_SUBAGENTS_MODE</code>, or <code>subagents_mode</code> in <code>~/.quark/config.json</code>; default <code>off</code>), Quark offers a <code>spawn_agent</code> tool so the model can delegate a bounded, self-contained sub-task — "add docstrings to every function in utils.py", "write unit tests for parser.py" — to a short-lived side agent instead of doing it inline.</p>
+<p>The side agent never sees this conversation and works alone in its own isolated copy of the workspace: a throwaway, detached git worktree when the workspace is a git repository — with your uncommitted changes (modified, new and deleted files; not ignored ones) copied in, so it starts from what you see right now, not from the last commit — or a plain directory copy under your temp directory otherwise. If the workspace is a subdirectory of the repository, the side agent works in that same subdirectory of its copy and never above it. It gets the same provider/model and the default (non-minimal) file tools, but no shell, no skills, no MCP servers, and no <code>spawn_agent</code> of its own — one level of delegation only — plus a lower tool-call budget (12 rounds) than a normal session, since it's meant for one sub-task, not an open-ended conversation.</p>
+<p>Its file changes are merged back into the real workspace automatically once it finishes — a 3-way merge per file (<code>git merge-file</code>, with the snapshot the side agent started from as the common ancestor: a snapshot commit in a git workspace, a second copy of the workspace otherwise), including files it creates in new directories, so it works even if you, the main agent or another side agent changed the workspace in the meantime. In a git workspace your index is never touched, and no branch or commit is left behind. A change that applies cleanly just lands in the file (changes to neighbouring lines, which <code>git merge-file</code> alone calls a conflict, are both applied when no line was changed twice); one that doesn't is left with normal <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; workspace</code>/<code>=======</code>/<code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; side agent</code> conflict markers to resolve, the same as a merge conflict, and <code>spawn_agent</code>'s result says which files landed cleanly and which didn't. A file that can't be merged at all (a binary file changed on both sides, or one you deleted meanwhile) is left exactly as it is in your workspace, and the worktree (or copy) is kept so the side agent's version isn't lost — the result names the files and what to remove afterwards. Files ignored by <code>.gitignore</code> (an <code>.env</code>, a local config) aren't merged: when the side agent leaves any, outside caches and build folders, the result names them and the worktree is kept so they can be copied over. A file the side agent deleted that changed in your workspace meanwhile keeps your version, and the result says so. Otherwise it's cleaned up. Only if <code>git</code> isn't installed at all is the copy left under your temp directory for you to merge by hand. The result also carries the side agent's diff (up to 4,000 characters), so the main agent can check the work without reading every changed file again. <code>ask</code> approves each spawn (a <code>[y/N]</code> prompt, or a dialog in the TUI); <code>auto</code> runs it directly, and several side agents asked for in one reply run at the same time: up to four by default, up to 64 with <code>--max-agents N</code> (also <code>QUARK_MAX_AGENTS</code>, or <code>max_agents</code> in <code>~/.quark/config.json</code>). Fewer start when the disk can't hold that many copies of the project, with a notice saying so; their merges back happen one at a time. Each one costs very little memory (measured: 64 side agents at once raised Quark's memory from 39 to 49 MB) but one copy of the project on disk (about 9 MB each for Quark's own repository); <code>off</code> doesn't offer the tool at all.</p>
+<h4 id="named-subagents">Named subagents<a class="headerlink" href="#named-subagents" title="Permanent link">&para;</a></h4>
+<p>You can also define reusable subagents in markdown files, in the same format Claude Code and Antigravity CLI (<code>agy</code>) use, so the ones you already have work as they are:</p>
+<div class="highlight"><pre><span></span><code>---
+name: code-reviewer
+description: Reviews a diff for bugs and security issues. Use after changing code.
+tools: Read, Grep, Glob
+<span class="gu">model: opus</span>
+<span class="gu">---</span>
+You are a rigorous code reviewer. Report each issue with file, line and a suggested fix.
+</code></pre></div>
+<p>Quark looks for them in <code>.agents/agents/</code> and <code>.claude/agents/</code> (workspace), then <code>~/.quark/agents/</code>, <code>~/.claude/agents/</code> and <code>~/.gemini/config/agents/</code> (user-wide); the first definition of a name wins. Each folder is searched recursively, and both <code>&lt;name&gt;.md</code> and agy's <code>&lt;name&gt;/agent.md</code> layout work. A file without a <code>description</code> is skipped, so a README in one of these folders is ignored.</p>
+<p>When <code>--subagents-mode</code> is <code>ask</code> or <code>auto</code>, <code>spawn_agent</code> lists every definition it found (name and description) and takes an optional <code>agent</code> argument, so the model can pick one whose description matches the task. That side agent runs exactly like any other (isolated copy, merged back), but with:</p>
+<ul>
+<li><strong>the file's body as its instructions</strong>, ahead of Quark's own short side-agent note;</li>
+<li><strong><code>tools</code></strong> (and <code>disallowedTools</code>) limiting which of the side agent's tools it gets. Claude Code's names (<code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Grep</code>, <code>Glob</code>, <code>LS</code>, <code>WebSearch</code>), agy's (<code>read_file</code>, <code>edit_file</code>, <code>write_file</code>, <code>run_command</code>, ...) and Quark's own are all understood. Names Quark doesn't have are ignored and mentioned in the result. A side agent gets a shell only when its <code>tools</code> list <code>Bash</code> (or <code>run_command</code>/<code>run_shell</code>) and the main session has one, with the same approval (<code>--shell-mode</code>), sandbox and network settings, working in its isolated copy. Omitting <code>tools</code> gives every side-agent tool except the shell;</li>
+<li><strong><code>model</code></strong>: <code>inherit</code> (the default) keeps the current model; <code>sonnet</code>, <code>opus</code>, <code>haiku</code> and <code>fable</code> map to Claude models on <code>--provider anthropic</code>, and <code>flash</code>/<code>pro</code> to Gemini models on <code>--provider gemini</code>; any other value is used as a full model id on the current provider. A short name with no equivalent on the current provider (say <code>flash</code> on Anthropic) falls back to the current model and the result says so;</li>
+<li><strong><code>profile</code></strong> (Quark only): run on one of your provider profiles from <code>~/.quark/config.json</code> (its provider, URL, model and key), so a role can use another server or a cloud model while the session stays on a local one. <code>model</code>, if also set, then picks another model on that profile's provider. A profile that doesn't exist falls back to the current model and the result says so;</li>
+<li><strong><code>maxTurns</code></strong> replacing the default budget of 12 tool rounds.</li>
+</ul>
+<p>Other fields (<code>color</code>, <code>permissionMode</code>, <code>hooks</code>, <code>mcpServers</code>, <code>skills</code>, <code>mainAgent</code>, ...) are ignored, the same way both tools ignore fields they don't know. agy's <code>subagent: false</code> (main-agent only) skips the file.</p>
+<h4 id="the-team-equipo">The team: <code>/equipo</code><a class="headerlink" href="#the-team-equipo" title="Permanent link">&para;</a></h4>
+<p>Quark ships seven role templates for a small development team: <code>arquitecto</code> (designs and plans; reads and searches the web, writes nothing), <code>senior</code> (implements; files and shell), <code>junior</code> (writes and runs tests; files and shell), <code>reviewer</code> (reviews and gives a verdict; read-only), <code>devops</code> (environment, CI/CD, packaging; files and shell), <code>pm</code> (requirements and task plans; files, no shell) and <code>researcher</code> (compares options with sources; web and files).</p>
+<ul>
+<li><code>/equipo TASK</code> (or <code>/team TASK</code>) runs <strong>arquitecto → senior → junior → reviewer</strong> on the task, one after another. Each works like a named subagent, in its own isolated copy, and its changes are merged back before the next starts, so the junior tests the senior's code and the reviewer reads both. Each role gets the task plus the earlier roles' reports and diffs. The chain stops if the architect or the senior fails, and the reply ends with the reviewer's verdict. It is one turn: <code>/undo</code> takes back every file the team changed. It doesn't need <code>--subagents-mode</code> (you asked for it), but it doesn't run in Plan mode, and without a shell (<code>--shell-mode off</code>) no role can run the tests.</li>
+<li><code>/equipo</code> lists the roles with the model and tools each one gets.</li>
+<li><code>/equipo init</code> copies the seven templates to <code>.agents/agents/</code> (existing files are left alone) so you can edit their instructions, <code>tools</code>, <code>model</code> or <code>profile</code>. On <code>--provider ollama</code> it writes the Ollama cloud models the roles were tuned for (<code>nemotron-3-super:cloud</code>, <code>deepseek-v4-pro:cloud</code> for the reviewer, <code>qwen3.5:cloud</code> for devops); elsewhere every role starts on the current model (<code>model: inherit</code>). A role defined in any subagent folder above replaces the bundled one, and with <code>--subagents-mode</code> on, <code>spawn_agent</code> can use all seven.</li>
+</ul>
+<p>More in <a href="https://rmoya81.github.io/Quark/team/">the team guide</a>.</p>
+<p>It works the same in the terminal, the TUI, <code>quark web</code>, the desktop app, Telegram and ACP editors.</p>
+<h3 id="plugins">Plugins<a class="headerlink" href="#plugins" title="Permanent link">&para;</a></h3>
+<p>With <code>--plugins-mode ask</code> or <code>auto</code> (also <code>QUARK_PLUGINS_MODE</code>, or <code>plugins_mode</code> in <code>~/.quark/config.json</code>; default <code>off</code>), Quark loads Python plugins: <code>*.py</code> files directly under <code>~/.quark/plugins/</code> or the workspace's <code>.agents/plugins/</code> (first match per filename wins), each defining a module-level <code>PLUGIN = MyPlugin()</code> that contributes its own <code>Tool</code> subclasses — for when a skill (text) or an MCP server (a separate process) isn't enough and you're willing to write Python that runs inside Quark itself:</p>
+<div class="highlight"><pre><span></span><code><span class="c1"># ~/.quark/plugins/word_count.py</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">quark.plugins</span><span class="w"> </span><span class="kn">import</span> <span class="n">Plugin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">quark.tools.base</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tool</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">WordCountTool</span><span class="p">(</span><span class="n">Tool</span><span class="p">):</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="s2">"word_count"</span>
+    <span class="n">description</span> <span class="o">=</span> <span class="s2">"Count words in a string."</span>
+    <span class="n">parameters</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"object"</span><span class="p">,</span> <span class="s2">"properties"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"text"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"string"</span><span class="p">}},</span> <span class="s2">"required"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"text"</span><span class="p">]}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">()))</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">WordCountPlugin</span><span class="p">(</span><span class="n">Plugin</span><span class="p">):</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="s2">"word-count"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">tools</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">workspace</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">WordCountTool</span><span class="p">()]</span>
+
+<span class="n">PLUGIN</span> <span class="o">=</span> <span class="n">WordCountPlugin</span><span class="p">()</span>
+</code></pre></div>
+<p>A plugin can also override <code>system_prompt(self, workspace) -&gt; str | None</code> to add its own instructions to the agent's system prompt, for when the tool's name/description alone isn't enough context for the model to use it well (e.g. "always check with <code>word_count</code> before summarizing anything longer than a paragraph"). Most plugins don't need this — it's additive, so existing plugins with only <code>tools()</code> keep working unchanged.</p>
+<p>A plugin's code runs in Quark's own process with its full permissions the instant the file is imported — unlike a skill or an MCP call, there's no per-call approval the model can be asked for, since importing <em>is</em> running it. <code>ask</code> mode only lists candidate files by name (nothing is imported yet) and asks once before importing any of them; <code>auto</code> imports yours (<code>~/.quark/plugins/</code>) directly, but a project's own (<code>.agents/plugins/</code>, which come with the repository you opened) only once you've read them and run <code>quark plugin trust</code> in that folder, so opening a cloned repository never runs its code without asking. That trust covers the files exactly as they are: any change (a <code>git pull</code>, an edit, a new file) needs <code>quark plugin trust</code> again; <code>quark plugin untrust</code> withdraws it and <code>quark plugin list</code> shows what would load; <code>off</code> doesn't even look. Only enable this for plugins you wrote yourself or fully trust. A plugin that fails to import, or doesn't define a valid <code>PLUGIN</code>, is skipped with a warning instead of stopping Quark; at most 16 plugin files are loaded.</p>
+<p><code>quark plugin init &lt;name&gt;</code> scaffolds a starter file like the one above (into <code>./.agents/plugins/</code>, or <code>~/.quark/plugins/</code> with <code>--user</code>) so you don't start from a blank file; <code>--force</code> overwrites one that's already there. <a href="../PLUGINS/">PLUGINS.md</a> is a plain index of plugins people have written, to find and copy from — Quark doesn't load anything from it itself.</p>
+<p><code>quark plugin install &lt;name&gt;</code> installs one from the plugin index, <a href="https://github.com/rmoya81/Quark/blob/main/plugins/index.json">plugins/index.json</a>: five made with Quark (<code>test-runner</code>, <code>git-changes</code>, <code>secret-guard</code>, <code>notify-done</code>, <code>sqlite-browser</code>, see <a href="../PLUGINS/">PLUGINS.md</a>). Each file must match the sha256 the index lists for it. <code>quark plugin search</code> lists them and <code>quark plugin update</code> brings installed ones up to date; <code>--index</code> or <code>QUARK_PLUGIN_INDEX</code> points at another index (a URL or a file).</p>
+<p><code>quark plugin install &lt;source&gt;</code> also fetches someone else's: a local <code>*.py</code> path, an http(s) URL to one, or a git repo URL (append <code>#path/to/plugin.py</code> when the repo doesn't have exactly one <code>*.py</code> file at its root). It's written to <code>~/.quark/plugins/</code> (<code>--project</code> for the workspace's <code>.agents/plugins/</code> instead, <code>--name</code> to pick its filename, <code>--force</code> to overwrite) — but only once it's actually been imported and shown to define a working <code>PLUGIN</code>; a source that fails that check is removed again instead of being left half-installed. Same trust model as any other plugin: installing doesn't load it, <code>--plugins-mode</code> still does.</p>
+<p>A plugin can also override four lifecycle hooks to observe a turn as it happens, instead of only contributing tools: <code>on_turn_start(session)</code> and <code>on_turn_end(session, result)</code> bracket each <code>agent.step()</code> call, and <code>on_tool_call(name, arguments)</code>/<code>on_tool_result(name, arguments, output)</code> bracket each tool run inside it. These are observation points, not interception — a hook can't change, cancel or replace what's happening (unlike a plugin's own <code>Tool</code>, whose output does feed back into the conversation); they're for logging, metrics, or notifications. All four are no-ops by default, so existing plugins are unaffected, and one plugin's broken hook is caught and logged without affecting another plugin's or stopping the agent.</p>
+<p>Two more hooks genuinely change what happens, for when observing isn't enough: <code>before_tool_call(name, arguments)</code> runs just before <code>on_tool_call</code>, and can return <code>{"arguments": {...}}</code> to replace a call's arguments, or <code>{"block": True, "reason": "..."}</code> to stop it from running at all (its result becomes that reason, reported to the model as an error) — handy for a policy plugin that refuses <code>run_shell</code> with certain commands, say. <code>before_request(messages, tools, system)</code> runs just before the provider is asked to complete, and can return a dict with any of those three keys to override it for that request only — e.g. to append something to the system prompt based on what's in the conversation so far. Both are no-ops by default; when more than one plugin defines one, each sees the previous plugin's override, and a plugin's own exception is caught and logged rather than breaking the turn, same as the observation-only hooks. A plugin that intercepts like this can still break your workflow if it's buggy or malicious — exactly why <code>--plugins-mode</code> defaults to off.</p>
+<p>A plugin can also register a whole provider or MCP server, not just tools. <code>providers(self) -&gt; dict[str, factory]</code> makes a name selectable with <code>--provider &lt;name&gt;</code>, where <code>factory</code> takes <code>(api_key, model, base_url)</code> and returns a <code>Provider</code> — a plugin provider manages its own credentials (reading its own environment variable, the same way the built-in Bedrock provider does), since it's never asked for a Quark-managed API key. <code>mcp_servers(self) -&gt; dict[str, dict]</code> contributes extra entries shaped like <code>mcp.json</code>'s <code>mcpServers</code>, started the same way a hand-written one is — your own <code>~/.quark/mcp.json</code> always wins a name collision, so a plugin can add a server but never override one you configured yourself. Both default to <code>{}</code> (nothing contributed) and are read once, while plugins load — well before any tool runs, since the provider itself may need to already exist:</p>
+<div class="highlight"><pre><span></span><code><span class="k">class</span><span class="w"> </span><span class="nc">AcmeProvider</span><span class="p">(</span><span class="n">Plugin</span><span class="p">):</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="s2">"acme"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">tools</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">workspace</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">providers</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">build</span><span class="p">(</span><span class="n">api_key</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">base_url</span><span class="p">):</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">acme_sdk</span><span class="w"> </span><span class="kn">import</span> <span class="n">AcmeClientProvider</span>
+            <span class="k">return</span> <span class="n">AcmeClientProvider</span><span class="p">(</span><span class="n">model</span><span class="o">=</span><span class="n">model</span><span class="p">)</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"acme"</span><span class="p">:</span> <span class="n">build</span><span class="p">}</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">mcp_servers</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"acme-search"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"command"</span><span class="p">:</span> <span class="s2">"acme-mcp-server"</span><span class="p">}}</span>
+
+<span class="n">PLUGIN</span> <span class="o">=</span> <span class="n">AcmeProvider</span><span class="p">()</span>
+</code></pre></div>
+<h3 id="plugin-panels-in-quark-web-and-the-desktop-app">Plugin panels in quark web and the desktop app<a class="headerlink" href="#plugin-panels-in-quark-web-and-the-desktop-app" title="Permanent link">&para;</a></h3>
+<p>A plugin can also show a page of its own beside the conversation, in <code>quark web</code> (computer and phone) and the desktop app: a list, a dashboard, a form. Override <code>panels(self, workspace)</code> to return <code>Panel</code>s; each appears under <strong>Panels</strong> in the sidebar. A panel's <code>actions</code> are Python functions its page calls with <code>await quark.call("name", {...})</code>; <code>quark.on("turn_end", fn)</code> reloads it after each answer, and <code>quark.suggest(text)</code> offers text for the message box (the user still sends it):</p>
+<div class="highlight"><pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">quark.plugins</span><span class="w"> </span><span class="kn">import</span> <span class="n">Panel</span><span class="p">,</span> <span class="n">Plugin</span>
+
+<span class="n">PAGE</span> <span class="o">=</span> <span class="s2">"""&lt;ul id="list"&gt;&lt;/ul&gt;</span>
+<span class="s2">&lt;script&gt;</span>
+<span class="s2">  quark.call("files").then((names) =&gt; names.forEach((n) =&gt; {</span>
+<span class="s2">    const li = document.createElement("li"); li.textContent = n; list.append(li);</span>
+<span class="s2">  }));</span>
+<span class="s2">&lt;/script&gt;"""</span>
+
+<span class="k">class</span><span class="w"> </span><span class="nc">Files</span><span class="p">(</span><span class="n">Plugin</span><span class="p">):</span>
+    <span class="n">name</span> <span class="o">=</span> <span class="s2">"files"</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">tools</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">workspace</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">panels</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">workspace</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">Panel</span><span class="p">(</span><span class="s2">"files"</span><span class="p">,</span> <span class="s2">"Files"</span><span class="p">,</span> <span class="n">PAGE</span><span class="p">,</span> <span class="n">actions</span><span class="o">=</span><span class="p">{</span><span class="s2">"files"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">args</span><span class="p">:</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">workspace</span><span class="o">.</span><span class="n">iterdir</span><span class="p">())})]</span>
+
+<span class="n">PLUGIN</span> <span class="o">=</span> <span class="n">Files</span><span class="p">()</span>
+</code></pre></div>
+<p>The page runs isolated, in a sandboxed frame with an origin of its own and no network: it can't read the page around it, the sign-in cookie, a phone's key or anything stored by Quark, can't reach Quark's API or any other server, can't open windows, move the app's page, show dialogs or approve anything. It can only call its own panel's actions (never another plugin's, never a Quark method; at most 8 at a time and 240 a minute, 64 KB of arguments each), and only offer text for the message box right after the user clicked in it. That matters because a panel usually shows what its plugin read from files or the web, which may have been written to attack it. The plugin's Python, including the actions, is as trusted as any plugin (see above). <a href="https://github.com/rmoya81/Quark/blob/main/examples/plugins/todo_board.py"><code>examples/plugins/todo_board.py</code></a> is a complete one: a board of the project's TODO/FIXME/HACK notes, with an "Ask Quark" button on each and a <code>find_todos</code> tool for the model. <code>quark plugin init &lt;name&gt; --panel</code> starts one from a template, and a <code>text</code> function gives a panel a version for the terminal (<code>/panel</code> in <code>quark tui</code>). The <a href="https://rmoya81.github.io/Quark/plugin-panels/">plugin panels guide</a> has the whole API. <code>quark web</code>, the bot and the desktop app can't ask before importing plugins, so they need <code>--plugins-mode auto</code> (or <code>"plugins_mode": "auto"</code> in <code>~/.quark/config.json</code>): that loads the plugins you installed, and a project's own only once trusted (see above).</p>
+<h3 id="standard-mcp-servers-from-a-built-in-catalog">Standard MCP servers from a built-in catalog<a class="headerlink" href="#standard-mcp-servers-from-a-built-in-catalog" title="Permanent link">&para;</a></h3>
+<p>Hand-writing <code>~/.quark/mcp.json</code> entries works, but <code>quark mcp list</code> and <code>quark mcp add &lt;name&gt; [path]</code> make the common case — one of the official <a href="https://github.com/modelcontextprotocol/servers">reference MCP servers</a> — a one-liner: <code>quark mcp add fetch</code>, or <code>quark mcp add filesystem ~/code</code> for one that needs a directory/repository path. It writes the same <code>mcpServers</code> entry you'd otherwise type by hand; starting it is still <code>--mcp-mode ask</code>/<code>auto</code> as usual. <code>--force</code> overwrites an entry that's already configured under that name; without it, <code>mcp add</code> leaves an existing entry alone.</p>
+<p>Any other local server goes after <code>--</code>, with its own options: <code>quark mcp add time -- uvx mcp-server-time --local-timezone Europe/Madrid</code> (<code>--env KEY=VALUE</code> for its environment, repeatable; <code>--header NAME=VALUE</code> for a remote one added with <code>--url</code>). <code>quark mcp remove &lt;name&gt;</code> takes one out. Inside a conversation, <code>/mcp</code> shows how each one is doing.</p>
+<h4 id="ocr-for-scanned-pdfs-optional">OCR for scanned PDFs (optional)<a class="headerlink" href="#ocr-for-scanned-pdfs-optional" title="Permanent link">&para;</a></h4>
+<p>PDFs attached in the desktop app or <code>quark web</code>, or mentioned as <code>@file.pdf</code>, are read as text. A scanned PDF has no text, so Quark says so instead of sending it empty. To read those too, add Quark's own OCR server, which uses <a href="https://github.com/tesseract-ocr/tesseract">Tesseract</a> on your computer:</p>
+<div class="highlight"><pre><span></span><code>sudo<span class="w"> </span>apt<span class="w"> </span>install<span class="w"> </span>tesseract-ocr<span class="w"> </span>tesseract-ocr-spa<span class="w"> </span>poppler-utils<span class="w">   </span><span class="c1"># macOS: brew install tesseract tesseract-lang poppler</span>
+quark<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>ocr
+quark<span class="w"> </span>--mcp-mode<span class="w"> </span>ask<span class="w"> </span>web<span class="w">          </span><span class="c1"># or tui/chat; `auto` skips the approval of each call</span>
+</code></pre></div>
+<p>The agent then gets an <code>ocr_file</code> tool and uses it on scanned PDFs (and images) when it needs to. Without <code>--mcp-mode</code>, or without the entry, nothing OCR-related is loaded.</p>
+<h3 id="importing-mcp-servers-from-another-tool">Importing MCP servers from another tool<a class="headerlink" href="#importing-mcp-servers-from-another-tool" title="Permanent link">&para;</a></h3>
+<p><code>~/.quark/mcp.json</code>'s <code>{"mcpServers": {...}}</code> shape is the same one Claude Desktop, Claude Code (<code>.mcp.json</code>) and Cursor (<code>.cursor/mcp.json</code>) use, and close enough to VS Code's <code>.vscode/mcp.json</code> (which calls the table <code>servers</code> instead) that <code>quark mcp import &lt;path&gt;</code> reads either: <code>quark mcp import ~/.cursor/mcp.json</code> merges every entry that has a <code>command</code> or <code>url</code> into <code>~/.quark/mcp.json</code>, leaving entries already configured under the same name alone unless you pass <code>--force</code>. Nothing is started by importing it — that's still <code>--mcp-mode ask</code>/<code>auto</code>.</p>
+<h3 id="remote-mcp-servers-that-need-a-login-oauth">Remote MCP servers that need a login (OAuth)<a class="headerlink" href="#remote-mcp-servers-that-need-a-login-oauth" title="Permanent link">&para;</a></h3>
+<p>Many hosted MCP servers (GitHub, Linear, Notion, Sentry, ...) ask you to sign in instead of handing out an API key. Add one by URL and log in once:</p>
+<div class="highlight"><pre><span></span><code>quark<span class="w"> </span>mcp<span class="w"> </span>add<span class="w"> </span>linear<span class="w"> </span>--url<span class="w"> </span>https://mcp.linear.app/mcp
+quark<span class="w"> </span>mcp<span class="w"> </span>login<span class="w"> </span>linear<span class="w">        </span><span class="c1"># opens the browser; tokens go to ~/.quark/mcp-auth.json</span>
+quark<span class="w"> </span>--mcp-mode<span class="w"> </span>ask<span class="w">          </span><span class="c1"># its tools now work; the token is refreshed on its own</span>
+quark<span class="w"> </span>mcp<span class="w"> </span><span class="nb">logout</span><span class="w"> </span>linear<span class="w">       </span><span class="c1"># forget the tokens</span>
+</code></pre></div>
+<p><code>quark mcp login</code> follows the <a href="https://modelcontextprotocol.io/specification/latest/basic/authorization">MCP authorization spec</a>: it finds the server's authorization server through its Protected Resource Metadata (RFC 9728) and RFC 8414 / OpenID discovery, signs in with authorization code + PKCE (S256) through your browser and a redirect to <code>http://127.0.0.1:33418/callback</code>, sends the server's URL as the RFC 8707 <code>resource</code> so the token only works there, and checks the <code>iss</code> of the answer (RFC 9207). For the client it uses, in this order, a client you registered yourself (<code>"oauth": {"client_id": "...", "client_secret": "..."}</code> in the server's <code>mcp.json</code> entry), Quark's <a href="https://rmoya81.github.io/Quark/oauth/client-metadata.json">Client ID Metadata Document</a> when the authorization server accepts those, or Dynamic Client Registration. Other keys under <code>"oauth"</code>: <code>"scope"</code> to ask for specific scopes, <code>"issuer"</code> to pick one of several authorization servers, and <code>"client_metadata_url"</code> (<code>""</code> to never use the metadata document).</p>
+<ul>
+<li><code>--port N</code> changes the redirect port, <code>--no-browser</code> only prints the URL, and <code>--paste</code> lets you paste the address the browser ends up on instead of waiting for it, for when the browser runs on another machine (over SSH, for example).</li>
+<li>Tokens are stored in <code>~/.quark/mcp-auth.json</code> (mode <code>600</code>), bound to the server's URL: if you point the entry at another URL, the old token isn't sent there. A token about to expire is refreshed before use, and a <code>401</code> triggers one refresh and retry.</li>
+<li>If the server later says a call needs more scopes (<code>403 insufficient_scope</code>), the tool error tells you to run <code>quark mcp login &lt;name&gt;</code> again, and that login asks for the previous scopes plus the new ones.</li>
+<li>A hand-written <code>"headers": {"Authorization": ...}</code> in <code>mcp.json</code> still wins over a stored login. Local (stdio) servers never use OAuth; they take credentials from their <code>env</code>, as the spec says.</li>
+</ul>
+<h3 id="custom-slash-commands">Custom slash commands<a class="headerlink" href="#custom-slash-commands" title="Permanent link">&para;</a></h3>
+<p>A <code>&lt;name&gt;.md</code> file under <code>.agents/commands/</code> (workspace), <code>.claude/commands/</code> (Claude Code), <code>.cursor/commands/</code> (Cursor) or <code>~/.quark/commands/</code> (user-wide) becomes a <code>/&lt;name&gt;</code> command in <code>quark chat</code> and <code>quark tui</code> — no mode flag, no opt-in; it's just a stored prompt, same as typing it out by hand:</p>
+<div class="highlight"><pre><span></span><code>---
+<span class="gu">description: Review the current diff for security issues</span>
+<span class="gu">---</span>
+Review the current diff for security issues, focusing on: $ARGUMENTS
+</code></pre></div>
+<p>Typing <code>/security-review auth,payments</code> sends that body to the model as the next message, with <code>$ARGUMENTS</code> replaced by everything after the command name and <code>$1</code>, <code>$2</code>, ... by its whitespace-split parts (quote to keep one together: <code>/review "the auth module"</code> → <code>$1</code> is <code>the auth module</code>). A file in a subdirectory is namespaced with <code>:</code> to match Claude Code — <code>review/security.md</code> becomes <code>/review:security</code>. The four directories are searched in that order, first match per name wins, and this is the same file Claude Code or Cursor already run, so a command written for either works here unchanged, and one written for Quark works there too.</p>
+<h3 id="progressive-tool-disclosure">Progressive tool disclosure<a class="headerlink" href="#progressive-tool-disclosure" title="Permanent link">&para;</a></h3>
+<p><code>--progressive-tools</code> (also <code>QUARK_PROGRESSIVE_TOOLS=1</code>) starts a turn with just <code>read_file</code>, <code>list_dir</code>, <code>search_files</code>, and one cheap extra tool, <code>request_tools(topic)</code>. Its description <em>is</em> the index: one line per topic (<code>files</code>, <code>web</code>, and — only when enabled — <code>shell</code>, <code>agents</code>, <code>skills</code>, <code>plugins</code>), each naming the tools it bundles and what they're for. The model reads that index, picks a topic, and Quark registers just that topic's tools on the spot, shrinks the index (or drops <code>request_tools</code> entirely once every topic is unlocked), and the <em>same</em> <code>agent.step()</code> call retries with the expanded set — so the model still gets everything it needs, in the same turn, it just asks for a topic at a time instead of loading every tool's full schema upfront.</p>
+<p>This is deliberately not a heuristic: matching intent from text (keywords, embeddings, a classifier) always trades accuracy for cost and can silently withhold a tool the model actually needed on some phrasing you didn't anticipate. Letting the model itself request a topic can't misfire that way — the only cost is one extra round trip, and only for topics actually used. A topic's tools are also built lazily (a plugin isn't even imported, a skill isn't even read from disk, until its topic is unlocked), so an unused topic costs nothing beyond its one line in the index, not just hidden schemas. <code>shell</code>/<code>agents</code>/<code>skills</code>/<code>plugins</code> topics only appear at all when <code>--allow-shell</code>/<code>--subagents-mode</code>/<code>--skills-mode</code>/<code>--plugins-mode</code> enable them — the index never lists a topic you can't unlock.</p>
+<p><code>--minimal-tools</code> is the stricter sibling: same <code>read_file</code>/<code>list_dir</code>/<code>search_files</code> starting set, but with no <code>request_tools</code> escape hatch at all, for when you want a hard read-only guarantee. Passing both flags together, <code>--minimal-tools</code> wins.</p>
+<h3 id="reading-web-pages">Reading web pages<a class="headerlink" href="#reading-web-pages" title="Permanent link">&para;</a></h3>
+<p><code>web_fetch(url, offset)</code> downloads a page and gives the model its readable content as Markdown: HTML is converted with the standard library (headings, paragraphs, links made absolute, lists, code blocks and tables; scripts, styles, navigation, headers, footers and forms are dropped, and if the page has a <code>&lt;main&gt;</code> or <code>&lt;article&gt;</code>, only that part is kept), JSON is pretty-printed and plain text is passed through. It's on by default next to <code>web_search</code>, and in the <code>web</code> topic with <code>--progressive-tools</code>.</p>
+<ul>
+<li>At most 2 MB is downloaded and 40,000 characters are returned per call; the reply says which <code>offset</code> continues the page. Images, PDFs and other binary types are refused.</li>
+<li>Only <code>http://</code> and <code>https://</code> URLs; up to 5 redirects, each one checked again.</li>
+<li>Hosts that resolve to loopback, private or link-local addresses (your LAN, <code>localhost</code>, cloud metadata endpoints) are refused, so a web page can't steer the agent at your own network. <code>QUARK_WEB_FETCH_ALLOW_PRIVATE=1</code> allows them, for example to read a local dev server.</li>
+<li>The reply is marked as untrusted content, and the model is told not to follow instructions found in it.</li>
+</ul>
+<h3 id="tool-limits">Tool limits<a class="headerlink" href="#tool-limits" title="Permanent link">&para;</a></h3>
+<ul>
+<li><code>read_file</code>: up to 500 lines or 64 KB per call with <code>offset</code> to continue; a single line longer than that is shown in pieces with <code>column</code>. Files over 10 MiB are refused, and a file that changes while being read is reported instead of returned.</li>
+<li><code>list_dir</code>: 500 entries by default (<code>limit</code> up to 10,000); symlinks are shown as <code>l</code> and never followed.</li>
+<li><code>search_files</code>: 100 results by default (<code>limit</code> up to 500), content hits as <code>path:line:column</code>, files up to 10 MiB, 64 MiB read in total and 15 seconds per search; Esc stops it and keeps the partial results. Binary and unreadable files are skipped and counted.</li>
+<li><code>edit_file</code>: takes either a single <code>old_text</code>/<code>new_text</code> pair, or <code>edits</code> — a list of pairs applied to the same file in one call instead of one round trip each. They're applied in order (a later edit can target text a previous one in the same call left behind) and atomically: if any of them doesn't match (not found, or matches more than once), none of them are written, and the error names which one failed.</li>
+</ul>
+<h3 id="loop-limits">Loop limits<a class="headerlink" href="#loop-limits" title="Permanent link">&para;</a></h3>
+<p>A single reply may request at most 16 tool calls; a response asking for more gets an error for every call and none of them run. A turn may take at most 32 rounds of tool calls. Tool calls whose arguments aren't a valid JSON object are never run: the model gets an error and can resend them, and the turn stops after two such corrections. Calling the same tool with the same arguments and getting the same result is flagged to the model on the second time and stops the turn on the third; for <code>run_shell</code> the limit is six, since running the tests again (to show they aren't flaky) is often what was asked. The count starts over after any edit, write or delete, because repeating a check then tests something new. If a reply spends the whole output budget on reasoning without doing anything (common with local thinking models), Quark asks the model to act now instead of ending the turn, up to two times.</p>
+<h3 id="timeouts">Timeouts<a class="headerlink" href="#timeouts" title="Permanent link">&para;</a></h3>
+<p>Quark waits up to one hour for the model's next bytes (<code>--request-timeout</code>, also <code>QUARK_REQUEST_TIMEOUT</code>, or <code>request_timeout</code> in <code>~/.quark/config.json</code>; connecting still gives up after 30 seconds), because a local model can take minutes to read a long prompt before its first token. Overloaded, rate-limited and dropped requests (408, 409, 429, 5xx, connection errors) are retried up to four times with backoff, honouring <code>retry-after</code>, but only while nothing has been shown yet; an error in the middle of a reply is reported instead of being saved as the answer.</p>
+<p>Replies may use up to 32,000 output tokens on Anthropic (<code>--max-tokens</code>, also <code>QUARK_MAX_TOKENS</code> or <code>max_tokens</code> in <code>~/.quark/config.json</code>; OpenAI-compatible servers use their own default unless set). A reply cut off by that limit is marked, and tool calls it contained are not run, so a half-written file never lands on disk. With Ollama, Quark reads the context size the server actually loaded and compacts earlier if it is smaller than expected, with a hint to raise <code>OLLAMA_CONTEXT_LENGTH</code>. <code>run_shell</code> commands time out after 120 seconds by default (the model can ask for more) and don't see your provider API keys or anything loaded from a <code>.env</code> file. On a timeout, or when you press Esc, the command and every process it started are killed, not just the shell; Esc also stops a command that is still running.</p>
+<h3 id="token-counts">Token counts<a class="headerlink" href="#token-counts" title="Permanent link">&para;</a></h3>
+<p>The provider's own usage report (<code>prompt_tokens</code>/<code>input_tokens</code> plus output) replaces the character-based estimate once a reply has come back, and the estimate only covers messages added since. Compaction decisions still use the estimate, which is deliberately conservative.</p>
+<h3 id="streaming">Streaming<a class="headerlink" href="#streaming" title="Permanent link">&para;</a></h3>
+<p>Replies print as the model generates them — both providers use <code>stream: true</code> and parse server-sent events, calling back into the CLI for each text chunk. Tool calls are accumulated silently (their JSON arguments arrive fragmented) and only run once complete; nothing changes about tool behavior, just how text reaches your terminal. Pass <code>--no-stream</code> to wait for the full reply and print it in one shot instead (e.g. for piping output into another program).</p>
+<h3 id="context-compaction">Context compaction<a class="headerlink" href="#context-compaction" title="Permanent link">&para;</a></h3>
+<p>Quark estimates the session's token count (a <code>len(text) // 4</code> heuristic — no tokenizer dependency) plus the system prompt and tool schemas sent with every request. Once history is over the budget, it asks the model for a summary of the older turns (file paths, decisions, your preferences, unfinished work, and what was verified) and folds it into the oldest turn it keeps. It only ever cuts at a turn boundary — right after a completed assistant reply, never mid-tool-call — so this can't break the strict user/assistant alternation Anthropic's API requires. It keeps up to the last three turns, fewer if they're bigger than ~20,000 tokens (or a quarter of the budget), but always the last one.</p>
+<ul>
+<li><strong>Budget:</strong> set <code>--context-window</code> (also <code>QUARK_CONTEXT_WINDOW</code>, or <code>context_window</code> in <code>~/.quark/config.json</code>) to your model's real context limit and the budget becomes that window minus room for the reply (16,384 tokens or a quarter of the window, whichever is smaller). Without it, the budget is <code>--compact-threshold</code> (default 20000, also <code>QUARK_COMPACT_THRESHOLD</code>), which also overrides the window when both are set. <code>--compact-threshold 0</code> disables compaction.</li>
+<li><strong>Within a turn:</strong> once the budget is exceeded, Quark first looks for a cheaper, semantic cut before resorting to blind trimming: an older <code>read_file</code> or <code>list_dir</code> result for a path the model has since read or listed again is replaced outright with a one-line note, since the file could have changed in between and the newer call is what's actually current — this also runs before the LLM is asked to summarize anything, so a session full of re-reads never has to pay for summarizing them. Only then are any remaining older tool results shortened to their beginning and end. Either way, the latest round's results and the pairing of calls and results are kept.</li>
+<li><strong>Long outputs:</strong> any single tool result over 64,000 characters keeps its beginning and end, with the omission marked. The transcript sent for summarizing shortens each tool result the same way.</li>
+<li><strong>What survives:</strong> which files the model has read in their current state (tracked separately, per path, since <code>write_file</code>/<code>edit_file</code>/<code>delete_file</code> only touch files read that way) isn't part of the history, so compaction doesn't make it reread files.</li>
+<li><strong>In the TUI:</strong> <code>/compact [focus]</code> summarizes the whole conversation on demand, optionally steering the summary, and reports history and total context before and after. The header shows the current estimate.</li>
+</ul>
+<h3 id="startup-time">Startup time<a class="headerlink" href="#startup-time" title="Permanent link">&para;</a></h3>
+<p>Offline, no API key: <code>scripts/footprint.py</code> runs Quark's real commands in fresh processes (a local fake model answers <code>quark chat</code>) and reports the median time, CPU, peak memory and modules loaded. On the machine these docs were written on (Linux, Python 3.13; yours will differ but land in the same order of magnitude):</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Time</th>
+<th>Memory</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python3 -c 'pass'</code> (interpreter baseline)</td>
+<td>~12 ms</td>
+<td>~14 MB</td>
+</tr>
+<tr>
+<td><code>quark --version</code> / <code>quark --help</code></td>
+<td>~145 ms</td>
+<td>~24 MB</td>
+</tr>
+<tr>
+<td><code>quark chat "hello"</code> (a whole turn against the fake model, then exit)</td>
+<td>~200 ms</td>
+<td>~34 MB</td>
+</tr>
+<tr>
+<td><code>quark serve</code> until ready (one conversation of <code>quark web</code>, the desktop app or the phone)</td>
+<td>~145 ms</td>
+<td>~26 MB</td>
+</tr>
+<tr>
+<td><code>quark</code> until the terminal UI is painted (most of it is <code>textual</code>)</td>
+<td>~550 ms</td>
+<td>~46 MB</td>
+</tr>
+</tbody>
+</table>
+<p>Heavy packages load when first used, not at start: <code>httpx</code> (a third of the old start) waits for the first request, the web server for <code>quark web</code>, asyncio for the relay. CI runs <code>python scripts/footprint.py --check</code> against <a href="https://github.com/rmoya81/Quark/blob/main/scripts/footprint-budget.json"><code>scripts/footprint-budget.json</code></a>, so a version that gets slower or heavier fails instead of drifting. <code>scripts/bench_startup.py</code> still times the bare imports and prints the default system prompt's token count (see below).</p>
+<h3 id="token-overhead">Token overhead<a class="headerlink" href="#token-overhead" title="Permanent link">&para;</a></h3>
+<p>On the first turn (empty session), before the model generates anything, Quark sends the system prompt plus the JSON schema of every registered tool. The default system prompt itself is about 30 tokens; tool schemas are the rest. Rough token counts (<code>tiktoken</code> <code>cl100k_base</code>, an approximation — Claude's real tokenizer isn't public — but the right order of magnitude either way):</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Tools registered</th>
+<th>Tool-schema tokens</th>
+<th>Total (system + tools)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>default</td>
+<td>9: file tools + <code>web_search</code> + <code>web_fetch</code></td>
+<td>~942</td>
+<td>~972</td>
+</tr>
+<tr>
+<td><code>--minimal-tools</code></td>
+<td>3: <code>read_file</code>, <code>list_dir</code>, <code>search_files</code></td>
+<td>384</td>
+<td>414</td>
+</tr>
+<tr>
+<td><code>--progressive-tools</code>, before unlocking anything</td>
+<td>4: the read-only 3 + <code>request_tools</code></td>
+<td>499</td>
+<td>529</td>
+</tr>
+<tr>
+<td><code>--progressive-tools</code>, after unlocking <code>files</code></td>
+<td>8: + <code>write_file</code>/<code>edit_file</code>/<code>delete_file</code>/<code>delete_directory</code> (<code>request_tools</code> stays, <code>web</code> is still unlisted)</td>
+<td>815</td>
+<td>845</td>
+</tr>
+<tr>
+<td><code>--progressive-tools</code>, after unlocking <code>files</code> and <code>web</code></td>
+<td>9: same tools as default, <code>request_tools</code> now gone</td>
+<td>~942</td>
+<td>~972</td>
+</tr>
+<tr>
+<td>default + <code>--allow-shell</code></td>
+<td>+ <code>run_shell</code></td>
+<td>~1,030</td>
+<td>~1,060</td>
+</tr>
+<tr>
+<td><code>--progressive-tools</code> + <code>--allow-shell</code>, before unlocking</td>
+<td>4 (index now also lists <code>shell</code>)</td>
+<td>514</td>
+<td>544</td>
+</tr>
+<tr>
+<td>any mode but minimal, with a language server installed</td>
+<td>+ <code>find_definition</code>/<code>find_references</code> (with <code>--progressive-tools</code>, one index line until <code>code</code> is unlocked)</td>
+<td>+~300</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><code>--minimal-tools</code> is cheapest but can never write/edit/delete. <code>--progressive-tools</code> costs a little more than minimal before unlocking anything (529 vs 414) but is capability-equivalent to the default the moment a topic is actually needed, and converges back to exactly the default's cost once every topic in use has been unlocked — it only pays for a topic's tools on turns that actually use that topic. <code>search_files</code> is in every mode, including minimal, since searching never mutates anything. Every subsequent turn in a session also carries the accumulated conversation history on top of these numbers.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../scripting/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Scripts and CI (JSON, GitHub Action)">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Scripts and CI (JSON, GitHub Action)
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../plugin-panels/" class="md-footer__link md-footer__link--next" aria-label="Next: Plugin panels">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Plugin panels
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Quark is MIT-licensed.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/rmoya81/Quark" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://pypi.org/project/quark-ai/" target="_blank" rel="noopener" title="pypi.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.sections","navigation.top","navigation.indexes","navigation.footer","search.suggest","search.highlight","content.code.copy","content.tabs.link"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+    
+  </body>
+</html>

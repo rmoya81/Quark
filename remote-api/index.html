@@ -1,0 +1,1825 @@
+
+
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Lightning-fast micro-agent. A stripped-down alternative to heavy AI agents.">
+      
+      
+      
+        <link rel="canonical" href="https://rmoya81.github.io/Quark/remote-api/">
+      
+      
+      
+      
+        <link rel="prev" href="../editors/">
+      
+      
+        <link rel="next" href="../schedule/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/favicon.png">
+      <meta name="generator" content="zensical-0.1.8">
+    
+    
+      
+        <title>Remote API (phone, scripts) - Quark</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/classic/main.87aac699.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/classic/palette.813d4b3f.min.css">
+      
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce((e,t)=>(e<<5)-e+t.charCodeAt(0),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  <script>
+    (function () {
+      try {
+        var key = __md_scope.pathname + ".__source";
+        var stamp = key + ".at";
+        var now = Date.now();
+        var saved = Number(sessionStorage.getItem(stamp)) || 0;
+        if (now - saved > 3600000 || saved > now) {
+          sessionStorage.removeItem(key);
+          sessionStorage.setItem(stamp, String(now));
+        }
+      } catch (e) {}
+    })();
+  </script>
+
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-hidden="true"></label>
+    <div data-md-component="skip">
+      <a href="#__skip" class="md-skip">
+        Skip to content
+      </a>
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="Quark" class="md-header__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Quark">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+      <span class="md-visually-hidden">Navigation</span>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Quark
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Remote API (phone, scripts)
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="deep-purple" data-md-color-accent="deep-purple"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+          <span class="md-visually-hidden">Search</span>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="Quark" class="md-nav__button md-logo" aria-label="Quark" data-md-component="logo">
+      
+  <img src="../assets/logo.svg" alt="Quark">
+
+    </a>
+    Quark
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/rmoya81/Quark" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    rmoya81/Quark
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Home
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use Quark
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="true">
+            <label class="md-nav__title" for="__nav_2">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Use Quark
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../start/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Start in five minutes
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Getting started
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../chatgpt-plan/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Use your ChatGPT plan
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../permissions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Permissions and hooks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../desktop/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Desktop app
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../phone/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  From your phone
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../relay/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Phone without Tailscale (relay)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  On a server (computer off)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../telegram/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Telegram
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../team/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  The team (/equipo)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../editors/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Editors (VS Code, Zed, JetBrains, Neovim)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+        <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Remote API (phone, scripts)
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Remote API (phone, scripts)
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#signing-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Signing in
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Signing in">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pairing-a-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pairing a device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rules-every-request-follows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Rules every request follows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#endpoints" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Endpoints
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Endpoints">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-event-stream" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The event stream
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#requests-and-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Requests and events
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#one-conversation-several-screens" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        One conversation, several screens
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#push-notices" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push notices
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Push notices">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#web-push" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Web Push
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#example-with-curl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example with <code>curl</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../schedule/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Scheduled tasks and webhooks
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../scripting/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Scripts and CI (JSON, GitHub Action)
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Reference
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_3">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Reference
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Configuration & tools
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugin-panels/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Plugin panels
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../PLUGINS/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Community plugins
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+      
+        
+      
+        
+      
+        
+      
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Project
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        
+          <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+            <label class="md-nav__title" for="__nav_4">
+              <span class="md-nav__icon md-icon"></span>
+              
+  
+  Project
+
+            </label>
+            <ul class="md-nav__list" data-md-scrollfix>
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Architecture & development
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../demo/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Recording the demo GIF
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+                
+                  
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Changelog
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+                
+              
+            </ul>
+          </nav>
+        
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#signing-in" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Signing in
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Signing in">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pairing-a-device" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Pairing a device
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#rules-every-request-follows" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Rules every request follows
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#endpoints" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Endpoints
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Endpoints">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-event-stream" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        The event stream
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#requests-and-events" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Requests and events
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#one-conversation-several-screens" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        One conversation, several screens
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#push-notices" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Push notices
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Push notices">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#web-push" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Web Push
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#example-with-curl" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Example with <code>curl</code>
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                <a id="__skip" tabindex="-1"></a>
+                
+                  
+
+  
+  
+
+
+<h1 id="remote-api-quark-web">Remote API (<code>quark web</code>)<a class="headerlink" href="#remote-api-quark-web" title="Permanent link">&para;</a></h1>
+<p><code>quark web</code> is more than the browser page: it's an HTTP API that any client can drive, such as a
+phone app, a script or another front end. The browser interface uses this same API. This page
+describes <strong>API version 2</strong> (<code>"api": 2</code> in <code>GET /api/state</code>).</p>
+<p>The agent itself speaks the line-based JSON protocol of <code>quark serve</code> (see the docstring of
+<a href="https://github.com/rmoya81/Quark/blob/main/quark/server.py"><code>quark/server.py</code></a>). <code>quark web</code>
+starts one <code>quark serve</code> process per conversation (a <strong>core</strong>). It relays your requests to that
+core and its events back to you, so a remote client sends the same <code>{"id", "method", "params"}</code>
+requests and receives the same <code>{"event", "data"}</code> events.</p>
+<h2 id="signing-in">Signing in<a class="headerlink" href="#signing-in" title="Permanent link">&para;</a></h2>
+<p>Every request needs one of two credentials:</p>
+<table>
+<thead>
+<tr>
+<th>Credential</th>
+<th>Who has it</th>
+<th>How it's sent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Access token</strong> (<code>~/.quark/web-token</code>)</td>
+<td>The computer itself: the URL <code>quark web</code> prints</td>
+<td>Cookie <code>quark_web_token_&lt;port&gt;</code>, or <code>Authorization: Bearer &lt;token&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Device key</strong> (<code>qd_…</code>)</td>
+<td>One phone, browser or app, after pairing</td>
+<td>The same cookie, or <code>Authorization: Bearer qd_…</code></td>
+</tr>
+</tbody>
+</table>
+<p>A device key can be taken back at any moment without affecting the others. To do that, use
+<strong>Open on your phone → Sign out</strong> on the computer, or <code>quark web --revoke ID</code>. A revoked device is
+cut off at once, even in the middle of an event stream. <code>quark web --new-token</code> replaces the access
+token and signs out every device. A key that goes unused for 90 days stops working by itself (a
+phone forgotten in a drawer): <code>"web_device_days"</code> in <code>~/.quark/config.json</code> changes the days, 0
+keeps keys until they're revoked. The app then has to pair again.</p>
+<p>The keys are stored as SHA-256 hashes in <code>~/.quark/web-devices.json</code> (mode 0600). <code>quark web
+--devices</code> lists them.</p>
+<h3 id="pairing-a-device">Pairing a device<a class="headerlink" href="#pairing-a-device" title="Permanent link">&para;</a></h3>
+<ol>
+<li>On the computer, <strong>Open on your phone</strong> (or <code>quark web --pair</code>) asks <code>POST /api/phone</code>. This
+   works only at <code>localhost</code> with the access token, and only with <code>"web_url"</code> set. The reply is
+   <code>{"url": "https://&lt;web_url&gt;/?pair=&lt;code&gt;", "minutes": 5, "days": 30}</code>. The code works <strong>once</strong>,
+   for <strong>5 minutes</strong>, and is kept only in memory.</li>
+<li>The device opens that URL. The page it gets hands the code to <code>POST /api/pair</code> from a
+   script, so a link preview that only fetches the address can't use the code up.</li>
+<li><code>POST /api/pair</code> with <code>{"code": "…"}</code> creates the device and sets its key as an HttpOnly,
+   SameSite=Strict cookie. The page never sees the key.</li>
+</ol>
+<p>An <strong>app</strong> sends <code>{"code": "…", "name": "Quark for Android", "key": true}</code> instead. It then
+gets the key in the reply, keeps it, and sends it as <code>Authorization: Bearer qd_…</code>:</p>
+<div class="highlight"><pre><span></span><code><span class="err">POST /api/pair</span>
+<span class="err">Content-Type: application/json</span>
+
+<span class="err">{"code": "pA9IO6rov9uiIC6ZTepnIPrP", "name": "Quark for Android", "key": true}</span>
+</code></pre></div>
+<div class="highlight"><pre><span></span><code><span class="p">{</span><span class="nt">"device"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"d5060b27"</span><span class="p">,</span><span class="w"> </span><span class="nt">"name"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Quark for Android"</span><span class="p">,</span><span class="w"> </span><span class="nt">"created"</span><span class="p">:</span><span class="w"> </span><span class="mi">1798573000</span><span class="p">,</span><span class="w"> </span><span class="nt">"last_used"</span><span class="p">:</span><span class="w"> </span><span class="mi">1798573000</span><span class="p">},</span><span class="w"> </span><span class="nt">"key"</span><span class="p">:</span><span class="w"> </span><span class="s2">"qd_…"</span><span class="p">}</span>
+</code></pre></div>
+<p>A wrong, used or expired code gets <strong>403</strong>.</p>
+<h3 id="rules-every-request-follows">Rules every request follows<a class="headerlink" href="#rules-every-request-follows" title="Permanent link">&para;</a></h3>
+<ul>
+<li><strong>Host.</strong> The <code>Host</code> header must be the address <code>quark web</code> listens on, or a name added with
+  <code>--allow-host</code> / <code>"web_allow_hosts"</code> (for example the name <code>tailscale serve</code> uses). Any other
+  host gets <strong>403</strong>, which blocks DNS rebinding.</li>
+<li><strong>Origin.</strong> A browser <code>POST</code> must come from the same origin. Requests without an <code>Origin</code>
+  header (apps, scripts) are accepted.</li>
+<li><strong>Missing or revoked credential.</strong> The reply is <strong>401</strong>.</li>
+<li><strong>Body size.</strong> Bodies are limited to 64 MiB, because pasted images travel inside <code>send</code>.</li>
+</ul>
+<h2 id="endpoints">Endpoints<a class="headerlink" href="#endpoints" title="Permanent link">&para;</a></h2>
+<p>Every <code>?client=</code> below is an id the client makes up, one per conversation it follows; a UUID is
+fine. It ties together that client's requests, its event stream and the replies meant for it.</p>
+<table>
+<thead>
+<tr>
+<th>Method and path</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /api/state</code></td>
+<td><code>{"pages", "busy", "api": 2, "version"}</code>: how many cores are running and whether any is working.</td>
+</tr>
+<tr>
+<td><code>GET /api/cores</code></td>
+<td><code>{"cores": [{"core", "workspace", "session", "busy", "approvals", "waiting", "pages", "running"}]}</code>: what's running, to show a list or attach to one. <code>waiting</code> is the id of the newest permission waiting (or <code>null</code>), for <code>POST /api/answer</code>.</td>
+</tr>
+<tr>
+<td><code>GET /api/me</code></td>
+<td><code>{"device": {...} or null, "computer": bool}</code>: who this credential is.</td>
+</tr>
+<tr>
+<td><code>POST /api/start?client=C</code></td>
+<td>Starts a new core for <code>C</code>, with body <code>{"workspace": "/path"}</code> (optional; default: the one <code>quark web</code> serves).</td>
+</tr>
+<tr>
+<td><code>POST /api/attach?client=C</code></td>
+<td>Body <code>{"core": "&lt;id&gt;"}</code>: <code>C</code> follows an existing core and sees what its other clients see. Reply: <code>{"core", "since", "busy", "session"}</code>. <strong>410</strong> if that core has stopped.</td>
+</tr>
+<tr>
+<td><code>GET /api/events?client=C</code></td>
+<td>The core's output as Server-Sent Events (below).</td>
+</tr>
+<tr>
+<td><code>POST /api/send?client=C</code></td>
+<td>One request line for the core: <code>{"id": 1, "method": "send", "params": {"text": "hi"}}</code>.</td>
+</tr>
+<tr>
+<td><code>POST /api/visible?client=C</code></td>
+<td>Body <code>{"visible": true/false}</code>: whether <code>C</code> is on screen. Push notices go out only when nothing that shows the core is.</td>
+</tr>
+<tr>
+<td><code>POST /api/stop?client=C</code></td>
+<td><code>C</code> leaves its core. The core stops if nobody else follows it and it isn't working. Add <code>&amp;force=1</code> to stop it even while working.</td>
+</tr>
+<tr>
+<td><code>POST /api/answer</code></td>
+<td>Body <code>{"core", "approval", "approved": false, "note"?}</code>: refuses a permission waiting in that core without following it (a notice's <strong>Deny</strong> button). Only refusing: <strong>400</strong> for <code>"approved": true</code>, <strong>409</strong> if it was already answered, <strong>410</strong> if the core has stopped.</td>
+</tr>
+<tr>
+<td><code>POST /api/phone</code></td>
+<td>A pairing link (above). Computer only.</td>
+</tr>
+<tr>
+<td><code>POST /api/pair</code></td>
+<td>Uses a pairing code (above). No credential needed.</td>
+</tr>
+<tr>
+<td><code>GET /api/devices</code></td>
+<td><code>{"devices": [{"id", "name", "created", "last_used"}]}</code>. Computer only (access token).</td>
+</tr>
+<tr>
+<td><code>POST /api/devices/revoke</code></td>
+<td>Body <code>{"id": "&lt;id&gt;"}</code> (or <code>"all"</code>): signs those devices out. Computer only.</td>
+</tr>
+<tr>
+<td><code>GET /api/push</code></td>
+<td><code>{"available", "key"}</code>: whether Web Push can be turned on, and the VAPID public key to subscribe with. Add <code>?endpoint=</code> to also get <code>"subscribed"</code>.</td>
+</tr>
+<tr>
+<td><code>POST /api/push/subscribe</code></td>
+<td>Body <code>{"subscription": &lt;PushSubscription.toJSON()&gt;}</code>: Web Push notices go to this browser (tied to its device: revoking it stops them).</td>
+</tr>
+<tr>
+<td><code>POST /api/push/unsubscribe</code></td>
+<td>Body <code>{"endpoint": "…"}</code>: they stop.</td>
+</tr>
+<tr>
+<td><code>GET /api/schedules</code>, <code>POST /api/schedules/…</code></td>
+<td>Scheduled tasks and webhooks: list, run now, turn on/off, add, remove. See <a href="../schedule/">Scheduled tasks and webhooks</a>.</td>
+</tr>
+<tr>
+<td><code>POST /api/hook/&lt;id&gt;</code></td>
+<td>A webhook. It takes the hook's own secret instead of a credential. Like every request that isn't signed in, a body over 1 MB is refused (413).</td>
+</tr>
+<tr>
+<td><code>GET /api/update</code></td>
+<td><code>{"current", "latest", "available", "notes", "method", "command", "automatic", "note", "state", "error", "checked_at", "enabled"}</code>: whether a newer Quark is out (from the last daily check; <code>?check=1</code> asks now) and how far an update has got. <code>state</code> is <code>idle</code>, <code>waiting</code> (for running tasks to finish), <code>installing</code>, <code>restarting</code> or <code>failed</code>.</td>
+</tr>
+<tr>
+<td><code>POST /api/update</code></td>
+<td>Body <code>{"action": "install"}</code>: update the Quark on the computer the way it was installed, once no task is running, then restart <code>quark web</code> (same options and token: pages reconnect when <code>GET /api/update</code> answers with the new <code>current</code>). <strong>409</strong> when there is nothing newer or it can't update itself (<code>automatic: false</code>: show <code>command</code> and <code>note</code>). <code>{"action": "cancel"}</code> while <code>waiting</code>. While <code>installing</code>, <code>/api/start</code> and <code>/api/send</code> answer <strong>503</strong>.</td>
+</tr>
+</tbody>
+</table>
+<p>Without signing in, only what installs the page as an app is served: <code>/manifest.webmanifest</code>,
+<code>/sw.js</code>, <code>/offline.html</code> and <code>/icons/</code>.</p>
+<h3 id="the-event-stream">The event stream<a class="headerlink" href="#the-event-stream" title="Permanent link">&para;</a></h3>
+<p><code>GET /api/events?client=C</code> is a standard <code>text/event-stream</code>. Each entry is a line of the core,
+numbered:</p>
+<div class="highlight"><pre><span></span><code>id: 42
+event: line
+data: {"event": "delta", "data": {"turn": "t3", "text": "Hel"}}
+
+id: 43
+event: line
+data: {"id": 1, "result": {"turn": "t3"}}
+</code></pre></div>
+<ul>
+<li><strong><code>event: line</code></strong> carries one line of the core. It is either an event (<code>{"event", "data"}</code>) or
+  the reply to one of <em>your</em> requests (<code>{"id", "result" | "error"}</code>). Replies go only to the
+  client that asked; events go to every client of the core.</li>
+<li><strong><code>event: exit</code></strong> means the core stopped: <code>{"code": &lt;exit code&gt;}</code>.</li>
+<li><strong>Resuming.</strong> After a dropped connection, reconnect with <code>Last-Event-ID: 43</code> (EventSource does
+  this by itself) or <code>?since=43</code>, and you get what you missed. Each core keeps its last 20,000
+  lines. If what you missed is gone, you get <code>{"event": "resync"}</code>: ask for <code>history</code> again.</li>
+<li><strong>Keep-alive.</strong> A comment line (<code>: keep-alive</code>) arrives every 15 seconds while nothing else does.</li>
+<li><strong>Streamed text is joined.</strong> <code>delta</code> and <code>reasoning</code> pieces of the same turn that arrive within
+  60 ms come as one event, with their texts joined. Join them on your side as you would anyway.</li>
+<li><strong>Compression.</strong> Send <code>Accept-Encoding: gzip</code> and the stream comes gzip'd, flushed after each
+  batch (a long answer: about 10 times fewer bytes). The interface's files also come gzip'd, with
+  an <code>ETag</code> for <code>If-None-Match</code>.</li>
+</ul>
+<h3 id="requests-and-events">Requests and events<a class="headerlink" href="#requests-and-events" title="Permanent link">&para;</a></h3>
+<p>Requests are the methods of <code>quark serve</code>: <code>send</code>, <code>cancel</code>, <code>approve</code>, <code>history</code>, <code>sessions</code>,
+<code>open_session</code>, <code>new_session</code>, <code>set_model</code> and the rest (<code>Server.METHODS</code>). The events are
+<code>ready</code>, <code>status</code>, <code>turn_start</code>, <code>delta</code>, <code>reasoning</code>, <code>tool_start</code>, <code>tool_end</code>, <code>turn_end</code>,
+<code>job_start</code>, <code>job_end</code>, <code>approval_request</code>, <code>approval_done</code>, <code>notice</code>, <code>queued</code>,
+<code>session_changed</code> and <code>session_updated</code>.</p>
+<p>A minimal remote control needs only these:</p>
+<table>
+<thead>
+<tr>
+<th>To</th>
+<th>Send</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Ask something</td>
+<td><code>{"id": 1, "method": "send", "params": {"text": "…"}}</code>, then follow <code>delta</code> … <code>turn_end</code></td>
+</tr>
+<tr>
+<td>Answer a permission</td>
+<td>On <code>approval_request</code> <code>{"id": "a3", "question", "detail"}</code>: <code>{"id": 2, "method": "approve", "params": {"id": "a3", "approved": true}}</code>. Add <code>"always": true</code> to also allow that kind of step for the rest of the conversation. To refuse and say what to do instead: <code>"approved": false, "note": "use pytest -x"</code> (the model gets the note with the refusal). <code>expires_in</code> (seconds, or null) says when it's refused by itself (<code>"approval_deny_after"</code>); <code>approval_done</code> carries <code>note</code> when there was one. <code>rule</code>, when present, is a permission rule that would allow this and requests like it (<code>"run_shell(pytest *)"</code>): approving with <code>"rule": "..."</code> (that one or an edited one) also saves it for the project, and <code>approval_done</code> then carries <code>rule</code>.</td>
+</tr>
+<tr>
+<td>Permission rules</td>
+<td><code>permissions</code> → <code>{workspace, user: {allow, deny}, everywhere, project, project_file, project_trusted}</code>; <code>permissions.add</code> <code>{kind: "allow"\|"deny", rule, everywhere}</code>, <code>permissions.remove</code> <code>{rule}</code>, <code>permissions.trust</code> <code>{accept}</code> all answer the same. The project's own allow rules count only while <code>project_trusted</code>.</td>
+</tr>
+<tr>
+<td>Stop the answer</td>
+<td><code>{"id": 3, "method": "cancel"}</code></td>
+</tr>
+<tr>
+<td>See the conversation</td>
+<td><code>{"id": 4, "method": "history"}</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="one-conversation-several-screens">One conversation, several screens<a class="headerlink" href="#one-conversation-several-screens" title="Permanent link">&para;</a></h3>
+<p>A conversation is open in at most one core. Several clients can follow that core: the computer
+and a phone, for example. The core is never stopped halfway through a task because a page
+closed. It goes on while it works or waits for a permission. An idle core that nobody follows
+stops after 2 minutes.</p>
+<ul>
+<li><code>open_session</code> of a conversation that another core has open answers with an error
+  <code>{"code": "owned", "core": "&lt;id&gt;"}</code>. Attach to that core instead.</li>
+<li>While a core has more than one client, a request that would move it to another conversation
+  (<code>open_session</code>, <code>new_session</code>, <code>fork</code>, <code>clone</code>, <code>fork_from</code>) answers
+  <code>{"code": "shared"}</code>. Start a core of your own for that.</li>
+<li>The event <code>session_shared</code> <code>{"core", "session"}</code> means that another core already had the
+  conversation this one just opened. Attach to it.</li>
+<li>After <code>rewind</code>, <code>undo</code> or <code>edit_from</code>, the other clients get <code>session_updated</code>: ask for
+  <code>history</code> again.</li>
+</ul>
+<h2 id="push-notices">Push notices<a class="headerlink" href="#push-notices" title="Permanent link">&para;</a></h2>
+<p><code>quark web</code> can push a notice to your phone through <a href="https://ntfy.sh">ntfy</a>. It sends one when a
+task <strong>needs your OK</strong>, <strong>finishes</strong> or <strong>stops with an error</strong>, and only while no screen shows
+that conversation. A screen counts if it's on screen (<code>/api/visible</code>) with its stream open. If
+you leave a permission waiting and nobody comes back within 10 seconds, a notice goes out then.</p>
+<div class="highlight"><pre><span></span><code>quark<span class="w"> </span>web<span class="w"> </span>--notify<span class="w"> </span>new<span class="w">      </span><span class="c1"># makes a secret topic on ntfy.sh and says how to subscribe</span>
+quark<span class="w"> </span>web<span class="w"> </span>--notify<span class="w"> </span>https://ntfy.example.com/my-topic<span class="w">   </span><span class="c1"># your own server</span>
+quark<span class="w"> </span>web<span class="w"> </span>--notify<span class="w"> </span>off
+</code></pre></div>
+<p>This saves <code>"web_notify"</code> in <code>~/.quark/config.json</code>. Add <code>"web_notify_token"</code> for a server that
+needs an access token. Restart <code>quark web</code> after changing it.</p>
+<p>On a public server anyone who knows the topic can read it, so by default an ntfy notice says only
+what happened: no folder, conversation, task or command. Tapping it opens the conversation through
+<code>"web_url"</code>, with an opaque link (<code>/?n=...</code>) that leads anywhere only on a device that is signed
+in, and only for 7 days. Set <code>"web_notify_names": true</code> in <code>~/.quark/config.json</code> to have it name
+the folder and the scheduled task or webhook, and carry the full signed link instead.</p>
+<h3 id="web-push">Web Push<a class="headerlink" href="#web-push" title="Permanent link">&para;</a></h3>
+<p>The page installed as an app (below) can get notices without the ntfy app: the bell at the bottom
+of the sidebar turns them on for that browser. They're the same notices, under the same rules, and
+tapping one opens the conversation in the app. Since only your browser can read them, they
+always name the folder and the task. A notice of a permission waiting also carries <code>core</code> and
+<code>approval</code>, for a <strong>Deny</strong> button (<code>POST /api/answer</code>); Quark for Android shows one. They travel through the browser's push service
+(Google's for Chrome), encrypted so that only that browser can read them (RFC 8291), and signed
+with a key of this computer (VAPID, RFC 8292, kept in <code>~/.quark/web-push.json</code>).</p>
+<p>It needs the <code>cryptography</code> package: <code>pip install "quark-ai[push]"</code>, or with pipx
+<code>pipx inject quark-ai cryptography</code>. Without it the bell isn't shown and ntfy still works. On
+Android, Chrome delivers them reliably once the app is installed and isn't battery-restricted;
+ntfy (UnifiedPush) needs no Google service at all.</p>
+<h2 id="example-with-curl">Example with <code>curl</code><a class="headerlink" href="#example-with-curl" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><span class="nv">K</span><span class="o">=</span>qd_...<span class="w">                                   </span><span class="c1"># a device key, from POST /api/pair with "key": true</span>
+<span class="nv">H</span><span class="o">=</span><span class="s2">"https://pc.tailnet.ts.net:8444"</span>
+curl<span class="w"> </span>-s<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$K</span><span class="s2">"</span><span class="w"> </span><span class="nv">$H</span>/api/cores
+curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$K</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$H</span><span class="s2">/api/start?client=me"</span><span class="w"> </span>-d<span class="w"> </span><span class="s1">'{}'</span>
+curl<span class="w"> </span>-sN<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$K</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$H</span><span class="s2">/api/events?client=me"</span><span class="w"> </span><span class="p">&amp;</span><span class="w">     </span><span class="c1"># the stream</span>
+curl<span class="w"> </span>-s<span class="w"> </span>-X<span class="w"> </span>POST<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer </span><span class="nv">$K</span><span class="s2">"</span><span class="w"> </span><span class="s2">"</span><span class="nv">$H</span><span class="s2">/api/send?client=me"</span><span class="w"> </span><span class="se">\</span>
+<span class="w">     </span>-d<span class="w"> </span><span class="s1">'{"id": 1, "method": "send", "params": {"text": "What changed since yesterday?"}}'</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+  <script>var tabs=__md_get("__tabs");if(Array.isArray(tabs))e:for(var set of document.querySelectorAll(".tabbed-set")){var labels=set.querySelector(".tabbed-labels");for(var tab of tabs)for(var label of labels.getElementsByTagName("label"))if(label.innerText.trim()===tab){var input=document.getElementById(label.htmlFor);input.checked=!0;continue e}}</script>
+
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+    
+      
+      <nav class="md-footer__inner md-grid" aria-label="Footer" >
+        
+          
+          <a href="../editors/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Editors (VS Code, Zed, JetBrains, Neovim)">
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+            </div>
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Previous
+              </span>
+              <div class="md-ellipsis">
+                Editors (VS Code, Zed, JetBrains, Neovim)
+              </div>
+            </div>
+          </a>
+        
+        
+          
+          <a href="../schedule/" class="md-footer__link md-footer__link--next" aria-label="Next: Scheduled tasks and webhooks">
+            <div class="md-footer__title">
+              <span class="md-footer__direction">
+                Next
+              </span>
+              <div class="md-ellipsis">
+                Scheduled tasks and webhooks
+              </div>
+            </div>
+            <div class="md-footer__button md-icon">
+              
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M4 11v2h12l-5.5 5.5 1.42 1.42L19.84 12l-7.92-7.92L10.5 5.5 16 11z"/></svg>
+            </div>
+          </a>
+        
+      </nav>
+    
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Quark is MIT-licensed.
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/rmoya81/Quark" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M216.5 362.5c-66-8-112.5-55.5-112.5-117 0-25 9-52 24-70-6.5-16.5-5.5-51.5 2-66 20-2.5 47 8 63 22.5 19-6 39-9 63.5-9s44.5 3 62.5 8.5c15.5-14 43-24.5 63-22 7 13.5 8 48.5 1.5 65.5 16 19 24.5 44.5 24.5 70.5 0 61.5-46.5 108-113.5 116.5 17 11 28.5 35 28.5 62.5v52c0 15 12.5 23.5 27.5 17.5C441 459.5 512 369 512 257 512 115.5 397 0 255.5 0S0 115.5 0 257c0 111 70.5 203 165.5 237.5 13.5 5 26.5-4 26.5-17.5v-40c-7 3-16 5-24 5-33 0-52.5-18-66.5-51.5-5.5-13.5-11.5-21.5-23-23-6-.5-8-3-8-6 0-6 10-10.5 20-10.5 14.5 0 27 9 40 27.5 10 14.5 20.5 21 33 21s20.5-4.5 32-16c8.5-8.5 15-16 21-21"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://pypi.org/project/quark-ai/" target="_blank" rel="noopener" title="pypi.org" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.8 200.5c-7.7-30.9-22.3-54.2-53.4-54.2h-40.1v47.4c0 36.8-31.2 67.8-66.8 67.8H172.7c-29.2 0-53.4 25-53.4 54.3v101.8c0 29 25.2 46 53.4 54.3 33.8 9.9 66.3 11.7 106.8 0 26.9-7.8 53.4-23.5 53.4-54.3v-40.7H226.2v-13.6h160.2c31.1 0 42.6-21.7 53.4-54.2 11.2-33.5 10.7-65.7 0-108.6M286.2 444.7a20.4 20.4 0 1 1 0-40.7 20.4 20.4 0 1 1 0 40.7M167.8 248.1h106.8c29.7 0 53.4-24.5 53.4-54.3V91.9c0-29-24.4-50.7-53.4-55.6-35.8-5.9-74.7-5.6-106.8.1-45.2 8-53.4 24.7-53.4 55.6v40.7h106.9v13.6h-147c-31.1 0-58.3 18.7-66.8 54.2-9.8 40.7-10.2 66.1 0 108.6 7.6 31.6 25.7 54.2 56.8 54.2H101v-48.8c0-35.3 30.5-66.4 66.8-66.4m-6.6-183.4a20.4 20.4 0 1 1 0 40.8 20.4 20.4 0 1 1 0-40.8"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog" role="status" aria-atomic="true">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      
+      
+        
+        
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.sections","navigation.top","navigation.indexes","navigation.footer","search.suggest","search.highlight","content.code.copy","content.tabs.link"],"redirect":null,"search":"../assets/javascripts/workers/search.719e0d91.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","clipboard.error":"Could not copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.3509a7a6.min.js"></script>
+      
+      
+    
+  </body>
+</html>
