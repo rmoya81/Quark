@@ -94,7 +94,8 @@ export function toolName(name) {
 }
 
 // The line Momentum adds under its final answer (quark/momentum.py report()):
-// "— Momentum: 2/3 criteria met · check `pytest` passed · 4 steps, 1m 05s · stopped: …".
+// "— Momentum: 2/3 requirements proven · check `pytest` passed · 4 steps, 1m 05s · stopped: …".
+// (Lines saved by earlier versions say "criteria met".)
 const MOMENTUM_LINE = /(^|\n)— ([^:\n]+): ([^\n]*)$/;
 const STOP_REASONS = {
   "no file was changed": "momentum.stop.noChange",
@@ -106,6 +107,7 @@ const STOP_REASONS = {
 function momentumPart(part) {
   let m;
   if ((m = /^(\d+)\/(\d+) criteria met$/.exec(part))) return t("momentum.criteria", { done: m[1], n: Number(m[2]) });
+  if ((m = /^(\d+)\/(\d+) requirements proven$/.exec(part))) return t("momentum.proven", { done: m[1], n: Number(m[2]) });
   if ((m = /^check (`[^`]*`) (passed|failed|not run)$/.exec(part)))
     return t(`momentum.check.${m[2].replace(" ", "")}`, { check: m[1] });
   if (part === "blocked") return t("momentum.blocked");
@@ -114,9 +116,10 @@ function momentumPart(part) {
     return t("momentum.steps", { n: Number(m[1]), time });
   }
   if ((m = /^stopped: (.*)$/.exec(part))) {
-    const key = STOP_REASONS[m[1]] || (/^criteria (.+) still open$/.test(m[1]) ? "momentum.stop.open" : null);
     const open = /^criteria (.+) still open$/.exec(m[1])?.[1];
-    return t("momentum.stopped", { reason: key ? t(key, { criteria: open }) : m[1] });
+    const unproven = /^requirements (.+) without proof$/.exec(m[1])?.[1];
+    const key = STOP_REASONS[m[1]] || (open ? "momentum.stop.open" : unproven ? "momentum.stop.unproven" : null);
+    return t("momentum.stopped", { reason: key ? t(key, { criteria: open ?? unproven }) : m[1] });
   }
   return part;
 }

@@ -504,13 +504,13 @@ def test_sessions_can_be_pinned_and_archived(tmp_path, monkeypatch):
 
 
 def test_deleting_a_conversation_takes_its_momentum_goal_with_it(tmp_path, monkeypatch):
-    # Otherwise a new conversation under the same name starts with the old one's criteria.
+    # Otherwise a new conversation under the same name starts with the old one's requirements.
     from quark import momentum
 
     server, _, agent = make_server(tmp_path, monkeypatch, [])
     agent.session.save()
     old = agent.session.clone("tarea")
-    momentum.GoalStore(old).save(momentum.Goal(request="fix login", criteria=["tests pass"]))
+    momentum.GoalStore(old).save(momentum.Goal(request="fix login", requirements=["tests pass"]))
     server.m_delete_session("tarea")
     assert momentum.GoalStore(Session("tarea", workspace=tmp_path)).load() is None
 

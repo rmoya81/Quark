@@ -974,7 +974,7 @@ export const modeName = (id) => {
   const key = id === "build" || id === "plan" ? `mode.${id}` : isMomentum(id) ? "mode.momentum" : null;
   return key ? t(key, { name }) : name;
 };
-// The third mode keeps working until its criteria hold and its check passes.
+// The third mode keeps working until each requirement has proof and its check passes.
 export const isMomentum = (id) => !!id && id !== "build" && id !== "plan";
 export const modeIcon = (id) => (id === "plan" ? "eye" : isMomentum(id) ? "momentum" : "edit");
 export const modeHint = (id) =>

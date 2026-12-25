@@ -656,21 +656,33 @@ class Agent:
             tool = momentum.GoalTool(momentum.GoalStore(self.session))
             self.tools.register(tool)
         self._goal_tool = tool
+        root = Path(self.workspace) if self.workspace else None
         goal = tool.store.load()
         if goal is not None and goal.finished:
-            tool.store.save(None)  # that task is over: a new message starts a new goal
-        elif goal is not None and goal.blocked:
-            goal.blocked = ""  # the user answered: carry on with the same criteria
-            tool.store.save(goal)
+            goal = None  # that task is over: a new message starts a new goal
+        if goal is None:
+            # The requirements are the user's own sentences (and those of a spec file the request
+            # names), split by Quark: the model's own criteria lumped rules together.
+            goal = momentum.Goal(request=user_input[:500], requirements=momentum.request_requirements(user_input, root))
+        else:
+            goal.blocked = ""  # the user answered: carry on with the same requirements
+            if len(user_input.split()) > 8:
+                # More than "go on": what the follow-up asks for is part of the task too.
+                for text in momentum.request_requirements(user_input, root):
+                    if text not in goal.requirements:
+                        goal.requirements.append(text)
+        tool.store.save(goal)
         tool.request = user_input[:500]
+        tool.root = root
         if self.momentum_limits is None:
             try:
                 self.momentum_limits = momentum.Limits.resolve()
             except (TypeError, ValueError) as exc:
                 self.momentum_limits = momentum.Limits()
                 self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
-        root = Path(self.workspace) if self.workspace else None
-        return momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
+        run = momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
+        tool.turn = run
+        return run
 
     def _momentum_system(self, system: str) -> str:
         """The mode's short instructions. They never change within a conversation, so the
@@ -685,40 +697,23 @@ class Agent:
         prompt cache can reuse. (A note sent last and dropped from the next request made Ollama
         re-read everything after the first one: 55% cached against 89% in Build mode.)"""
         goal = self._goal_tool.store.load() if self._goal_tool else None
-        if goal is None or not goal.criteria:
+        if goal is None or not goal.audited or goal.finished:
             return
         summary = goal.summary()
         if any(summary in (m.content or "") for m in self.session.messages):
             return
         text = f"[{momentum.NAME}] {summary}"
-        if goal.request and not goal.finished:
-            text += f"\nThe request these criteria are for: {goal.request}"
+        if goal.request:
+            text += f"\nThe request these requirements come from: {goal.request}"
         self.session.append(Message(role="user", content=text))
         self.session.save()
 
     def _momentum_unfinished(self, run: "momentum.Run", on_tool, cancel) -> str | None:
         """The model wants to end the turn. Returns what to tell it if the work isn't done
-        (open criteria, a failing check), or None to let the turn end."""
+        (a requirement without proof, a failing check), or None to let the turn end."""
         store = run.store
         goal = store.load()
-        if goal is None or not goal.criteria:
-            if run.nudged_for_criteria:
-                return None
-            if run.changes:
-                run.nudged_for_criteria = True
-                return (
-                    f"[{momentum.NAME}] You changed files but wrote no criteria. Call {momentum.TOOL} with the "
-                    "criteria (and check) for this request, make sure they hold, then finish."
-                )
-            if run.attempts:
-                # It tried to change files and nothing came of it (failed or cut-off calls): a
-                # stop here is giving up, not an answer.
-                run.nudged_for_criteria = True
-                return (
-                    f"[{momentum.NAME}] You tried to change files but nothing has changed yet. If the request "
-                    f"asks for changes, call {momentum.TOOL} with the criteria, then make them with small "
-                    "tool calls. If it is only a question, answer it."
-                )
+        if goal is None:
             return None
         if goal.blocked:
             if goal.refused or run.challenged_block:
@@ -733,33 +728,60 @@ class Agent:
                 "tool call is not a blocker: read the file again and retry another way. Only if you need "
                 f"information that only the user has, call {momentum.TOOL} with blocked again."
             )
-        still_open = goal.open_criteria()
-        if still_open:
-            if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
-                run.stop_reason = f"criteria {', '.join(map(str, still_open))} still open"
-                return None
-            run.idle_nudges += 1
-            first = goal.criteria[still_open[0] - 1]
-            return (
-                f"[{momentum.NAME}] Not finished: criteria {', '.join(map(str, still_open))} are still open "
-                f"(next: {first}). Do the next step now, with a tool call. If one is already met, mark it with "
-                f"{momentum.TOOL} done=[n]; if only the user can unblock you, call {momentum.TOOL} with blocked."
-            )
-        if not goal.changes and not run.changes and self.tools.get("write_file") is not None and run.changed_on_disk():
+        can_write = self.tools.get("write_file") is not None
+        if not goal.changes and not run.changes and can_write and run.changed_on_disk():
             # The model changed files with run_shell (sed, a script, git apply): that counts.
             goal.changes += 1
             store.save(goal)
-        if not goal.changes and not run.changes and self.tools.get("write_file") is not None:
-            # Seen with small models: every edit failed, yet all criteria were marked met and the
-            # untouched project's tests passed. Criteria are only set for work that changes files.
+        if not goal.changes and not run.changes:
+            if run.attempts and not run.nudged_for_criteria:
+                # It tried to change files and nothing came of it (failed or cut-off calls): a
+                # stop here is giving up, not an answer.
+                run.nudged_for_criteria = True
+                return (
+                    f"[{momentum.NAME}] You tried to change files but nothing has changed yet (see the "
+                    "errors). If the request asks for changes, make them now with small tool calls, "
+                    "reading a file before editing it. If it is only a question, answer it."
+                )
+            # A question, an explanation, a review: nothing to prove.
+            goal.finished = True
+            store.save(goal)
+            return None
+        if not goal.check:
+            detected = momentum.detect_check(run.root)
+            if detected:
+                goal.check, goal.check_auto, goal.check_result = detected, True, ""
+        tool = self._goal_tool
+        for number, proof in list(goal.proof.items()):
+            # A command's pass is stale after a later change; a cited test may be gone.
+            if tool is None or tool._validate(goal, number, proof):
+                del goal.proof[number]
+        missing = goal.unproven()
+        if missing:
+            first_audit = not goal.audited
+            goal.audited = True
+            store.save(goal)
+            if first_audit:
+                check = ""
+                if goal.check:
+                    whose = " (the project's test command, chosen by Quark: set check= to change it)" if goal.check_auto else ""
+                    check = f"\nQuark then runs the check `{goal.check}`{whose}."
+                return (
+                    f"[{momentum.NAME}] Before you finish, prove each requirement of the request. For each "
+                    "number give: a test in the project that exercises it (file::test_name; write it if "
+                    "there is none), a command you ran that passed after your last change (run: command), "
+                    f"or n/a: why it isn't behaviour. Call {momentum.TOOL} with proof={{\"1\": \"...\", ...}}. "
+                    f"One test proves at most {momentum.MAX_PER_TEST}. If a new test fails, fix the code."
+                    f"{check}\n{goal.summary()}"
+                )
             if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
-                run.stop_reason = "no file was changed"
+                run.stop_reason = f"requirements {momentum.number_ranges(missing)} without proof"
                 return None
             run.idle_nudges += 1
             return (
-                f"[{momentum.NAME}] Every criterion is marked met, but no file has been changed since they "
-                "were set: the edits failed (see their errors). Make the changes now (read a file before "
-                "editing it), then check again. If nothing needed changing, say why."
+                f"[{momentum.NAME}] Not finished: requirements {momentum.number_ranges(missing)} have no "
+                f"proof yet. Write the tests they need and give them with {momentum.TOOL} proof=..., "
+                f"or n/a: why for a sentence that isn't behaviour.\n{goal.summary()}"
             )
         if goal.check and (goal.check_result != "passed" or run.dirty) and not (cancel is not None and cancel.is_set()):
             if goal.check_result == "failed" and not run.dirty:
@@ -777,6 +799,7 @@ class Agent:
                 return None
             run.checks += 1
             run.dirty = False  # from here on, a change means the check must run again
+            store.save(goal)
             output = self._momentum_check(goal.check, on_tool)
             goal = store.load() or goal
             if output is None or momentum.refused(output):
@@ -787,13 +810,13 @@ class Agent:
             passed = momentum.check_passed(output)
             goal.check_result = "passed" if passed else "failed"
             if passed:
-                run.dirty = False
+                run.passed[goal.check] = run.changes
                 goal.finished = True
                 store.save(goal)
                 return None
             store.save(goal)
             return (
-                f"[{momentum.NAME}] Every criterion is marked met, but Quark ran the check `{goal.check}` "
+                f"[{momentum.NAME}] Every requirement has proof, but Quark ran the check `{goal.check}` "
                 f"and it failed:\n{head_and_tail(output, momentum.CHECK_OUTPUT_CHARS)}\n"
                 "Find the cause and fix it (or correct the check if it is wrong), then finish."
             )
@@ -1363,8 +1386,12 @@ class Agent:
                 seen_results.clear()
                 continue
             if run is not None and not self._hook_stop and invalid_rounds <= MAX_INVALID_ROUNDS:
-                # A loop or a run of steps with nothing to show: one nudge to change approach, then stop.
+                # A loop: one nudge to change approach, then stop. A run of steps with no change: one nudge.
                 stuck = run.stuck(repeating=stop_reason is not None)
+                if stuck == "idle":
+                    self.session.append(Message(role="user", content=momentum.IDLE))
+                    self.session.save()
+                    continue
                 if stuck == "nudge":
                     seen_results.clear()
                     stop_reason = None
