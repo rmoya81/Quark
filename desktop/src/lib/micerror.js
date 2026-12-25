@@ -12,6 +12,14 @@ import { t } from "./i18n.svelte.js";
 const ua = () => (typeof navigator !== "undefined" && navigator.userAgent) || "";
 const inApp = () => !!android || /\bQuarkAndroid\//.test(ua());
 const appMicOk = () => /\bQuarkMic\//.test(ua());
+// The app's version from its user agent ("QuarkAndroid/0.10.0-debug"), so a phone with two Quark
+// apps installed shows which one can't open the microphone.
+const appVersion = () => ua().match(/\bQuarkAndroid\/(\S+)/)?.[1] || "";
+
+function oldApp() {
+  const version = appVersion();
+  return version ? t("voice.oldAppVersion", { version }) : t("voice.oldApp");
+}
 
 export function micProblem(e) {
   switch (e?.name) {
@@ -22,7 +30,7 @@ export function micProblem(e) {
     case "NotReadableError":
     case "TrackStartError":
     case "AbortError":
-      return inApp() && !appMicOk() ? t("voice.oldApp") : t("voice.micBusy");
+      return inApp() && !appMicOk() ? oldApp() : t("voice.micBusy");
     case "NotFoundError":
     case "DevicesNotFoundError":
     case "OverconstrainedError":

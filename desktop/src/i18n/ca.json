@@ -513,6 +513,7 @@
   "voice.noRecord": "Aquest navegador no pot gravar àudio aquí (necessita HTTPS o localhost).",
   "voice.nothing": "No he sentit res en aquesta gravació.",
   "voice.oldApp": "Aquesta versió de l'app Quark no pot obrir el micròfon. Actualitza l'app. Mentrestant, obre Quark a Chrome o envia notes de veu per Telegram.",
+  "voice.oldAppVersion": "Aquesta app Quark ({version}) és una versió antiga i no pot obrir el micròfon. Fes servir l'app Quark actualitzada (si també tens «Quark debug», aquesta és la vella) o, mentrestant, obre Quark a Chrome o envia notes de veu per Telegram.",
   "voice.sayYesNo": "Digues sí o no…",
   "voice.speaking": "Parlant · toca per interrompre",
   "voice.startTalk": "Comença una conversa parlada",
