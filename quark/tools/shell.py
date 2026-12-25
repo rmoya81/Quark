@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -319,7 +320,9 @@ class RunShellTool(Tool):
             return f"Error: command {failure}" + (f"\n{output.strip()}" if output.strip() else "")
         can_grant = "write_paths" in self.parameters["properties"]
         hint = ""
-        if process.returncode and self.confines_writes:
+        if process.returncode and self.sandbox and find_sandbox():
+            hint = signing_hint(output)
+        if not hint and process.returncode and self.confines_writes:
             hint = pathgrants.blocked_hint(output, can_grant=can_grant)
         if not hint and self.sandbox and (find_sandbox() or ("",))[0] == "bwrap":
             hint = pathgrants.private_tmp_hint(command, output, self.workspace, grants, can_grant,
@@ -328,6 +331,26 @@ class RunShellTool(Tool):
             output += ("\n" if output else "") + hint
         output += f"\n[exit code {process.returncode}]"
         return output.strip()
+
+
+# What git says when it can't sign a commit: the key (~/.ssh, ~/.gnupg) is hidden in the sandbox.
+_SIGNING_FAILED = re.compile(
+    r"gpg failed to sign|failed to sign the data|couldn't load public key|ssh-keygen.*(sign|key)|"
+    r"cannot exec .*(sign|gpg)|error: (?:gpg|ssh) .*sign",
+    re.IGNORECASE,
+)
+
+
+def signing_hint(output: str) -> str:
+    """A hint when a commit failed because git couldn't sign it inside the sandbox."""
+    unsigned = "failed to write commit object" in output and re.search(r"sign|gpg|ssh|key", output, re.I)
+    if not unsigned and not _SIGNING_FAILED.search(output):
+        return ""
+    return (
+        "[sandbox: git couldn't sign the commit. This user's git signs commits with a key that the "
+        "sandbox hides (~/.ssh, ~/.gnupg), so signed commits can't be made from here. Don't turn "
+        "signing off: leave the changes staged and tell the user to commit them from a terminal.]"
+    )
 
 
 def _ask_path_on_terminal(question: str, detail: str) -> bool:
