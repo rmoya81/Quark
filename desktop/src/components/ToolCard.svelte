@@ -25,8 +25,12 @@
     if (block.running) return t("tool.running");
     if (block.output == null) return "";
     if (block.error) return "";
-    const lines = block.output.split("\n").length;
-    return lines > 1 ? t("tool.lines", { n: lines }) : block.output.slice(0, 60);
+    // A command's "[exit code N]" line is not output: say it in words, or nothing when it's 0.
+    const exit = /\n?\[exit code (-?\d+)\]\s*$/.exec(block.output);
+    const body = exit ? block.output.slice(0, exit.index) : block.output;
+    if (!body.trim()) return exit && exit[1] !== "0" ? t("tool.exit", { n: exit[1] }) : t("tool.noOutput");
+    const lines = body.split("\n").length;
+    return lines > 1 ? t("tool.lines", { n: lines }) : body.slice(0, 60);
   });
 
   // Why it failed, whole: it's the one thing worth reading on a failed step.

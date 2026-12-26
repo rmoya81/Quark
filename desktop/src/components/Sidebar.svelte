@@ -221,7 +221,7 @@
 <aside class="sidebar">
   <div class="top" data-tauri-drag-region>
     <div class="workspace-wrap">
-      <button class="workspace" onclick={() => (menu = !menu)} title={app.workspace}>
+      <button class="workspace" onclick={() => { options = null; menu = !menu; }} title={app.workspace}>
         <Logo size={20} />
         <span class="ws-name">{baseName(app.workspace)}</span>
         <Icon name="down" size={14} />
@@ -276,7 +276,9 @@
 
   <div class="list">
     {#if searching}
-      <div class="list-title" role="status">{app.search.results ? t("side.results", { n: app.search.results.length }) : t("side.searching")}</div>
+      {#if !app.search.results || app.search.results.length}
+        <div class="list-title" role="status">{app.search.results ? t("side.results", { n: app.search.results.length }) : t("side.searching")}</div>
+      {/if}
       {#each app.search.results ?? [] as hit (hit.name)}
         <button class="hit" class:active={hit.name === app.sessionsCurrent} title={hit.name}
           disabled={!canLeave() && hit.name !== app.sessionsCurrent}
