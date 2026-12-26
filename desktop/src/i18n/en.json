@@ -168,6 +168,7 @@
   "mp.as.Expert": "as the expert ({profile})",
   "mp.as.Worker": "as the worker ({profile})",
   "mp.cantList": "Couldn't list the models of {profile} ({error}). You can type a name.",
+  "mp.duo": "Worker + expert",
   "mp.effort": "How much it thinks",
   "mp.images": "Accepts images",
   "mp.loading": "Loading models…",

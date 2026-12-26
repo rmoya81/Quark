@@ -168,6 +168,7 @@
   "mp.as.Expert": "como experto ({profile})",
   "mp.as.Worker": "como trabajador ({profile})",
   "mp.cantList": "No se pudieron ver los modelos de {profile} ({error}). Puedes escribir un nombre.",
+  "mp.duo": "Trabajador + experto",
   "mp.effort": "Cuánto piensa",
   "mp.images": "Acepta imágenes",
   "mp.loading": "Cargando modelos…",
