@@ -33,7 +33,8 @@
   let toolMode = $state(setup.tool_mode || "progressive");
   let shellMode = $state(setup.shell_mode || "ask");
   let saving = $state(false);
-  let error = $state(app.info?.ready ? null : app.error);
+  // On a first run the failed start (no key yet) is expected: nothing to alarm anyone about.
+  let error = $state(app.info?.ready || firstRun ? null : app.error);
 
   // "openai" started with Ollama's address is Ollama: name it by where it really goes.
   const redirected = (name) => name === started.provider && started.base_url && !["ollama", "custom", "azure"].includes(name);
@@ -257,7 +258,7 @@
 
 {#snippet actions()}
   {#if error}
-    <div class="error selectable"><Icon name="alert" size={15} /> {error}</div>
+    <div class="error selectable"><Icon name="alert" size={15} /> {serverText(error)}</div>
   {/if}
   <div class="actions">
     <button type="button" class="btn ghost" onclick={() => (firstRun ? closeWorkspace() : cancel())}>
