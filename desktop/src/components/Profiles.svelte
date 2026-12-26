@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { app, toast, confirmAction, providerName, modelName } from "../lib/store.svelte.js";
+  import { app, toast, confirmAction, providerName, providerShown, modelName } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import { t } from "../lib/i18n.svelte.js";
@@ -9,6 +9,8 @@
   let form = $state(null); // the profile being added or edited
   let probe = $state(null); // last connection test: { ok, models, error }
   let busy = $state(false);
+  // main's address: the one Quark was started with, or the saved one for the same provider.
+  let mainUrl = $derived(app.setup?.flags?.base_url || (app.setup?.provider === data?.main?.provider ? app.setup?.base_url : null));
   let duoWorker = $state("");
   let duoExpert = $state("main");
   let section;
@@ -246,7 +248,7 @@
             {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
             {#if data.current === "main" && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
           </span>
-          <small title={t("prof.howStarted")}>{providerName(data.main.provider)} · {modelName(data.main.model)}</small>
+          <small title={t("prof.howStarted")}>{providerShown(data.main.provider, mainUrl)} · {modelName(data.main.model)}</small>
         </div>
         <div class="acts">
           {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>{t("prof.use")}</button>{/if}
@@ -259,7 +261,7 @@
               {#if p.role}<span class="tag {p.role}">{t(`prof.role.${p.role}`)}</span>{/if}
               {#if p.current && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
             </span>
-            <small title={p.base_url || ""}>{providerName(p.provider)} · {p.model ? modelName(p.model) : t("prof.defaultModel")}</small>
+            <small title={p.base_url || ""}>{providerShown(p.provider, p.base_url)} · {p.model ? modelName(p.model) : t("prof.defaultModel")}</small>
           </div>
           <div class="acts">
             {#if !p.current || data.duo.active}<button type="button" class="btn small" onclick={() => use(p.name)}>{t("prof.use")}</button>{/if}
@@ -459,32 +461,41 @@
     gap: 6px;
     margin-bottom: 20px;
   }
+  /* Name, tags and buttons on the first line; provider and model on the whole second line, so a
+     long model name is read whole instead of cut. */
   .row {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
+    column-gap: 10px;
+    row-gap: 2px;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface);
   }
   .who {
-    display: grid;
-    min-width: 0;
-    flex: 1;
+    display: contents;
   }
   .nm {
+    grid-column: 1;
+    grid-row: 1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 8px;
+    min-width: 0;
+  }
+  .acts {
+    grid-column: 2;
+    grid-row: 1;
   }
   .who small {
+    grid-column: 1 / -1;
+    grid-row: 2;
     color: var(--muted);
-    font-size: var(--fs-xs);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    font-size: var(--fs-sm);
+    overflow-wrap: anywhere;
   }
   .tags,
   .acts {
