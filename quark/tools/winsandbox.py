@@ -199,6 +199,20 @@ def command_line(argv: list[str] | str) -> str:
     return subprocess.list2cmdline(argv)
 
 
+def git_tls_env(environ) -> dict[str, str]:
+    """Git's HTTPS through OpenSSL instead of Windows' own TLS (schannel, Git for Windows'
+    default), which fails inside the sandbox ("AcquireCredentialsHandle failed:
+    SEC_E_NO_CREDENTIALS"): GIT_CONFIG_COUNT entries, after any already set."""
+    try:
+        count = int(environ.get("GIT_CONFIG_COUNT", "0"))
+    except ValueError:
+        return {}
+    for i in range(count):
+        if environ.get(f"GIT_CONFIG_KEY_{i}", "").lower() == "http.sslbackend":
+            return {}
+    return {f"GIT_CONFIG_KEY_{count}": "http.sslBackend", f"GIT_CONFIG_VALUE_{count}": "openssl", "GIT_CONFIG_COUNT": str(count + 1)}
+
+
 def launcher_argv(
     workspace: Path, inner: list[str] | str, grants: list[str] | tuple = (), network: str = "on"
 ) -> list[str]:
@@ -709,6 +723,9 @@ def run(workspace: Path, command: str, grants: list[str] | tuple = (), network: 
     store = winusers.load_store()
     if store is None and network != "on":
         raise SandboxError(winusers.NOT_SET_UP)
+    if network != "on" and not winusers.network_usable(store):
+        raise SandboxError(winusers.FIREWALL_IGNORED)
+    os.environ.update(git_tls_env(os.environ))
     win = _Windows()
     account = winusers.account_for(store, network) if store is not None else None
     handles = []
@@ -834,6 +851,11 @@ def _run_as_account(win: "_Windows", workspace: Path, command: str, store: dict,
     for root in (workspace, temp):
         win.grant(root, account["sid"], winusers.WRITE_GRANT, inherit)
     _refresh_reads(win, store, store_dir)
+    if winusers.grant_ancestors(store, [workspace, temp]):
+        try:
+            (store_dir / winusers.STORE_FILE).write_text(json.dumps(store, indent=1), encoding="utf-8")
+        except OSError:
+            pass
 
     extra = {}
     if network.startswith("proxy:"):
@@ -905,6 +927,19 @@ def run_stage2(workspace: Path, sid: str, command: str) -> int:  # pragma: no co
     get_user_name.restype = w.BOOL
     if get_user_name(name, c.byref(length)):
         os.environ["USERNAME"] = name.value
+    if "APPDATA" in os.environ:
+        # Commands run at low integrity, which can't write to the account's own AppData:
+        # caches and settings (npm, pip…) go to folders under AppData\LocalLow, which they can.
+        low = os.path.join(os.environ["USERPROFILE"], "AppData", "LocalLow", "Quark")
+        for variable, folder in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local")):
+            path = os.path.join(low, folder)
+            try:
+                os.makedirs(path, exist_ok=True)
+                os.environ[variable] = path
+            except OSError:
+                pass
+    for variable in [v for v in os.environ if v.upper().startswith(("_PYI", "_MEIPASS"))]:
+        del os.environ[variable]
     return _launch(win, workspace, command, sid, desktop_required=False)
 
 

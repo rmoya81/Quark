@@ -47,14 +47,25 @@ def test_new_password_is_long_and_random():
 def test_sandbox_environment_drops_the_profile_variables():
     env = winusers.sandbox_environment(
         {"PATH": "C:\\bin", "USERPROFILE": "C:\\Users\\me", "AppData": "C:\\Users\\me\\AppData\\Roaming",
-         "TEMP": "C:\\Users\\me\\Temp", "OneDrive": "C:\\Users\\me\\OneDrive", "LANG": "es"},
+         "TEMP": "C:\\Users\\me\\Temp", "OneDrive": "C:\\Users\\me\\OneDrive", "LANG": "es",
+         "_PYI_APPLICATION_HOME_DIR": "C:\\Users\\me\\Temp\\_MEI1", "_MEIPASS2": "x"},
         "C:\\sandbox-temp",
         {"HTTPS_PROXY": "http://127.0.0.1:1"},
     )
     assert env == {
         "PATH": "C:\\bin", "LANG": "es", "TEMP": "C:\\sandbox-temp", "TMP": "C:\\sandbox-temp",
-        "HTTPS_PROXY": "http://127.0.0.1:1",
+        "HTTPS_PROXY": "http://127.0.0.1:1", "PYINSTALLER_RESET_ENVIRONMENT": "1",
     }
+
+
+def test_sandbox_environment_points_rust_at_your_toolchain(tmp_path):
+    (tmp_path / ".rustup").mkdir()
+    (tmp_path / ".cargo").mkdir()
+    env = winusers.sandbox_environment({"USERPROFILE": str(tmp_path)}, "T")
+    assert env["RUSTUP_HOME"] == str(tmp_path / ".rustup") and env["CARGO_HOME"] == str(tmp_path / ".cargo")
+    env = winusers.sandbox_environment({"USERPROFILE": str(tmp_path), "CARGO_HOME": "D:\\cargo"}, "T")
+    assert env["CARGO_HOME"] == "D:\\cargo"
+    assert str(tmp_path / ".rustup") in winusers.read_paths({"PATH": ""}, str(tmp_path))
 
 
 def test_environment_block_is_sorted_and_nul_terminated():
@@ -151,6 +162,22 @@ def test_status_off_windows(capsys):
     assert "Windows only" in lines[0]
 
 
+def test_parse_probe_reads_the_last_verdict():
+    assert winusers.parse_probe("noise\r\nBLOCKED\r\n") == "blocked"
+    assert winusers.parse_probe("OPEN") == "open"
+    assert winusers.parse_probe("UNKNOWN 10060") == "unknown"
+    assert winusers.parse_probe("") == "unknown"
+    assert winusers.parse_probe("Exception: something") == "unknown"
+
+
+def test_network_usable_only_refuses_a_seen_open_network():
+    assert winusers.network_usable(None)
+    assert winusers.network_usable({"network_check": "blocked"})
+    assert winusers.network_usable({"network_check": "unknown"})
+    assert winusers.network_usable({})
+    assert not winusers.network_usable({"network_check": "open"})
+
+
 # --- The real thing, on Windows with administrator rights ---------------------------------
 
 real = pytest.mark.skipif(
@@ -196,6 +223,29 @@ CONNECT = (
     "except OSError as exc:\n"
     "    print('BLOCKED', exc); sys.exit(3)\n"
 )
+
+
+@real
+def test_real_setup_checked_the_network_cut(accounts):
+    assert accounts.get("network_check") == "blocked", accounts.get("network_check")
+
+
+@real
+def test_real_network_off_is_refused_when_the_rule_does_nothing(accounts, workspace):
+    path = REAL_QUARK_HOME / "sandbox" / winusers.STORE_FILE
+    saved = path.read_text(encoding="utf-8")
+    data = json.loads(saved)
+    data["network_check"] = "open"  # as if group policy ignored the rule
+    path.write_text(json.dumps(data), encoding="utf-8")
+    try:
+        result = sandboxed(workspace, "print('RAN')", network="off")
+        assert result.returncode == winsandbox.SETUP_FAILED, result.stdout + result.stderr
+        assert "RAN" not in result.stdout
+        assert "ignore rules" in result.stderr
+        result = sandboxed(workspace, "print('RAN')")  # network on still works
+        assert result.stdout.strip() == "RAN", result.stdout + result.stderr
+    finally:
+        path.write_text(saved, encoding="utf-8")
 
 
 @real

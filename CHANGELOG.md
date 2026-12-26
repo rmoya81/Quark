@@ -5,6 +5,26 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- Windows sandbox with its own accounts (`quark sandbox setup`), found by running it end to end
+  through `quark chat` on GitHub's Windows machines, from the packaged `quark.exe` and as a user
+  who isn't an administrator:
+  - Git failed (`git init`, `commit`, `ls-remote`) and PowerShell refused to start in a project
+    inside your home folder: the accounts may now see the folders above the project (that they
+    exist, not what's in them).
+  - From `quark.exe`, commands could fail with "Access is denied" on its unpacked copy in your
+    temp folder; each copy now unpacks its own.
+  - npm and pip couldn't write their caches; they now go to the account's `AppData\LocalLow`.
+  - `cargo` looked for Rust's toolchain in the account's own (empty) home folder.
+- Git over HTTPS inside either Windows sandbox: Windows' own TLS doesn't work there, so Git uses
+  OpenSSL inside it.
+
+### Added
+- `quark sandbox setup` and `quark sandbox status` check that the firewall rule really cuts the
+  sandbox's network. On a managed PC, group policy can tell Windows Firewall to ignore rules
+  made on the PC; then `--shell-network off` and `--shell-allow-domain` stay refused instead of
+  running with the network open.
+
 ## [0.15.0] - 2026-12-25
 
 ### Security

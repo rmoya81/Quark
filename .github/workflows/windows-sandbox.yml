@@ -1,0 +1,89 @@
+name: Windows sandbox end to end
+
+# `quark sandbox setup` and sandboxed run_shell driven through Quark itself (quark chat --json
+# with a scripted model), the way a user would: once from the packaged quark.exe installed in
+# the home folder, once by a Windows user who is not an administrator. Creates local accounts
+# and firewall rules, which is fine on a throwaway runner.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - quark/tools/winsandbox.py
+      - quark/tools/winusers.py
+      - quark/tools/winshell.py
+      - quark/tools/shell.py
+      - quark/tools/netfilter.py
+      - scripts/build_exe.py
+      - tests/windows_e2e/**
+      - .github/workflows/windows-sandbox.yml
+
+jobs:
+  quark-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build quark.exe and put it where install.ps1 does
+        run: |
+          pip install . "pyinstaller>=6.10,<7"
+          python scripts/build_exe.py
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\Quark"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item dist\quark.exe (Join-Path $dir "quark.exe")
+          "QUARK_EXE=$(Join-Path $dir 'quark.exe')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      - name: quark sandbox setup
+        run: |
+          & $env:QUARK_EXE sandbox setup
+          if ($LASTEXITCODE -ne 0) { throw "setup failed" }
+          & $env:QUARK_EXE sandbox status
+      - name: Sandboxed commands through quark.exe
+        run: |
+          node --version; cargo --version; git --version
+          python tests/windows_e2e/run_checks.py --quark $env:QUARK_EXE
+          if ($LASTEXITCODE -ne 0) { throw "some checks failed" }
+      - name: quark sandbox remove
+        if: always()
+        run: |
+          & $env:QUARK_EXE sandbox remove
+          net user
+
+  standard-user:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: A standard user, and Quark where it can reach it
+        run: |
+          $plain = "Aa1!" + [guid]::NewGuid().ToString("N")
+          New-LocalUser -Name quarkplain -Password (ConvertTo-SecureString $plain -AsPlainText -Force) | Out-Null
+          New-Item -ItemType Directory C:\qt, C:\qt\elevate | Out-Null
+          Copy-Item -Recurse $env:GITHUB_WORKSPACE C:\qt\repo
+          python -m venv C:\qt\venv
+          C:\qt\venv\Scripts\python.exe -m pip install -q C:\qt\repo
+          "::add-mask::$plain"
+          "QUARK_E2E_PLAIN=$plain" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          icacls C:\qt\venv /grant "quarkplain:(OI)(CI)RX" | Out-Null
+          icacls C:\qt\repo /grant "quarkplain:(OI)(CI)RX" | Out-Null
+          icacls C:\qt\elevate /grant "quarkplain:(OI)(CI)M" | Out-Null
+          "UAC (EnableLUA): " + (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+      - name: Setup, checks and removal as the standard user
+        run: |
+          # The broker plays the administrator who answers the UAC prompt (see its docstring).
+          $broker = Start-Process -PassThru -NoNewWindow -FilePath python -ArgumentList "tests\windows_e2e\elevation_broker.py C:\qt\elevate" -RedirectStandardOutput C:\qt\broker.txt
+          $p = ConvertTo-SecureString $env:QUARK_E2E_PLAIN -AsPlainText -Force
+          $c = New-Object System.Management.Automation.PSCredential("quarkplain", $p)
+          New-Item -ItemType Directory C:\qt\out | Out-Null
+          icacls C:\qt\out /grant "quarkplain:(OI)(CI)M" | Out-Null
+          $proc = Start-Process -Credential $c -LoadUserProfile -UseNewEnvironment -Wait -PassThru -WorkingDirectory C:\qt\out `
+            -FilePath C:\qt\venv\Scripts\python.exe `
+            -ArgumentList 'C:\qt\repo\tests\windows_e2e\standard_user.py --skip "cargo runs" "cargo build offline"' `
+            -RedirectStandardOutput C:\qt\out\out.txt -RedirectStandardError C:\qt\out\err.txt
+          New-Item C:\qt\elevate\stop | Out-Null
+          Get-Content C:\qt\out\out.txt
+          Get-Content C:\qt\out\err.txt
+          "--- broker:"; Get-Content C:\qt\broker.txt
+          if ($proc.ExitCode -ne 0) { throw "exit code $($proc.ExitCode)" }

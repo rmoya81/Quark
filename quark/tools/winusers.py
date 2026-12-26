@@ -54,12 +54,39 @@ READ_GRANT = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE
 # FILE_DELETE_CHILD (it would let a folder's children go whatever their own entries say).
 WRITE_GRANT = FILE_GENERIC_READ | FILE_GENERIC_WRITE | FILE_GENERIC_EXECUTE | DELETE
 
+# On every folder above the workspace and its temp folder: see that it is there (its
+# attributes) and pass through it, not list it. Git and PowerShell look at the folders above
+# where they run and stop with "permission denied" otherwise, since the workspace is usually
+# inside your home folder, which the sandbox accounts can't open.
+FILE_READ_ATTRIBUTES = 0x0080
+FILE_TRAVERSE = 0x0020
+SYNCHRONIZE = 0x00100000
+ANCESTOR_GRANT = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE
+
 # Environment variables that point into the real user's profile: the sandbox account gets
 # its own in their place.
 PROFILE_VARIABLES = (
     "USERPROFILE", "HOME", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "USERNAME",
     "USERDOMAIN", "USERDOMAIN_ROAMINGPROFILE", "ONEDRIVE", "ONEDRIVECONSUMER", "ONEDRIVECOMMERCIAL",
     "TEMP", "TMP",
+)
+
+# Whether the firewall rule really cuts the offline account's network: a managed PC's group
+# policy can tell Windows Firewall to ignore rules made on the PC itself, and then the rule
+# is there but does nothing. A connection refused with WSAEACCES (10013) is the rule at work.
+PROBE_HOST, PROBE_PORT = "1.1.1.1", 443
+PROBE_SCRIPT = (
+    "$c = New-Object System.Net.Sockets.TcpClient; "
+    "try { if ($c.ConnectAsync('%s', %d).Wait(8000)) { 'OPEN' } else { 'UNKNOWN timeout' } } "
+    "catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; "
+    "if ($e.NativeErrorCode -eq 10013) { 'BLOCKED' } else { 'UNKNOWN ' + $e.NativeErrorCode } } "
+    "finally { $c.Close() }"
+) % (PROBE_HOST, PROBE_PORT)
+FIREWALL_IGNORED = (
+    "The firewall rule that cuts the sandbox's network is there but Windows doesn't apply it "
+    "(on a managed PC, group policy can tell Windows Firewall to ignore rules made on the PC). "
+    "So --shell-network off and --shell-allow-domain stay refused on Windows; run "
+    "`quark sandbox status` to check again."
 )
 
 NOT_SET_UP = (
@@ -110,10 +137,26 @@ def sandbox_environment(environ: dict[str, str], temp: str, extra: dict[str, str
     into your profile (the account's own profile fills them in), TEMP/TMP on the workspace's
     sandbox temp folder, and `extra` (proxy settings, GIT_CONFIG_GLOBAL)."""
     upper = {name.upper() for name in PROFILE_VARIABLES}
-    env = {name: value for name, value in environ.items() if name.upper() not in upper}
+    env = {name: value for name, value in environ.items() if name.upper() not in upper and not _frozen_variable(name)}
     env["TEMP"] = env["TMP"] = temp
+    # Quark's own quark.exe (PyInstaller) unpacks itself in your temp folder and tells the
+    # copies it starts to use that one, which the sandbox account can't open: each copy
+    # unpacks its own instead.
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    # Rust's toolchain lives in your home folder; without these the account would look for
+    # it in its own (empty) one. They are opened to it for reading (read_paths).
+    home = environ.get("USERPROFILE") or str(Path.home())
+    for name, folder in (("RUSTUP_HOME", ".rustup"), ("CARGO_HOME", ".cargo")):
+        if name not in env and os.path.isdir(os.path.join(home, folder)):
+            env[name] = os.path.join(home, folder)
     env.update(extra or {})
     return env
+
+
+def _frozen_variable(name: str) -> bool:
+    """PyInstaller's own variables (quark.exe's unpacked copy): never passed on."""
+    upper = name.upper()
+    return upper.startswith("_PYI") or upper.startswith("_MEIPASS")
 
 
 def environment_block(env: dict[str, str]) -> str:
@@ -153,14 +196,21 @@ def read_paths(environ: dict[str, str] | None = None, home: str | None = None) -
     gitconfig = os.path.join(home, ".gitconfig")
     if os.path.isfile(gitconfig):
         candidates.append(gitconfig)
+    for toolchain in (".rustup", ".cargo"):  # Rust: rustup's proxies on PATH need both
+        if os.path.isdir(os.path.join(home, toolchain)):
+            candidates.insert(0, os.path.join(home, toolchain))
     # Quark's own Python and packages wherever they are: the launcher's second stage runs
     # there as the sandbox account. (Outside the home folder they are usually readable
     # already, and the grant may simply be refused there.)
     own = {os.path.normcase(os.path.abspath(p)) for p in candidates[-5:] if p}
+    # quark.exe's unpacked copy: a different temporary folder each run, never worth opening.
+    unpacked = getattr(sys, "_MEIPASS", None)
     found: list[str] = []
     seen: set[str] = set()
     for path in candidates:
         if not path or not os.path.exists(path):
+            continue
+        if unpacked and under(path, unpacked):
             continue
         if not under(path, home) and os.path.normcase(os.path.abspath(path)) not in own:
             continue
@@ -243,7 +293,13 @@ def _powershell() -> str:
 def _run_script(script: str, payload: dict) -> dict:  # pragma: no cover - Windows only
     """Runs a PowerShell script with administrator rights (asking for them if this process
     doesn't have them) and returns the JSON it leaves in result.json."""
-    work = Path(tempfile.mkdtemp(prefix="quark-sandbox-setup-", dir=str(store_dir()) if store_dir().is_dir() else None))
+    # Not mkdtemp: on Python 3.12.4+ its folder lets in only SYSTEM, Administrators and the
+    # owner of each file, and the files the elevated script writes belong to Administrators
+    # (or to whoever typed their password in the prompt), so this process couldn't read
+    # result.json back. A plain folder inherits ~/.quark's entries, which name you.
+    base = store_dir() if store_dir().is_dir() else Path(tempfile.gettempdir())
+    work = base / f"setup-{secrets.token_hex(8)}"
+    work.mkdir()
     try:
         (work / "script.ps1").write_text(script, encoding="utf-8-sig")
         (work / "input.json").write_text(json.dumps(payload), encoding="utf-8")
@@ -359,7 +415,85 @@ def unprotect_secret(token: str) -> str:  # pragma: no cover - Windows only
         kernel.LocalFree(ctypes.cast(blob_out.pbData, ctypes.c_void_p))
 
 
+# --- Checking the network cut ----------------------------------------------------------------
+
+
+def parse_probe(output: str) -> str:
+    """"blocked", "open" or "unknown", from what PROBE_SCRIPT printed."""
+    for line in reversed(output.strip().splitlines()):
+        word = line.strip().split(" ", 1)[0].upper()
+        if word in ("BLOCKED", "OPEN", "UNKNOWN"):
+            return word.lower()
+    return "unknown"
+
+
+def probe_network() -> tuple[str, str]:  # pragma: no cover - Windows only
+    """Runs PROBE_SCRIPT as the offline account, the way run_shell runs a command with the
+    network off, and says whether the connection was refused by the firewall rule."""
+    from .winsandbox import launcher_argv
+
+    workspace = store_dir() / "probe"
+    workspace.mkdir(parents=True, exist_ok=True)
+    inner = [_powershell(), "-NoProfile", "-NonInteractive", "-Command", PROBE_SCRIPT]
+    try:
+        result = subprocess.run(
+            launcher_argv(workspace, inner, network="off"), cwd=workspace, capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return "unknown", str(exc)
+    output = (result.stdout or "") + (result.stderr or "")
+    return parse_probe(result.stdout or ""), output.strip()
+
+
+def network_usable(store: dict | None) -> bool:
+    """False only when the last check saw the offline account get through."""
+    return not (store and store.get("network_check") == "open")
+
+
+def check_network(store: dict, out=print) -> str:  # pragma: no cover - Windows only
+    """Checks the network cut, saves the answer in the store and says it."""
+    verdict, detail = probe_network()
+    store["network_check"] = verdict
+    try:
+        (store_dir() / STORE_FILE).write_text(json.dumps(store, indent=1), encoding="utf-8")
+    except OSError:
+        pass
+    if verdict == "blocked":
+        out("Checked: the sandbox account's connections are refused by the firewall rule.")
+    elif verdict == "open":
+        out(FIREWALL_IGNORED)
+    else:
+        out("Could not check the network cut (no internet here?): " + (detail.splitlines()[-1] if detail else "no answer"))
+    return verdict
+
+
 # --- The commands ----------------------------------------------------------------------------
+
+
+def grant_ancestors(store: dict, roots: list[Path]) -> bool:  # pragma: no cover - Windows only
+    """ANCESTOR_GRANT for both accounts on every folder above `roots` that doesn't have it yet
+    (remembered in the store, so `quark sandbox remove` takes them back). True if any was new."""
+    from .winsandbox import SandboxError, _Windows
+
+    win = _Windows()
+    known = {os.path.normcase(path) for path in store.get("ancestor_grants", [])}
+    added = []
+    for root in roots:
+        for parent in Path(root).resolve().parents:
+            key = os.path.normcase(str(parent))
+            if key in known or parent == Path(parent.anchor):
+                continue
+            known.add(key)
+            try:
+                for kind in ("offline", "online"):
+                    win.grant(parent, store[kind]["sid"], ANCESTOR_GRANT, 0)
+                added.append(str(parent))
+            except (SandboxError, OSError):
+                pass
+    if added:
+        store["ancestor_grants"] = [*store.get("ancestor_grants", []), *added]
+    return bool(added)
 
 
 def grant_reads(store: dict, paths: list[str]) -> list[str]:  # pragma: no cover - Windows only
@@ -409,9 +543,11 @@ def setup(out=print) -> int:  # pragma: no cover - Windows only
     for path in failed:
         if under(path, home):
             out(f"  could not open {path} to them; programs there won't run sandboxed")
+    verdict = check_network(store, out)
     out(
         "Done. With --shell-sandbox, run_shell commands now run as a separate account that can't "
-        "read your home folder, and --shell-network off / --shell-allow-domain work on Windows."
+        "read your home folder"
+        + (", and --shell-network off / --shell-allow-domain work on Windows." if verdict != "open" else ".")
     )
     return 0
 
@@ -425,7 +561,7 @@ def remove(out=print) -> int:  # pragma: no cover - Windows only
         from .winsandbox import _Windows
 
         win = _Windows()
-        for path in store.get("read_grants", []):
+        for path in [*store.get("read_grants", []), *store.get("ancestor_grants", [])]:
             for kind in ("offline", "online"):
                 try:
                     win.revoke(Path(path), store[kind]["sid"])
@@ -454,6 +590,7 @@ def status(out=print) -> int:
         return 0
     out(f"Set up: {store['offline']['name']} (no network) and {store['online']['name']} (network on).")
     out(f"Folders opened to them for reading: {len(store.get('read_grants', []))}.")
+    check_network(store, out)
     return 0
 
 

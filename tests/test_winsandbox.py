@@ -536,3 +536,12 @@ def test_real_run_shell_write_paths_end_to_end(workspace, tmp_path):
     tool.path_approver = lambda question, detail: False
     output = tool.run(command, write_paths=[str(granted)])
     assert "did not allow" in output
+
+
+def test_git_tls_env_adds_openssl_after_existing_entries():
+    assert winsandbox.git_tls_env({}) == {
+        "GIT_CONFIG_KEY_0": "http.sslBackend", "GIT_CONFIG_VALUE_0": "openssl", "GIT_CONFIG_COUNT": "1"}
+    env = winsandbox.git_tls_env({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.x", "GIT_CONFIG_VALUE_0": "y"})
+    assert env["GIT_CONFIG_KEY_1"] == "http.sslBackend" and env["GIT_CONFIG_COUNT"] == "2"
+    assert winsandbox.git_tls_env({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.sslBackend"}) == {}
+    assert winsandbox.git_tls_env({"GIT_CONFIG_COUNT": "x"}) == {}
