@@ -20,7 +20,7 @@ from textual.widgets import Button, Footer, Header, Input, Markdown, OptionList,
 from textual.widgets.option_list import Option
 
 from .toolnames import describe_outcome, describe_step
-from .i18n import model_name, provider_name, tr
+from .i18n import model_name, momentum_line, provider_name, tr
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME, mode_line, mode_name
 from . import config, webclient
 from .agent import Agent
@@ -841,7 +841,7 @@ class QuarkTUI(App):
         Telegram) as read-only bubbles, so the TUI opens showing recent history."""
         for m in list(self.agent.session.messages)[-15:]:
             if m.role in ("user", "assistant") and m.content.strip():
-                self._add_message(m.role, readable_command_output(m.content) if m.role == "user" else m.content)
+                self._add_message(m.role, readable_command_output(m.content) if m.role == "user" else momentum_line(m.content))
 
     async def on_text_area_changed(self, event: TextArea.Changed) -> None:
         prompt = self.query_one("#prompt", PromptArea)
@@ -1382,6 +1382,8 @@ class QuarkTUI(App):
 
         def on_delta(chunk: str) -> None:
             sync_label()
+            if chunk.startswith("\n\n— "):  # Momentum's closing line, sent on its own
+                chunk = momentum_line(chunk)
             buffer.append(chunk)
             if due():
                 self.call_from_thread(paint, reply, "".join(buffer))
@@ -1436,7 +1438,7 @@ class QuarkTUI(App):
             said = kept_last[0].rstrip()
             if said and answer.startswith(said):
                 answer = answer[len(said):].strip() or answer
-            self.call_from_thread(reply.update, answer)
+            self.call_from_thread(reply.update, momentum_line(answer))
             for notice in self.agent.pop_notices():
                 self.call_from_thread(self._add_message, "system", notice)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it

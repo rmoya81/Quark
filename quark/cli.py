@@ -22,7 +22,7 @@ from .commands import (
     read_dir_command,
 )
 from .compact import summarize_abandoned_branch
-from .i18n import is_yes, model_name, number, provider_name as display_provider, say, tr, yes_no
+from .i18n import is_yes, model_name, momentum_line, number, provider_name as display_provider, say, tr, yes_no
 from .lazy import lazy_import
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, limits_from_args as momentum_limits, mode_line
 from .pricing import estimate_cost
@@ -1099,6 +1099,8 @@ class _ChatTurn:
         if self.after_tools and text.strip():
             print(file=sys.stderr, flush=True)
             self.after_tools = False
+        if text.startswith("\n\n— "):  # Momentum's closing line, sent on its own
+            text = momentum_line(text)
         self.streamed.append(text)
         print(text, end="", flush=True)
 
@@ -1116,6 +1118,7 @@ class _ChatTurn:
             print(_paint(f"    ✗ {tr(first[:160], lines=False)}", RED), file=sys.stderr, flush=True)
 
     def finish(self, reply: str) -> None:
+        reply = momentum_line(reply)
         if not self.stream:
             if self.after_tools:
                 print(file=sys.stderr)

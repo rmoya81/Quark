@@ -160,6 +160,80 @@ def tr(text: str, lines: bool = True) -> str:
     return "\n".join(tr(line, lines=False) for line in text.split("\n"))
 
 
+# The line Momentum adds under its final answer (quark/momentum.py report()), translated part by
+# part the way the web page does it (localizeMomentum in desktop/src/lib/i18n.svelte.js, with the
+# momentum.* rows of its en/es/ca catalogs). Kept here rather than in a catalog: rows such as
+# "{1}s" would match far more than this line.
+_MOMENTUM_LINE = re.compile(r"(^|\n)— ([^:\n]+): ([^\n]*)$")
+_MOMENTUM_WORDS = {
+    "es": {
+        "criteria": "{done}/{n} criterios cumplidos", "proven": "{done}/{n} requisitos con prueba",
+        "passed": "comprobación {check} superada", "failed": "comprobación {check} fallida",
+        "not run": "comprobación {check} sin ejecutar", "blocked": "bloqueado",
+        "minutes": "{m} min {s} s", "seconds": "{s} s", "step": "{n} paso, {time}", "steps": "{n} pasos, {time}",
+        "stopped": "parado: {reason}", "open": "criterios {criteria} aún pendientes",
+        "unproven": "requisitos {criteria} sin prueba",
+        "no file was changed": "no se cambió ningún archivo",
+        "the check still fails": "la comprobación sigue fallando",
+        "the time limit": "el límite de tiempo",
+        "step limit": "el límite de pasos ({})", "time limit": "el límite de tiempo ({})",
+        "cost limit": "el límite de gasto ({})",
+        "no progress after a change of approach": "sin avances tras cambiar de enfoque",
+    },
+    "ca": {
+        "criteria": "{done}/{n} criteris complerts", "proven": "{done}/{n} requisits amb prova",
+        "passed": "comprovació {check} superada", "failed": "comprovació {check} fallida",
+        "not run": "comprovació {check} sense executar", "blocked": "bloquejat",
+        "minutes": "{m} min {s} s", "seconds": "{s} s", "step": "{n} pas, {time}", "steps": "{n} passos, {time}",
+        "stopped": "aturat: {reason}", "open": "criteris {criteria} encara pendents",
+        "unproven": "requisits {criteria} sense prova",
+        "no file was changed": "no s'ha canviat cap fitxer",
+        "the check still fails": "la comprovació continua fallant",
+        "the time limit": "el límit de temps",
+        "step limit": "el límit de passos ({})", "time limit": "el límit de temps ({})",
+        "cost limit": "el límit de despesa ({})",
+        "no progress after a change of approach": "sense avenços després de canviar d'enfocament",
+    },
+}
+
+
+def _momentum_part(part: str, words: dict[str, str]) -> str:
+    if m := re.fullmatch(r"(\d+)/(\d+) criteria met", part):
+        return words["criteria"].format(done=m[1], n=m[2])
+    if m := re.fullmatch(r"(\d+)/(\d+) requirements proven", part):
+        return words["proven"].format(done=m[1], n=m[2])
+    if m := re.fullmatch(r"check (`[^`]*`) (passed|failed|not run)", part):
+        return words[m[2]].format(check=m[1])
+    if part == "blocked":
+        return words["blocked"]
+    if m := re.fullmatch(r"(\d+) steps?, (?:(\d+)m )?(\d+)s", part):
+        time = words["minutes"].format(m=m[2], s=m[3]) if m[2] else words["seconds"].format(s=m[3])
+        return words["step" if m[1] == "1" else "steps"].format(n=m[1], time=time)
+    if m := re.fullmatch(r"stopped: (.*)", part):
+        reason = m[1]
+        if reason in words:
+            reason = words[reason]
+        elif r := re.fullmatch(r"criteria (.+) still open", reason):
+            reason = words["open"].format(criteria=r[1])
+        elif r := re.fullmatch(r"requirements (.+) without proof", reason):
+            reason = words["unproven"].format(criteria=r[1])
+        elif r := re.fullmatch(r"the (step|time|cost) limit \((.+)\)", reason):
+            reason = words[f"{r[1]} limit"].format(r[2])
+        return words["stopped"].format(reason=reason)
+    return part
+
+
+def momentum_line(text: str) -> str:
+    """`text` (an answer, or a streamed piece of one) with Momentum's closing line in the
+    terminal's language; anything else as it was."""
+    words = _MOMENTUM_WORDS.get(language())
+    if not words or not isinstance(text, str) or "— " not in text:
+        return text
+    return _MOMENTUM_LINE.sub(
+        lambda m: f"{m[1]}— {m[2]}: " + " · ".join(_momentum_part(p, words) for p in m[3].split(" · ")), text, count=1
+    )
+
+
 def number(value: float) -> str:
     """1234 -> '1,234' and 3.5 -> '3.5' in English; '1.234' and '3,5' in Spanish and Catalan."""
     text = f"{value:,}"
