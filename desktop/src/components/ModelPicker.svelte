@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, listProfiles, listModels, setModel, focusComposer } from "../lib/store.svelte.js";
+  import { app, listProfiles, listModels, setModel, setEffort, focusComposer, providerShown, modelName, EFFORT_LEVELS } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { under } from "../lib/under.js";
   import { t } from "../lib/i18n.svelte.js";
@@ -38,7 +38,8 @@
   }
 
   function describe(name) {
-    return (name === "main" ? info.main : info.profiles.find((p) => p.name === name))?.provider ?? "";
+    const p = name === "main" ? info.main : info.profiles.find((x) => x.name === name);
+    return p ? providerShown(p.provider, name === "main" ? app.setup?.flags?.base_url : p.base_url) : "";
   }
 
   // What the arrows and Enter go through: every list's models, then the typed name for the
@@ -139,7 +140,7 @@
         {#each list.rows as m (m.id)}
           {@const key = `${list.role}/${m.id}`}
           <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(m.id, list)}>
-            <span class="id">{m.id}</span>
+            <span class="id" title={m.id}>{modelName(m.id)}</span>
             {#if m.context_window}<span class="ctx">{fmt(m.context_window)}</span>{/if}
             {#if m.images}<span class="cap" title={t("mp.images")}><Icon name="image" size={13} /></span>{/if}
             {#if m.id === list.current}<span class="cur"><Icon name="check" size={14} stroke={2.4} /></span>{/if}
@@ -155,6 +156,19 @@
         </button>
       {/each}
     </div>
+    {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
+      <!-- How much it thinks belongs with the model: chosen here, under the list, on every screen. -->
+      <div class="effort">
+        <span class="elabel">{t("mp.effort")}</span>
+        <div class="seg" role="radiogroup" aria-label={t("mp.effort")}>
+          {#each EFFORT_LEVELS as level (level ?? "auto")}
+            <button role="radio" aria-checked={(app.status.effort ?? null) === level} class:on={(app.status.effort ?? null) === level}
+              onclick={() => setEffort(level)}>{level ? t(`effort.${level}`) : t("effort.auto")}</button>
+          {/each}
+        </div>
+        {#if !app.status.effort_supported}<p class="enote">{t("composer.effortUnsupported")}</p>{/if}
+      </div>
+    {/if}
   </div>
 </div>
 
@@ -271,5 +285,43 @@
   .id + .cap,
   .id + .cur {
     margin-left: auto;
+  }
+  .effort {
+    padding: 10px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  .elabel {
+    display: block;
+    margin: 0 2px 6px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--muted);
+  }
+  .seg {
+    display: flex;
+    padding: 3px;
+    gap: 2px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+  .seg button {
+    flex: 1;
+    min-height: 34px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: none;
+    color: var(--text-2);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+  }
+  .seg button.on {
+    background: var(--bg-elev);
+    color: var(--text);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+  }
+  .enote {
+    margin: 6px 2px 0;
+    font-size: var(--fs-sm);
+    color: var(--muted);
   }
 </style>

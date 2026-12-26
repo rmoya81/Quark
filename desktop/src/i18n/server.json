@@ -1,5 +1,15 @@
 [
  [
+  "connection error: [Errno 111] Connection refused",
+  "No se pudo conectar con el servidor del modelo: no responde.",
+  "No s'ha pogut connectar amb el servidor del model: no respon."
+ ],
+ [
+  "connection error: {1}",
+  "No se pudo conectar con el modelo ({1}).",
+  "No s'ha pogut connectar amb el model ({1})."
+ ],
+ [
   "Error: {1}",
   "Error: {1}",
   "Error: {1}"
@@ -708,5 +718,40 @@
   "your ChatGPT sign-in ended: run `quark login chatgpt` again",
   "tu sesión de ChatGPT ha terminado: vuelve a ejecutar `quark login chatgpt`",
   "la teva sessió de ChatGPT ha acabat: torna a executar `quark login chatgpt`"
+ ],
+ [
+  "{1} is not a file",
+  "{1} no es un archivo",
+  "{1} no és un fitxer"
+ ],
+ [
+  "{1} is not a directory",
+  "{1} no es una carpeta",
+  "{1} no és una carpeta"
+ ],
+ [
+  "the user rejected the edit to {1}",
+  "denegaste el cambio en {1}",
+  "has denegat el canvi a {1}"
+ ],
+ [
+  "the user rejected writing {1}",
+  "denegaste escribir {1}",
+  "has denegat escriure {1}"
+ ],
+ [
+  "the user rejected deleting {1}",
+  "denegaste borrar {1}",
+  "has denegat esborrar {1}"
+ ],
+ [
+  "old_text not found in {1}",
+  "no se encontró el texto a cambiar en {1}",
+  "no s'ha trobat el text a canviar a {1}"
+ ],
+ [
+  "{1} changed while it was being read; read it again",
+  "{1} cambió mientras se leía; vuelve a leerlo",
+  "{1} ha canviat mentre es llegia; torna a llegir-lo"
  ]
 ]
