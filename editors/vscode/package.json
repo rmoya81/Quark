@@ -2,7 +2,7 @@
   "name": "quark-vscode",
   "displayName": "Quark",
   "description": "Chat with the Quark coding agent inside VS Code: it edits your files, shows the changes and asks before running commands.",
-  "version": "0.12.0",
+  "version": "0.15.0",
   "publisher": "rmoya81",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -12,6 +12,9 @@
     "directory": "editors/vscode"
   },
   "homepage": "https://rmoya81.github.io/Quark/editors/",
+  "bugs": {
+    "url": "https://github.com/rmoya81/Quark/issues"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
