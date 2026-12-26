@@ -202,6 +202,7 @@ class MainActivity : ComponentActivity() {
         if (changed) attachBridge(target)
         if (!signIn(target)) return
         Push.ensure(this, target)
+        Pairing.refreshName(this, target)
         val url = Links.noticeTarget(intent.getStringExtra(EXTRA_URL), target.origin)
         // A notice opens its conversation; the launcher or a share keeps the page as it is
         // (reloading it would drop what's being typed and restart the page's connections).

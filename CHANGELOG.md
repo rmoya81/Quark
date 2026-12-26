@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- Android app: a computer paired through a relay is now called by its own name, such as
+  "PTMOYAR (relay)", instead of the relay's server. Computers paired that way before take their
+  own name the next time the app opens them, unless you renamed them. With an older `quark web`
+  that doesn't say its name, the relay's name stays.
 - Windows sandbox with its own accounts (`quark sandbox setup`), found by running it end to end
   through `quark chat` on GitHub's Windows machines, from the packaged `quark.exe` and as a user
   who isn't an administrator:
