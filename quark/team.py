@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Callable
 
 from . import config
-from .message import Message
+from .message import Message, from_a_person
 from .tools.approval import approve_all
 from .tools.cancel import is_cancelled
 from .user_agents import AgentDefinition, agent_roots, discover_agents, load_agent
@@ -401,7 +401,7 @@ def run_team(
         if on_delta:
             on_delta(chunk)
 
-    agent.session.append(Message(role="user", content=text))
+    agent.session.append(Message(role="user", content=from_a_person(text)))
     if (agent.running_mode or agent.mode) == "plan":
         return agent._finish("/equipo changes files, so it doesn't run in Plan mode. Switch to Build mode (/build) first.")
 
