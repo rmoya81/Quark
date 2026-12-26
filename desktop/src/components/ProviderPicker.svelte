@@ -1,6 +1,6 @@
 <script>
   import { onMount } from "svelte";
-  import { app, listProfiles, setProvider, openProfiles, focusComposer } from "../lib/store.svelte.js";
+  import { app, listProfiles, setProvider, openProfiles, focusComposer, profileLabel } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { under } from "../lib/under.js";
   import { t } from "../lib/i18n.svelte.js";
@@ -68,7 +68,7 @@
     <div class="items" role="radiogroup" aria-label={t("setup.provider")}>
       {#each providers as p (p.name)}
         <button class="item" role="radio" aria-checked={p.on} class:on={p.on} disabled={app.busy || switching} onclick={() => choose(p)}>
-          <span class="text"><b>{p.label ?? p.name}</b><small>{p.text}</small></span>
+          <span class="text"><b>{p.label ?? (p.name === "main" ? p.name : profileLabel(p.name))}</b><small>{p.text}</small></span>
           {#if p.on}<span class="cur"><Icon name="check" size={15} stroke={2.4} /></span>{/if}
         </button>
       {:else}

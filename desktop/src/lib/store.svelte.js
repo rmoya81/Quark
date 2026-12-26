@@ -1422,6 +1422,11 @@ export function providerShown(id, baseUrl) {
   return baseUrl && !["ollama", "azure"].includes(id) ? serverName(baseUrl, true) : providerName(id);
 }
 
+/** A profile's name as a label: "ollama" -> "Ollama", "strata" -> "Strata" (the name itself is kept). */
+export function profileLabel(name) {
+  return name ? name[0].toUpperCase() + name.slice(1) : "";
+}
+
 export function modelName(id) {
   if (!id) return "";
   let [base, tag] = String(id).split(":");
