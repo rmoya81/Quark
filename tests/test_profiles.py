@@ -292,16 +292,16 @@ async def test_tui_header_names_the_profile_in_use(tmp_path, monkeypatch):
     # What the command line passes: the main provider's type with the active model.
     app = QuarkTUI(agent=agent, provider_label="ollama/qwen-local")
     async with app.run_test() as pilot:
-        assert app.sub_title.startswith("Build · local/qwen-local · ")
+        assert app.sub_title.startswith("Build · Qwen Local (Local) · ")
         for text in ("/worker hi", "/expert hi"):
             app._start_message(text, "build")
             await app.workers.wait_for_complete()
             await pilot.pause()
-        assert seen == ["local/qwen-local", "ollama/glm-cloud"]
+        assert seen == ["Qwen Local (Local)", "GLM Cloud (Ollama)"]
         # Between turns the worker is the active model again.
-        assert app.sub_title.startswith("Build · local/qwen-local · ")
+        assert app.sub_title.startswith("Build · Qwen Local (Local) · ")
         app._handle_command("/provider main")
-        assert app.sub_title.startswith("Build · ollama/glm-cloud · ")
+        assert app.sub_title.startswith("Build · GLM Cloud (Ollama) · ")
 
 
 def test_in_wsl_a_windows_server_is_found_on_the_host(monkeypatch, model_server):

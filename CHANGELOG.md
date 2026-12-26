@@ -5,6 +5,23 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- The terminal speaks Spanish and Catalan as well as English: `quark chat`, the full-screen
+  TUI, `quark init`, `quark update` and the other commands follow the computer's language
+  (`LANG`), or, where the system only says `C.UTF-8` (WSL, many servers), the one `quark web`
+  was last used in. `"language"` in `~/.quark/config.json` or `QUARK_LANG` fixes it. Output for
+  programs (`quark chat --json`, ACP, the web API) stays in English.
+
+### Changed
+- The TUI header and the `quark chat` greeting name the model as people say it
+  (`GLM 5.3 Flash · cloud (Ollama)`) instead of `ollama/glm-5.3-flash:cloud`; the `/model`
+  picker shows both.
+- `[y/N]` questions in the terminal also take `s`/`sí`.
+
+### Fixed
+- The TUI's permission dialog put its buttons in one row and the last ones fell off the
+  dialog; they now go three to a row.
+
 ## [0.15.0] - 2026-12-25
 
 ### Security

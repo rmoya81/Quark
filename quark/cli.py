@@ -22,6 +22,7 @@ from .commands import (
     read_dir_command,
 )
 from .compact import summarize_abandoned_branch
+from .i18n import is_yes, model_name, number, provider_name as display_provider, say, tr, yes_no
 from .lazy import lazy_import
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, limits_from_args as momentum_limits, mode_line
 from .pricing import estimate_cost
@@ -1108,11 +1109,11 @@ class _ChatTurn:
             if self.streamed and not "".join(self.streamed).endswith("\n"):
                 print(flush=True)
                 self.streamed.append("\n")
-            print(_paint(f"  · {describe_step(name, arguments)}", DIM), file=sys.stderr, flush=True)
+            print(_paint(f"  · {describe_step(name, arguments, translate=True)}", DIM), file=sys.stderr, flush=True)
             self.after_tools = True
         elif output.startswith("Error"):
             first = output.strip().splitlines()[0] if output.strip() else output
-            print(_paint(f"    ✗ {first[:160]}", RED), file=sys.stderr, flush=True)
+            print(_paint(f"    ✗ {tr(first[:160], lines=False)}", RED), file=sys.stderr, flush=True)
 
     def finish(self, reply: str) -> None:
         if not self.stream:
@@ -1169,10 +1170,11 @@ def turn_summary(before: dict, after: dict, seconds: float) -> str:
         price = estimate_cost(key.partition("/")[2], max(0, delta_in), max(0, delta_out))
         if price is not None:
             cost, priced = cost + price, True
-    parts = [f"{tokens_in:,} in · {tokens_out:,} out"] if tokens_in or tokens_out else ["tokens not reported"]
+    used = f"{number(tokens_in)} in · {number(tokens_out)} out" if tokens_in or tokens_out else "tokens not reported"
+    parts = [tr(used)]
     if priced:
         parts.append(f"${cost:,.4f}")
-    parts.append(f"{seconds:.1f} s")
+    parts.append(number(round(seconds, 1)) + " s")
     return " · ".join(parts)
 
 
@@ -1200,7 +1202,7 @@ def _print_update_notice() -> None:
 
     text = startup_notice()
     if text:
-        print(text, file=sys.stderr)
+        say(text, file=sys.stderr)
 
 
 def _switch_chat_session(agent: Agent, text: str) -> str:
@@ -1244,30 +1246,24 @@ def run_chat(args: argparse.Namespace) -> int:
     stream = not args.no_stream
     provider_name = config.resolve_provider(args.provider)
     # Notices (a duo handover, a context mismatch) show as they happen, not only after the turn.
-    agent.on_notice = lambda text: print(f"Note: {text}", file=sys.stderr, flush=True)
+    agent.on_notice = lambda text: say(f"Note: {text}", file=sys.stderr, flush=True)
 
     if args.message:
         _ChatTurn(stream).run(agent, " ".join(args.message))
         for notice in agent.pop_notices():
-            print(f"Note: {notice}", file=sys.stderr)
+            say(f"Note: {notice}", file=sys.stderr)
         return 0
 
-    custom_hint = f", {len(agent.user_commands)} custom command(s) (e.g. /{next(iter(agent.user_commands))})" if agent.user_commands else ""
-    print(
-        f"Quark chat — session '{args.session}' ({provider_name}). "
-        "/plan, /build or /momentum to switch mode, /model to pick a model, /init to write QUARK.md, /read-dir for read-only "
-        f"folders, /fork or /clone to branch the session, /rewind to go back without losing what you had "
-        f"(files included; /undo for just the last turn), "
-        f"/tree to see how sessions branch, /new and /resume, /compact, /rename, /context, /memory, /provider and /duo, "
-        f"@file to attach a file{custom_hint}, /help for the list, "
-        "Ctrl+D or 'exit' to quit."
-    )
+    say(f"Quark · {model_name(agent.provider.model)} ({display_provider(provider_name)}) · session '{agent.session.name}'")
+    say("/help lists the commands, @file attaches a file, !command runs one here; Ctrl+D or 'exit' quits.")
+    if agent.user_commands:
+        say(f"Your commands: {', '.join('/' + name for name in sorted(agent.user_commands))}")
     _print_update_notice()
     models: list[dict] = []
     pending_shell: list[str] = []  # `!command` outputs that go in front of the next message
     while True:
         try:
-            user_input = input({"plan": "plan> ", MOMENTUM_MODE: f"{MOMENTUM_GLYPH} "}.get(agent.mode, "> "))
+            user_input = input({"plan": tr("plan> "), MOMENTUM_MODE: f"{MOMENTUM_GLYPH} "}.get(agent.mode, "> "))
         except (EOFError, KeyboardInterrupt):
             print()
             return 0
@@ -1278,14 +1274,14 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command in {"/plan", "/build", f"/{MOMENTUM_MODE}"}:
             agent.mode = command[1:]
-            print(mode_line(agent.mode))
+            say(mode_line(agent.mode))
             continue
         if command == "/read-dir" or command.startswith("/read-dir "):
-            print(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))
+            say(read_dir_command(agent.tools.read_roots, user_input.strip()[len("/read-dir"):]))
             continue
         if command == "/model" or command.startswith("/model "):
             models, text = model_command(agent, models, user_input.strip()[len("/model"):])
-            print(text)
+            say(text)
             continue
         if command == "/init" or command.startswith("/init "):
             _run_init_command(agent, user_input.strip()[len("/init"):].strip())
@@ -1304,43 +1300,43 @@ def run_chat(args: argparse.Namespace) -> int:
             continue
         if command == "/tree":
             nodes = Session.tree(agent.session.directory)
-            print(format_tree(nodes, current=agent.session.name))
+            say(format_tree(nodes, current=agent.session.name))
             continue
         if user_input.strip().startswith("!") and len(user_input.strip()) > 1:
             shell_command = user_input.strip()[1:].strip()
             try:
                 output = run_user_shell(agent, shell_command)
             except KeyboardInterrupt:
-                print("\n[interrupted]")
+                say("\n[interrupted]")
                 continue
             print(output)
             pending_shell.append(shell_context(shell_command, output))
-            print("(Quark sees this with your next message.)", file=sys.stderr)
+            say("(Quark sees this with your next message.)", file=sys.stderr)
             continue
         if command in {"/help", "/?"}:
-            print(_CHAT_HELP)
+            say(_CHAT_HELP)
             continue
         if command == "/new" or command.startswith("/new ") or command == "/resume" or command.startswith("/resume "):
-            print(_switch_chat_session(agent, user_input.strip()))
+            say(_switch_chat_session(agent, user_input.strip()))
             continue
         if command == "/compact" or command.startswith("/compact "):
             from .compact import compact_now, estimate_tokens
 
             if not agent.session.messages:
-                print("Nothing to compact — the conversation is empty.")
+                say("Nothing to compact — the conversation is empty.")
                 continue
             before = estimate_tokens(agent.session.messages)
             try:
                 agent.session.messages = compact_now(agent.session.messages, agent.provider, user_input.strip()[len("/compact"):].strip())
                 agent.session.save()
                 agent.invalidate_usage()
-                print(f"Compacted: history ~{before:,} → ~{estimate_tokens(agent.session.messages):,} tokens.")
+                say(f"Compacted: history ~{before:,} → ~{estimate_tokens(agent.session.messages):,} tokens.")
             except Exception as exc:  # noqa: BLE001 - a failed summary shouldn't end the chat
-                print(f"Error compacting: {exc}", file=sys.stderr)
+                say(f"Error compacting: {exc}", file=sys.stderr)
             continue
         builtin = run_builtin_command(agent, user_input.strip())
         if builtin is not None:
-            print(builtin)
+            say(builtin)
             continue
         if command.startswith("/") and not is_routed_message(user_input):
             custom_name, _, argument = user_input.strip()[1:].partition(" ")
@@ -1348,7 +1344,7 @@ def run_chat(args: argparse.Namespace) -> int:
             if custom is not None:
                 user_input = render_command(custom, argument.strip())
             else:
-                print(f"Unknown command: /{custom_name}")
+                say(f"Unknown command: /{custom_name}")
                 continue
         if pending_shell:
             user_input = "".join(pending_shell) + user_input
@@ -1356,20 +1352,20 @@ def run_chat(args: argparse.Namespace) -> int:
         try:
             _ChatTurn(stream).run(agent, user_input)
         except KeyboardInterrupt:
-            print("\n[interrupted]")
+            say("\n[interrupted]")
             continue
         except Exception as exc:  # noqa: BLE001 - one failed request shouldn't end the session
-            print(f"\nError: {exc}", file=sys.stderr)
+            say(f"\nError: {exc}", file=sys.stderr)
             continue
         for notice in agent.pop_notices():
-            print(f"Note: {notice}", file=sys.stderr)
+            say(f"Note: {notice}", file=sys.stderr)
 
 
 def _run_init_command(agent: Agent, focus: str) -> None:
     from .init_project import InitError, generate_guide
 
     if agent.mode == "plan":
-        print("/init writes a file, so it's not available in Plan mode.")
+        say("/init writes a file, so it's not available in Plan mode.")
         return
 
     def show(name: str, arguments: dict, output: str | None) -> None:
@@ -1379,41 +1375,41 @@ def _run_init_command(agent: Agent, focus: str) -> None:
     try:
         path = generate_guide(agent, focus, on_tool=show)
     except InitError as exc:
-        print(exc)
+        say(exc)
         return
-    print(f"Saved {path.name}.")
+    say(f"Saved {path.name}.")
 
 
 def _run_fork_command(agent: Agent, argument: str) -> None:
     try:
         name, keep = parse_fork_argument(agent.session, argument)
     except ValueError as exc:
-        print(exc)
+        say(exc)
         return
     try:
         forked = agent.session.fork(name, keep=keep)
     except (ValueError, FileExistsError) as exc:
-        print(f"Error: {exc}")
+        say(f"Error: {exc}")
         return
     agent.session = forked
     agent.invalidate_usage()
-    print(f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there.")
+    say(f"Forked into session '{name}' ({len(forked.messages)} message(s)) — now continuing there.")
 
 
 def _run_clone_command(agent: Agent, argument: str) -> None:
     try:
         name = parse_clone_argument(argument)
     except ValueError as exc:
-        print(exc)
+        say(exc)
         return
     try:
         cloned = agent.session.clone(name)
     except (ValueError, FileExistsError) as exc:
-        print(f"Error: {exc}")
+        say(f"Error: {exc}")
         return
     agent.session = cloned
     agent.invalidate_usage()
-    print(f"Cloned into session '{name}' ({len(cloned.messages)} message(s)) — now continuing there.")
+    say(f"Cloned into session '{name}' ({len(cloned.messages)} message(s)) — now continuing there.")
 
 
 def _run_rewind_command(agent: Agent, argument: str, undo: bool = False) -> None:
@@ -1422,13 +1418,13 @@ def _run_rewind_command(agent: Agent, argument: str, undo: bool = False) -> None
     try:
         result = rewind_command(agent, argument, undo=undo)
     except ValueError as exc:
-        print(exc)
+        say(exc)
         return
-    print(describe_rewind(result, undo=undo))
+    say(describe_rewind(result, undo=undo))
     abandoned = result.abandoned
     if abandoned is None:
         return
-    print("Summarizing what was abandoned…")
+    say("Summarizing what was abandoned…")
     try:
         tail = abandoned.messages[len(abandoned.messages) - result.back :]
         summary = summarize_abandoned_branch(tail, agent.provider)
@@ -1436,7 +1432,7 @@ def _run_rewind_command(agent: Agent, argument: str, undo: bool = False) -> None
             abandoned.set_abandoned_summary(summary)
             print(summary)
     except Exception as exc:  # noqa: BLE001 - the rewind itself already succeeded
-        print(f"(couldn't summarize it: {exc})")
+        say(f"(couldn't summarize it: {exc})")
 
 
 def run_tui(args: argparse.Namespace) -> int:
@@ -1449,7 +1445,7 @@ def run_tui(args: argparse.Namespace) -> int:
 
     agent = build_agent(args)
     provider_name = config.resolve_provider(getattr(args, "provider", None))
-    label = f"{provider_name}/{agent.provider.model}"
+    label = f"{provider_name}/{agent.provider.model}"  # the header shows it as people say it
     QuarkTUI(agent=agent, provider_label=label).run()
     return 0
 
@@ -1461,8 +1457,8 @@ def run_eval(args: argparse.Namespace) -> int:
     if unknown:
         raise ValueError(f"Unknown task(s): {', '.join(unknown)}. Available: {', '.join(TASKS)}")
     if not args.live:
-        print("Tasks: " + ", ".join(TASKS))
-        print("Pass --live to run them against the configured provider (this sends real API requests).")
+        say("Tasks: " + ", ".join(TASKS))
+        say("Pass --live to run them against the configured provider (this sends real API requests).")
         return 0
 
     config.load_environment()
@@ -1490,7 +1486,7 @@ def run_default(args: argparse.Namespace) -> int:
     try:
         import textual  # noqa: F401
     except ImportError:
-        print(
+        say(
             "Tip: the full interactive UI needs the 'textual' package: pip install textual",
             file=sys.stderr,
         )
@@ -1505,7 +1501,7 @@ def run_init() -> int:
     try:
         run_onboarding()
     except (EOFError, KeyboardInterrupt):
-        print("\nSetup cancelled; nothing was saved.", file=sys.stderr)
+        say("\nSetup cancelled; nothing was saved.", file=sys.stderr)
         return 1
     return 0
 
@@ -1519,33 +1515,33 @@ def run_permissions(args: argparse.Namespace) -> int:
     try:
         if command in ("allow", "deny"):
             rules.add(command, args.rule, everywhere=args.everywhere)
-            print(f"Saved: {command} {args.rule.strip()}" + (" (every project)" if args.everywhere else ""))
+            say(f"Saved: {command} {args.rule.strip()}" + (" (every project)" if args.everywhere else ""))
             return 0
         if command == "remove":
             if not rules.remove(args.rule):
-                print(f"No rule of yours is {args.rule!r} (the project's own file is edited by hand).", file=sys.stderr)
+                say(f"No rule of yours is {args.rule!r} (the project's own file is edited by hand).", file=sys.stderr)
                 return 1
-            print(f"Removed: {args.rule}")
+            say(f"Removed: {args.rule}")
             return 0
         if command == "trust":
             found = rules.current()["project"]
             if rules.current()["project_file"] is None:
-                print(f"This project has no {project_path(workspace)}.", file=sys.stderr)
+                say(f"This project has no {project_path(workspace)}.", file=sys.stderr)
                 return 1
-            print(f"Accepting the allow rules in {project_path(workspace)}:")
+            say(f"Accepting the allow rules in {project_path(workspace)}:")
             for rule in found["allow"] or ["(none)"]:
-                print(f"  allow  {rule}")
+                say(f"  allow  {rule}")
             rules.trust(True)
-            print("If the file changes, they stop counting until you accept them again.")
+            say("If the file changes, they stop counting until you accept them again.")
             return 0
         if command == "untrust":
             rules.trust(False)
-            print("The project's allow rules no longer count (its deny rules still do).")
+            say("The project's allow rules no longer count (its deny rules still do).")
             return 0
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
-    print(describe(rules))
+    say(describe(rules))
     return 0
 
 
@@ -1556,30 +1552,30 @@ def run_checkpoints(args: argparse.Namespace) -> int:
     workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
     store = CheckpointStore(workspace)
     if not store.enabled:
-        print(f"Error: {store.disabled_reason}", file=sys.stderr)
+        say(f"Error: {store.disabled_reason}", file=sys.stderr)
         return 1
     try:
         if args.checkpoints_command == "list":
             entries = store.log(args.n) if store.git_dir.is_dir() else []
             if not entries:
-                print(f"No file snapshots for {workspace} yet.")
+                say(f"No file snapshots for {workspace} yet.")
             for commit, date, label in entries:
                 print(f"{commit[:12]}  {date}  {label}")
             return 0
         if args.checkpoints_command == "restore":
             restored = store.restore(store.resolve(args.id))
             if not restored.files:
-                print("The files already match that snapshot; nothing changed.")
+                say("The files already match that snapshot; nothing changed.")
                 return 0
-            print(f"Restored {len(restored.files)} file(s):")
+            say(f"Restored {len(restored.files)} file(s):")
             for name in restored.files:
                 print(f"  {name}")
-            print(f"To undo this: quark checkpoints restore {restored.saved[:12]}")
+            say(f"To undo this: quark checkpoints restore {restored.saved[:12]}")
             return 0
     except CheckpointError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
-    print("Unknown checkpoints command. Use 'list' or 'restore'.")
+    say("Unknown checkpoints command. Use 'list' or 'restore'.")
     return 1
 
 
@@ -1588,7 +1584,7 @@ def run_sessions(args: argparse.Namespace) -> int:
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         from .commands import format_sessions
 
-        print(format_sessions(Session.tree(workspace_dir(workspace))))
+        say(format_sessions(Session.tree(workspace_dir(workspace))))
         return 0
     if args.sessions_command in ("export", "import"):
         from .export import FORMATS, export_text, hidden_note, import_session
@@ -1601,12 +1597,12 @@ def run_sessions(args: argparse.Namespace) -> int:
                 text = Path(args.path).expanduser().read_text(encoding="utf-8")
                 session = import_session(text, directory, name=args.name, force=args.force)
             except (OSError, ValueError, FileExistsError) as exc:
-                print(f"Error: {exc}", file=sys.stderr)
+                say(f"Error: {exc}", file=sys.stderr)
                 return 1
-            print(f"Imported '{session.name}' ({len(session.messages)} message(s)). Open it with --session {session.name} or /resume {session.name}.")
+            say(f"Imported '{session.name}' ({len(session.messages)} message(s)). Open it with --session {session.name} or /resume {session.name}.")
             return 0
         if not (directory / f"{args.name}.json").is_file():
-            print(f"Error: no saved session '{args.name}' here (see `quark sessions list`).", file=sys.stderr)
+            say(f"Error: no saved session '{args.name}' here (see `quark sessions list`).", file=sys.stderr)
             return 1
         fmt = args.format or (Path(args.output).suffix.lstrip(".").lower() if args.output else "md")
         if fmt not in FORMATS:
@@ -1615,16 +1611,16 @@ def run_sessions(args: argparse.Namespace) -> int:
         text = export_text(Session(args.name, workspace=workspace), fmt, redactor, args.lang, not args.no_tools)
         if args.output:
             Path(args.output).expanduser().write_text(text, encoding="utf-8")
-            print(f"Wrote {args.output}. {hidden_note(redactor, fmt)}", file=sys.stderr)
+            say(f"Wrote {args.output}. {hidden_note(redactor, fmt)}", file=sys.stderr)
         else:
             sys.stdout.write(text)
             if fmt != "json":
-                print(hidden_note(redactor, fmt), file=sys.stderr)
+                say(hidden_note(redactor, fmt), file=sys.stderr)
         return 0
     if args.sessions_command == "clear":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         Session(args.name, workspace=workspace).clear()
-        print(f"Cleared session '{args.name}'.")
+        say(f"Cleared session '{args.name}'.")
         return 0
     if args.sessions_command == "fork":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -1632,10 +1628,10 @@ def run_sessions(args: argparse.Namespace) -> int:
         try:
             forked = session.fork(args.new_name, keep=args.at, force=args.force)
         except (ValueError, FileExistsError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
-        print(f"Forked '{args.name}' into '{args.new_name}' ({len(forked.messages)} message(s)).")
-        print(f"Continue it with --session {args.new_name}.")
+        say(f"Forked '{args.name}' into '{args.new_name}' ({len(forked.messages)} message(s)).")
+        say(f"Continue it with --session {args.new_name}.")
         return 0
     if args.sessions_command == "clone":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
@@ -1643,15 +1639,15 @@ def run_sessions(args: argparse.Namespace) -> int:
         try:
             cloned = session.clone(args.new_name, force=args.force)
         except (ValueError, FileExistsError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
-        print(f"Cloned '{args.name}' into '{args.new_name}' ({len(cloned.messages)} message(s)).")
-        print(f"Continue it with --session {args.new_name}.")
+        say(f"Cloned '{args.name}' into '{args.new_name}' ({len(cloned.messages)} message(s)).")
+        say(f"Continue it with --session {args.new_name}.")
         return 0
     if args.sessions_command == "tree":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         nodes = Session.tree(workspace_dir(workspace))
-        print(format_tree(nodes, current=getattr(args, "session", None) or "default"))
+        say(format_tree(nodes, current=getattr(args, "session", None) or "default"))
         return 0
     if args.sessions_command == "rewind":
         from .checkpoints import CheckpointStore, describe_rewind, rewind_session
@@ -1662,21 +1658,21 @@ def run_sessions(args: argparse.Namespace) -> int:
         try:
             result = rewind_session(session, args.back, store, restore_files=not args.keep_files)
         except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
         # No live provider here to ask for a summary (unlike /rewind in `quark chat`/`quark tui`) —
         # the archived session is still fully usable, just without one in `quark sessions tree`.
-        print(describe_rewind(result).replace("(see /tree)", "(see 'quark sessions tree')"))
+        say(describe_rewind(result).replace("(see /tree)", "(see 'quark sessions tree')"))
         return 0
-    print("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone', 'rewind' or 'tree'.")
+    say("Unknown sessions command. Use 'list', 'clear', 'fork', 'clone', 'rewind' or 'tree'.")
     return 1
 
 
 def _print_usage(session: Session) -> None:
     if not session.usage:
-        print(f"{session.name}: no recorded usage.")
+        say(f"{session.name}: no recorded usage.")
         return
-    print(f"{session.name}:")
+    say(f"{session.name}:")
     total_cost = 0.0
     any_cost = False
     for key, entry in sorted(session.usage.items()):
@@ -1688,15 +1684,15 @@ def _print_usage(session: Session) -> None:
             any_cost = True
             cost_text = f"${cost:,.4f}"
         elif provider_name == "ollama":
-            cost_text = "local, no cost"
+            cost_text = tr("local, no cost")
         else:
-            cost_text = "cost unknown"
-        print(
+            cost_text = tr("cost unknown")
+        say(
             f"  {key}: {requests:,} request(s), {input_tokens:,} in + {output_tokens:,} out = "
             f"{input_tokens + output_tokens:,} tokens ({cost_text})"
         )
     if any_cost:
-        print(f"  Estimated total: ${total_cost:,.4f} (rough estimate; prices can be out of date)")
+        say(f"  Estimated total: ${total_cost:,.4f} (rough estimate; prices can be out of date)")
 
 
 def run_usage(args: argparse.Namespace) -> int:
@@ -1704,7 +1700,7 @@ def run_usage(args: argparse.Namespace) -> int:
     if args.all:
         names = Session.list_sessions(workspace)
         if not names:
-            print("No saved sessions.")
+            say("No saved sessions.")
             return 0
         for name in names:
             _print_usage(Session(name, workspace=workspace))
@@ -1724,40 +1720,40 @@ def run_plugin(args: argparse.Namespace) -> int:
         try:
             path = scaffold_plugin(args.name, directory, force=args.force, panel=args.panel)
         except (ValueError, FileExistsError) as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
-        print(f"Wrote {path}")
+        say(f"Wrote {path}")
         if args.panel:
-            print("Enable it with --plugins-mode ask (or auto), then make the panel show what you need.")
+            say("Enable it with --plugins-mode ask (or auto), then make the panel show what you need.")
         else:
-            print("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
+            say("Enable it with --plugins-mode ask (or auto), then edit the tool to do something real.")
         if not args.user:
-            print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
+            say("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
         return 0
     if args.plugin_command == "install":
         workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
         user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
         directory = workspace_root if args.project else user_root
         if args.name and len(args.source) > 1:
-            print("Error: --name works with one plugin at a time.", file=sys.stderr)
+            say("Error: --name works with one plugin at a time.", file=sys.stderr)
             return 1
         failed = 0
         for source in args.source:
             try:
                 path = install_plugin(source, directory, name=args.name, force=args.force, index=args.index)
             except FileExistsError as exc:
-                print(f"Error: {exc}. Add --force to replace it (or `quark plugin update`).", file=sys.stderr)
+                say(f"Error: {exc}. Add --force to replace it (or `quark plugin update`).", file=sys.stderr)
                 failed += 1
                 continue
             except ValueError as exc:
-                print(f"Error: {exc}", file=sys.stderr)
+                say(f"Error: {exc}", file=sys.stderr)
                 failed += 1
                 continue
-            print(f"Installed {path}")
+            say(f"Installed {path}")
         if failed < len(args.source):
-            print("Enable plugins with --plugins-mode ask (or auto).")
+            say("Enable plugins with --plugins-mode ask (or auto).")
             if args.project:
-                print("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
+                say("A project's own plugins load in auto mode only once trusted: quark plugin trust.")
         return 1 if failed else 0
     if args.plugin_command == "search":
         return _plugin_search(args)
@@ -1765,7 +1761,7 @@ def run_plugin(args: argparse.Namespace) -> int:
         return _plugin_update(args)
     if args.plugin_command in ("list", "trust", "untrust"):
         return _plugin_trust_command(args)
-    print("Unknown plugin command. Use 'init', 'install', 'search', 'update', 'list', 'trust' or 'untrust'.")
+    say("Unknown plugin command. Use 'init', 'install', 'search', 'update', 'list', 'trust' or 'untrust'.")
     return 1
 
 
@@ -1775,7 +1771,7 @@ def _plugin_search(args: argparse.Namespace) -> int:
     try:
         entries, where = load_index(args.index)
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
     words = [w.lower() for w in args.words]
     shown = [e for e in entries if all(w in (e["name"] + " " + str(e.get("description", ""))).lower() for w in words)]
@@ -1783,7 +1779,7 @@ def _plugin_search(args: argparse.Namespace) -> int:
     user_root, _ = plugin_roots(workspace, config.CONFIG_DIR)
     installed = installed_from_index(user_root, entries)
     if not shown:
-        print("No plugin in the index matches." if words else f"The index at {where} lists no plugins.")
+        say("No plugin in the index matches." if words else f"The index at {where} lists no plugins.")
         return 0
     for entry in shown:
         marks = []
@@ -1798,7 +1794,7 @@ def _plugin_search(args: argparse.Namespace) -> int:
             marks.append("installed" if state == "current" else "installed, update available")
         print(f"{entry['name']}" + (f"  [{', '.join(marks)}]" if marks else ""))
         print(f"    {entry.get('description', '')}")
-    print(f"\nInstall one with: quark plugin install <name>   (index: {where})")
+    say(f"\nInstall one with: quark plugin install <name>   (index: {where})")
     return 0
 
 
@@ -1808,7 +1804,7 @@ def _plugin_update(args: argparse.Namespace) -> int:
     try:
         entries, where = load_index(args.index)
     except ValueError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
     workspace = Path(config.resolve_workspace(getattr(args, "workspace", None))).expanduser().resolve()
     user_root, workspace_root = plugin_roots(workspace, config.CONFIG_DIR)
@@ -1816,7 +1812,7 @@ def _plugin_update(args: argparse.Namespace) -> int:
     installed = installed_from_index(directory, entries)
     unknown = [n for n in args.names if n not in installed]
     if unknown:
-        print(f"Error: not installed from the index in {directory}: {', '.join(unknown)}", file=sys.stderr)
+        say(f"Error: not installed from the index in {directory}: {', '.join(unknown)}", file=sys.stderr)
         return 1
     failed = 0
     for entry in entries:
@@ -1824,18 +1820,18 @@ def _plugin_update(args: argparse.Namespace) -> int:
         if name not in installed or (args.names and name not in args.names):
             continue
         if installed[name] == "current":
-            print(f"{name}: up to date")
+            say(f"{name}: up to date")
             continue
         try:
             write_plugin(fetch_from_index(entry, where), directory, name, True, name)
-            print(f"{name}: updated")
+            say(f"{name}: updated")
         except ValueError as exc:
             failed += 1
-            print(f"{name}: {exc}", file=sys.stderr)
+            say(f"{name}: {exc}", file=sys.stderr)
     if not installed:
-        print(f"No plugins from the index are installed in {directory}.")
+        say(f"No plugins from the index are installed in {directory}.")
     elif args.project and any(installed[n] == "changed" for n in installed):
-        print("A project's plugins need trusting again after a change: quark plugin trust.")
+        say("A project's plugins need trusting again after a change: quark plugin trust.")
     return 1 if failed else 0
 
 
@@ -1855,12 +1851,12 @@ def _plugin_trust_command(args: argparse.Namespace) -> int:
     mode = config.resolve_extension_mode("QUARK_PLUGINS_MODE", "plugins_mode", None)
     if args.plugin_command == "untrust":
         done = untrust_project_plugins(workspace, user_dir)
-        print("No longer trusted." if done else "This project's plugins weren't trusted.")
+        say("No longer trusted." if done else "This project's plugins weren't trusted.")
         return 0
     if args.plugin_command == "list":
         files = list_plugin_files(plugin_roots(workspace, user_dir))
         if not files:
-            print("No plugins found (~/.quark/plugins/ or ./.agents/plugins/).")
+            say("No plugins found (~/.quark/plugins/ or ./.agents/plugins/).")
         trusted = project_plugins_trusted(workspace, user_dir)
         for path in files:
             if is_project_plugin(path, workspace, user_dir):
@@ -1868,25 +1864,25 @@ def _plugin_trust_command(args: argparse.Namespace) -> int:
             else:
                 state = "yours"
             print(f"{path}  [{state}]")
-        print(f"plugins_mode: {mode}" + ("  (nothing loads)" if mode == "off" else ""))
+        say(f"plugins_mode: {mode}" + ("  (nothing loads)" if mode == "off" else ""))
         return 0
     project = project_plugin_files(workspace, user_dir)
     if not project:
-        print(f"This project has no plugins of its own ({workspace / '.agents' / 'plugins'}).")
+        say(f"This project has no plugins of its own ({workspace / '.agents' / 'plugins'}).")
         return 0
-    print("This project's plugins run inside Quark with your permissions, without asking each time:")
+    say("This project's plugins run inside Quark with your permissions, without asking each time:")
     for path in project:
         print(f"  {path}  ({path.stat().st_size} bytes)")
-    print("Read them first. Any later change to them (a git pull, an edit) needs trusting again.")
+    say("Read them first. Any later change to them (a git pull, an edit) needs trusting again.")
     if not args.yes:
         if not sys.stdin.isatty():
-            print("No terminal to ask: run it again with --yes once you've read them.", file=sys.stderr)
+            say("No terminal to ask: run it again with --yes once you've read them.", file=sys.stderr)
             return 1
-        if input("Trust them? [y/N] ").strip().lower() not in ("y", "yes"):
-            print("Not trusted.")
+        if not is_yes(input(f"{tr('Trust them?')} {yes_no()} ")):
+            say("Not trusted.")
             return 1
     trust_project_plugins(workspace, user_dir)
-    print("Trusted. Restart quark web or the bot for them to load.")
+    say("Trusted. Restart quark web or the bot for them to load.")
     return 0
 
 
@@ -1897,46 +1893,46 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
         configured = mcp_catalog.load_configured(mcp_catalog.MCP_CONFIG_PATH)
         for server in mcp_catalog.CATALOG:
             mark = "configured" if server.name in configured else "not configured"
-            print(f"{server.name} ({mark}): {server.description}")
+            say(f"{server.name} ({mark}): {server.description}")
         return 0
     if args.mcp_command == "remove":
         if not mcp_catalog.remove_server(args.name, config_path=mcp_catalog.MCP_CONFIG_PATH):
-            print(f"No MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
+            say(f"No MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
             return 1
-        print(f"Removed '{args.name}' from {mcp_catalog.MCP_CONFIG_PATH}. It stops with the next Quark start.")
+        say(f"Removed '{args.name}' from {mcp_catalog.MCP_CONFIG_PATH}. It stops with the next Quark start.")
         return 0
     for item in getattr(args, "env", []) + getattr(args, "header", []):
         if not item.partition("=")[0] or "=" not in item:
-            print(f"Error: '{item}' should be KEY=VALUE.", file=sys.stderr)
+            say(f"Error: '{item}' should be KEY=VALUE.", file=sys.stderr)
             return 1
     env = dict(item.partition("=")[::2] for item in getattr(args, "env", []))
     headers = dict(item.partition("=")[::2] for item in getattr(args, "header", []))
     if args.mcp_command == "add" and getattr(args, "server_command", None) is not None:
         if args.url or args.path:
-            print("Error: give either a command after --, a --url or a catalog entry, not several.", file=sys.stderr)
+            say("Error: give either a command after --, a --url or a catalog entry, not several.", file=sys.stderr)
             return 1
         if not args.server_command:
-            print("Error: nothing after --: give the command that starts the server.", file=sys.stderr)
+            say("Error: nothing after --: give the command that starts the server.", file=sys.stderr)
             return 1
         entry = {"command": args.server_command[0], "args": args.server_command[1:]}
         if env:
             entry["env"] = env
         if not mcp_catalog.add_server(args.name, entry, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force):
-            print(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            say(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
             return 1
-        print(f"Added '{args.name}' ({' '.join(args.server_command)}) to {mcp_catalog.MCP_CONFIG_PATH}.")
-        print("It starts with the next Quark started with --mcp-mode ask (or auto); /mcp shows how it is doing.")
+        say(f"Added '{args.name}' ({' '.join(args.server_command)}) to {mcp_catalog.MCP_CONFIG_PATH}.")
+        say("It starts with the next Quark started with --mcp-mode ask (or auto); /mcp shows how it is doing.")
         return 0
     if args.mcp_command == "add" and args.url:
         if not args.url.startswith(("https://", "http://")):
-            print("Error: --url must be an http:// or https:// URL.", file=sys.stderr)
+            say("Error: --url must be an http:// or https:// URL.", file=sys.stderr)
             return 1
         remote = {"url": args.url, **({"headers": headers} if headers else {})}
         if not mcp_catalog.add_server(args.name, remote, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force):
-            print(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            say(f"'{args.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
             return 1
-        print(f"Added '{args.name}' ({args.url}) to {mcp_catalog.MCP_CONFIG_PATH}.")
-        print(f"If it needs an account, run: quark mcp login {args.name}")
+        say(f"Added '{args.name}' ({args.url}) to {mcp_catalog.MCP_CONFIG_PATH}.")
+        say(f"If it needs an account, run: quark mcp login {args.name}")
         return 0
     if args.mcp_command in ("login", "logout"):
         return run_mcp_auth(args)
@@ -1944,12 +1940,12 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
         server = mcp_catalog.find(args.name)
         if server is None:
             names = ", ".join(s.name for s in mcp_catalog.CATALOG)
-            print(f"Error: no catalog entry '{args.name}'. Known servers: {names}", file=sys.stderr)
+            say(f"Error: no catalog entry '{args.name}'. Known servers: {names}", file=sys.stderr)
             return 1
         try:
             entry = mcp_catalog.build_entry(server, args.path)
         except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
         if env:
             entry["env"] = env
@@ -1957,10 +1953,10 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
             server.name, entry, config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
         )
         if not added:
-            print(f"'{server.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
+            say(f"'{server.name}' is already configured; pass --force to overwrite it.", file=sys.stderr)
             return 1
-        print(f"Added '{server.name}' to {mcp_catalog.MCP_CONFIG_PATH}.")
-        print("Start it with --mcp-mode ask (or auto).")
+        say(f"Added '{server.name}' to {mcp_catalog.MCP_CONFIG_PATH}.")
+        say("Start it with --mcp-mode ask (or auto).")
         return 0
     if args.mcp_command == "import":
         from pathlib import Path
@@ -1970,19 +1966,19 @@ def run_mcp_catalog(args: argparse.Namespace) -> int:
                 Path(args.path).expanduser(), config_path=mcp_catalog.MCP_CONFIG_PATH, force=args.force
             )
         except ValueError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
         if added:
-            print(f"Imported into {mcp_catalog.MCP_CONFIG_PATH}: {', '.join(added)}")
+            say(f"Imported into {mcp_catalog.MCP_CONFIG_PATH}: {', '.join(added)}")
         if skipped:
-            print(f"Already configured (pass --force to overwrite): {', '.join(skipped)}", file=sys.stderr)
+            say(f"Already configured (pass --force to overwrite): {', '.join(skipped)}", file=sys.stderr)
         if not added and not skipped:
-            print(f"No importable server entries found in {args.path}.", file=sys.stderr)
+            say(f"No importable server entries found in {args.path}.", file=sys.stderr)
             return 1
         if added:
-            print("Start them with --mcp-mode ask (or auto).")
+            say("Start them with --mcp-mode ask (or auto).")
         return 0
-    print("Unknown mcp command. Use 'list', 'add', 'import', 'login' or 'logout'.")
+    say("Unknown mcp command. Use 'list', 'add', 'import', 'login' or 'logout'.")
     return 1
 
 
@@ -1996,14 +1992,14 @@ def run_chatgpt_auth(args: argparse.Namespace) -> int:
         try:
             was_in, confirmed = chatgpt_auth.logout()
         except chatgpt_auth.ChatGPTAuthError as exc:
-            print(f"Error: {exc}", file=sys.stderr)
+            say(f"Error: {exc}", file=sys.stderr)
             return 1
         if not was_in:
-            print("You weren't signed in with ChatGPT.")
+            say("You weren't signed in with ChatGPT.")
         elif confirmed:
-            print("Signed out of ChatGPT; Quark's access was revoked.")
+            say("Signed out of ChatGPT; Quark's access was revoked.")
         else:
-            print(
+            say(
                 "Signed out here, but OpenAI didn't confirm the revocation. To be sure, disconnect "
                 "Quark in ChatGPT: Settings > Security and login."
             )
@@ -2011,26 +2007,26 @@ def run_chatgpt_auth(args: argparse.Namespace) -> int:
     if args.status:
         state = chatgpt_auth.status()
         if not state["signed_in"]:
-            print("Not signed in with ChatGPT. Run: quark login chatgpt")
+            say("Not signed in with ChatGPT. Run: quark login chatgpt")
             return 1
-        print(f"Signed in with ChatGPT as {state.get('email') or 'an account without email'}.")
-        print("Plan use: " + ("allowed" if state["plan_use"] else "NOT allowed (run quark login chatgpt again)"))
-        print(f"Manage usage: {chatgpt_auth.USAGE_URL}")
+        say(f"Signed in with ChatGPT as {state.get('email') or 'an account without email'}.")
+        say("Plan use: " + ("allowed" if state["plan_use"] else "NOT allowed (run quark login chatgpt again)"))
+        say(f"Manage usage: {chatgpt_auth.USAGE_URL}")
         return 0
     try:
         record = chatgpt_auth.login(
             new_account=args.new_account,
             port=args.port,
             open_browser=None if (args.no_browser or args.paste) else webbrowser.open,
-            paste=(lambda: input("Paste the address the browser ended on: ")) if args.paste else None,
+            paste=(lambda: input(tr("Paste the address the browser ended on: "))) if args.paste else None,
         )
     except (chatgpt_auth.ChatGPTAuthError, httpx.HTTPError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
-    print(f"\nSigned in with ChatGPT as {record.get('email') or 'your account'}.")
-    print("You're using your ChatGPT plan: Quark's requests count toward its usage limits.")
-    print(f"Manage usage: {chatgpt_auth.USAGE_URL}")
-    print("Use it with: quark --provider chatgpt   (or choose ChatGPT plan in `quark init`)")
+    say(f"\nSigned in with ChatGPT as {record.get('email') or 'your account'}.")
+    say("You're using your ChatGPT plan: Quark's requests count toward its usage limits.")
+    say(f"Manage usage: {chatgpt_auth.USAGE_URL}")
+    say("Use it with: quark --provider chatgpt   (or choose ChatGPT plan in `quark init`)")
     return 0
 
 
@@ -2040,13 +2036,13 @@ def run_mcp_auth(args: argparse.Namespace) -> int:
     store = mcp_oauth.TokenStore()
     if args.mcp_command == "logout":
         if store.remove_server(args.name):
-            print(f"Forgot the stored login for '{args.name}'.")
+            say(f"Forgot the stored login for '{args.name}'.")
             return 0
-        print(f"No stored login for '{args.name}'.", file=sys.stderr)
+        say(f"No stored login for '{args.name}'.", file=sys.stderr)
         return 1
     settings = mcp_catalog.load_configured(mcp_catalog.MCP_CONFIG_PATH).get(args.name)
     if not isinstance(settings, dict):
-        print(f"Error: no MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
+        say(f"Error: no MCP server '{args.name}' in {mcp_catalog.MCP_CONFIG_PATH}.", file=sys.stderr)
         return 1
     try:
         entry = mcp_oauth.login(
@@ -2055,17 +2051,17 @@ def run_mcp_auth(args: argparse.Namespace) -> int:
             store=store,
             port=args.port,
             open_browser=None if (args.no_browser or args.paste) else mcp_oauth.webbrowser.open,
-            paste=(lambda: input("Paste the full URL the browser was sent to: ")) if args.paste else None,
+            paste=(lambda: input(tr("Paste the full URL the browser was sent to: "))) if args.paste else None,
         )
     except (mcp_oauth.OAuthError, httpx.HTTPError) as exc:
-        print(f"Error: login to '{args.name}' failed: {exc}", file=sys.stderr)
+        say(f"Error: login to '{args.name}' failed: {exc}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
-        print("\nLogin cancelled.", file=sys.stderr)
+        say("\nLogin cancelled.", file=sys.stderr)
         return 1
     scope = f" (scope: {entry['scope']})" if entry.get("scope") else ""
     refresh = "" if entry.get("refresh_token") else " No refresh token was issued, so you'll log in again when it expires."
-    print(f"Logged in to '{args.name}'{scope}. Tokens saved in {store.path}.{refresh}")
+    say(f"Logged in to '{args.name}'{scope}. Tokens saved in {store.path}.{refresh}")
     return 0
 
 
@@ -2089,7 +2085,7 @@ def _maybe_run_onboarding(command: str | None, args: argparse.Namespace | None =
     try:
         run_onboarding()
     except (EOFError, KeyboardInterrupt):
-        print("\nSetup cancelled; run `quark init` whenever you want to do it.", file=sys.stderr)
+        say("\nSetup cancelled; run `quark init` whenever you want to do it.", file=sys.stderr)
         raise SystemExit(1) from None
 
 
@@ -2198,13 +2194,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "chat":
             return run_chat(args)
     except (RuntimeError, ValueError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        say(f"Error: {exc}", file=sys.stderr)
         return 1
     except httpx.HTTPStatusError as exc:
-        print(f"Error: {exc.response.status_code} from provider API: {exc.response.text}", file=sys.stderr)
+        say(f"Error: {exc.response.status_code} from provider API: {exc.response.text}", file=sys.stderr)
         return 1
     except httpx.HTTPError as exc:
-        print(f"Error: network request to provider API failed: {exc}", file=sys.stderr)
+        say(f"Error: network request to provider API failed: {exc}", file=sys.stderr)
         return 1
 
     parser.print_help()
