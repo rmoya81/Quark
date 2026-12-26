@@ -596,7 +596,9 @@ def remove(out=print) -> int:  # pragma: no cover - Windows only
         from .winsandbox import _Windows
 
         win = _Windows()
-        for path in [*store.get("read_grants", []), *store.get("ancestor_grants", [])]:
+        grants = store.get("read_grants", [])
+        # The deny entries on credential files go too (revoke takes every entry for the SID).
+        for path in [*grants, *store.get("ancestor_grants", []), *secret_files(grants)]:
             for kind in ("offline", "online"):
                 try:
                     win.revoke(Path(path), store[kind]["sid"])
