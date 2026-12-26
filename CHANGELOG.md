@@ -9,8 +9,11 @@ All notable changes to this project are documented here. Format loosely follows
 - Momentum points out a proof that doesn't seem to touch its requirement. When a requirement
   names things as code (`SUM`, `IS NULL`, `QueryError`, `--verbose`) and the cited test (its
   body, decorators and data) or command mentions none of them, the proof is still accepted, but
-  the model is asked whether that is really the test for the rule and to write one if not. A
-  requirement in plain prose isn't compared. On the benchmark, every run proved every
+  the model is shown the requirement's words and asked whether that is really its test, and to
+  write one if not. A requirement in plain prose, or naming only one thing, isn't compared;
+  paths and what a requirement says to leave out (`Without GROUP BY`) aren't terms. Replayed on
+  the 20 real runs of the last measurement it pointed out 25 of 443 proofs, 23 of them really
+  for another requirement (mostly the request's own rule 6 and 7 cited as requirements 6 and 7). On the benchmark, every run proved every
   requirement while a broad test stood in for a narrow rule; this catches that case, not a rule
   the model never thought to test.
 
