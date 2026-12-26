@@ -5,6 +5,58 @@ from dataclasses import asdict, dataclass, field, fields
 from typing import Any
 
 
+TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
+# Asked of the model after a reply that spent its whole output budget on reasoning (quark/agent.py).
+OVERTHINKING_NUDGE = (
+    "Your last reply used the whole output budget on reasoning and did nothing. Don't start "
+    "over: act now with the next tool call (make the edit, or run the check), and keep any "
+    "further reasoning short."
+)
+# Other turns Quark writes in the user's place: Momentum's reminders (quark/momentum.py NAME) and
+# a Stop hook's reason.
+QUARK_TURN_PREFIXES = ("[Momentum] ", "[Stop hook] ")
+
+
+def written_by_quark(role: str | None, content: object) -> bool:
+    """A user turn that Quark wrote to steer the model, not something the person said. The
+    model needs it; titles, the history people see, exports and "go back to this message" leave
+    it out. Told by its text, so conversations saved by earlier versions read the same."""
+    if role != "user" or not isinstance(content, str):
+        return False
+    return content == OVERTHINKING_NUDGE or content.startswith(QUARK_TURN_PREFIXES)
+
+
+def as_people_see_it(messages: list) -> list:
+    """The conversation as it was shown while it happened: without the turns Quark wrote, and
+    without the "[truncated…]" mark of a reply that only thought before Quark asked it to act
+    (shown live as its reasoning only). Copies the messages it changes."""
+    from dataclasses import replace
+
+    shown = []
+    for i, message in enumerate(messages):
+        if written_by_quark(message.role, message.content):
+            continue
+        after = messages[i + 1] if i + 1 < len(messages) else None
+        if (
+            message.role == "assistant"
+            and message.content.endswith(TRUNCATED_TEXT)
+            and after is not None
+            and written_by_quark(after.role, after.content)
+        ):
+            message = replace(message, content=message.content[: -len(TRUNCATED_TEXT)].rstrip())
+        shown.append(message)
+    return shown
+
+
+def said_by_user(message) -> bool:
+    """A user message the person wrote (a Message, or one as saved: a dict)."""
+    if isinstance(message, dict):
+        role, content = message.get("role"), message.get("content")
+    else:
+        role, content = message.role, message.content
+    return role == "user" and not written_by_quark(role, content)
+
+
 @dataclass
 class ToolCall:
     id: str

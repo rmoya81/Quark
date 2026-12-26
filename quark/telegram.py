@@ -55,7 +55,6 @@ from urllib.parse import urlencode, urlsplit
 
 from .momentum import EMOJI as MOMENTUM_EMOJI, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME
 from . import config
-from .agent import OVERTHINKING_NUDGE
 from .server import RequestError, Server
 from .session import validate_name
 from .team import team_task
@@ -64,6 +63,7 @@ from .telegram_voice import VoiceNotes
 from .telegram_voice import merge_strings as merge_voice_strings
 from .tools.base import Tool
 from .webclient import Follower, WebClient, WebError
+from .message import said_by_user
 
 TELEGRAM_CONFIG_PATH = config.CONFIG_DIR / "telegram.json"
 STATE_PATH = config.CONFIG_DIR / "telegram-state.json"
@@ -2033,9 +2033,9 @@ class TelegramBridge(ProfilesFlow, Server):
 def _question_before(messages: list, index: int, limit: int = 80) -> str:
     """The user message that led to messages[index], shortened to one line."""
     for message in reversed(messages[:index]):
-        if isinstance(message, dict) and message.get("role") == "user":
+        if isinstance(message, dict) and said_by_user(message):
             text = str(message.get("content") or "").strip()
-            if not text or text == OVERTHINKING_NUDGE:
+            if not text:
                 continue
             line = " ".join(text.split())
             return line if len(line) <= limit else line[: limit - 1] + "…"

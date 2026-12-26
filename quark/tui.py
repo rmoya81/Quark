@@ -47,6 +47,7 @@ from .init_project import InitError, generate_guide
 from .tools.approval import approve_all
 from .tools.base import deny_with
 from .user_commands import render_command
+from .message import as_people_see_it
 
 HEADER_ICON = "⚡"
 THINKING_TEXT = "_Quark is thinking…_"
@@ -839,7 +840,7 @@ class QuarkTUI(App):
     def _mount_history(self) -> None:
         """Render messages already stored in the session (e.g. written from
         Telegram) as read-only bubbles, so the TUI opens showing recent history."""
-        for m in list(self.agent.session.messages)[-15:]:
+        for m in as_people_see_it(list(self.agent.session.messages))[-15:]:
             if m.role in ("user", "assistant") and m.content.strip():
                 self._add_message(m.role, readable_command_output(m.content) if m.role == "user" else momentum_line(m.content))
 

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .commands import readable_command_output
-from .message import Message
+from .message import Message, as_people_see_it
 from .secrets import ShareRedactor
 from .session import Session, first_words, validate_name
 
@@ -76,7 +76,7 @@ def export_markdown(session: Session, redactor: ShareRedactor | None = None, lan
     if not tools:
         lines += [f"_{w('no_tools')}_", ""]
     names = {}
-    for message in session.messages:
+    for message in as_people_see_it(session.messages):
         if message.role == "system":
             continue
         if message.role == "user":

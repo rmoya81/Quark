@@ -19,6 +19,13 @@ All notable changes to this project are documented here. Format loosely follows
 - `[y/N]` questions in the terminal also take `s`/`sí`.
 
 ### Fixed
+- Turns Quark writes in your place to steer the model (the request to act after a reply spent
+  on reasoning, Momentum's reminders, a Stop hook's reason) showed as your own messages when a
+  conversation was opened again in quark web, the TUI or an export, and could name the
+  conversation ("Your last reply used the whole output budget…" when the first message was only
+  a greeting). They are now left out, along with the "[truncated…]" mark of the reply before
+  them, also in conversations saved by earlier versions; "edit this message", /undo, editors
+  (ACP) and Telegram count only what you wrote.
 - In Spanish and Catalan, the line Momentum adds under its answer ("— Momentum: 2/3 requirements
   proven · 4 steps, 1m 05s · stopped: …") stayed in English in `quark chat` and the TUI; it now
   reads as on the web page, and so do the step, time and cost limits it can stop at.
