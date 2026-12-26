@@ -363,14 +363,23 @@ def find_test(reference: str, root: Path | None) -> str | None:
 _CODE_SPAN = re.compile(r"`([^`]+)`|\"([^\"\n]{1,40})\"")
 _TERM = re.compile(r"--?[A-Za-z][\w-]*|[A-Za-z_][\w.]*[A-Za-z0-9_]|[A-Za-z_]|[!<>=%^*/+-]{2,}")
 BODY_LINES = 200
+MIN_TERMS = 2  # requirements naming fewer things as code aren't compared
+
+
+# A span right after one of these words is what the test must leave out ("Without `GROUP BY`").
+_NEGATION = re.compile(r"(?i)\b(without|no|not|never|sin|nunca|sense)\W*$")
 
 
 def requirement_terms(text: str) -> list[str]:
     """The names, keywords and operators a requirement writes as code, in order, without
-    repeats; empty for a requirement in plain prose (nothing to compare then)."""
+    repeats; empty for a requirement in plain prose (nothing to compare then). Paths
+    (`calc/`, `tests/`) and what the requirement says to leave out aren't terms."""
     terms: list[str] = []
     for span in _CODE_SPAN.finditer(text):
-        for term in _TERM.findall(span.group(1) or span.group(2) or ""):
+        code = span.group(1) or span.group(2) or ""
+        if "/" in code.strip("/ ") or code.rstrip().endswith("/") or _NEGATION.search(text[: span.start()]):
+            continue
+        for term in _TERM.findall(code):
             term = term.strip(".")
             if (len(term) >= 2 or not term.isalnum()) and term.lower() not in (t.lower() for t in terms):
                 terms.append(term)
@@ -418,7 +427,9 @@ def misses_requirement(requirement: str, proof: str, root: Path | None) -> list[
     """The terms of a requirement when its proof mentions none of them (a broad test cited for
     a narrow rule), else []. Only a warning: a test can reach a rule through a helper."""
     terms = requirement_terms(requirement)
-    if not terms:
+    if len(terms) < MIN_TERMS:
+        # One name alone is often a parameter or module the test reaches without writing it
+        # (`variables`, passed by position): too weak to doubt a proof on.
         return []
     kind = proof_kind(proof)
     if kind == "na":
@@ -427,9 +438,12 @@ def misses_requirement(requirement: str, proof: str, root: Path | None) -> list[
     if source is None:
         return []
     lowered = source.lower()
+    # Test names spell terms with underscores: test_plain_column_needs_group_by names GROUP BY.
+    spaced = lowered.replace("_", " ")
     for term in terms:
         if re.fullmatch(r"[\w.-]+", term) and term[0] != "-" or term.isidentifier():
-            if re.search(rf"(?<![\w]){re.escape(term.lower())}(?![\w])", lowered):
+            word = rf"(?<![\w]){re.escape(term.lower())}(?![\w])"
+            if re.search(word, lowered) or ("_" not in term and re.search(word, spaced)):
                 return []
         elif re.search(rf"{re.escape(term)}(?![\w-])", source):
             return []
@@ -680,7 +694,10 @@ class GoalTool(Tool):
             if missed:
                 goal.doubts.append(number)
                 shown = ", ".join(missed[:6]) + (", …" if len(missed) > 6 else "")
-                doubts.append(f"{number}: {proof[:80]} mentions none of {shown}")
+                # The requirement's own words: models mix up Quark's numbers with the request's
+                # own numbered rules (rule 6 cited as requirement 6), and seeing the text shows it.
+                said = goal.requirements[int(number) - 1][:90]
+                doubts.append(f'{number} ("{said}"): {proof[:80]} mentions none of {shown}')
         note = kwargs.get("note")
         if isinstance(note, str) and note.strip() and note.strip()[:300] not in goal.notes:
             goal.notes = (goal.notes + [note.strip()[:300]])[-12:]
@@ -705,8 +722,9 @@ class GoalTool(Tool):
             out += "\nNot accepted:\n" + "\n".join(f"- {p}" for p in problems)
         if doubts:
             out += (
-                "\nAccepted, but check: is each the test for that rule? If not, write one that "
-                "exercises it and give that instead.\n" + "\n".join(f"- {d}" for d in doubts)
+                "\nAccepted, but check: is each the test for that requirement (its number is Quark's, "
+                "not a rule number of the request)? If not, write one that exercises it and give that "
+                "instead.\n" + "\n".join(f"- {d}" for d in doubts)
             )
         return f"{out}\n{tail}".rstrip()
 
