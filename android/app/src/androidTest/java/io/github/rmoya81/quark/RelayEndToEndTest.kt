@@ -70,6 +70,23 @@ class RelayEndToEndTest {
         assertEquals(link.relay, server.relay)
         assertTrue(server.origin, server.origin.startsWith("http://127.0.0.1:"))
         assertEquals("quark_web_token_relay", server.cookie)
+        // Called by the computer's own name, not by the relay's server (127.0.0.1 here).
+        val relayHost = Pairing.shortName(link.relay!!.host)
+        assertTrue(server.name, server.name.endsWith(" (relay)") && !server.name.startsWith(relayHost))
+        val own = server.name
+
+        // 1b. Paired before 0.16 (called after the relay): it takes its own name when opened...
+        servers.rename(server.id, "$relayHost (relay)")
+        Pairing.refreshName(context, servers.get(server.id)!!)
+        val renamed = System.currentTimeMillis() + 15_000
+        while (servers.get(server.id)!!.name != own && System.currentTimeMillis() < renamed) Thread.sleep(200)
+        assertEquals(own, servers.get(server.id)!!.name)
+        // ...but a name the user gave it stays.
+        servers.rename(server.id, "Work laptop")
+        Pairing.refreshName(context, servers.get(server.id)!!)
+        Thread.sleep(2000)
+        assertEquals("Work laptop", servers.get(server.id)!!.name)
+        servers.rename(server.id, own)
 
         // 2. A tunnel with a wrong pin (a relay showing another certificate) gets nothing.
         val wrong = Links.Relay(link.relay!!.url, link.relay!!.room, "A".repeat(43))
