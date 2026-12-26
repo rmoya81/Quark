@@ -26,6 +26,16 @@ def written_by_quark(role: str | None, content: object) -> bool:
     return content == OVERTHINKING_NUDGE or content.startswith(QUARK_TURN_PREFIXES)
 
 
+def from_a_person(text: str) -> str:
+    """What someone sent (the user, a webhook, a scheduled task) as it is saved: unchanged,
+    unless it reads like a turn Quark writes. Such text gets an invisible mark in front, so it
+    is never taken for one and hidden from the history, the exports or the share page (a
+    webhook could otherwise slip in an instruction nobody would see afterwards)."""
+    if isinstance(text, str) and written_by_quark("user", text):
+        return "\u200b" + text
+    return text
+
+
 def as_people_see_it(messages: list) -> list:
     """The conversation as it was shown while it happened: without the turns Quark wrote, and
     without the "[truncated…]" mark of a reply that only thought before Quark asked it to act

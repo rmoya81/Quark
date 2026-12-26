@@ -29,7 +29,7 @@ from .attachments import expand_with_images
 from .hooks import MAX_STOP_CONTINUATIONS, Hooks, current_hooks
 from . import momentum
 from .memory import MEMORY_TOOLS
-from .message import OVERTHINKING_NUDGE, TRUNCATED_TEXT, Message
+from .message import OVERTHINKING_NUDGE, TRUNCATED_TEXT, Message, from_a_person
 from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
 from .secrets import redact_secrets
@@ -1143,7 +1143,7 @@ class Agent:
         text, images = expand_with_images(
             user_input, self.tools, images_ok=getattr(self.provider, "supports_images", True)
         )
-        self.session.append(Message(role="user", content=text, images=images))
+        self.session.append(Message(role="user", content=from_a_person(text), images=images))
 
         # Captured once so switching modes mid-turn only affects the next message.
         plan = (self.running_mode or self.mode) == "plan"
