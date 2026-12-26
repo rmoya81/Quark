@@ -10,6 +10,7 @@ licenses of everything bundled, which is published next to the .exe."""
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -37,7 +38,9 @@ def main() -> None:
             f"--workpath={build / 'work'}",
             f"--specpath={build}",
             "--collect-submodules=quark",
-            "--collect-data=quark",  # quark/web_ui/ for `quark web`
+            "--collect-data=quark",  # quark/web_ui/ for `quark web`, quark/locale/ for the terminal
+            # The core's texts in Spanish and Catalan (quark/i18n.py), shared with the web page.
+            f"--add-data={ROOT / 'desktop' / 'src' / 'i18n' / 'server.json'}{os.pathsep}quark/locale",
             "--collect-all=textual",
             "--collect-submodules=rich",
             "--exclude-module=tkinter",

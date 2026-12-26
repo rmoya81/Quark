@@ -71,6 +71,11 @@ docs = [
 [tool.hatch.build.targets.wheel]
 packages = ["quark"]
 
+[tool.hatch.build.targets.wheel.force-include]
+# The core's texts in Spanish and Catalan, shared with the web page: the terminal reads them too
+# (quark/i18n.py). In a source checkout it reads them from desktop/ directly.
+"desktop/src/i18n/server.json" = "quark/locale/server.json"
+
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]

@@ -5,6 +5,7 @@ import os
 import httpx
 
 from . import config
+from .i18n import is_yes, say, tr, yes_no
 
 TOOL_MODES: dict[str, tuple[str, str]] = {
     "1": ("default", "all tools available every turn (read/write/edit/delete)"),
@@ -33,28 +34,25 @@ PROVIDER_CHOICES: dict[str, tuple[str, str]] = {
 
 def _ask(prompt: str, default: str = "") -> str:
     suffix = f" [{default}]" if default else ""
-    raw = input(f"{prompt}{suffix}: ").strip()
+    raw = input(f"{tr(prompt)}{suffix}: ").strip()
     return raw or default
 
 
 def _ask_choice(prompt: str, options: dict[str, tuple[str, str]], default_key: str) -> str:
-    print(prompt)
+    say(prompt)
     # A table: numbers right-aligned, names in one column, what each is in the next.
     num_w = max(len(key) for key in options)
     name_w = max(len(label) for label, _ in options.values())
     for key, (label, desc) in options.items():
-        marker = "  (default)" if key == default_key else ""
-        print(f"  {key:>{num_w}}) {label:<{name_w}}  {desc}{marker}")
-    raw = input(f"Choice [{default_key}]: ").strip()
+        marker = tr("  (default)") if key == default_key else ""
+        print(f"  {key:>{num_w}}) {label:<{name_w}}  {tr(desc)}{marker}")
+    raw = input(tr(f"Choice [{default_key}]: ")).strip()
     return options.get(raw, options[default_key])[0]
 
 
 def _ask_yes_no(prompt: str, default: bool = False) -> bool:
-    hint = "Y/n" if default else "y/N"
-    raw = input(f"{prompt} ({hint}): ").strip().lower()
-    if not raw:
-        return default
-    return raw in {"y", "yes"}
+    lead = prompt[: len(prompt) - len(prompt.lstrip())]  # a blank line before it stays
+    return is_yes(input(f"{lead}{tr(prompt.strip())} {yes_no(default)}: "), default)
 
 
 def _ollama_api_root(base_url: str) -> str:
@@ -88,20 +86,20 @@ def _setup_chatgpt() -> str:
         try:
             chatgpt_auth.login()
         except (chatgpt_auth.ChatGPTAuthError, httpx.HTTPError) as exc:
-            print(f"\nCouldn't sign in with ChatGPT: {exc}")
-            print("You can try again later with: quark login chatgpt")
+            say(f"\nCouldn't sign in with ChatGPT: {exc}")
+            say("You can try again later with: quark login chatgpt")
             return ""
-    print(f"\nYou're using your ChatGPT plan. Manage usage: {chatgpt_auth.USAGE_URL}")
+    say(f"\nYou're using your ChatGPT plan. Manage usage: {chatgpt_auth.USAGE_URL}")
     try:
         models = ChatGPTPlanProvider(model="").list_models()
     except Exception:  # noqa: BLE001 - the model can be chosen later with /model
         models = []
     if not models:
         return ""
-    print(f"\nModels in your plan:")
+    say(f"\nModels in your plan:")
     for i, item in enumerate(models, 1):
-        print(f"  {i}) {item.get('name') or item['id']}")
-    raw = input("Pick a number [1]: ").strip()
+        say(f"  {i}) {item.get('name') or item['id']}")
+    raw = input(tr("Pick a number [1]: ")).strip()
     try:
         return models[int(raw) - 1]["id"] if raw else models[0]["id"]
     except (ValueError, IndexError):
@@ -113,9 +111,9 @@ def run_onboarding() -> dict:
     to a model or over the network, except the one optional Ollama ping to
     list locally pulled models. Saved to ~/.quark/config.json; every value
     can still be overridden per-run with a --flag or env var."""
-    print("Quark setup — runs once, saved to ~/.quark/config.json.")
-    print("(Purely local: this never touches a model or sends any context — except signing in,")
-    print(" if you choose your ChatGPT plan.)\n")
+    say("Quark setup — runs once, saved to ~/.quark/config.json.")
+    say("(Purely local: this never touches a model or sends any context — except signing in,")
+    say(" if you choose your ChatGPT plan.)\n")
 
     provider = _ask_choice("Which provider?", PROVIDER_CHOICES, default_key="1")
 
@@ -129,20 +127,20 @@ def run_onboarding() -> dict:
         base_url = _ask("Ollama base URL", default="http://localhost:11434/v1")
         models = detect_ollama_models(base_url)
         if models:
-            print(f"\nFound {len(models)} local model(s):")
+            say(f"\nFound {len(models)} local model(s):")
             for i, name in enumerate(models, 1):
-                print(f"  {i}) {name}")
-            raw = input("Pick a number [1]: ").strip()
+                say(f"  {i}) {name}")
+            raw = input(tr("Pick a number [1]: ")).strip()
             try:
                 model = models[int(raw) - 1] if raw else models[0]
             except (ValueError, IndexError):
                 model = models[0]
         else:
-            print("\nCouldn't reach Ollama to list models (is `ollama serve` running?).")
+            say("\nCouldn't reach Ollama to list models (is `ollama serve` running?).")
             model = _ask("Model name", default=config.DEFAULT_MODELS["ollama"])
     else:
         if api_key_env_var and os.environ.get(api_key_env_var):
-            print(f"Found {api_key_env_var} already set in your environment — using it.")
+            say(f"Found {api_key_env_var} already set in your environment — using it.")
         else:
             entered = _ask(f"{api_key_env_var} (leave empty to set it yourself later)")
             if entered:
@@ -172,7 +170,7 @@ def run_onboarding() -> dict:
         except OSError:
             pass  # best-effort; not fatal on filesystems that don't support chmod
 
-    print(f"\nSaved to {config.SAVED_CONFIG_PATH}.")
-    print("Run `quark init` anytime to redo this, or edit the file directly.")
-    print("Any --flag or env var still overrides it for a single run.\n")
+    say(f"\nSaved to {config.SAVED_CONFIG_PATH}.")
+    say("Run `quark init` anytime to redo this, or edit the file directly.")
+    say("Any --flag or env var still overrides it for a single run.\n")
     return saved

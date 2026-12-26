@@ -20,6 +20,7 @@ from textual.widgets import Button, Footer, Header, Input, Markdown, OptionList,
 from textual.widgets.option_list import Option
 
 from .toolnames import describe_outcome, describe_step
+from .i18n import model_name, provider_name, tr
 from .momentum import GLYPH as MOMENTUM_GLYPH, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME, mode_line, mode_name
 from . import config, webclient
 from .agent import Agent
@@ -154,8 +155,16 @@ class ApprovalScreen(ModalScreen["bool | str"]):
         padding: 1 2;
     }
     #buttons {
+        /* Three to a row: in one row the last ones fell off the dialog (more so in Spanish). */
+        layout: grid;
+        grid-size: 3;
+        grid-gutter: 0 1;
+        grid-rows: auto;
         height: auto;
         margin: 1 0 0 0;
+    }
+    #buttons Button {
+        width: 100%;
     }
     #detail {
         height: auto;
@@ -164,8 +173,8 @@ class ApprovalScreen(ModalScreen["bool | str"]):
     """
 
     BINDINGS = [
-        ("y", "approve", "Run"), ("a", "always", "Always"), ("p", "remember", "In this project"),
-        ("t", "tell", "Tell it"), ("n,escape", "reject", "Reject"),
+        ("y", "approve", tr("Run")), ("a", "always", tr("Always")), ("p", "remember", tr("In this project")),
+        ("t", "tell", tr("Tell it")), ("n,escape", "reject", tr("Reject")),
     ]
 
     def __init__(self, question: str, detail: str, rule: str | None = None):
@@ -178,20 +187,20 @@ class ApprovalScreen(ModalScreen["bool | str"]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="dialog"):
-            yield Static(self.question, classes="label")
+            yield Static(tr(self.question), classes="label")
             with VerticalScroll(id="detail"):
                 yield Static(self.detail, markup=False)
             with Horizontal(id="buttons"):
-                yield Button("Allow (y)", id="approve", variant="warning")
-                yield Button("Always, until Quark closes (a)", id="always")
+                yield Button(tr("Allow (y)"), id="approve", variant="warning")
+                yield Button(tr("Always, until Quark closes (a)"), id="always")
                 if self.rule:
-                    yield Button("Always in this project (p)", id="remember")
-                yield Button("Tell it what to do (t)", id="tell")
-                yield Button("Reject (n)", id="reject")
-            yield Input(placeholder="What should it do instead? Enter refuses and tells it, Esc goes back", id="instead")
+                    yield Button(tr("Always in this project (p)"), id="remember")
+                yield Button(tr("Tell it what to do (t)"), id="tell")
+                yield Button(tr("Reject (n)"), id="reject")
+            yield Input(placeholder=tr("What should it do instead? Enter refuses and tells it, Esc goes back"), id="instead")
             yield Static(
-                "Allow without asking, in this project, everything that matches (* matches anything; "
-                "Enter allows and saves, Esc goes back; `quark permissions` lists and removes them):",
+                tr("Allow without asking, in this project, everything that matches (* matches anything; "
+                   "Enter allows and saves, Esc goes back; `quark permissions` lists and removes them):"),
                 id="rule-help", markup=False,
             )
             yield Input(value=self.rule or "", id="rule")
@@ -233,7 +242,7 @@ class ApprovalScreen(ModalScreen["bool | str"]):
             if text and parse_rule(text) is not None:
                 self.dismiss(("rule", text))
             else:
-                self.query_one("#rule-help", Static).update("Not a rule: write it as TOOL(PATTERN), e.g. run_shell(pytest *).")
+                self.query_one("#rule-help", Static).update(tr("Not a rule: write it as TOOL(PATTERN), e.g. run_shell(pytest *)."))
             return
         if text:
             self.dismiss(("tell", text))
@@ -277,7 +286,7 @@ class ModelPicker(ModalScreen["str | None"]):
     }
     """
 
-    BINDINGS = [("escape", "close", "Close")]
+    BINDINGS = [("escape", "close", tr("Close"))]
 
     def __init__(self, models: list[dict], current: str):
         super().__init__()
@@ -288,8 +297,10 @@ class ModelPicker(ModalScreen["str | None"]):
         options = []
         for model in self.models:
             extra = f"  ({model['context_window']:,} tokens)" if model.get("context_window") else ""
-            mark = "  ← current" if model["id"] == self.current else ""
-            options.append(Option(f"{model['id']}{extra}{mark}", id=model["id"]))
+            mark = tr("  ← current") if model["id"] == self.current else ""
+            name = model_name(model["id"])
+            shown = name if name.lower() == model["id"].lower() else f"{name}  ·  {model['id']}"
+            options.append(Option(f"{shown}{extra}{mark}", id=model["id"]))
         yield OptionList(*options, id="models")
 
     def on_mount(self) -> None:
@@ -331,7 +342,7 @@ class SessionPicker(ModalScreen["str | None"]):
     }
     """
 
-    BINDINGS = [("escape", "close", "Close")]
+    BINDINGS = [("escape", "close", tr("Close"))]
 
     def __init__(self, nodes: list[dict], current: str):
         super().__init__()
@@ -343,15 +354,15 @@ class SessionPicker(ModalScreen["str | None"]):
     @staticmethod
     def label(node: dict, current: str) -> str:
         when = time.strftime("%d %b %H:%M", time.localtime(node["mtime"])) if node.get("mtime") else "?"
-        marks = {"pinned": " · pinned", "archived": " · archived"}.get(node.get("mark") or "", "")
-        here = "  ← open" if node["name"] == current else ""
-        title = node.get("title") or "(empty)"
+        marks = {"pinned": tr(" · pinned"), "archived": tr(" · archived")}.get(node.get("mark") or "", "")
+        here = tr("  ← open") if node["name"] == current else ""
+        title = node.get("title") or tr("(empty)")
         return f"{node['name']}  ·  {when}  ·  {node.get('messages', 0)} msg{marks}\n   {title}{here}"
 
     def compose(self) -> ComposeResult:
         with Vertical(id="picker"):
-            yield Static("Open a conversation (Enter), filter by typing, Esc to close.", classes="label")
-            yield Input(placeholder="Filter…", id="filter")
+            yield Static(tr("Open a conversation (Enter), filter by typing, Esc to close."), classes="label")
+            yield Input(placeholder=tr("Filter…"), id="filter")
             yield OptionList(id="sessions")
 
     def on_mount(self) -> None:
@@ -520,7 +531,7 @@ class MentionSuggester(Suggester):
 
 def describe_call(name: str, arguments: dict) -> str:
     """'Read a file: README.md', as the page and the phone say it."""
-    return describe_step(name, arguments, width=80)
+    return describe_step(name, arguments, width=80, translate=True)
 
 
 def describe_result(output: str) -> str:
@@ -574,12 +585,12 @@ class QuarkCommands(Provider):
 
     async def discover(self) -> Hits:
         for command in SLASH_COMMANDS:
-            yield DiscoveryHit(command, functools.partial(self._write, command), help=COMMAND_HELP.get(command, ""))
+            yield DiscoveryHit(command, functools.partial(self._write, command), help=tr(COMMAND_HELP.get(command, "")))
 
     async def search(self, query: str) -> Hits:
         matcher = self.matcher(query)
         for command in SLASH_COMMANDS:
-            help_text = COMMAND_HELP.get(command, "")
+            help_text = tr(COMMAND_HELP.get(command, ""))
             score = max(matcher.match(command), matcher.match(help_text) * 0.8)
             if score > 0:
                 yield Hit(score, matcher.highlight(command), functools.partial(self._write, command), help=help_text)
@@ -667,9 +678,9 @@ class QuarkTUI(App):
     """
 
     BINDINGS = [
-        Binding("ctrl+c", "interrupt", "Stop/Quit", priority=True),
-        ("escape", "cancel", "Stop"),
-        Binding("tab", "toggle_mode", "Build/Plan/Momentum", priority=True),
+        Binding("ctrl+c", "interrupt", tr("Stop/Quit"), priority=True),
+        ("escape", "cancel", tr("Stop")),
+        Binding("tab", "toggle_mode", tr("Build/Plan/Momentum"), priority=True),
     ]
 
     def __init__(self, agent: Agent, provider_label: str):
@@ -721,6 +732,14 @@ class QuarkTUI(App):
         prefix = profile if profile and profile != MAIN_PROFILE else self._main_prefix
         return f"{prefix}/{provider.model}"
 
+    @property
+    def model_label(self) -> str:
+        """The model in use as people say it, for the header: 'GLM 5.3 Flash · nube (Ollama)'."""
+        provider = self.agent.provider
+        profile = getattr(provider, "profile", None)
+        prefix = profile if profile and profile != MAIN_PROFILE else self._main_prefix
+        return f"{model_name(provider.model)} ({provider_name(prefix)})"
+
     def _confirm(self, question: str, detail: str) -> bool:
         """Called from the agent's worker thread; blocks it until the user answers. "Always"
         allows the same kind of request (every command, every file change...) without asking
@@ -747,9 +766,9 @@ class QuarkTUI(App):
             if isinstance(approved, tuple) and approved[0] == "rule":  # allowed, and saved as a rule
                 try:
                     rules.add("allow", approved[1])
-                    self.notify(f"Saved for this project: allow {approved[1]}")
+                    self.notify(tr(f"Saved for this project: allow {approved[1]}"))
                 except (OSError, ValueError) as exc:
-                    self.notify(f"The rule wasn't saved: {exc}", severity="error")
+                    self.notify(tr(f"The rule wasn't saved: {exc}"), severity="error")
                 approved = True
             elif isinstance(approved, tuple):  # ("tell", what to do instead): a refusal with it
                 notes.append(approved[1])
@@ -787,7 +806,7 @@ class QuarkTUI(App):
         with Vertical(id="bottom"):
             yield Static("", id="hint", markup=False)
             yield OptionList(id="mentions")
-            yield PromptArea(suggester=suggester, placeholder=MODE_PLACEHOLDERS[self.agent.mode], id="prompt")
+            yield PromptArea(suggester=suggester, placeholder=tr(MODE_PLACEHOLDERS[self.agent.mode]), id="prompt")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -807,15 +826,15 @@ class QuarkTUI(App):
         def found(result) -> None:
             text = notice(result)
             if text:
-                self.call_from_thread(self.notify, text, title="Update available", timeout=15)
+                self.call_from_thread(self.notify, tr(text), title=tr("Update available"), timeout=15)
 
         check_in_background(found)
 
     def _welcome_text(self) -> str:
         if not self.agent.user_commands:
-            return WELCOME_TEXT
+            return tr(WELCOME_TEXT)
         names = ", ".join(f"/{name}" for name in sorted(self.agent.user_commands))
-        return f"{WELCOME_TEXT} Also: {names}."
+        return tr(WELCOME_TEXT) + tr(f" Also: {names}.")
 
     def _mount_history(self) -> None:
         """Render messages already stored in the session (e.g. written from
@@ -886,13 +905,14 @@ class QuarkTUI(App):
         parts = []
         if prompt.mention_active:
             count = self.query_one("#mentions", OptionList).option_count
-            parts.append(f"↑↓ pick · Enter/→ accept · Esc close ({count} match{'es' if count != 1 else ''})")
+            matches = f"({count} match)" if count == 1 else f"({count} matches)"
+            parts.append(tr(f"↑↓ pick · Enter/→ accept · Esc close {matches}"))
         elif prompt.mention:
             parts.append(f"→ {prompt.mention.rsplit(' ', 1)[-1]}")
         if self._queue:
-            parts.append(f"{len(self._queue)} message(s) queued (Esc drops them)")
+            parts.append(tr(f"{len(self._queue)} message(s) queued (Esc drops them)"))
         if self._shell_context:
-            parts.append(f"{len(self._shell_context)} command output(s) go with your next message")
+            parts.append(tr(f"{len(self._shell_context)} command output(s) go with your next message"))
         self.query_one("#hint", Static).update("   ".join(parts))
 
     def on_prompt_area_submitted(self, event: PromptArea.Submitted) -> None:
@@ -929,7 +949,7 @@ class QuarkTUI(App):
         self._running_mode = mode
         bubble, _ = self._add_message("user", text)
         if mode != self.agent.mode:
-            bubble.query_one(".label", Static).update(f"You · {mode_name(mode)}")
+            bubble.query_one(".label", Static).update(f"{tr('You')} · {tr(mode_name(mode))}")
         self._refresh_mode()
         send = send_text if send_text is not None else text
         if self._shell_context:
@@ -948,13 +968,13 @@ class QuarkTUI(App):
         if self._busy:
             self.action_cancel()
             self._last_interrupt = 0.0
-            self.notify("Stopped. Ctrl+C again, with nothing running, quits.", timeout=3)
+            self.notify(tr("Stopped. Ctrl+C again, with nothing running, quits."), timeout=3)
             return
         if now - getattr(self, "_last_interrupt", 0.0) <= self.QUIT_WINDOW:
             self.exit()
             return
         self._last_interrupt = now
-        self.notify("Press Ctrl+C again to quit.", timeout=self.QUIT_WINDOW)
+        self.notify(tr("Press Ctrl+C again to quit."), timeout=self.QUIT_WINDOW)
 
     def action_cancel(self) -> None:
         self._queue.clear()
@@ -973,11 +993,11 @@ class QuarkTUI(App):
     def _refresh_mode(self) -> None:
         running = ""
         if self._running_mode and self._running_mode != self.agent.mode:
-            running = f" (Running: {mode_name(self._running_mode)})"
+            running = tr(f" (Running: {mode_name(self._running_mode)})")
         self.sub_title = (
-            f"{mode_name(self.agent.mode)}{running} · {self.provider_label} · {format_status(self.agent)}"
+            f"{tr(mode_name(self.agent.mode))}{running} · {self.model_label} · {format_status(self.agent)}"
         )
-        self.query_one("#prompt", PromptArea).placeholder = MODE_PLACEHOLDERS[self.agent.mode]
+        self.query_one("#prompt", PromptArea).placeholder = tr(MODE_PLACEHOLDERS[self.agent.mode])
 
     def _handle_command(self, text: str) -> None:
         command, _, argument = text.partition(" ")
@@ -1099,7 +1119,7 @@ class QuarkTUI(App):
         try:
             text = str(panel.text())
         except Exception as exc:  # noqa: BLE001 - the plugin's fault: shown, not raised
-            text = f"_The panel failed: {exc}_"
+            text = tr(f"_The panel failed: {exc}_")
         if panel is self._open_panel:
             self.call_from_thread(self.query_one("#panel-body", Markdown).update, text[:200_000])
 
@@ -1251,7 +1271,7 @@ class QuarkTUI(App):
             self.call_from_thread(self._add_message, "system", str(exc))
             return
         abandoned = result.abandoned
-        headline = describe_rewind(result, undo=undo).replace("(see /tree)", "(see `/tree`)")
+        headline = tr(describe_rewind(result, undo=undo)).replace("/tree)", "`/tree`)")
         log = self.query_one("#log", VerticalScroll)
         self.call_from_thread(log.remove_children)
         self.call_from_thread(log.mount, Static(self._welcome_text(), classes="welcome"))
@@ -1261,7 +1281,7 @@ class QuarkTUI(App):
             self.call_from_thread(self._add_message, "system", headline)
             return
         _, content = self.call_from_thread(
-            self._add_message, "system", f"{headline} _Summarizing what was abandoned…_"
+            self._add_message, "system", f"{headline} {tr('_Summarizing what was abandoned…_')}"
         )
         tail = abandoned.messages[len(abandoned.messages) - result.back :]
         try:
@@ -1270,14 +1290,14 @@ class QuarkTUI(App):
             if summary:
                 abandoned.set_abandoned_summary(summary)
         except Exception:  # noqa: BLE001 - the rewind itself already succeeded; a failed summary isn't fatal
-            self.call_from_thread(content.update, f"{headline} (Couldn't summarize it.)")
+            self.call_from_thread(content.update, f"{headline} {tr('(Couldn' + chr(39) + 't summarize it.)')}")
 
     @work(thread=True)
     def _cmd_compact(self, focus: str = "") -> None:
         _, content = self.call_from_thread(self._add_message, "system", "_Compacting conversation…_")
         messages = self.agent.session.messages
         if not messages:
-            self.call_from_thread(content.update, "Nothing to compact — the conversation is empty.")
+            self.call_from_thread(content.update, tr("Nothing to compact — the conversation is empty."))
             return
         try:
             before, before_total = estimate_tokens(messages), self.agent.context_tokens()
@@ -1287,12 +1307,12 @@ class QuarkTUI(App):
             after, after_total = estimate_tokens(self.agent.session.messages), self.agent.context_tokens()
             self.call_from_thread(
                 content.update,
-                f"Compacted conversation: history ~{before:,} → ~{after:,} tokens, "
-                f"total context ~{before_total:,} → ~{after_total:,}.",
+                tr(f"Compacted conversation: history ~{before:,} → ~{after:,} tokens, "
+                   f"total context ~{before_total:,} → ~{after_total:,}."),
             )
             self.call_from_thread(self._refresh_mode)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
-            self.call_from_thread(content.update, f"Error compacting: {exc}")
+            self.call_from_thread(content.update, tr(f"Error compacting: {exc}"))
 
     def _add_message(self, role: str, text: str) -> tuple[Widget, Widget]:
         """Mounts a chat bubble (label + content) and returns (bubble, content)
@@ -1301,7 +1321,9 @@ class QuarkTUI(App):
         log = self.query_one("#log", VerticalScroll)
         bubble = Vertical(classes=f"bubble {role}")
         log.mount(bubble)
-        bubble.mount(Static(ROLE_LABELS.get(role, role), classes="label"))
+        bubble.mount(Static(tr(ROLE_LABELS.get(role, role)), classes="label"))
+        if role == "system":
+            text = tr(text)
 
         content: Widget
         if role == "user":
@@ -1324,14 +1346,14 @@ class QuarkTUI(App):
                 lines.append(line)
                 self.call_from_thread(bubble.mount, line, before=before)
             else:
-                self.call_from_thread(lines[-1].update, f"{label}  {describe_result(output)}")
+                self.call_from_thread(lines[-1].update, f"{label}  {tr(describe_result(output), lines=False)}")
             self.call_from_thread(self.query_one("#log", VerticalScroll).scroll_end, animate=False)
 
         return on_tool
 
     @work(thread=True)
     def _run_step(self, text: str, mode: str) -> None:
-        bubble, reply = self.call_from_thread(self._add_message, "assistant", THINKING_TEXT)
+        bubble, reply = self.call_from_thread(self._add_message, "assistant", tr(THINKING_TEXT))
         buffer: list[str] = []
         report_tool = self._tool_reporter(bubble, reply)
 
@@ -1390,7 +1412,7 @@ class QuarkTUI(App):
                 self.call_from_thread(thought[0].update, "".join(reasoning))
             reasoning.clear()
             thought.clear()
-            self.call_from_thread(reply.update, THINKING_TEXT)
+            self.call_from_thread(reply.update, tr(THINKING_TEXT))
             report_tool(name, arguments, output)
             self.call_from_thread(self._refresh_mode)
 
@@ -1418,7 +1440,7 @@ class QuarkTUI(App):
             for notice in self.agent.pop_notices():
                 self.call_from_thread(self._add_message, "system", notice)
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
-            self.call_from_thread(reply.update, f"Error: {exc}")
+            self.call_from_thread(reply.update, tr(f"Error: {exc}"))
             self.call_from_thread(bubble.add_class, "error")
         finally:
             if thought and reasoning:
@@ -1430,7 +1452,7 @@ class QuarkTUI(App):
     @work(thread=True)
     def _run_shell(self, command: str) -> None:
         """`!command`: runs it here and keeps the output for Quark to see with the next message."""
-        _, content = self.call_from_thread(self._add_message, "system", f"`$ {command}` _running… (Esc stops it)_")
+        _, content = self.call_from_thread(self._add_message, "system", f"`$ {command}` " + tr("_running… (Esc stops it)_"))
         self._cancel = threading.Event()
         try:
             output = run_user_shell(self.agent, command, cancel=self._cancel)
@@ -1438,11 +1460,11 @@ class QuarkTUI(App):
             fence = "~~~~" if "```" in shown else "```"
             self.call_from_thread(
                 content.update,
-                f"`$ {command}`\n{fence}\n{shown}\n{fence}\nQuark sees this with your next message.",
+                f"`$ {command}`\n{fence}\n{shown}\n{fence}\n" + tr("Quark sees this with your next message."),
             )
             self._shell_context.append(shell_context(command, output))
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
-            self.call_from_thread(content.update, f"`$ {command}`: Error: {exc}")
+            self.call_from_thread(content.update, f"`$ {command}`: " + tr(f"Error: {exc}"))
         finally:
             self._cancel = None
             self.call_from_thread(self._unlock_prompt)
@@ -1458,12 +1480,12 @@ class QuarkTUI(App):
                 self.agent, focus, on_tool=self._tool_reporter(bubble, content), cancel=self._cancel
             )
             self.call_from_thread(
-                content.update, f"Saved `{path.name}`. It's included in the context from the next message."
+                content.update, tr(f"Saved `{path.name}`. It's included in the context from the next message.")
             )
         except InitError as exc:
-            self.call_from_thread(content.update, str(exc))
+            self.call_from_thread(content.update, tr(str(exc)))
         except Exception as exc:  # noqa: BLE001 - surface any failure in the UI instead of crashing it
-            self.call_from_thread(content.update, f"Error: {exc}")
+            self.call_from_thread(content.update, tr(f"Error: {exc}"))
             self.call_from_thread(bubble.add_class, "error")
         finally:
             self._cancel = None

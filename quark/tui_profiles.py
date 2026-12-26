@@ -13,6 +13,7 @@ from textual.widgets import Button, Input, Label, OptionList, Select, Static
 from textual.widgets.option_list import Option
 
 from . import profile_setup
+from .i18n import tr
 from .commands import _profiles, apply_saved_duo, provider_command
 from .routing import MAIN_PROFILE, ProfileError, load_duo_settings, load_profiles
 
@@ -35,15 +36,15 @@ class ProfilesScreen(ModalScreen[None]):
     """
 
     BINDINGS = [
-        ("escape", "close", "Close"),
-        ("a", "add", "Add"),
-        ("e", "edit", "Edit"),
-        ("t", "test", "Test"),
-        ("d", "delete", "Delete"),
-        ("u", "use", "Use"),
-        ("w", "worker", "Worker"),
-        ("x", "expert", "Expert"),
-        ("o", "duo_off", "Duo off"),
+        ("escape", "close", tr("Close")),
+        ("a", "add", tr("Add")),
+        ("e", "edit", tr("Edit")),
+        ("t", "test", tr("Test")),
+        ("d", "delete", tr("Delete")),
+        ("u", "use", tr("Use")),
+        ("w", "worker", tr("Worker")),
+        ("x", "expert", tr("Expert")),
+        ("o", "duo_off", tr("Duo off")),
     ]
 
     def __init__(self, agent, report: Callable[[str], None]):
@@ -54,10 +55,10 @@ class ProfilesScreen(ModalScreen[None]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="box"):
-            yield Static("Model profiles", id="title")
+            yield Static(tr("Model profiles"), id="title")
             yield OptionList(id="profiles")
             yield Static("", id="status")
-            yield Static(PROFILES_HELP, id="help")
+            yield Static(tr(PROFILES_HELP), id="help")
 
     def on_mount(self) -> None:
         self.refresh_list()
@@ -71,9 +72,9 @@ class ProfilesScreen(ModalScreen[None]):
         active = agent.duo_active()
         current = getattr(agent.provider, "profile", None)
         main = agent.profiles.get(MAIN_PROFILE) if getattr(agent, "profiles", None) else agent.provider
-        rows = [(MAIN_PROFILE, f"{getattr(main, 'name', '')} · {main.model}  (how Quark was started)")]
+        rows = [(MAIN_PROFILE, f"{getattr(main, 'name', '')} · {main.model}  " + tr("(how Quark was started)"))]
         for name, spec in load_profiles().items():
-            details = f"{spec.get('provider')} · {spec.get('model') or 'default model'}"
+            details = f"{spec.get('provider')} · {spec.get('model') or tr('default model')}"
             if spec.get("base_url"):
                 details += f" · {spec['base_url']}"
             if spec.get("context_window"):
@@ -83,14 +84,14 @@ class ProfilesScreen(ModalScreen[None]):
         for name, details in rows:
             tags = []
             if duo.get("worker") == name:
-                tags.append("worker")
+                tags.append(tr("worker"))
             if (duo.get("expert") or (MAIN_PROFILE if duo.get("worker") else None)) == name:
-                tags.append("expert")
+                tags.append(tr("expert"))
             if name == current and not active:
-                tags.append("in use")
+                tags.append(tr("in use"))
             label = f"{name:<14} {details}" + (f"   [{', '.join(tags)}]" if tags else "")
             options.append(Option(label, id=name))
-        options.append(Option("+ Add a profile…", id="__add__"))
+        options.append(Option(tr("+ Add a profile…"), id="__add__"))
         picker = self.query_one(OptionList)
         picker.clear_options()
         picker.add_options(options)
@@ -98,9 +99,9 @@ class ProfilesScreen(ModalScreen[None]):
         target = keep if keep in ids else (current if current in ids else None)
         if target:
             picker.highlighted = ids.index(target)
-        state = "Duo on" if active else "Duo off"
+        state = tr("Duo on" if active else "Duo off")
         if duo.get("worker"):
-            state += f" · worker {duo['worker']} · expert {duo.get('expert') or MAIN_PROFILE}"
+            state += tr(f" · worker {duo['worker']} · expert {duo.get('expert') or MAIN_PROFILE}")
         self.set_status(state)
 
     def set_status(self, text: str) -> None:
@@ -130,7 +131,7 @@ class ProfilesScreen(ModalScreen[None]):
     def action_edit(self) -> None:
         name = self.highlighted()
         if not name or name == MAIN_PROFILE:
-            self.set_status("'main' comes from how Quark was started; add a profile instead (a).")
+            self.set_status(tr("'main' comes from how Quark was started; add a profile instead (a)."))
             return
         self.app.push_screen(ProfileForm(name, load_profiles().get(name, {})), self._after_form)
 
@@ -139,7 +140,7 @@ class ProfilesScreen(ModalScreen[None]):
             _profiles(self.agent).reload()
             if self.agent.duo is not None:
                 apply_saved_duo(self.agent)
-            self.report(f"Profile {saved} saved.")
+            self.report(tr(f"Profile {saved} saved."))
             self.refresh_list(keep=saved)
 
     def action_use(self) -> None:
@@ -169,19 +170,19 @@ class ProfilesScreen(ModalScreen[None]):
             return
         if self._confirm_delete != name:
             self._confirm_delete = name
-            self.set_status(f"Press d again to delete {name}.")
+            self.set_status(tr(f"Press d again to delete {name}."))
             return
         self._confirm_delete = None
         if getattr(self.agent.provider, "profile", None) == name and not self.agent.duo_active():
-            self.set_status(f"{name} is in use; switch to another profile first.")
+            self.set_status(tr(f"{name} is in use; switch to another profile first."))
             return
         try:
             profile_setup.remove_profile(name)
         except ProfileError as exc:
-            self.set_status(f"Error: {exc}")
+            self.set_status(tr(f"Error: {exc}"))
             return
         _profiles(self.agent).reload()
-        self.report(f"Profile {name} removed.")
+        self.report(tr(f"Profile {name} removed."))
         self.refresh_list()
 
     def _set_role(self, role: str) -> None:
@@ -192,13 +193,13 @@ class ProfilesScreen(ModalScreen[None]):
         worker = name if role == "worker" else duo.get("worker")
         expert = name if role == "expert" else (duo.get("expert") or MAIN_PROFILE)
         if not worker:
-            self.set_status("Choose the worker first (w on a local profile).")
+            self.set_status(tr("Choose the worker first (w on a local profile)."))
             return
         try:
             profile_setup.save_duo(worker, expert, True)
             summary = apply_saved_duo(self.agent)
         except (ProfileError, ValueError, RuntimeError) as exc:
-            self.set_status(f"Error: {exc}")
+            self.set_status(tr(f"Error: {exc}"))
             return
         self.report(summary)
         self.refresh_list(keep=name)
@@ -231,7 +232,7 @@ class ProfileForm(ModalScreen["str | None"]):
     #buttons Button { margin-right: 1; }
     """
 
-    BINDINGS = [("escape", "cancel", "Cancel")]
+    BINDINGS = [("escape", "cancel", tr("Cancel"))]
 
     def __init__(self, previous: str | None, spec: dict):
         super().__init__()
@@ -246,25 +247,25 @@ class ProfileForm(ModalScreen["str | None"]):
         if provider not in profile_setup.PRESET_BY_PROVIDER:
             choices.append((provider, provider))
         with VerticalScroll(id="form"):
-            yield Static(f"Edit profile {self.previous}" if self.previous else "New model profile", id="ftitle")
-            yield Label("Provider")
+            yield Static(tr(f"Edit profile {self.previous}" if self.previous else "New model profile"), id="ftitle")
+            yield Label(tr("Provider"))
             yield Select(choices, value=provider, allow_blank=False, id="provider")
-            yield Label("Server URL (local servers, Ollama, or a proxy)")
+            yield Label(tr("Server URL (local servers, Ollama, or a proxy)"))
             yield Input(value=spec.get("base_url") or (profile_setup.PRESET_BY_PROVIDER.get(provider, {}).get("base_url") or ""), id="url")
-            yield Label("API key (kept in ~/.quark/.env; leave empty if it doesn't need one or to keep the saved one)")
+            yield Label(tr("API key (kept in ~/.quark/.env; leave empty if it doesn't need one or to keep the saved one)"))
             yield Input(password=True, id="key")
-            yield Label("Model (Test lists the server's models)")
+            yield Label(tr("Model (Test lists the server's models)"))
             yield Input(value=spec.get("model") or "", placeholder="e.g. qwen3 or glm-5.3-flash:cloud", id="model")
-            yield Select([], prompt="Models found…", id="models")
-            yield Label("Context window in tokens (e.g. 32768, 128000)")
+            yield Select([], prompt=tr("Models found…"), id="models")
+            yield Label(tr("Context window in tokens (e.g. 32768, 128000)"))
             yield Input(value=str(spec.get("context_window") or ""), restrict=r"[0-9]*", id="context")
-            yield Label("Name")
+            yield Label(tr("Name"))
             yield Input(value=self.previous or "", placeholder="e.g. strata", id="name")
             yield Static("", id="result")
             with Horizontal(id="buttons"):
-                yield Button("Test connection", id="test")
-                yield Button("Save", variant="primary", id="save")
-                yield Button("Cancel", id="cancel")
+                yield Button(tr("Test connection"), id="test")
+                yield Button(tr("Save"), variant="primary", id="save")
+                yield Button(tr("Cancel"), id="cancel")
 
     def on_mount(self) -> None:
         self.query_one("#models", Select).display = False
@@ -298,7 +299,7 @@ class ProfileForm(ModalScreen["str | None"]):
         if event.button.id == "cancel":
             self.dismiss(None)
         elif event.button.id == "test":
-            self.show("Testing…")
+            self.show(tr("Testing…"))
             self.run_test(self.current_spec(), self.query_one("#key", Input).value.strip() or None)
         elif event.button.id == "save":
             self.save()
@@ -311,7 +312,7 @@ class ProfileForm(ModalScreen["str | None"]):
     def _tested(self, spec: dict, result: dict) -> None:
         self.models = result["models"]
         if not result["ok"]:
-            self.show(f"[red]✗ {result['error']}[/red]")
+            self.show(tr(f"[red]✗ {result['error']}[/red]"))
             return
         if result.get("base_url"):
             self.query_one("#url", Input).value = result["base_url"]
@@ -326,7 +327,7 @@ class ProfileForm(ModalScreen["str | None"]):
             name.value = profile_setup.suggest_name({**spec, "model": self.query_one("#model", Input).value or spec.get("model")})
         found = f"{len(self.models)} model(s)" if self.models else "it doesn't list its models"
         note = f"\n{result['note']}" if result.get("note") else ""
-        self.show(f"[green]✓ Working · {found}[/green]{note}")
+        self.show(tr(f"[green]✓ Working · {found}[/green]{note}"))
 
     def save(self) -> None:
         spec = self.current_spec()
@@ -344,7 +345,7 @@ class ProfileForm(ModalScreen["str | None"]):
                     )
                 profile_setup.remove_profile(self.previous)
         except (ProfileError, ValueError) as exc:
-            self.show(f"[red]✗ {exc}[/red]")
+            self.show(tr(f"[red]✗ {exc}[/red]"))
             return
         self.dismiss(name)
 

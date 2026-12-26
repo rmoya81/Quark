@@ -15,13 +15,14 @@ def stdin_approver(question: str, auto_flag: str) -> ApprovalCallback:
     rejected and the message names the flag that allows it without asking."""
 
     def confirm(detail: str) -> bool:
+        from ..i18n import is_yes, tr, yes_no
+
         if not sys.stdin.isatty():
             print(
-                f"{question} `{detail}`: no terminal to approve it; rejected (use {auto_flag} to allow it).",
+                tr(f"{question} `{detail}`: no terminal to approve it; rejected (use {auto_flag} to allow it)."),
                 file=sys.stderr,
             )
             return False
-        answer = input(f"{question} `{detail}` [y/N] ").strip().lower()
-        return answer in ("y", "yes")
+        return is_yes(input(f"{tr(question)} `{detail}` {yes_no()} "))
 
     return confirm

@@ -97,7 +97,7 @@ async def test_tui_model_command_changes_model(tmp_path, monkeypatch):
         assert prompt.value == ""
         assert app.agent.provider.model == "gpt-5"
         assert app.provider_label == "fake/gpt-5"
-        assert app.sub_title.startswith("Build · fake/gpt-5 · ~")
+        assert app.sub_title.startswith("Build · GPT 5 (Fake) · ~")
         system_content = app.query_one(".bubble.system .content")
         assert "gpt-5" in system_content.source
 

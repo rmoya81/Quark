@@ -33,6 +33,7 @@ from typing import Callable
 
 
 from . import __version__, config
+from .i18n import is_yes, say as echo, tr, yes_no
 
 PACKAGE = "quark-ai"
 REPO = "rmoya81/Quark"
@@ -463,40 +464,41 @@ def cli_update(args) -> int:
     install = detect_install()
     found = check(force=True, source=install.source)
     if found.latest is None:
-        print(f"Couldn't check for updates: {found.error or 'no answer'}.", file=sys.stderr)
+        echo(f"Couldn't check for updates: {found.error or 'no answer'}.", file=sys.stderr)
         return 1
     if not found.available:
-        print(f"Quark {__version__} is up to date (latest: {found.latest}).")
+        echo(f"Quark {__version__} is up to date (latest: {found.latest}).")
         return 0
-    print(f"Quark {found.latest} is available (you have {__version__}). What's new: {RELEASE_PAGE.format(version=found.latest)}")
+    echo(f"Quark {found.latest} is available (you have {__version__}). What's new: {RELEASE_PAGE.format(version=found.latest)}")
     if getattr(args, "check", False):
-        print(f"To update: {install.command}" if install.steps or install.kind == "exe" else install.note)
+        echo(f"To update: {install.command}" if install.steps or install.kind == "exe" else install.note)
         return 0
     if not install.automatic:
         if install.note:
-            print(install.note)
+            echo(install.note)
         if install.steps:
-            print(f"To update, run: {install.command}")
+            echo(f"To update, run: {install.command}")
         return 1
     if not getattr(args, "yes", False):
         if not sys.stdin.isatty():
-            print("Run `quark update --yes` to update without being asked.", file=sys.stderr)
+            echo("Run `quark update --yes` to update without being asked.", file=sys.stderr)
             return 1
         shown = install.command if install.kind != "exe" else "download the new quark.exe and replace this one"
         try:
-            answer = input(f"Update now? This will {('run: ' + shown) if install.kind != 'exe' else shown} [Y/n] ")
+            question = f"Update now? This will {('run: ' + shown) if install.kind != 'exe' else shown}"
+            answer = input(f"{tr(question)} {yes_no(default=True)} ")
         except (EOFError, KeyboardInterrupt):
             print()
             return 1
-        if answer.strip().lower() not in ("", "y", "yes", "s", "si", "sí"):
+        if not is_yes(answer, default=True):
             return 1
     ok, output = run_steps(install, found.latest)
     if not ok:
         print(output, file=sys.stderr)
-        print("The update failed; Quark is unchanged.", file=sys.stderr)
+        echo("The update failed; Quark is unchanged.", file=sys.stderr)
         return 1
     now = installed_version(install)
-    print(f"Updated to Quark {now or found.latest}. Restart Quark (and `quark web` or the Telegram bot, if they're running) to use it.")
+    echo(f"Updated to Quark {now or found.latest}. Restart Quark (and `quark web` or the Telegram bot, if they're running) to use it.")
     return 0
 
 
@@ -590,16 +592,16 @@ class WebUpdates:
             if self._cancel.is_set():
                 return
             self.state = "installing"
-        print(f"Updating Quark to {self.target} ...", file=sys.stderr)
+        echo(f"Updating Quark to {self.target} ...", file=sys.stderr)
         ok, output = run_steps(self.install, self.target or "", say=lambda line: print(line, file=sys.stderr))
         if not ok:
             with self.lock:
                 self.state, self.error = "failed", output.strip()[-1500:] or "The update failed."
-            print("The update failed; Quark is unchanged.", file=sys.stderr)
+            echo("The update failed; Quark is unchanged.", file=sys.stderr)
             return
         with self.lock:
             self.state, self.restart = "restarting", True
-        print(f"Updated to {installed_version(self.install) or self.target}: restarting quark web.", file=sys.stderr)
+        echo(f"Updated to {installed_version(self.install) or self.target}: restarting quark web.", file=sys.stderr)
         time.sleep(0.5)  # lets the pages read "restarting"
         self.shutdown()
 

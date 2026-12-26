@@ -70,3 +70,15 @@ def _no_language_servers(monkeypatch):
 def no_update_checks(monkeypatch):
     """The background check for a newer Quark (quark/updates.py) never reaches PyPI from tests."""
     monkeypatch.setenv("QUARK_UPDATE_CHECK", "0")
+
+
+@pytest.fixture(autouse=True)
+def english_terminal(monkeypatch):
+    """The terminal speaks the computer's language (quark/i18n.py); the suite expects English
+    wherever it runs. Tests of the other languages set it themselves."""
+    from quark import i18n
+
+    monkeypatch.setenv("QUARK_LANG", "en")
+    i18n.set_language(None)
+    yield
+    i18n.set_language(None)
