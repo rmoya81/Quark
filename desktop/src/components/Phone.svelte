@@ -6,7 +6,8 @@
   import Icon from "./Icon.svelte";
   import { t, i18n } from "../lib/i18n.svelte.js";
 
-  let code = $state(null); // { size, path, host, days, minutes, expires }
+  let code = $state(null); // { links: { relay, direct }, days, minutes, expires }
+  let via = $state("relay"); // which link the QR shows when there are both
   let error = $state(null);
   let devices = $state(null); // [{ id, name, created, last_used }]
   let known = null; // device ids before this code was shown
@@ -19,13 +20,34 @@
     paired = null;
     code = null;
     try {
-      const { url, days, minutes } = await phoneLink();
-      const { data, size } = encode(url, { ecc: "M", border: 4 });
-      const path = data.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
-      code = { size, path, host: new URL(url).hostname, days, minutes, expires: Date.now() + minutes * 60_000 };
+      const { url, relay, direct, days, minutes } = await phoneLink();
+      // With the relay on, its link first: it reaches this computer without Tailscale on the phone.
+      // The direct one (Tailscale) also opens in a browser. Older cores send only "url".
+      const links = { relay: relay ? drawn(relay) : null, direct: direct || !relay ? drawn(direct || url) : null };
+      via = links.relay ? "relay" : "direct";
+      code = { links, days, minutes, expires: Date.now() + minutes * 60_000 };
       known = devices ? new Set(devices.map((d) => d.id)) : null;
     } catch (err) {
       error = err.message;
+    }
+  }
+
+  function drawn(url) {
+    const { data, size } = encode(url, { ecc: "M", border: 4 });
+    const path = data.flatMap((row, y) => row.map((on, x) => (on ? `M${x} ${y}h1v1h-1z` : ""))).join("");
+    let host = "";
+    try {
+      host = new URL(url).hostname;
+    } catch {}
+    return { size, path, host, url };
+  }
+
+  // The relay's address, shown as its host: "relay.example.com".
+  function relayHost(link) {
+    try {
+      return new URL(new URL(link.replace(/^quark:/, "https:")).searchParams.get("url") || "").hostname;
+    } catch {
+      return "";
     }
   }
 
@@ -96,11 +118,23 @@
       <p class="done" role="status"><Icon name="check" size={14} /> {t("phone.signedIn1")} <b>{paired.name}</b> {t("phone.signedIn2")}</p>
       <button class="ghost" onclick={makeCode}>{t("phone.another")}</button>
     {:else if code && left > 0}
-      <svg class="qr" viewBox="0 0 {code.size} {code.size}" shape-rendering="crispEdges" role="img" aria-label={t("phone.qr")}>
-        <rect width={code.size} height={code.size} fill="#fff" />
-        <path d={code.path} fill="#000" />
+      {@const shown = code.links[via]}
+      {#if code.links.relay && code.links.direct}
+        <div class="via" role="radiogroup" aria-label={t("phone.how")}>
+          <button role="radio" aria-checked={via === "relay"} class:on={via === "relay"} onclick={() => (via = "relay")}>{t("phone.viaRelay")}</button>
+          <button role="radio" aria-checked={via === "direct"} class:on={via === "direct"} onclick={() => (via = "direct")}>{t("phone.viaDirect")}</button>
+        </div>
+      {/if}
+      <svg class="qr" viewBox="0 0 {shown.size} {shown.size}" shape-rendering="crispEdges" role="img" aria-label={t("phone.qr")}>
+        <rect width={shown.size} height={shown.size} fill="#fff" />
+        <path d={shown.path} fill="#000" />
       </svg>
-      <p>{t("phone.scan1")} <span class="host">{code.host}</span>{t("phone.scan2")}</p>
+      {#if via === "relay"}
+        {@const host = relayHost(shown.url)}
+        <p>{t("phone.relayScan1")}{#if host}{" "}<span class="host">{host}</span>{/if}{t("phone.relayScan2")}</p>
+      {:else}
+        <p>{t("phone.scan1")} <span class="host">{shown.host}</span>{t("phone.scan2")}</p>
+      {/if}
       <p class="warn"><Icon name="key" size={14} /> {t("phone.works", { time: `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, days: code.days })}</p>
     {:else if code}
       <p>{t("phone.expired")}</p>
@@ -150,6 +184,31 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: 10px;
+  }
+  .via {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    margin-bottom: 10px;
+    padding: 3px;
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .via button {
+    font: inherit;
+    font-size: var(--fs-xs);
+    line-height: 1.3;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .via button.on {
+    background: var(--bg-elev);
+    color: var(--text);
+    box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.08));
   }
   .qr {
     display: block;

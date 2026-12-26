@@ -21,7 +21,7 @@ packages one, with Caddy for HTTPS, next to a server's `quark web`.
 Install the extra packages on the relay server and on the computer:
 
 ```bash
-pip install "quark-ai[relay]"     # websockets + cryptography
+pip install "quark-ai[relay]"     # websockets, cryptography and segno (the QR in the terminal)
 ```
 
 **On the server**, run the relay behind HTTPS. With [Caddy](https://caddyserver.com) (automatic
@@ -53,8 +53,10 @@ It's saved as `"web_relay"` in `~/.quark/config.json`, so next time `quark web` 
 pin.
 
 **On the phone:** "Open on your phone" in `quark web` (or `quark web --pair`) shows a QR with a
-`quark://relay?...` link. Scan it with the Quark app. If Tailscale is also set up, the QR shows
-the Tailscale address and `quark web --pair` prints both links (one code, it works once).
+`quark://relay?...` link. Scan it with the Quark app: the phone doesn't need Tailscale. If
+Tailscale is also set up, "Open on your phone" has a second choice with the Tailscale address (for
+a browser, or a phone with Tailscale on), and `quark web --pair` prints both links, each saying
+which it is, and draws the relay's QR. One code, it works once, through either.
 
 On a laptop, the same link works with a browser:
 
