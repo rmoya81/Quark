@@ -893,6 +893,9 @@ def _refresh_reads(win: "_Windows", store: dict, store_dir: Path) -> None:  # pr
 
     known = {os.path.normcase(path) for path in store.get("read_grants", [])}
     new = [path for path in winusers.read_paths() if os.path.normcase(path) not in known]
+    # Each run, not only at setup: a `cargo login` since then made a credentials file that
+    # inherits the folder's read entry.
+    winusers.deny_secret_reads(store, [*store.get("read_grants", []), *new])
     if not new:
         return
     failed = winusers.grant_reads(store, new)

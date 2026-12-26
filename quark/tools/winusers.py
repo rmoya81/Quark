@@ -496,6 +496,40 @@ def grant_ancestors(store: dict, roots: list[Path]) -> bool:  # pragma: no cover
     return bool(added)
 
 
+# Files inside folders opened for reading that hold credentials: kept closed to the sandbox
+# accounts with a deny entry, which wins over the folder's inherited allow. ~/.cargo is opened
+# so cargo finds its toolchain, but credentials.toml holds the crates.io token, which a
+# sandboxed command must not read (and send anywhere with the network on).
+SECRET_NAMES = ("credentials.toml", "credentials", ".credentials.toml", ".git-credentials", ".npmrc", ".pypirc", ".netrc")
+
+
+def secret_files(paths: list[str]) -> list[str]:
+    """The credential files (SECRET_NAMES) directly inside the folders in `paths`, and inside a
+    `.cargo` among them, that exist now."""
+    found = []
+    for path in paths:
+        if not os.path.isdir(path):
+            continue
+        for name in SECRET_NAMES:
+            candidate = os.path.join(path, name)
+            if os.path.isfile(candidate) and candidate not in found:
+                found.append(candidate)
+    return found
+
+
+def deny_secret_reads(store: dict, paths: list[str]) -> None:  # pragma: no cover - Windows only
+    """A deny-read entry for both accounts on each credential file in `paths` (idempotent)."""
+    from .winsandbox import SandboxError, _Windows
+
+    win = _Windows()
+    for path in secret_files(paths):
+        for kind in ("offline", "online"):
+            try:
+                win.deny_change(Path(path), store[kind]["sid"], READ_GRANT)
+            except (SandboxError, OSError):
+                pass
+
+
 def grant_reads(store: dict, paths: list[str]) -> list[str]:  # pragma: no cover - Windows only
     """Lets both sandbox accounts read (and run) `paths`. Returns the ones it couldn't."""
     from .winsandbox import OBJECT_INHERIT, CONTAINER_INHERIT, SandboxError, _Windows
@@ -510,6 +544,7 @@ def grant_reads(store: dict, paths: list[str]) -> list[str]:  # pragma: no cover
             except (SandboxError, OSError):
                 failed.append(path)
                 break
+    deny_secret_reads(store, [path for path in paths if path not in failed])
     return failed
 
 
