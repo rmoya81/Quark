@@ -3,6 +3,7 @@
   import { app } from "../lib/store.svelte.js";
   import ToolCard from "./ToolCard.svelte";
   import Steps from "./Steps.svelte";
+  import { foldable } from "../lib/steps.js";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
   import { t, localizeMomentum, serverText } from "../lib/i18n.svelte.js";
@@ -18,8 +19,9 @@
   );
   let copied = $state(false);
   // Quiet steps in a row fold into one line (Steps); the rest render as before.
-  const LOUD = new Set(["write_file", "edit_file", "delete_file", "delete_directory", "spawn_agent"]);
-  const quiet = (b) => b.type === "tool" && !b.running && !b.error && !b.approval && !LOUD.has(b.name) && b.output != null;
+  // Only steps that change nothing fold (lib/steps.js): a command that changes things, an MCP
+  // call or a memory change stays a card you see without opening anything.
+  const quiet = foldable;
   let parts = $derived.by(() => {
     const out = [];
     item.blocks.forEach((block, i) => {
