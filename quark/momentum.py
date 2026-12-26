@@ -356,6 +356,86 @@ def find_test(reference: str, root: Path | None) -> str | None:
     return f"{name} isn't in {where}"
 
 
+# -- does a proof touch its requirement? ---------------------------------------------------
+
+# What a requirement names in code (`SUM`, `IS NULL`, `QueryError`, "low"): the words a test
+# for it would contain. Prose words aren't used: a test needn't repeat the request's wording.
+_CODE_SPAN = re.compile(r"`([^`]+)`|\"([^\"\n]{1,40})\"")
+_TERM = re.compile(r"--?[A-Za-z][\w-]*|[A-Za-z_][\w.]*[A-Za-z0-9_]|[A-Za-z_]|[!<>=%^*/+-]{2,}")
+BODY_LINES = 200
+
+
+def requirement_terms(text: str) -> list[str]:
+    """The names, keywords and operators a requirement writes as code, in order, without
+    repeats; empty for a requirement in plain prose (nothing to compare then)."""
+    terms: list[str] = []
+    for span in _CODE_SPAN.finditer(text):
+        for term in _TERM.findall(span.group(1) or span.group(2) or ""):
+            term = term.strip(".")
+            if (len(term) >= 2 or not term.isalnum()) and term.lower() not in (t.lower() for t in terms):
+                terms.append(term)
+    return terms
+
+
+def cited_source(reference: str, root: Path | None) -> str | None:
+    """The source of a cited test: its definition, the decorators and data just above it, and
+    its body (by indentation, up to BODY_LINES lines). None if it can't be found."""
+    if root is None:
+        return None
+    parts = [p for p in reference.strip().strip("`").split("::") if p]
+    name = parts[-1].split("[")[0].split("(")[0].strip() if parts else ""
+    if len(name) < 3:
+        return None
+    word = re.compile(rf"(?<![\w]){re.escape(name)}(?![\w])")
+    define = re.compile(rf"(def|function|fn|func|class)\s+{re.escape(name)}\b|\b(test|it|describe)\s*\(\s*['\"`][^'\"`]*{re.escape(name)}")
+    paths = [(root / parts[0])] if len(parts) > 1 else _test_files(root)
+    for path in paths:
+        try:
+            lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        hits = [i for i, line in enumerate(lines) if word.search(line)]
+        if not hits:
+            continue
+        start = next((i for i in hits if define.search(lines[i])), hits[0])
+        indent = len(lines[start]) - len(lines[start].lstrip())
+        top = start
+        while top > 0 and lines[top - 1].strip():  # decorators, parametrize data
+            top -= 1
+        end = start + 1
+        while end < len(lines) and end - start < BODY_LINES:
+            line = lines[end]
+            if line.strip() and len(line) - len(line.lstrip()) <= indent:
+                if line.strip()[0] in ")]}":  # the closing of a JS/Rust/Go body
+                    end += 1
+                break
+            end += 1
+        return "\n".join(lines[top:end])
+    return None
+
+
+def misses_requirement(requirement: str, proof: str, root: Path | None) -> list[str]:
+    """The terms of a requirement when its proof mentions none of them (a broad test cited for
+    a narrow rule), else []. Only a warning: a test can reach a rule through a helper."""
+    terms = requirement_terms(requirement)
+    if not terms:
+        return []
+    kind = proof_kind(proof)
+    if kind == "na":
+        return []
+    source = run_command(proof) if kind == "run" else cited_source(proof, root)
+    if source is None:
+        return []
+    lowered = source.lower()
+    for term in terms:
+        if re.fullmatch(r"[\w.-]+", term) and term[0] != "-" or term.isidentifier():
+            if re.search(rf"(?<![\w]){re.escape(term.lower())}(?![\w])", lowered):
+                return []
+        elif re.search(rf"{re.escape(term)}(?![\w-])", source):
+            return []
+    return terms
+
+
 def proof_kind(text: str) -> str:
     """"na", "run" or "test"."""
     lowered = text.strip().lower()
@@ -400,6 +480,7 @@ class Goal:
     finished: bool = False
     changes: int = 0  # file changes that succeeded while this goal was open
     audited: bool = False  # the requirements have been listed to the model
+    doubts: list[str] = field(default_factory=list)  # requirement numbers whose proof names none of their terms
 
     def unproven(self) -> list[int]:
         return [n for n in range(1, len(self.requirements) + 1) if str(n) not in self.proof]
@@ -579,6 +660,7 @@ class GoalTool(Tool):
             goal.check = check.strip()
             goal.check_auto = False
         problems: list[str] = []
+        doubts: list[str] = []
         newly = []
         for number, proof in _proof_items(kwargs.get("proof")):
             if not number.isdigit() or not 1 <= int(number) <= len(goal.requirements):
@@ -592,6 +674,13 @@ class GoalTool(Tool):
             if goal.proof.get(number) != proof[:300]:
                 goal.proof[number] = proof[:300]
                 newly.append(number)
+            missed = misses_requirement(goal.requirements[int(number) - 1], proof, self.root)
+            if number in goal.doubts:
+                goal.doubts.remove(number)
+            if missed:
+                goal.doubts.append(number)
+                shown = ", ".join(missed[:6]) + (", …" if len(missed) > 6 else "")
+                doubts.append(f"{number}: {proof[:80]} mentions none of {shown}")
         note = kwargs.get("note")
         if isinstance(note, str) and note.strip() and note.strip()[:300] not in goal.notes:
             goal.notes = (goal.notes + [note.strip()[:300]])[-12:]
@@ -614,6 +703,11 @@ class GoalTool(Tool):
         out = goal.summary() if goal.audited else f"{NAME}: noted."
         if problems:
             out += "\nNot accepted:\n" + "\n".join(f"- {p}" for p in problems)
+        if doubts:
+            out += (
+                "\nAccepted, but check: is each the test for that rule? If not, write one that "
+                "exercises it and give that instead.\n" + "\n".join(f"- {d}" for d in doubts)
+            )
         return f"{out}\n{tail}".rstrip()
 
 

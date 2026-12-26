@@ -200,6 +200,7 @@ def quark_metrics(workspace: Path, result: RunResult, transcript: Path, home: Pa
             result.momentum = {
                 "criteria": len(goal.get("requirements") or goal.get("criteria") or []),
                 "met": len(goal.get("proof") or goal.get("done") or []),
+                "doubts": len(goal.get("doubts") or []),  # proofs that name none of their requirement's terms
                 "check": goal.get("check") or "",
                 "check_result": goal.get("check_result") or "",
                 "blocked": goal.get("blocked") or "",
