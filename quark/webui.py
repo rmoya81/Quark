@@ -1387,8 +1387,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(403, b"Only from this computer, and with the web's address set.")
             code = self.server.pairing.new()
             relay = self.server.relay.link(code) if self.server.relay is not None else None
-            url = relay if address == RELAY_LINK else f"{address}?{urlencode({'pair': code})}"
-            link = {"url": url, "relay": relay, "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
+            direct = None if address == RELAY_LINK else f"{address}?{urlencode({'pair': code})}"
+            # "url" is what the QR carries: with the relay on, the relay's link, which reaches the
+            # computer from anywhere (the Tailscale address only with Tailscale on in the phone).
+            # "direct", when there is one, is for the browser or a phone that has Tailscale.
+            link = {"url": relay or direct, "relay": relay, "direct": direct, "days": COOKIE_DAYS, "minutes": PAIR_MINUTES}
             return self._json(200, link)
         if path == "/api/answer":
             return self._answer(body)
@@ -1752,27 +1755,42 @@ def print_pairing_link(port: int) -> int:
     except (OSError, ValueError) as exc:
         print(f"Error: no `quark web` answering on port {port} ({exc}).", file=sys.stderr)
         return 1
-    print(link["url"])
-    if link.get("relay") and link["relay"] != link["url"]:
-        print(link["relay"])
+    relay, direct = link.get("relay"), link.get("direct")
+    if relay:
+        print("Through the relay, with the Quark app (no Tailscale needed):", file=sys.stderr)
+        print(relay, flush=True)
+    if direct:
+        print(f"Through {urlsplit(direct).hostname}, with the app or the browser (needs Tailscale on in the phone):", file=sys.stderr)
+        print(direct, flush=True)
+    if not (relay or direct):
+        print(link["url"], flush=True)
+    if relay and direct:
         print("The same code is in both links: it works once, through either.", file=sys.stderr)
     print(f"Works once, for {link['minutes']} minutes.", file=sys.stderr)
-    print_qr(link["url"])
+    print_qr(link["url"], title="The QR below is the relay's link:" if relay and direct else None)
     return 0
 
 
-def print_qr(text: str, out=None) -> bool:
+def print_qr(text: str, out=None, title: str | None = None) -> bool:
     """The link as a QR in the terminal (stderr), for a server with no screen of its own: scan
     it from `ssh` or `docker compose exec`. Only on a terminal, and only with the optional
-    `segno` package (`quark-ai[server]`, in the Docker image); otherwise the link alone."""
+    `segno` package (`quark-ai[relay]` and `[server]`, in the Docker image); otherwise the link
+    and what to install."""
     out = out or sys.stderr
     if not (hasattr(out, "isatty") and out.isatty()):
         return False
     try:
         import segno
     except ImportError:
+        print(
+            "To see it here as a QR, install segno: `pipx inject quark-ai segno` "
+            '(or `pip install "quark-ai[relay]"`).',
+            file=out,
+        )
         return False
     try:
+        if title:
+            print(title, file=out)
         segno.make(text, error="m").terminal(out=out, compact=True)
         out.flush()
     except (OSError, ValueError):

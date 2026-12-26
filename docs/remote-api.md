@@ -32,9 +32,11 @@ The keys are stored as SHA-256 hashes in `~/.quark/web-devices.json` (mode 0600)
 ### Pairing a device
 
 1. On the computer, **Open on your phone** (or `quark web --pair`) asks `POST /api/phone`. This
-   works only at `localhost` with the access token, and only with `"web_url"` set. The reply is
-   `{"url": "https://<web_url>/?pair=<code>", "minutes": 5, "days": 30}`. The code works **once**,
-   for **5 minutes**, and is kept only in memory.
+   works only at `localhost` with the access token, and only with `"web_url"` set (or the relay
+   on). The reply is `{"url": …, "direct": "https://<web_url>/?pair=<code>", "relay":
+   "quark://relay?…&pair=<code>", "minutes": 5, "days": 30}`: `url` is what the QR carries (the
+   relay's link when the relay is on, else `direct`), and `direct` or `relay` is null when that way
+   isn't set up. The code works **once**, for **5 minutes**, and is kept only in memory.
 2. The device opens that URL. The page it gets hands the code to `POST /api/pair` from a
    script, so a link preview that only fetches the address can't use the code up.
 3. `POST /api/pair` with `{"code": "…"}` creates the device and sets its key as an HttpOnly,
