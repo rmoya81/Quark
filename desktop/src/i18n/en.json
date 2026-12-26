@@ -319,6 +319,7 @@
   "setup.appliesAll": "Applies to every project. Open now: {name}.",
   "setup.changeProvider": "Change the provider",
   "setup.chat": "Chat",
+  "setup.compatible": "Through its {provider}-compatible connection.",
   "setup.custom": "Custom",
   "setup.endpointUrl": "Endpoint URL",
   "setup.fixedModel": "Quark uses {model} on {provider} because that's how it was started, and that wins over what you save here.",

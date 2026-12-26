@@ -1404,6 +1404,24 @@ export function providerName(id) {
   return PROVIDER_NAMES[id] || id[0].toUpperCase() + id.slice(1);
 }
 
+/** Who really serves the model when an address stands in for the provider ("openai" pointed at
+ *  Ollama is Ollama): the name people know, "this computer" for a server of its own, else the host. */
+export function serverName(url, short = false) {
+  try {
+    const u = new URL(url);
+    if (u.port === "11434" || u.hostname.includes("ollama")) return "Ollama";
+    if (/^(localhost|127\.|\[::1\]$|0\.0\.0\.0$)/.test(u.hostname)) return short ? t("setup.thisComputer") : t("setup.localServer");
+    return u.hostname.replace(/^(www|api)\./, "");
+  } catch {
+    return url;
+  }
+}
+
+/** A provider as people see it: by the address it really talks to when it has one of its own. */
+export function providerShown(id, baseUrl) {
+  return baseUrl && !["ollama", "azure"].includes(id) ? serverName(baseUrl, true) : providerName(id);
+}
+
 export function modelName(id) {
   if (!id) return "";
   let [base, tag] = String(id).split(":");
