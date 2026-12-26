@@ -188,6 +188,8 @@ kbd {
   border: 1px solid var(--border);
   background: var(--surface);
   font-weight: var(--fw-medium);
+  /* A button's words stay on one line: it grows, or its row makes room, never a broken label. */
+  white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, transform 0.05s;
 }
 .btn:hover {
