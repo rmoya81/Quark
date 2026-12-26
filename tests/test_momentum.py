@@ -763,3 +763,67 @@ def test_an_unattended_turn_caps_momentum_steps_too(tmp_path, monkeypatch):
     reply = agent.step("do x")
     assert "step limit (6)" in reply
     assert write.calls <= 6
+
+
+# -- does a proof touch its requirement? ----------------------------------------------------
+
+
+def test_a_requirements_terms_are_what_it_writes_as_code():
+    assert momentum.requirement_terms("`SUM`, `MIN` of no values are `None`, and `COUNT(*)` is 0.") == ["SUM", "MIN", "None", "COUNT"]
+    assert momentum.requirement_terms('Priority is one of "low" or "high"; `<>` means not equal.') == ["low", "high", "<>"]
+    assert momentum.requirement_terms("Ties keep the order they had before sorting.") == []
+
+
+def test_the_source_of_a_cited_test(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_q.py").write_text(
+        "import pytest\n\n"
+        "def test_other():\n    assert q('SELECT a') == []\n\n"
+        "@pytest.mark.parametrize('sql', [\n    'SELECT SUM(*) FROM t',\n])\n"
+        "def test_bad(sql):\n    with pytest.raises(QueryError):\n        q(sql)\n\n"
+        "class TestNull:\n    def test_cmp(self):\n        assert q('x IS NULL')\n\n    def test_next(self):\n        pass\n"
+    )
+    (tmp_path / "tests" / "app.test.js").write_text("test('sorts nulls first', () => {\n  expect(sort([null, 1])).toEqual([null, 1]);\n});\nconst after = 1;\n")
+    bad = momentum.cited_source("tests/test_q.py::test_bad", tmp_path)
+    assert "SUM(*)" in bad and "QueryError" in bad and "test_other" not in bad
+    cmp = momentum.cited_source("tests/test_q.py::TestNull::test_cmp", tmp_path)
+    assert "IS NULL" in cmp and "test_next" not in cmp
+    js = momentum.cited_source("tests/app.test.js::sorts nulls first", tmp_path)
+    assert "toEqual" in js and "after" not in js
+    assert "IS NULL" in momentum.cited_source("test_cmp", tmp_path)  # a bare name: found in the test files
+
+
+def test_a_test_that_names_none_of_its_requirements_terms_is_doubted(tmp_path):
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_q.py").write_text(
+        "def test_select():\n    assert q('SELECT a FROM t') == [{'a': 1}]\n\n"
+        "def test_sum_star():\n    with raises(QueryError):\n        q('SELECT SUM(*) FROM t')\n"
+    )
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.root = tmp_path
+    tool.store.save(momentum.Goal(requirements=[
+        "`SUM(*)` is a syntax error raising `QueryError`.",
+        "Ties keep the order they had before sorting.",
+        "Results are dicts.",
+    ], audited=True))
+    out = tool.run(proof={"1": "tests/test_q.py::test_select", "2": "tests/test_q.py::test_select"})
+    goal = tool.store.load()
+    assert goal.proven() == [1, 2]  # a warning, not a refusal
+    assert goal.doubts == ["1"]  # requirement 2 is prose: nothing to compare
+    assert "1: tests/test_q.py::test_select mentions none of SUM, QueryError" in out
+    assert "is each the test for that rule?" in out
+    out = tool.run(proof={"1": "tests/test_q.py::test_sum_star"})
+    assert tool.store.load().doubts == [] and "check: is each" not in out
+
+
+def test_a_command_proof_is_compared_by_its_text(tmp_path):
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.store.save(momentum.Goal(requirements=["`--verbose` prints every step."], audited=True))
+    run = momentum.Run(tool.store, momentum.Limits(), lambda: 0.0, None)
+    tool.turn = run
+    for command in ("python cli.py --quiet", "python cli.py --verbose"):
+        run.after_tool("run_shell", {"command": command}, "ok\n[exit code 0]", tool)
+    tool.run(proof={"1": "run: python cli.py --quiet"})
+    assert tool.store.load().doubts == ["1"]
+    tool.run(proof={"1": "run: python cli.py --verbose"})
+    assert tool.store.load().doubts == []

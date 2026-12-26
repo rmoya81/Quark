@@ -5,6 +5,15 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Momentum points out a proof that doesn't seem to touch its requirement. When a requirement
+  names things as code (`SUM`, `IS NULL`, `QueryError`, `--verbose`) and the cited test (its
+  body, decorators and data) or command mentions none of them, the proof is still accepted, but
+  the model is asked whether that is really the test for the rule and to write one if not. A
+  requirement in plain prose isn't compared. On the benchmark, every run proved every
+  requirement while a broad test stood in for a narrow rule; this catches that case, not a rule
+  the model never thought to test.
+
 ## [0.15.0] - 2026-12-25
 
 ### Security
