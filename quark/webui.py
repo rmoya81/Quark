@@ -1755,20 +1755,31 @@ def print_pairing_link(port: int) -> int:
     except (OSError, ValueError) as exc:
         print(f"Error: no `quark web` answering on port {port} ({exc}).", file=sys.stderr)
         return 1
+    # Links on stdout, one per line, in the order scripts read them: the direct one first, then
+    # the relay's (android/scripts/e2e.sh); what each is goes to stderr, for a person.
     relay, direct = link.get("relay"), link.get("direct")
-    if relay:
-        print("Through the relay, with the Quark app (no Tailscale needed):", file=sys.stderr)
-        print(relay, flush=True)
     if direct:
         print(f"Through {urlsplit(direct).hostname}, with the app or the browser (needs Tailscale on in the phone):", file=sys.stderr)
-        print(direct, flush=True)
+        _print_link(direct)
+    if relay:
+        print("Through the relay, with the Quark app (no Tailscale needed):", file=sys.stderr)
+        _print_link(relay)
     if not (relay or direct):
-        print(link["url"], flush=True)
+        _print_link(link["url"])
     if relay and direct:
         print("The same code is in both links: it works once, through either.", file=sys.stderr)
     print(f"Works once, for {link['minutes']} minutes.", file=sys.stderr)
     print_qr(link["url"], title="The QR below is the relay's link:" if relay and direct else None)
     return 0
+
+
+def _print_link(link: str) -> None:
+    """One link on stdout, in step with the lines on stderr around it; a reader that stopped
+    (`| head -1`) is no error."""
+    try:
+        print(link, flush=True)
+    except BrokenPipeError:
+        sys.stdout = open(os.devnull, "w")  # nothing more reaches it, not even at exit
 
 
 def print_qr(text: str, out=None, title: str | None = None) -> bool:
