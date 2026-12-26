@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerName } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerName, profileLabel } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -157,7 +157,7 @@
     </div>
     <button class="model provider" onclick={() => (app.providerPicker = true)} title={t("chat.switchProvider")} aria-label={t("chat.providerLabel", { name: app.status.duo ? "duo" : app.status.profile || "main" })}>
       <!-- The default profile is called "main", which reads like a git branch: name its provider. -->
-      <span class="pname">{app.status.duo ? "Duo" : !app.status.profile || app.status.profile === "main" ? providerName(app.status.provider) || "main" : app.status.profile}</span>
+      <span class="pname">{app.status.duo ? t("mp.duo") : !app.status.profile || app.status.profile === "main" ? providerName(app.status.provider) || "main" : profileLabel(app.status.profile)}</span>
       <Icon name="down" size={13} />
     </button>
     <button class="model" onclick={() => (app.modelPicker = true)}

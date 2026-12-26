@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, listProfiles, listModels, setModel, setEffort, focusComposer, providerShown, modelName, EFFORT_LEVELS } from "../lib/store.svelte.js";
+  import { app, listProfiles, listModels, setModel, setEffort, focusComposer, providerShown, profileLabel, modelName, EFFORT_LEVELS } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
   import { under } from "../lib/under.js";
   import { t } from "../lib/i18n.svelte.js";
@@ -37,6 +37,8 @@
     }
   }
 
+  const NOT_CHAT = /(^|[\/_:.-])(embed(ding)?s?|text-embedding|nomic-embed|bge|e5|gte|minilm|mxbai-embed|rerank(er)?|snowflake-arctic-embed)([\/_:.-]|\d|$)/i;
+
   function describe(name) {
     const p = name === "main" ? info.main : info.profiles.find((x) => x.name === name);
     return p ? providerShown(p.provider, name === "main" ? app.setup?.flags?.base_url : p.base_url) : "";
@@ -48,7 +50,10 @@
     const typed = query.trim();
     const q = typed.toLowerCase();
     return lists.map((list) => {
-      const rows = (q ? list.models.filter((m) => m.id.toLowerCase().includes(q)) : list.models).slice(0, 200);
+      // Models that only turn text into numbers (embeddings, rerankers) can't hold a conversation:
+      // left out, unless it's the one in use or you search for it by name.
+      const talks = list.models.filter((m) => q || m.id === list.current || !NOT_CHAT.test(m.id));
+      const rows = (q ? talks.filter((m) => m.id.toLowerCase().includes(q)) : talks).slice(0, 200);
       const custom = typed && !list.loading && !list.closed && !list.models.some((m) => m.id === typed) ? typed : null;
       return { ...list, rows, custom };
     });
@@ -123,7 +128,7 @@
       <!-- On a phone the header has no provider button: it's here. -->
       <button class="provider-row" onclick={() => { app.modelPicker = false; app.providerPicker = true; }}>
         <span>{t("setup.provider")}</span>
-        <b>{app.status.duo ? "Duo" : !app.status.profile || app.status.profile === "main" ? (info ? describe("main") : "") : app.status.profile}</b>
+        <b>{app.status.duo ? t("mp.duo") : !app.status.profile || app.status.profile === "main" ? (info ? describe("main") : "") : profileLabel(app.status.profile)}</b>
         <Icon name="down" size={13} />
       </button>
     {/if}
