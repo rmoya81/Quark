@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Added
+- When the model spends a whole reply thinking and runs out of output tokens before acting,
+  Quark says so once per conversation and suggests `--effort low` or `medium` (when no effort is
+  set and the provider takes one) or a larger `--max-tokens`. Quark already asked the model to
+  act and carried on; but each such reply costs a full output budget and minutes of waiting. In
+  the benchmark with glm-5.3-flash on Ollama, every hard Quark run had one.
 - Momentum points out a proof that doesn't seem to touch its requirement. When a requirement
   names things as code (`SUM`, `IS NULL`, `QueryError`, `--verbose`) and the cited test (its
   body, decorators and data) or command mentions none of them, the proof is still accepted, but

@@ -185,6 +185,7 @@ class Agent:
         self.notices: list[str] = []
         # Set by a front end to show a notice the moment it happens instead of after the turn.
         self.on_notice: Callable[[str], None] | None = None
+        self._overthinking_noticed = False
         self._checked_server_context = False
         # Tokens the provider reported for the last request, and how many messages it covered.
         self._reported_tokens: int | None = None
@@ -342,6 +343,26 @@ class Agent:
             self.on_notice(text)
         else:
             self.notices.append(text)
+
+    def _overthinking_notice(self) -> None:
+        """Once per agent: say that the model thought through its whole output budget and how to
+        make that rarer. Quark already recovers (it asks the model to act), but each such reply
+        costs a full budget of output tokens and minutes of waiting."""
+        if self._overthinking_noticed:
+            return
+        self._overthinking_noticed = True
+        effort = getattr(self.provider, "supports_effort", False) and not getattr(self.provider, "effort", None)
+        if effort:
+            self._notify(
+                "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked "
+                "it to act. If this happens often, try a lower reasoning effort (--effort low or "
+                "medium) or a larger output limit (--max-tokens)."
+            )
+        else:
+            self._notify(
+                "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked "
+                "it to act. If this happens often, try a larger output limit (--max-tokens)."
+            )
 
     def pop_notices(self) -> list[str]:
         notices, self.notices = self.notices, []
@@ -1248,6 +1269,7 @@ class Agent:
                     # than end the turn with nothing done, ask once more for an action. A line
                     # such as "Now I'll rewrite the parser." before the cut is no answer either.
                     invalid_rounds += 1
+                    self._overthinking_notice()
                     self.session.messages[-1].content = f"{result.content.rstrip()}\n{TRUNCATED_TEXT}".lstrip()
                     self.session.append(Message(role="user", content=OVERTHINKING_NUDGE))
                     self.session.save()
