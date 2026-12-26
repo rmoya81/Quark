@@ -613,3 +613,17 @@ def test_a_session_deleted_elsewhere_during_a_turn_does_not_come_back(tmp_path, 
     assert "deleted in another window" in out.wait_for("session_updated")[-1]["notice"]
     assert Session.list_sessions(tmp_path) == []
     assert agent.session.messages == []
+
+
+def test_setup_first_run_survives_the_pages_language(tmp_path, monkeypatch):
+    # The page saves "web_language" as soon as it loads: that alone isn't a set-up Quark,
+    # or a new user would land on Settings with nothing telling them to pick a model.
+    from quark.server import setup_state
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "SAVED_CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "GLOBAL_ENV_PATH", tmp_path / ".env")
+    (tmp_path / "config.json").write_text(json.dumps({"web_language": "es"}))
+    assert setup_state()["configured"] is False
+    (tmp_path / "config.json").write_text(json.dumps({"web_language": "es", "provider": "ollama"}))
+    assert setup_state()["configured"] is True

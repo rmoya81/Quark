@@ -74,6 +74,17 @@ def _panel_json(value: Any, what: str) -> Any:
     return json.loads(text)
 
 
+
+def _own_address(provider) -> str | None:
+    """The address of a server that stands in for "openai"/"custom" (Ollama, LM Studio, a
+    machine of the user's), so the page can name it; None when it's OpenAI's own."""
+    url = getattr(provider, "base_url", None)
+    if getattr(provider, "name", "") not in ("openai", "custom") or not url:
+        return None
+    from .providers.openai import DEFAULT_BASE_URL
+
+    return None if url.rstrip("/") == DEFAULT_BASE_URL else url
+
 class RequestError(Exception):
     """A request that can't be served; its message goes back to the client as is."""
 
@@ -220,7 +231,8 @@ def setup_state() -> dict:
         "base_url": saved.get("base_url"),
         "tool_mode": saved.get("tool_mode") or "progressive",
         "shell_mode": saved.get("shell_mode") or ("ask" if saved.get("allow_shell") else "off"),
-        "configured": bool(saved),
+        # A model chosen, not just any setting: the page saves its language there on first sight.
+        "configured": bool(saved.get("provider") or saved.get("model")),
     }
 
 
@@ -549,6 +561,7 @@ class Server:
             "running_mode": agent.running_mode,
             "model": agent.provider.model,
             "provider": getattr(agent.provider, "name", ""),
+            "base_url": _own_address(agent.provider),
             "session": agent.session.name,
             "tokens": agent.context_tokens(),
             "tokens_estimated": agent.context_is_estimated(),

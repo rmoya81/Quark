@@ -1439,7 +1439,9 @@ export function modelName(id) {
     return w[0].toUpperCase() + w.slice(1);
   });
   const where = tag && tag !== "latest" ? (tag === "cloud" ? t("model.cloud") : tag) : "";
-  return words.join(" ") + (where ? ` · ${where}` : "");
+  // "claude-sonnet-5-5" -> "Claude Sonnet 5.5": short numbers in a row are one version.
+  const name = words.join(" ").replace(/(?<=(?:^|\s)\d{1,2}) (?=\d{1,2}(?:\s|$))/g, ".");
+  return name + (where ? ` · ${where}` : "");
 }
 
 /** The project's name for a sentence: "mi-web" -> "mi web", "proj" -> "este proyecto". */

@@ -753,5 +753,10 @@
   "{1} changed while it was being read; read it again",
   "{1} cambió mientras se leía; vuelve a leerlo",
   "{1} ha canviat mentre es llegia; torna a llegir-lo"
+ ],
+ [
+  "Missing API key for provider '{1}'. Set {2} or pass --api-key.",
+  "Falta la clave de API de {1}. Escríbela aquí o ponla en {2}.",
+  "Falta la clau d'API de {1}. Escriu-la aquí o posa-la a {2}."
  ]
 ]

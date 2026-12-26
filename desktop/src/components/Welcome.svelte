@@ -50,9 +50,7 @@
     height: 100%;
     display: grid;
     place-items: center;
-    background:
-      radial-gradient(1200px 600px at 50% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%),
-      var(--bg);
+    background: var(--bg);
   }
   .card {
     width: min(460px, 90vw);
@@ -76,6 +74,9 @@
     width: 100%;
     position: relative;
   }
+  :global([data-touch]) .shortcut {
+    display: none;
+  }
   .shortcut {
     position: absolute;
     right: 16px;
@@ -85,21 +86,27 @@
   .recent {
     margin-top: 28px;
   }
+  /* Same grouped list as Settings: a quiet title over one card with dividers. */
   .recent h2 {
-    font-size: var(--fs-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
+    font-size: var(--fs-sm);
     color: var(--muted);
-    margin: 0 0 8px 4px;
-    font-weight: var(--fw-strong);
+    margin: 0 14px 6px;
+    font-weight: var(--fw-medium);
   }
   ul {
     list-style: none;
     padding: 0;
     margin: 0;
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
   }
   li {
     position: relative;
+  }
+  li + li {
+    border-top: 1px solid var(--border);
   }
   .item {
     width: 100%;
@@ -109,7 +116,7 @@
     padding: 10px 40px 10px 10px;
     border: 0;
     background: transparent;
-    border-radius: var(--radius);
+    border-radius: 0;
     text-align: left;
   }
   .item:hover {
