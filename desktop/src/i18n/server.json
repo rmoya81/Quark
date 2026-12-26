@@ -708,5 +708,15 @@
   "your ChatGPT sign-in ended: run `quark login chatgpt` again",
   "tu sesión de ChatGPT ha terminado: vuelve a ejecutar `quark login chatgpt`",
   "la teva sessió de ChatGPT ha acabat: torna a executar `quark login chatgpt`"
+ ],
+ [
+  "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, try a lower reasoning effort (--effort low or medium) or a larger output limit (--max-tokens).",
+  "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, prueba con menos esfuerzo de razonamiento (--effort low o medium) o con un límite de salida mayor (--max-tokens).",
+  "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, prova amb menys esforç de raonament (--effort low o medium) o amb un límit de sortida més gran (--max-tokens)."
+ ],
+ [
+  "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, try a larger output limit (--max-tokens).",
+  "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, prueba con un límite de salida mayor (--max-tokens).",
+  "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, prova amb un límit de sortida més gran (--max-tokens)."
  ]
 ]

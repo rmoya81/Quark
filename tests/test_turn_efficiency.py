@@ -305,3 +305,33 @@ def test_a_shell_command_that_changes_files_resets_the_count_too(tmp_path, monke
     agent = Agent(provider=FakeProvider([*rounds, CompletionResult(content="Fixed.")]), tools=ToolRegistry([EditingShell()]), session=session)
     agent.workspace = workspace
     assert agent.step("fix it") == "Fixed."
+
+
+def test_a_reply_spent_on_reasoning_gives_one_notice_with_what_to_change(tmp_path, monkeypatch):
+    rounds = [
+        CompletionResult(content="", stop_reason="length", usage={"input": 9000, "output": 32000}),
+        _call(1, "echo", text="fix"),
+        CompletionResult(content="", stop_reason="length", usage={"input": 9500, "output": 32000}),
+        CompletionResult(content="Fixed."),
+    ]
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(rounds)
+    provider.supports_effort, provider.effort = True, None
+    agent = Agent(provider=provider, tools=ToolRegistry([EchoTool()]), session=session)
+
+    assert agent.step("fix it") == "Fixed."
+    notices = agent.pop_notices()
+    assert len(notices) == 1  # once, not after every cut-off reply
+    assert "up to the output limit" in notices[0] and "--effort low or medium" in notices[0] and "--max-tokens" in notices[0]
+
+
+def test_the_notice_leaves_out_effort_when_it_is_already_set(tmp_path, monkeypatch):
+    rounds = [CompletionResult(content="", stop_reason="length"), CompletionResult(content="Done.")]
+    session = make_session(tmp_path, monkeypatch)
+    provider = FakeProvider(rounds)
+    provider.supports_effort, provider.effort = True, "low"
+    agent = Agent(provider=provider, tools=ToolRegistry([EchoTool()]), session=session)
+
+    agent.step("fix it")
+    (notice,) = agent.pop_notices()
+    assert "--effort" not in notice and "--max-tokens" in notice
