@@ -502,7 +502,7 @@ def test_with_the_relay_on_the_qr_is_the_relay_s_and_each_link_says_what_it_is(p
     monkeypatch.setattr(webui, "print_qr", lambda text, out=None, title=None: shown.append(text) or True)
     assert webui.print_pairing_link(phone_ready.server_address[1]) == 0
     out, err = capsys.readouterr()
-    relay_link, direct = out.split()
+    direct, relay_link = out.split()  # scripts read the direct one first (android/scripts/e2e.sh)
     assert relay_link.startswith("quark://relay?") and direct.startswith(f"https://{PROXY}:8444/?pair=")
     assert "relay, with the Quark app (no Tailscale needed)" in err and "needs Tailscale on in the phone" in err
     assert shown == [relay_link]
