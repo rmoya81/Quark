@@ -35,6 +35,8 @@ jobs:
           "QUARK_EXE=$(Join-Path $dir 'quark.exe')" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: quark sandbox setup
         run: |
+          # A crates.io token, as `cargo login` leaves it: must stay closed to sandboxed commands.
+          Set-Content -Encoding utf8 "$env:USERPROFILE\.cargo\credentials.toml" "[registry]`ntoken = `"SECRET-TOKEN-before`""
           & $env:QUARK_EXE sandbox setup
           if ($LASTEXITCODE -ne 0) { throw "setup failed" }
           & $env:QUARK_EXE sandbox status
