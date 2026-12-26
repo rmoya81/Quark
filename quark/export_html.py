@@ -14,6 +14,7 @@ from . import __version__
 from .commands import readable_command_output
 from .secrets import ShareRedactor
 from .session import Session, first_words
+from .message import as_people_see_it
 
 MAX_TOOL_OUTPUT = 20000  # characters of each tool result kept (they start folded)
 IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
@@ -217,7 +218,7 @@ def export_html(session: Session, redactor: ShareRedactor | None = None, lang: s
     calls: dict[str, tuple[str, str]] = {}
     tool_html: dict[str, str] = {}
     shown_messages = 0
-    for message in session.messages:
+    for message in as_people_see_it(session.messages):
         if message.role == "system" or (not tools and (message.role == "tool" or not message.content.strip() and message.role == "assistant")):
             continue
         shown_messages += 1

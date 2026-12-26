@@ -41,6 +41,7 @@ from .server import _describe_error, _protocol_streams, save_pasted_images
 from .toolnames import describe_step
 from .tools.base import deny_with
 from .session import validate_name, workspace_dir
+from .message import said_by_user
 
 PROTOCOL_VERSION = 1
 
@@ -162,7 +163,7 @@ def _session_title(path: Path) -> tuple[str | None, int]:
         return None, 0
     messages = data.get("messages", [])
     for message in messages:
-        if message.get("role") == "user" and isinstance(message.get("content"), str):
+        if said_by_user(message) and isinstance(message.get("content"), str):
             return title_from(message["content"]), len(messages)
     return None, len(messages)
 
@@ -597,7 +598,7 @@ class AcpServer:
         calls: dict[str, tuple[str, dict]] = {}
         for message in session.agent.session.messages:
             if message.role == "user":
-                if message.content:
+                if message.content and said_by_user(message):
                     self.update(session.id, {"sessionUpdate": "user_message_chunk", "content": _text(message.content)})
             elif message.role == "assistant":
                 if message.content:

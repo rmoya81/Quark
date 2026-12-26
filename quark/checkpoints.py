@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .session import Session, workspace_dir
+from .message import said_by_user
 
 CHECKPOINTS_DIR = Path.home() / ".quark" / "checkpoints"
 
@@ -313,7 +314,7 @@ class RewindResult:
 def undo_back(session: Session) -> int:
     """How many messages /undo drops: the last user message and everything after it."""
     for index in range(len(session.messages) - 1, -1, -1):
-        if session.messages[index].role == "user":
+        if said_by_user(session.messages[index]):
             return len(session.messages) - index
     raise ValueError("Nothing to undo: this session has no turns yet.")
 
@@ -423,7 +424,7 @@ def last_turn_diff(agent) -> str:
     end = len(messages)
     while end > 0:
         start = end - 1
-        while start >= 0 and messages[start].role != "user":
+        while start >= 0 and not said_by_user(messages[start]):
             start -= 1
         if start < 0:
             break

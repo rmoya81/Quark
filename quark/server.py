@@ -49,6 +49,7 @@ from .permissions import user_path as permissions_file
 from .session import Session, validate_name
 from .speech import voice_approval
 from .tools.base import deny_with
+from .message import as_people_see_it, said_by_user
 
 PROTOCOL_VERSION = 1
 MAX_MENTIONS = 12
@@ -698,7 +699,11 @@ class Server:
         agent = self._require_agent()
         return {
             "session": agent.session.name,
-            "messages": [message_to_wire(m) for m in agent.session.messages if m.role != "system"],
+            "messages": [
+                message_to_wire(m)
+                for m in as_people_see_it(agent.session.messages)
+                if m.role != "system"
+            ],
         }
 
     def m_send(
@@ -1293,7 +1298,7 @@ class Server:
         (1 = the last one). Counting from the end keeps working after compaction rewrote
         the start of the history."""
         messages = self._require_agent().session.messages
-        users = [i for i, m in enumerate(messages) if m.role == "user"]
+        users = [i for i, m in enumerate(messages) if said_by_user(m)]
         ordinal = int(ordinal)
         if not 1 <= ordinal <= len(users):
             raise RequestError("That message is no longer in this session.")

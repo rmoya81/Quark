@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from .message import Message
+from .message import Message, said_by_user
 
 SESSIONS_DIR = Path.home() / ".quark" / "sessions"
 
@@ -46,7 +46,7 @@ def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
         return None
     greeting = None
     for message in messages:
-        if not isinstance(message, dict) or message.get("role") != "user":
+        if not isinstance(message, dict) or not said_by_user(message):
             continue
         content = message.get("content")
         if not isinstance(content, str):

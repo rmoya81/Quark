@@ -29,7 +29,7 @@ from .attachments import expand_with_images
 from .hooks import MAX_STOP_CONTINUATIONS, Hooks, current_hooks
 from . import momentum
 from .memory import MEMORY_TOOLS
-from .message import Message
+from .message import OVERTHINKING_NUDGE, TRUNCATED_TEXT, Message
 from .plugins import fire_hook, run_before_request_hooks, run_before_tool_call_hooks
 from .pricing import session_usage_cost
 from .secrets import redact_secrets
@@ -117,13 +117,7 @@ WAITING_TEXT = (
     "Quark is already answering in this conversation in another window (the terminal, the web "
     "or Telegram); this message goes as soon as that reply ends."
 )
-TRUNCATED_TEXT = "[truncated: the reply reached the output token limit (--max-tokens)]"
 TRUNCATED_STOP_REASONS = frozenset({"max_tokens", "length"})
-OVERTHINKING_NUDGE = (
-    "Your last reply used the whole output budget on reasoning and did nothing. Don't start "
-    "over: act now with the next tool call (make the edit, or run the check), and keep any "
-    "further reasoning short."
-)
 
 def _mostly_reasoning(result) -> bool:
     """A reply cut off at the output limit that spent (nearly) all of it on reasoning: no text,
