@@ -810,15 +810,15 @@ def test_a_test_that_names_none_of_its_requirements_terms_is_doubted(tmp_path):
     goal = tool.store.load()
     assert goal.proven() == [1, 2]  # a warning, not a refusal
     assert goal.doubts == ["1"]  # requirement 2 is prose: nothing to compare
-    assert "1: tests/test_q.py::test_select mentions none of SUM, QueryError" in out
-    assert "is each the test for that rule?" in out
+    assert '1 ("`SUM(*)` is a syntax error raising `QueryError`."): tests/test_q.py::test_select mentions none of SUM, QueryError' in out
+    assert "is each the test for that requirement" in out
     out = tool.run(proof={"1": "tests/test_q.py::test_sum_star"})
     assert tool.store.load().doubts == [] and "check: is each" not in out
 
 
 def test_a_command_proof_is_compared_by_its_text(tmp_path):
     tool = momentum.GoalTool(momentum.GoalStore(None))
-    tool.store.save(momentum.Goal(requirements=["`--verbose` prints every step."], audited=True))
+    tool.store.save(momentum.Goal(requirements=["`--verbose` prints every step, each line starting with `step`."], audited=True))
     run = momentum.Run(tool.store, momentum.Limits(), lambda: 0.0, None)
     tool.turn = run
     for command in ("python cli.py --quiet", "python cli.py --verbose"):
@@ -827,3 +827,22 @@ def test_a_command_proof_is_compared_by_its_text(tmp_path):
     assert tool.store.load().doubts == ["1"]
     tool.run(proof={"1": "run: python cli.py --verbose"})
     assert tool.store.load().doubts == []
+
+
+def test_what_isnt_a_term_and_names_in_test_names(tmp_path):
+    # Seen replaying 20 real runs: these flagged good proofs.
+    assert momentum.requirement_terms("`calc/` is a calculator (tests in `tests/`) for `docs/RULES.md`.") == []
+    assert momentum.requirement_terms("Without `GROUP BY`, any aggregate gives one row; `AVG` is a `float`.") == ["AVG", "float"]
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_q.py").write_text(
+        "def test_plain_column_needs_group_by(db):\n    with raises(QueryError):\n        db.query('SELECT a, COUNT(*) FROM t')\n"
+        "def test_lookup(db):\n    assert evaluate('x + 1', {'x': 2}) == 3\n"
+    )
+    root = tmp_path
+    # The test's name spells GROUP BY with underscores.
+    assert momentum.misses_requirement("A plain column must be in `GROUP BY` or it's a `SyntaxError`.", "tests/test_q.py::test_plain_column_needs_group_by", root) == []
+    # One name alone (a parameter passed by position) isn't enough to doubt a proof.
+    assert momentum.misses_requirement("Names are looked up in `variables`.", "tests/test_q.py::test_lookup", root) == []
+    # A test for another rule is still pointed out (seen: rule numbers of the request mixed up
+    # with Quark's requirement numbers).
+    assert momentum.misses_requirement("`col IS NULL`, `col IS NOT NULL`;", "tests/test_q.py::test_lookup", root) == ["col", "IS", "NULL", "NOT"]
