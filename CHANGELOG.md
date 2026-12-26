@@ -13,7 +13,10 @@ All notable changes to this project are documented here. Format loosely follows
   write one if not. A requirement in plain prose, or naming only one thing, isn't compared;
   paths and what a requirement says to leave out (`Without GROUP BY`) aren't terms. Replayed on
   the 20 real runs of the last measurement it pointed out 25 of 443 proofs, 23 of them really
-  for another requirement (mostly the request's own rule 6 and 7 cited as requirements 6 and 7). On the benchmark, every run proved every
+  for another requirement (mostly the request's own rule 6 and 7 cited as requirements 6 and 7).
+- Momentum labels the requirements R1, R2… instead of 1, 2…, so the model can't cite the
+  request's own rule 6 as requirement 6, the most common mismatch in those runs. A bare number
+  from the model still counts. On the benchmark, every run proved every
   requirement while a broad test stood in for a narrow rule; this catches that case, not a rule
   the model never thought to test.
 

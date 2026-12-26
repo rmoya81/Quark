@@ -456,7 +456,7 @@ def test_unproven_requirements_send_it_back_then_end_the_turn(tmp_path, monkeypa
     assert sum("Before you finish" in t for t in texts) == 1
     assert sum("have no proof yet" in t for t in texts) == momentum.MAX_IDLE_NUDGES
     assert reply.startswith("e")
-    assert "0/2 requirements proven" in reply and "stopped: requirements 1-2 without proof" in reply
+    assert "0/2 requirements proven" in reply and "stopped: requirements R1-R2 without proof" in reply
 
 
 def test_a_command_passing_before_the_last_change_is_no_proof(tmp_path, monkeypatch):
@@ -701,7 +701,7 @@ def test_the_goal_follows_a_rename_and_goes_with_clear(tmp_path, monkeypatch):
 
 
 def test_number_ranges():
-    assert momentum.number_ranges([5, 1, 2, 3, 8, 9]) == "1-3, 5, 8-9"
+    assert momentum.number_ranges([5, 1, 2, 3, 8, 9]) == "R1-R3, R5, R8-R9"
 
 
 def test_inline_code_is_never_cut():
@@ -846,3 +846,16 @@ def test_what_isnt_a_term_and_names_in_test_names(tmp_path):
     # A test for another rule is still pointed out (seen: rule numbers of the request mixed up
     # with Quark's requirement numbers).
     assert momentum.misses_requirement("`col IS NULL`, `col IS NOT NULL`;", "tests/test_q.py::test_lookup", root) == ["col", "IS", "NULL", "NOT"]
+
+
+def test_requirements_are_labelled_r_and_bare_numbers_still_count(tmp_path):
+    # Models cited the request's own rule 6 as requirement 6; R6 can't be mistaken for it.
+    goal = momentum.Goal(requirements=["a rule", "another rule"], audited=True)
+    assert "R1. a rule" in goal.summary() and "\n1. " not in goal.summary()
+    tool = momentum.GoalTool(momentum.GoalStore(None))
+    tool.store.save(goal)
+    tool.run(proof={"R1": "n/a: words only"})
+    out = tool.run(proof=["2: n/a: words too", "R9: n/a: none"])
+    assert tool.store.load().proven() == [1, 2]
+    assert "R9: no such requirement" in out
+    assert momentum._proof_items([{"n": "r2", "proof": "x"}, "#R3 - y"]) == [("2", "x"), ("3", "y")]

@@ -779,9 +779,9 @@ class Agent:
                     check = f"\nQuark then runs the check `{goal.check}`{whose}."
                 return (
                     f"[{momentum.NAME}] Before you finish, prove each requirement of the request. For each "
-                    "number give: a test in the project that exercises it (file::test_name; write it if "
+                    "requirement (R1, R2…: Quark's numbers, not the request's own) give: a test in the project that exercises it (file::test_name; write it if "
                     "there is none), a command you ran that passed after your last change (run: command), "
-                    f"or n/a: why it isn't behaviour. Call {momentum.TOOL} with proof={{\"1\": \"...\", ...}}. "
+                    f"or n/a: why it isn't behaviour. Call {momentum.TOOL} with proof={{\"R1\": \"...\", ...}}. "
                     f"One test proves at most {momentum.MAX_PER_TEST}. If a new test fails, fix the code."
                     f"{check}\n{goal.summary()}"
                 )

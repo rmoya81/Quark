@@ -130,8 +130,8 @@ def proof_asked(messages: list[dict]) -> dict | None:
     content = _text(last.get("content")) if last.get("role") == "user" else ""
     if not content.startswith("[Momentum]") or "proof" not in content:
         return None
-    numbers = re.findall(r"(?m)^(\d+)\. ", content)
-    return {"proof": {n: "n/a: scripted model, the reference solution's tests cover it" for n in numbers}} if numbers else None
+    numbers = re.findall(r"(?m)^R?(\d+)\. ", content)
+    return {"proof": {f"R{n}": "n/a: scripted model, the reference solution's tests cover it" for n in numbers}} if numbers else None
 
 
 def calls_made(messages: list[dict]) -> int:
