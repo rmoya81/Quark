@@ -95,12 +95,29 @@ def main() -> int:
         ("cargo runs", "cargo --version", off, lambda o: "[exit code 0]" in o),
         ("cargo build offline", "cargo new --vcs none hello -q && cd hello && cargo build --offline -q && ./target/debug/hello", off, lambda o: "Hello, world!" in o),
     ]
+    # Credentials in a folder opened to the sandbox (~/.cargo, for its toolchain) stay closed:
+    # the file made before setup (the workflow writes one), then one made after it.
+    cargo_home = Path.home() / ".cargo"
+    credentials = cargo_home / "credentials.toml"
+    read_credentials = f'cat "{credentials.as_posix()}" && echo CRED-READ || echo CRED-DENIED'
+    if cargo_home.is_dir():
+        checks[0:0] = [
+            ("cargo credentials closed (made before setup)" if credentials.is_file() else "cargo credentials closed (none before setup)",
+             read_credentials, (), lambda o: "CRED-DENIED" in o and "CRED-READ" not in o and "SECRET-TOKEN" not in o),
+        ]
+        checks.append(("cargo credentials closed (made after setup)", "__recreate__" + read_credentials, (),
+                       lambda o: "CRED-DENIED" in o and "CRED-READ" not in o and "SECRET-TOKEN" not in o))
+        checks.append(("cargo build with credentials present", "cargo new --vcs none hello2 -q && cd hello2 && cargo build --offline -q && ./target/debug/hello2", off, lambda o: "Hello, world!" in o))
     failed = 0
     try:
         for name, command, flags, ok in checks:
             if name in args.skip:
                 print(f"SKIP  {name}")
                 continue
+            if command.startswith("__recreate__"):
+                command = command[len("__recreate__"):]
+                credentials.unlink(missing_ok=True)  # as `cargo login` would: a new file
+                credentials.write_text('[registry]\ntoken = "SECRET-TOKEN-after"\n', encoding="utf-8")
             output = quark.run(command, *flags)
             good = ok(output)
             failed += not good
