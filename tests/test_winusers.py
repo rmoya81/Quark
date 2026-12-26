@@ -379,3 +379,19 @@ def test_real_timeout_stops_the_command(accounts, workspace):
     assert "timed out" in output, output
     time.sleep(8)
     assert not marker.exists()  # the job reached the command across the account change
+
+
+def test_cargo_credentials_are_kept_from_the_sandbox_accounts(tmp_path):
+    """~/.cargo is opened to the accounts so cargo finds its toolchain; the crates.io token in
+    it must stay closed (a deny entry is put on it, at setup and before each command)."""
+    from quark.tools import winusers
+
+    home = tmp_path / "home"
+    cargo = home / ".cargo"
+    (cargo / "bin").mkdir(parents=True)
+    (cargo / "credentials.toml").write_text('[registry]\ntoken = "cio_secret"\n')
+    (cargo / "config.toml").write_text("")
+    environ = {"PATH": str(cargo / "bin"), "USERPROFILE": str(home)}
+    opened = winusers.read_paths(environ, home=str(home))
+    assert str(cargo) in opened  # opened for the toolchain…
+    assert winusers.secret_files(opened) == [str(cargo / "credentials.toml")]  # …but not this
