@@ -19,6 +19,9 @@ All notable changes to this project are documented here. Format loosely follows
 - `[y/N]` questions in the terminal also take `s`/`sí`.
 
 ### Fixed
+- In Spanish and Catalan, the line Momentum adds under its answer ("— Momentum: 2/3 requirements
+  proven · 4 steps, 1m 05s · stopped: …") stayed in English in `quark chat` and the TUI; it now
+  reads as on the web page, and so do the step, time and cost limits it can stop at.
 - The TUI's permission dialog put its buttons in one row and the last ones fell off the
   dialog; they now go three to a row.
 - When the model spends a whole reply thinking and runs out of output tokens before acting,

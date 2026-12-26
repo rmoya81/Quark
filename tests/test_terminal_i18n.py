@@ -265,3 +265,44 @@ async def test_the_full_screen_header_in_spanish(tmp_path, monkeypatch, lang):
         await pilot.pause()
         assert app.sub_title.startswith("Planificar · ")
         assert app.query(".bubble.system .label").last().render().plain == "Sistema"
+
+
+def test_momentum_s_closing_line_reads_as_on_the_web(lang):
+    """The line under a Momentum answer, part by part, with the web page's own words."""
+    line = "Hecho.\n\n— Momentum: 2/3 requirements proven · check `pytest -q` failed · 1 step, 1m 05s · stopped: requirements R2-R3 without proof"
+    lang("es")
+    assert i18n.momentum_line(line) == (
+        "Hecho.\n\n— Momentum: 2/3 requisitos con prueba · comprobación `pytest -q` fallida · 1 paso, 1 min 05 s"
+        " · parado: requisitos R2-R3 sin prueba"
+    )
+    assert i18n.momentum_line("\n\n— Momentum: blocked · 12 steps, 9s · stopped: the step limit (120)") == (
+        "\n\n— Momentum: bloqueado · 12 pasos, 9 s · parado: el límite de pasos (120)"
+    )
+    lang("ca")
+    assert i18n.momentum_line("— Momentum: 3/3 criteria met · 4 steps, 2m 00s · stopped: the check still fails") == (
+        "— Momentum: 3/3 criteris complerts · 4 passos, 2 min 00 s · aturat: la comprovació continua fallant"
+    )
+    lang("en")
+    assert i18n.momentum_line(line) == line
+    # The words are the web's (momentum.* in desktop/src/i18n), so both say the same.
+    for code, words in i18n._MOMENTUM_WORDS.items():
+        web = json.loads((DESKTOP_I18N / f"{code}.json").read_text(encoding="utf-8"))
+        for ours, key in (("criteria", "criteria"), ("proven", "proven"), ("blocked", "blocked"),
+                          ("passed", "check.passed"), ("failed", "check.failed"), ("not run", "check.notrun"),
+                          ("minutes", "minutes"), ("seconds", "seconds"), ("step", "steps_one"), ("steps", "steps_other"),
+                          ("stopped", "stopped"), ("open", "stop.open"), ("unproven", "stop.unproven"),
+                          ("no file was changed", "stop.noChange"), ("the check still fails", "stop.checkFails"),
+                          ("the time limit", "stop.time"), ("no progress after a change of approach", "stop.noProgress")):
+            assert words[ours] == web[f"momentum.{key}"], (code, ours)
+
+
+def test_a_momentum_turn_ends_with_its_line_in_spanish(capsys, lang):
+    from quark.cli import _ChatTurn
+
+    lang("es")
+    turn = _ChatTurn(stream=True)
+    turn.delta("Hecho.")
+    turn.delta("\n\n— Momentum: 1/1 requirements proven · 3 steps, 4s")
+    turn.finish("Hecho.\n\n— Momentum: 1/1 requirements proven · 3 steps, 4s")
+    out = capsys.readouterr().out
+    assert out.strip() == "Hecho.\n\n— Momentum: 1/1 requisitos con prueba · 3 pasos, 4 s"
