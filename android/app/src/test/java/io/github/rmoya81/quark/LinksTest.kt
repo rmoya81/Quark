@@ -97,4 +97,13 @@ class LinksTest {
         assertFalse(Links.isTailscale("http://192.168.1.20:8765"))
         assertFalse(Links.isTailscale("http://10.0.2.2:8765"))
     }
+
+    @Test fun oldRelayLabelsAreTheRelaysNameOnly() {
+        val relay = Links.Relay("wss://ragnotti.tail1234.ts.net/relay", "room", "A".repeat(43))
+        assertTrue(Pairing.oldRelayLabel("ragnotti (relay)", relay))
+        assertTrue(Pairing.oldRelayLabel("ragnotti (relé)", relay))
+        assertFalse(Pairing.oldRelayLabel("PTMOYAR (relé)", relay))
+        assertFalse(Pairing.oldRelayLabel("ragnotti", relay))
+        assertFalse(Pairing.oldRelayLabel("Mi portátil", relay))
+    }
 }
