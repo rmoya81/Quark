@@ -1,5 +1,5 @@
 <script>
-  // Quiet steps (reading, listing, searching, a finished command) folded into one grey line:
+  // Quiet steps (reading, listing, searching, a command that only looks) folded into one grey line:
   // "✓ Ver carpeta · Leer archivo README.md ›". Tap it for the cards. Edits, failures, running
   // steps and anything waiting for you never fold: they stay as cards where you see them.
   import Icon from "./Icon.svelte";
