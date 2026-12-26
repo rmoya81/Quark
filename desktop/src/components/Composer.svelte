@@ -371,13 +371,6 @@
             <span class="mtext"><b>{modeName(m.id)}</b><span>{bareHint(m.id)}</span></span>
           </button>
         {/each}
-        {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
-          <!-- On a phone the effort lives here, under the modes, not as a third word in the box. -->
-          <button class="effort-row" onclick={cycleEffort}>
-            <Icon name="gauge" size={16} />
-            <span class="mtext"><b>{t("composer.effortWord")} {effortLabel(app.status.effort)}</b><span>{app.status.effort_supported ? t("composer.effortHint") : t("composer.effortUnsupported")}</span></span>
-          </button>
-        {/if}
       </div>
     {/if}
   {/if}
@@ -458,7 +451,6 @@
             <Icon name="gauge" size={13} /><span class="what">{t("composer.effortWord")}</span>{effortLabel(app.status.effort)}{#if !app.status.effort_supported}<span class="off">✕</span>{/if}
           </button>
         {/if}
-        {#if app.busy && app.queued.length}<span class="queued">{t("composer.queued", { n: app.queued.length })}</span>{/if}
       </div>
   {/if}
     <textarea
@@ -862,11 +854,5 @@
   .chip.effort.set {
     color: var(--text-2);
     border-color: var(--accent);
-  }
-  .queued {
-    flex: none;
-    margin-left: auto;
-    font-size: var(--fs-xs);
-    color: var(--muted);
   }
 </style>

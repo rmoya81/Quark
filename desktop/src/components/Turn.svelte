@@ -5,7 +5,7 @@
   import Steps from "./Steps.svelte";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
-  import { t, localizeMomentum } from "../lib/i18n.svelte.js";
+  import { t, localizeMomentum, serverText } from "../lib/i18n.svelte.js";
 
   let { item, last = false } = $props();
 
@@ -101,7 +101,7 @@
       <p class="footer finished"><Icon name="check" size={13} /><span>{t("turn.done")} · {t("turn.steps", { n: steps })}</span></p>
     {/if}
     {#if item.error}
-      <div class="error selectable"><Icon name="alert" size={15} /> <span>{item.error}</span></div>
+      <div class="error selectable"><Icon name="alert" size={15} /> <span>{serverText(item.error)}</span></div>
     {/if}
 
     {#if item.done && lastText && !app.busy && (!app.touch || actions)}
@@ -203,11 +203,12 @@
     display: flex;
     gap: 8px;
     align-items: flex-start;
-    padding: 10px 12px;
-    border-radius: var(--radius);
-    color: var(--danger);
-    background: color-mix(in srgb, var(--danger) 9%, transparent);
-    border: 1px solid color-mix(in srgb, var(--danger) 25%, transparent);
+    /* Calm: a card like the others, readable text, the red only on its icon and edge. */
+    padding: 12px 14px;
+    border-radius: var(--radius-lg);
+    color: var(--text);
+    background: var(--bg-elev);
+    border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
     font-size: var(--fs-sm);
     overflow-wrap: anywhere;
   }
@@ -249,5 +250,10 @@
   .reasoning:not([open]) {
     border-left-color: transparent;
     padding-left: 0;
+  }
+  .error :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--danger);
   }
 </style>
