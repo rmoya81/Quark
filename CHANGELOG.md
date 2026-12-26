@@ -6,6 +6,11 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- With the relay on, the pairing QR (`quark web --pair` and "Open on your phone") carried the
+  Tailscale address whenever one was set, so a phone with Tailscale off couldn't pair ("Unable to
+  resolve host"). The QR now carries the relay's link; the page offers the Tailscale one as a
+  second choice, and `--pair` says which link is which. Without `segno`, `--pair` says what to
+  install to see the QR, and the `relay` extra now brings it.
 - Windows sandbox with its own accounts (`quark sandbox setup`), found by running it end to end
   through `quark chat` on GitHub's Windows machines, from the packaged `quark.exe` and as a user
   who isn't an administrator:

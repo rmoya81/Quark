@@ -479,3 +479,44 @@ def test_a_phone_can_give_back_its_own_key_but_no_other(phone_ready):
     assert res.status == 401
     _, res = request(phone_ready, "GET", "/api/me", headers=phone_headers(phone_ready, other), cookie=False)
     assert res.status == 200
+
+
+class _FakeRelay:
+    def link(self, code):
+        from quark.relay import make_link
+
+        return make_link("wss://relay.example", "room1", "pin1", code)
+
+
+def test_with_the_relay_on_the_qr_is_the_relay_s_and_each_link_says_what_it_is(phone_ready, capsys, monkeypatch):
+    """A phone with Tailscale off can't reach the Tailscale address: the QR carries the relay's
+    link, and the Tailscale one stays for the browser."""
+    monkeypatch.setattr(phone_ready, "relay", _FakeRelay())
+    _, res = request(phone_ready, "POST", "/api/phone?client=a", headers=local(phone_ready))
+    link = json.loads(res.read())
+    assert link["url"] == link["relay"] and link["relay"].startswith("quark://relay?")
+    assert link["direct"].startswith(f"https://{PROXY}:8444/?pair=")
+
+    monkeypatch.setattr(webui, "read_token", lambda: "secret-token")
+    shown = []
+    monkeypatch.setattr(webui, "print_qr", lambda text, out=None, title=None: shown.append(text) or True)
+    assert webui.print_pairing_link(phone_ready.server_address[1]) == 0
+    out, err = capsys.readouterr()
+    relay_link, direct = out.split()
+    assert relay_link.startswith("quark://relay?") and direct.startswith(f"https://{PROXY}:8444/?pair=")
+    assert "relay, with the Quark app (no Tailscale needed)" in err and "needs Tailscale on in the phone" in err
+    assert shown == [relay_link]
+
+
+def test_without_segno_the_terminal_says_what_to_install(monkeypatch):
+    import io
+    import sys
+
+    class Tty(io.StringIO):
+        def isatty(self):
+            return True
+
+    monkeypatch.setitem(sys.modules, "segno", None)  # import segno -> ImportError
+    out = Tty()
+    assert not webui.print_qr("quark://relay?pair=X", out)
+    assert "pipx inject quark-ai segno" in out.getvalue()

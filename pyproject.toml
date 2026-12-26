@@ -42,6 +42,7 @@ push = [
 # The optional relay for reaching `quark web` without Tailscale (quark/relay.py, docs/relay.md).
 relay = [
     "cryptography>=42",
+    "segno>=1.6",  # `quark web --pair` draws the relay's QR in the terminal
     "websockets>=14",
 ]
 # Running Quark on a server (deploy/: Docker image, systemd service): relay, Web Push and
