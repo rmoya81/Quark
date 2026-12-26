@@ -65,7 +65,7 @@ PROMPT = (
     f"{NAME} mode: carry the request through to a finished, proven result.\n"
     "- Work as usual. A plan, one edit or one passing command is a step, not the end. Don't ask "
     "whether to go on.\n"
-    "- Before you finish, Quark lists the request's requirements, one per sentence. Each needs "
+    "- Before you finish, Quark lists the request's requirements as R1, R2…, one per sentence. Each needs "
     "proof: a test in the project that exercises it (cite it as file::test_name), a command you "
     "ran that passed after your last change (run: command), or n/a: why it isn't behaviour. "
     "So write a test for each rule as you go.\n"
@@ -509,7 +509,7 @@ class Goal:
         missing = self.unproven()
         if missing:
             lines.append("Still without proof:")
-            lines += [f"{n}. {self.requirements[n - 1][:REQUIREMENT_CHARS]}" for n in missing]
+            lines += [f"{label(n)}. {self.requirements[n - 1][:REQUIREMENT_CHARS]}" for n in missing]
         if self.check:
             state = f" (last run: {self.check_result})" if self.check_result else ""
             lines.append(f"check: {self.check}{state}")
@@ -578,23 +578,36 @@ def _item_text(item: Any) -> str:
     return str(item).strip()
 
 
+def label(n: int | str) -> str:
+    """How a requirement is named to the model: R6, never a bare 6, which models mixed up with
+    a request's own numbered rules (rule 6 cited as requirement 6, in every run of a benchmark)."""
+    return f"R{n}"
+
+
+def _number(key: Any) -> str:
+    """"R6", "r6", "#6" or 6 as "6"; anything else as it was."""
+    text = str(key).strip().lstrip("#")
+    return text[1:].strip() if text[:1] in ("R", "r") and text[1:].strip().isdigit() else text
+
+
 def _proof_items(value: Any) -> list[tuple[str, str]]:
-    """{"1": "...", "2": "..."}, ["1: ...", "2: ..."] or [{"n": 1, "proof": "..."}] as pairs."""
+    """{"R1": "...", "2": "..."}, ["R1: ...", "2: ..."] or [{"n": "R1", "proof": "..."}] as
+    pairs keyed by the bare number (a bare number from the model is accepted too)."""
     pairs: list[tuple[str, str]] = []
     if isinstance(value, str):
         value = [line for line in value.splitlines() if line.strip()]
     if isinstance(value, dict):
         for key, proof in value.items():
-            pairs.append((str(key).strip().strip("#"), _item_text(proof)))
+            pairs.append((_number(key), _item_text(proof)))
     elif isinstance(value, list):
         for item in value:
             if isinstance(item, dict):
                 number = next((item[k] for k in ("n", "number", "id", "requirement") if k in item), None)
                 proof = next((item[k] for k in ("proof", "test", "evidence", "p") if k in item), None)
                 if number is not None and proof is not None:
-                    pairs.append((str(number).strip().strip("#"), _item_text(proof)))
+                    pairs.append((_number(number), _item_text(proof)))
             elif isinstance(item, str):
-                match = re.match(r"\s*#?(\d+)\s*[:.)=-]\s*(.+)", item)
+                match = re.match(r"\s*#?[Rr]?(\d+)\s*[:.)=-]\s*(.+)", item)
                 if match:
                     pairs.append((match.group(1), match.group(2).strip()))
     return pairs
@@ -605,7 +618,7 @@ class GoalTool(Tool):
 
     name = TOOL
     description = (
-        "Prove the request's requirements before you finish: `proof` maps each requirement number "
+        "Prove the request's requirements before you finish: `proof` maps each requirement (R1, R2…) "
         "to a test (file::test_name), `run: command` you ran and that passed after your last change, "
         "or `n/a: why`. Also: `check` (the command that runs all tests), `add` (requirements you "
         "found that the list misses, such as rules in a file the request points to), `note` "
@@ -617,7 +630,7 @@ class GoalTool(Tool):
             "proof": {
                 "type": "object",
                 "additionalProperties": {"type": "string"},
-                "description": 'Requirement number -> proof, e.g. {"3": "tests/test_q.py::test_null_compare", "7": "n/a: naming only"}.',
+                "description": 'Requirement number -> proof, e.g. {"R3": "tests/test_q.py::test_null_compare", "R7": "n/a: naming only"}.',
             },
             "check": {"type": "string", "description": "One shell command whose success proves the work (runs all tests)."},
             "add": {"type": "array", "items": {"type": "string"}, "description": "Requirements to add to the list."},
@@ -678,11 +691,11 @@ class GoalTool(Tool):
         newly = []
         for number, proof in _proof_items(kwargs.get("proof")):
             if not number.isdigit() or not 1 <= int(number) <= len(goal.requirements):
-                problems.append(f"{number}: no such requirement")
+                problems.append(f"{label(number)}: no such requirement")
                 continue
             problem = self._validate(goal, number, proof)
             if problem:
-                problems.append(f"{number}: {problem}")
+                problems.append(f"{label(number)}: {problem}")
                 goal.proof.pop(number, None)
                 continue
             if goal.proof.get(number) != proof[:300]:
@@ -697,7 +710,7 @@ class GoalTool(Tool):
                 # The requirement's own words: models mix up Quark's numbers with the request's
                 # own numbered rules (rule 6 cited as requirement 6), and seeing the text shows it.
                 said = goal.requirements[int(number) - 1][:90]
-                doubts.append(f'{number} ("{said}"): {proof[:80]} mentions none of {shown}')
+                doubts.append(f'{label(number)} ("{said}"): {proof[:80]} mentions none of {shown}')
         note = kwargs.get("note")
         if isinstance(note, str) and note.strip() and note.strip()[:300] not in goal.notes:
             goal.notes = (goal.notes + [note.strip()[:300]])[-12:]
@@ -722,8 +735,8 @@ class GoalTool(Tool):
             out += "\nNot accepted:\n" + "\n".join(f"- {p}" for p in problems)
         if doubts:
             out += (
-                "\nAccepted, but check: is each the test for that requirement (its number is Quark's, "
-                "not a rule number of the request)? If not, write one that exercises it and give that "
+                "\nAccepted, but check: is each the test for that requirement (R numbers are Quark's, "
+                "not the request's own rule numbers)? If not, write one that exercises it and give that "
                 "instead.\n" + "\n".join(f"- {d}" for d in doubts)
             )
         return f"{out}\n{tail}".rstrip()
@@ -986,7 +999,7 @@ def limits_from_args(args) -> "Limits | None":
 
 
 def number_ranges(numbers: list[int]) -> str:
-    """[1, 2, 3, 5] -> "1-3, 5"."""
+    """[1, 2, 3, 5] -> "R1-R3, R5"."""
     parts: list[str] = []
     for n in sorted(numbers):
         if parts and int(parts[-1].split("-")[-1]) == n - 1:
@@ -994,4 +1007,4 @@ def number_ranges(numbers: list[int]) -> str:
             parts[-1] = f"{first}-{n}"
         else:
             parts.append(str(n))
-    return ", ".join(parts)
+    return ", ".join("-".join(label(x) for x in part.split("-")) for part in parts)
