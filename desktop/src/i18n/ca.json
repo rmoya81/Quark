@@ -319,6 +319,7 @@
   "setup.appliesAll": "Val per a tots els projectes. Obert ara: {name}.",
   "setup.changeProvider": "Canvia de proveïdor",
   "setup.chat": "Xat",
+  "setup.compatible": "A través de la seva connexió compatible amb {provider}.",
   "setup.custom": "Un altre",
   "setup.endpointUrl": "URL del servei",
   "setup.fixedModel": "Quark fa servir {model} a {provider} perquè així es va engegar, i això mana sobre el que desis aquí.",

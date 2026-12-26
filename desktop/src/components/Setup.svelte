@@ -1,5 +1,5 @@
 <script>
-  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, modelName, setTheme } from "../lib/store.svelte.js";
+  import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, providerShown, serverName, modelName, setTheme } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
@@ -16,17 +16,6 @@
   // What the computer started Quark with (--provider/--model/--base-url). The form shows that,
   // so it never says "Anthropic" while Quark runs something else; the note says it in words.
   const started = setup.flags ?? {};
-  function serverName(url, short = false) {
-    try {
-      const u = new URL(url);
-      if (u.port === "11434" || u.hostname.includes("ollama")) return "Ollama";
-      // An address on the computer itself says nothing to a person: call it what it is.
-      if (/^(localhost|127\.|\[::1\]$|0\.0\.0\.0$)/.test(u.hostname)) return short ? t("setup.thisComputer") : t("setup.localServer");
-      return u.hostname.replace(/^(www|api)\./, "");
-    } catch {
-      return url;
-    }
-  }
   const startedWith = $derived(started.base_url ? serverName(started.base_url) : started.provider ? providerName(started.provider) : "");
   const startedShort = $derived(started.base_url ? serverName(started.base_url, true) : startedWith);
   const fixed = $derived(
@@ -46,6 +35,9 @@
   let saving = $state(false);
   let error = $state(app.info?.ready ? null : app.error);
 
+  // "openai" started with Ollama's address is Ollama: name it by where it really goes.
+  const redirected = (name) => name === started.provider && started.base_url && !["ollama", "custom", "azure"].includes(name);
+  const shownAs = (name) => (redirected(name) ? serverName(started.base_url, true) : providerName(name));
   let current = $derived(setup.providers.find((p) => p.name === provider));
   let modelPlaceholder = $derived(current?.default_model || t("setup.modelName"));
 
@@ -194,7 +186,7 @@
           {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
             <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
               title={serverText(p.description)}>
-              <span class="pname">{providerName(p.name)}</span>
+              <span class="pname">{shownAs(p.name)}</span>
               {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
             </button>
           {/each}
@@ -202,7 +194,7 @@
             <button type="button" class="more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
           {/if}
         </div>
-        {#if current}<p class="hint">{serverText(current.description)}</p>{/if}
+        {#if current}<p class="hint">{redirected(provider) ? t("setup.compatible", { provider: providerName(provider) }) : serverText(current.description)}</p>{/if}
 
         <div class="fields">
           {#if current?.needs_key}
