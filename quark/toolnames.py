@@ -29,12 +29,17 @@ TOOL_NAMES = {
 _ARGUMENT_KEYS = ("path", "command", "query", "pattern", "url", "task", "name", "topics")
 
 
-def tool_name(name: str) -> str:
-    """'run_shell' -> 'Run a command'; an MCP or plugin tool keeps its own name."""
+def tool_name(name: str, translate: bool = False) -> str:
+    """'run_shell' -> 'Run a command'; an MCP or plugin tool keeps its own name. `translate`:
+    in the terminal's language (quark/i18n.py), for the terminal only."""
+    if translate and name in TOOL_NAMES:
+        from .i18n import tr
+
+        return tr(TOOL_NAMES[name])
     return TOOL_NAMES.get(name, name)
 
 
-def describe_step(name: str, arguments: dict, width: int = 100) -> str:
+def describe_step(name: str, arguments: dict, width: int = 100, translate: bool = False) -> str:
     """'Read a file README.md': the tool as people say it and its main argument."""
     for key in _ARGUMENT_KEYS:
         value = arguments.get(key)
@@ -46,8 +51,8 @@ def describe_step(name: str, arguments: dict, width: int = 100) -> str:
                 break
             if len(text) > width:
                 text = text[: width - 1] + "…"
-            return f"{tool_name(name)}: {text}"
-    return tool_name(name)
+            return f"{tool_name(name, translate)}: {text}"
+    return tool_name(name, translate)
 
 
 def describe_outcome(output: str) -> str:

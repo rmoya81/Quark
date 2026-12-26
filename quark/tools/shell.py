@@ -358,8 +358,9 @@ def signing_hint(output: str) -> str:
 def _ask_path_on_terminal(question: str, detail: str) -> bool:
     """The path approval when no front end took it over: on a terminal, ask; otherwise refuse
     (there's nobody to ask, and a path is never opened without a yes)."""
+    from ..i18n import is_yes, tr, yes_no
+
     if not sys.stdin.isatty():
-        print(f"{question}\n{detail}\nNo terminal to approve it; refused.", file=sys.stderr)
+        print(f"{tr(question)}\n{detail}\n{tr('No terminal to approve it; refused.')}", file=sys.stderr)
         return False
-    answer = input(f"{question}\n{detail}\n[y/N] ").strip().lower()
-    return answer in ("y", "yes")
+    return is_yes(input(f"{tr(question)}\n{detail}\n{yes_no()} "))
