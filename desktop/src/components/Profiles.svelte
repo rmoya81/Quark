@@ -242,12 +242,11 @@
     <div class="list">
       <div class="row main">
         <div class="who">
-          <b>main</b>
-          <small>{providerName(data.main.provider)} · {modelName(data.main.model)} — {t("prof.howStarted")}</small>
-        </div>
-        <div class="tags">
-          {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
-          {#if data.current === "main" && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
+          <span class="nm"><b>main</b>
+            {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
+            {#if data.current === "main" && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
+          </span>
+          <small title={t("prof.howStarted")}>{providerName(data.main.provider)} · {modelName(data.main.model)}</small>
         </div>
         <div class="acts">
           {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>{t("prof.use")}</button>{/if}
@@ -256,17 +255,16 @@
       {#each data.profiles as p (p.name)}
         <div class="row">
           <div class="who">
-            <b>{p.name}</b>
-            <small>{providerName(p.provider)} · {p.model ? modelName(p.model) : t("prof.defaultModel")}{p.base_url ? ` · ${p.base_url}` : ""}{p.context_window ? ` · ${t("prof.tokens", { n: p.context_window.toLocaleString() })}` : ""}</small>
-          </div>
-          <div class="tags">
-            {#if p.role}<span class="tag {p.role}">{t(`prof.role.${p.role}`)}</span>{/if}
-            {#if p.current && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
+            <span class="nm"><b>{p.name}</b>
+              {#if p.role}<span class="tag {p.role}">{t(`prof.role.${p.role}`)}</span>{/if}
+              {#if p.current && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
+            </span>
+            <small title={p.base_url || ""}>{providerName(p.provider)} · {p.model ? modelName(p.model) : t("prof.defaultModel")}</small>
           </div>
           <div class="acts">
             {#if !p.current || data.duo.active}<button type="button" class="btn small" onclick={() => use(p.name)}>{t("prof.use")}</button>{/if}
-            <button type="button" class="icon-btn" title={t("common.edit")} onclick={() => startEdit(p)}><Icon name="edit" size={15} /></button>
-            <button type="button" class="icon-btn" title={t("common.delete")} onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
+            <button type="button" class="icon-btn" title={t("common.edit")} aria-label={t("common.edit")} onclick={() => startEdit(p)}><Icon name="edit" size={15} /></button>
+            <button type="button" class="icon-btn" title={t("common.delete")} aria-label={t("common.delete")} onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
           </div>
         </div>
       {:else}
@@ -279,21 +277,28 @@
       <p class="hint">
         {t("prof.duoText1")} <code>/expert</code> {t("prof.duoText2")}
       </p>
-      <div class="grid">
-        <label>
-          <span class="label">{t("prof.worker")}</span>
-          <select bind:value={duoWorker}>
-            <option value="">{t("prof.noWorker")}</option>
-            {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
-          </select>
-        </label>
-        <label>
-          <span class="label">{t("prof.expert")}</span>
-          <select bind:value={duoExpert}>
-            <option value="main">main ({modelName(data.main.model)})</option>
-            {#each data.profiles as p (p.name)}<option value={p.name}>{p.name}</option>{/each}
-          </select>
-        </label>
+      <!-- Choices as rows, not the phone's own pop-up list: one line each, the model under it. -->
+      <h4>{t("prof.worker")}</h4>
+      <div class="pick" role="radiogroup" aria-label={t("prof.worker")}>
+        <button type="button" class="opt" role="radio" aria-checked={duoWorker === ""} onclick={() => (duoWorker = "")}>
+          <span><b>{t("prof.nobody")}</b><small>{t("prof.duoOff")}</small></span>{#if duoWorker === ""}<Icon name="check" size={18} stroke={2.4} />{/if}
+        </button>
+        {#each data.profiles as p (p.name)}
+          <button type="button" class="opt" role="radio" aria-checked={duoWorker === p.name} onclick={() => (duoWorker = p.name)}>
+            <span><b>{p.name}</b><small>{p.model ? modelName(p.model) : providerName(p.provider)}</small></span>{#if duoWorker === p.name}<Icon name="check" size={18} stroke={2.4} />{/if}
+          </button>
+        {/each}
+      </div>
+      <h4>{t("prof.expert")}</h4>
+      <div class="pick" role="radiogroup" aria-label={t("prof.expert")}>
+        <button type="button" class="opt" role="radio" aria-checked={duoExpert === "main"} onclick={() => (duoExpert = "main")}>
+          <span><b>main</b><small>{modelName(data.main.model)}</small></span>{#if duoExpert === "main"}<Icon name="check" size={18} stroke={2.4} />{/if}
+        </button>
+        {#each data.profiles as p (p.name)}
+          <button type="button" class="opt" role="radio" aria-checked={duoExpert === p.name} onclick={() => (duoExpert = p.name)}>
+            <span><b>{p.name}</b><small>{p.model ? modelName(p.model) : providerName(p.provider)}</small></span>{#if duoExpert === p.name}<Icon name="check" size={18} stroke={2.4} />{/if}
+          </button>
+        {/each}
       </div>
       <footer>
         <span class="state">{data.duo.active ? t("prof.duoOn") : t("prof.duoOff")}</span>
@@ -431,9 +436,20 @@
   }
   footer {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
     margin-top: 14px;
+  }
+  /* The duo's state on its own line when the buttons need the width. */
+  .duo footer .state {
+    flex: 1 0 100%;
+  }
+  .duo footer .spacer {
+    display: none;
+  }
+  .duo footer .btn {
+    flex: 1;
   }
   .spacer {
     flex: 1;
@@ -456,6 +472,12 @@
     display: grid;
     min-width: 0;
     flex: 1;
+  }
+  .nm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
   }
   .who small {
     color: var(--muted);
@@ -498,6 +520,60 @@
   code {
     font-family: var(--mono);
     font-size: var(--fs-xs);
+  }
+  h4 {
+    margin: 14px 4px 6px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--muted);
+  }
+  .pick {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 48px;
+    padding: 8px 14px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: none;
+    color: var(--accent-fg);
+    text-align: left;
+  }
+  .opt:first-child {
+    border-top: 0;
+  }
+  .opt span {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .opt b {
+    font-weight: var(--fw-medium);
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .opt small {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The intro takes the whole width; the Add button goes under it when there's no room. */
+  header {
+    flex-wrap: wrap;
+  }
+  header > div {
+    flex: 1 1 260px;
   }
   @media (max-width: 620px) {
     .grid {
