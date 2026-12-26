@@ -6,6 +6,10 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- Android app: a computer paired through a relay is now called by its own name, such as
+  "PTMOYAR (relay)", instead of the relay's server. Computers paired that way before take their
+  own name the next time the app opens them, unless you renamed them. With an older `quark web`
+  that doesn't say its name, the relay's name stays.
 - With the relay on, the pairing QR (`quark web --pair` and "Open on your phone") carried the
   Tailscale address whenever one was set, so a phone with Tailscale off couldn't pair ("Unable to
   resolve host"). The QR now carries the relay's link; the page offers the Tailscale one as a

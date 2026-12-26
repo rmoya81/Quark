@@ -22,6 +22,44 @@ object Pairing {
         return if (taken) "$name ($host)" else name
     }
 
+    /**
+     * What the list calls a computer reached through a relay: its own name (from `quark web`),
+     * so "PTMOYAR (relay)" rather than the relay's server. An older `quark web` that doesn't say
+     * its name keeps the relay's.
+     */
+    fun relayLabel(context: Context, relay: Links.Relay, computer: String): String =
+        context.getString(R.string.relay_name, computer.trim().ifEmpty { shortName(relay.host) })
+
+    /** The label versions before 0.16 gave every relay computer: the relay's name, in any language. */
+    fun oldRelayLabel(name: String, relay: Links.Relay): Boolean {
+        val short = shortName(relay.host)
+        return name == "$short (relay)" || name == "$short (relé)"
+    }
+
+    /**
+     * A computer paired through a relay before 0.16 is called after the relay. Once it says its
+     * own name it takes it, unless the user renamed it (any other name is left as it is).
+     */
+    fun refreshName(context: Context, server: Server) {
+        val relay = server.relay ?: return
+        if (!oldRelayLabel(server.name, relay)) return
+        val app = context.applicationContext
+        Thread {
+            try {
+                val key = Servers(app).key(server) ?: return@Thread
+                val me = Http.request("${server.origin}/api/me", bearer = key, timeoutMs = 10_000)
+                if (!me.ok) return@Thread
+                val name = JSONObject(me.body).optString("name").trim()
+                if (name.isEmpty()) return@Thread
+                // Still the old label? (The user may have renamed it meanwhile.)
+                val now = Servers(app).get(server.id) ?: return@Thread
+                if (oldRelayLabel(now.name, relay)) Servers(app).rename(server.id, relayLabel(app, relay, name))
+            } catch (_: Exception) {
+                // Not reachable now: tried again next time the app opens it.
+            }
+        }.start()
+    }
+
     class Failure(message: String) : Exception(message)
 
     /** Uses the one-time code for a device key of this phone's own, and remembers the computer. */
@@ -64,8 +102,8 @@ object Pairing {
         // The key works: ask who we are now.
         val me = Http.request("$origin/api/me", bearer = key)
         if (!me.ok) throw Failure(context.getString(R.string.pair_failed, me.code, me.body.take(200)))
-        val label = if (link.relay != null) context.getString(R.string.relay_name, shortName(link.host))
-        else nameFor(context, link.host, runCatching { JSONObject(me.body).optString("name") }.getOrDefault(""))
+        val computer = runCatching { JSONObject(me.body).optString("name") }.getOrDefault("")
+        val label = link.relay?.let { relayLabel(context, it, computer) } ?: nameFor(context, link.host, computer)
         return Servers(context).add(label, origin, cookie, device, key, link.relay)
     }
 }
