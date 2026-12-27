@@ -5,6 +5,38 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-27
+
+### Added
+- `quark sandbox setup` and `quark sandbox status` check that the firewall rule really cuts the
+  sandbox's network. On a managed PC, group policy can tell Windows Firewall to ignore rules
+  made on the PC; then `--shell-network off` and `--shell-allow-domain` stay refused instead of
+  running with the network open.
+- The terminal speaks Spanish and Catalan as well as English: `quark chat`, the full-screen
+  TUI, `quark init`, `quark update` and the other commands follow the computer's language
+  (`LANG`), or, where the system only says `C.UTF-8` (WSL, many servers), the one `quark web`
+  was last used in. `"language"` in `~/.quark/config.json` or `QUARK_LANG` fixes it. Output for
+  programs (`quark chat --json`, ACP, the web API) stays in English.
+
+### Changed
+- The TUI header and the `quark chat` greeting name the model as people say it
+  (`GLM 5.3 Flash · cloud (Ollama)`) instead of `ollama/glm-5.3-flash:cloud`; the `/model`
+  picker shows both.
+- `[y/N]` questions in the terminal also take `s`/`sí`.
+- quark web and the desktop app have a calmer design ("Calma"). The conversation drops the
+  "Quark" line over every answer, and steps that only look (reading, listing, searching, a
+  command that changes nothing) fold into one grey line that opens them; edits, errors, running
+  steps and approvals stay as cards, and an approval is one card with the question, the risk,
+  the command and two equal buttons. The sidebar puts search first and groups conversations by
+  day. On the phone the composer is one card with attach, mode, model, voice and send in one
+  line, and Settings is one flat page. One type scale everywhere (7 sizes, 3 weights, 3 greys),
+  model and provider names as people say them ("Claude Sonnet 5.5", "Ollama", "This computer"
+  for a server on the computer), embedding models left out of the model picker, the reasoning
+  effort chosen in the model picker, and errors from the file tools in Spanish and Catalan.
+- A first run shows the welcome again instead of landing on Settings.
+- The VS Code extension is version 0.15.0, like Quark, with a link to report issues; its
+  package leaves `.gitignore` out.
+
 ### Fixed
 - Android app: a computer paired through a relay is now called by its own name, such as
   "PTMOYAR (relay)", instead of the relay's server. Computers paired that way before take their
@@ -24,36 +56,19 @@ All notable changes to this project are documented here. Format loosely follows
   - From `quark.exe`, commands could fail with "Access is denied" on its unpacked copy in your
     temp folder; each copy now unpacks its own.
   - npm and pip couldn't write their caches; they now go to the account's `AppData\LocalLow`.
-  - `cargo` looked for Rust's toolchain in the account's own (empty) home folder.
+  - `cargo` looked for Rust's toolchain in the account's own (empty) home folder. The accounts
+    may now read your `~/.cargo`, except its credentials (`credentials.toml`, also one made by a
+    later `cargo login`), which stay closed to them.
 - Git over HTTPS inside either Windows sandbox: Windows' own TLS doesn't work there, so Git uses
   OpenSSL inside it.
-
-### Added
-- `quark sandbox setup` and `quark sandbox status` check that the firewall rule really cuts the
-  sandbox's network. On a managed PC, group policy can tell Windows Firewall to ignore rules
-  made on the PC; then `--shell-network off` and `--shell-allow-domain` stay refused instead of
-  running with the network open.
-### Added
-- The terminal speaks Spanish and Catalan as well as English: `quark chat`, the full-screen
-  TUI, `quark init`, `quark update` and the other commands follow the computer's language
-  (`LANG`), or, where the system only says `C.UTF-8` (WSL, many servers), the one `quark web`
-  was last used in. `"language"` in `~/.quark/config.json` or `QUARK_LANG` fixes it. Output for
-  programs (`quark chat --json`, ACP, the web API) stays in English.
-
-### Changed
-- The TUI header and the `quark chat` greeting name the model as people say it
-  (`GLM 5.3 Flash · cloud (Ollama)`) instead of `ollama/glm-5.3-flash:cloud`; the `/model`
-  picker shows both.
-- `[y/N]` questions in the terminal also take `s`/`sí`.
-
-### Fixed
 - Turns Quark writes in your place to steer the model (the request to act after a reply spent
   on reasoning, Momentum's reminders, a Stop hook's reason) showed as your own messages when a
   conversation was opened again in quark web, the TUI or an export, and could name the
   conversation ("Your last reply used the whole output budget…" when the first message was only
   a greeting). They are now left out, along with the "[truncated…]" mark of the reply before
   them, also in conversations saved by earlier versions; "edit this message", /undo, editors
-  (ACP) and Telegram count only what you wrote.
+  (ACP) and Telegram count only what you wrote. What you, a webhook or a scheduled task send is
+  always shown, even when it starts the same way ("[Momentum] …").
 - In Spanish and Catalan, the line Momentum adds under its answer ("— Momentum: 2/3 requirements
   proven · 4 steps, 1m 05s · stopped: …") stayed in English in `quark chat` and the TUI; it now
   reads as on the web page, and so do the step, time and cost limits it can stop at.
