@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- The Docker image (`docker compose -f deploy/compose.yaml up -d --build`, also the update
+  command quark web shows on a server) failed to build from the source in 0.16.0 with
+  "Forced include not found: /src/desktop/src/i18n/server.json": `.dockerignore` left out the
+  core's Spanish and Catalan texts that the wheel takes from `desktop/`. A test now checks that
+  everything the wheel takes reaches the Docker build. Building from PyPI
+  (`QUARK_VERSION=0.16.0`) was not affected.
+
 ## [0.16.0] - 2026-12-27
 
 ### Added

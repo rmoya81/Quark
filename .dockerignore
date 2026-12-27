@@ -3,6 +3,9 @@
 android
 bench
 desktop
+# ...but the core's Spanish and Catalan texts, which pyproject.toml puts in the wheel
+# (force-include quark/locale/server.json): without them the build fails.
+!desktop/src/i18n/server.json
 docs
 editors
 examples
