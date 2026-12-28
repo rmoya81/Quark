@@ -329,3 +329,54 @@ def test_windows_host_ip_reads_the_default_gateway(monkeypatch, tmp_path):
 
     monkeypatch.setattr("builtins.open", fake_open)
     assert profile_setup.windows_host_ip() == "192.168.0.1"
+
+
+def test_main_can_be_edited_from_settings(tmp_path, monkeypatch):
+    """Settings › Profiles › main: the context alone applies now (even mid-answer); other
+    changes go to the top of the config and Quark is built again on the same conversation."""
+    from quark.server import RequestError, Server
+
+    for var in ("QUARK_CONTEXT_WINDOW", "QUARK_PROVIDER", "QUARK_BASE_URL"):
+        monkeypatch.delenv(var, raising=False)
+    config.save_config({"provider": "openai", "model": "glm-cloud", "base_url": "http://127.0.0.1:11434/v1"})
+    built = []
+
+    def build(args):
+        agent = make_agent(tmp_path)
+        agent.session = Session(args.session or "p", workspace=tmp_path)
+        built.append(args.session)
+        return agent
+
+    server = Server(argparse.Namespace(session=None), io.StringIO(), build=build)
+    server.start()
+    data = server.m_profiles()
+    assert data["main"]["saved"]["base_url"] == "http://127.0.0.1:11434/v1" and data["main"]["locked"] == []
+
+    spec = {"provider": "openai", "model": "glm-cloud", "base_url": "http://127.0.0.1:11434/v1", "context_window": 65536}
+    server._require_idle = lambda: (_ for _ in ()).throw(RequestError("busy"))  # Quark is answering
+    data = server.m_profile_save("main", spec, previous="main")
+    assert server.agent.context_window == 65536 and data["main"]["context_window"] == 65536
+    assert config.load_saved_config()["context_window"] == 65536 and len(built) == 1
+    with pytest.raises(RequestError):  # a new model has to wait
+        server.m_profile_save("main", {**spec, "model": "other"}, previous="main")
+    del server._require_idle
+
+    server.agent.session = Session("Strata", workspace=tmp_path)
+    server.m_profile_save("main", {**spec, "model": "other", "context_window": None}, previous="main")
+    saved = config.load_saved_config()
+    assert saved["model"] == "other" and "context_window" not in saved
+    assert built[-1] == "Strata" and server.agent.session.name == "Strata"
+    with pytest.raises(RequestError):
+        server.m_profile_save("renamed", spec, previous="main")
+
+
+def test_main_settings_locked_by_flags(tmp_path, monkeypatch):
+    from quark.server import Server
+
+    monkeypatch.setenv("QUARK_CONTEXT_WINDOW", "8192")
+    monkeypatch.delenv("QUARK_PROVIDER", raising=False)
+    monkeypatch.delenv("QUARK_BASE_URL", raising=False)
+    agent = make_agent(tmp_path)
+    server = Server(argparse.Namespace(model="x"), io.StringIO(), build=lambda args: agent)
+    server.start()
+    assert server.m_profiles()["main"]["locked"] == ["model", "context_window"]

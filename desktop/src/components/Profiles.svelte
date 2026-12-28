@@ -51,6 +51,22 @@
     probe = null;
   }
 
+  // "main" is the provider Quark starts with: its settings live at the top of the config,
+  // so the form starts from what is saved there (a flag may override some of them for this run).
+  function startEditMain() {
+    const m = data.main, saved = m.saved || {};
+    form = {
+      previous: "main", name: "main", main: true, provider: saved.provider || m.provider, base_url: saved.base_url || "",
+      model: saved.model || m.model || "", context_window: m.context_window || saved.context_window || "", api_key: "", has_key: m.has_key,
+    };
+    probe = null;
+  }
+
+  // 32768 → 32, 128000 → 128: the way the chips and model pages write them.
+  function shortTokens(c) {
+    return c % 1000 === 0 ? c / 1000 : Math.round(c / 1024);
+  }
+
   function choosePreset(provider) {
     form.provider = provider;
     form.base_url = preset(provider)?.base_url || "";
@@ -109,7 +125,7 @@
         api_key: form.api_key.trim() || null,
         previous: form.previous,
       });
-      toast(t("prof.saved", { name: form.name.trim() || suggestName() }));
+      toast(form.main ? t("prof.mainSaved") : t("prof.saved", { name: form.name.trim() || suggestName() }));
       form = null;
     } catch (err) {
       toast(err.message, "error");
@@ -169,6 +185,10 @@
     {#if form}
       <form class="editor" onsubmit={save}>
         <h3>{form.previous ? t("prof.edit", { name: form.previous }) : t("prof.new")}</h3>
+        {#if form.main}
+          <p class="hint">{t("prof.mainHint")}</p>
+          {#if data.main.locked?.length}<p class="hint warn">{t("prof.mainLocked", { what: data.main.locked.map((k) => t(`prof.field.${k}`)).join(", ") })}</p>{/if}
+        {/if}
         <div class="presets">
           {#each data.presets as p (p.provider)}
             <button type="button" class="chip" class:active={form.provider === p.provider} onclick={() => choosePreset(p.provider)} title={p.label}>
@@ -178,7 +198,7 @@
         </div>
         <p class="hint">{preset(form.provider)?.label ?? form.provider}</p>
         <div class="grid">
-          {#if form.provider === "custom" || form.provider === "ollama" || preset(form.provider)?.base_url}
+          {#if form.provider === "custom" || form.provider === "ollama" || preset(form.provider)?.base_url || form.base_url}
             <label class="wide">
               <span class="label">{t("prof.serverUrl")}</span>
               <input bind:value={form.base_url} placeholder="http://127.0.0.1:8080/v1" spellcheck="false" />
@@ -202,15 +222,17 @@
             <span class="label">{t("prof.context")}</span>
             <input type="number" min="2000" step="1" bind:value={form.context_window} placeholder={t("prof.contextPlaceholder")} />
           </label>
-          <label>
-            <span class="label">{t("prof.name")}</span>
-            <input bind:value={form.name} placeholder={suggestName()} spellcheck="false" />
-          </label>
+          {#if !form.main}
+            <label>
+              <span class="label">{t("prof.name")}</span>
+              <input bind:value={form.name} placeholder={suggestName()} spellcheck="false" />
+            </label>
+          {/if}
         </div>
         <div class="choices">
           {#each data.context_choices as c (c)}
             <button type="button" class="chip small" class:active={Number(form.context_window) === c} onclick={() => (form.context_window = c)}>
-              {c % 1000 === 0 ? `${c / 1000}k` : `${Math.round(c / 1024)}k`}
+              {shortTokens(c)}k
             </button>
           {/each}
         </div>
@@ -248,10 +270,11 @@
             {#if data.duo.active && data.duo.expert === "main"}<span class="tag expert">{t("prof.role.expert")}</span>{/if}
             {#if data.current === "main" && !data.duo.active}<span class="tag on">{t("prof.inUse")}</span>{/if}
           </span>
-          <small title={t("prof.howStarted")}>{providerShown(data.main.provider, mainUrl)} · {modelName(data.main.model)}</small>
+          <small title={t("prof.howStarted")}>{providerShown(data.main.provider, mainUrl)} · {modelName(data.main.model)}{#if data.main.context_window}{" · "}{t("prof.ctxShort", { n: shortTokens(data.main.context_window) })}{/if}</small>
         </div>
         <div class="acts">
           {#if data.current !== "main" || data.duo.active}<button type="button" class="btn small" onclick={() => use("main")}>{t("prof.use")}</button>{/if}
+          <button type="button" class="icon-btn" title={t("common.edit")} aria-label={t("prof.edit", { name: "main" })} onclick={startEditMain}><Icon name="edit" size={15} /></button>
         </div>
       </div>
       {#each data.profiles as p (p.name)}
@@ -269,9 +292,8 @@
             <button type="button" class="icon-btn" title={t("common.delete")} aria-label={t("common.delete")} onclick={() => remove(p)}><Icon name="trash" size={15} /></button>
           </div>
         </div>
-      {:else}
-        <p class="hint">{t("prof.none")}</p>
       {/each}
+      {#if !data.profiles.length}<p class="hint">{t("prof.none")}</p>{/if}
     </div>
 
     <section class="duo">

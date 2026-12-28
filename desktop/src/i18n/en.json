@@ -280,7 +280,7 @@
   "prof.name": "Name",
   "prof.new": "New profile",
   "prof.nobody": "None",
-  "prof.none": "No profiles yet.",
+  "prof.none": "Only main so far. Add another profile to switch models or use the duo.",
   "prof.role.expert": "expert",
   "prof.role.worker": "worker",
   "prof.save": "Save profile",
@@ -604,5 +604,13 @@
   "when.days": "{n}d",
   "when.hours": "{n}h",
   "when.minutes": "{n}m",
-  "when.now": "now"
+  "when.now": "now",
+  "prof.mainSaved": "main saved",
+  "prof.mainHint": "main is the provider Quark starts with. Changing only the context applies right away; any other change reopens the open conversation with the new settings (nothing is lost).",
+  "prof.mainLocked": "This run sets {what} from the command line or an environment variable: it is saved, but only counts once Quark starts without it.",
+  "prof.field.provider": "the provider",
+  "prof.field.model": "the model",
+  "prof.field.base_url": "the address",
+  "prof.field.context_window": "the context",
+  "prof.ctxShort": "{n}k context"
 }

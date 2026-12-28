@@ -130,6 +130,11 @@
   "/{1} és un missatge: envia'l"
  ],
  [
+  "'main' can't be renamed: it is the provider Quark starts with.",
+  "«main» no se puede renombrar: es el proveedor con el que arranca Quark.",
+  "«main» no es pot reanomenar: és el proveïdor amb què arrenca Quark."
+ ],
+ [
   "'{1}' is the profile in use; switch to another first.",
   "«{1}» es el perfil en uso; cambia a otro antes.",
   "«{1}» és el perfil en ús; canvia a un altre abans."
