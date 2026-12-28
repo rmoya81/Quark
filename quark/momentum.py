@@ -815,6 +815,9 @@ class Limits:
     cost: float | None = None
     proof: bool = False  # ask for proof of each requirement of the request before finishing
     approve_sandboxed: bool = True  # commands that run in the sandbox go ahead without asking
+    # Side agents start without asking, within the turn's own limits (their commands as the
+    # turn's: sandboxed or refused). Only when edits don't ask either.
+    approve_agents: bool = True
     # Their network: "@dev" (package registries and code hosts), "on", "off" or a list of domains.
     network: "str | list" = "@dev"
 
@@ -838,6 +841,7 @@ class Limits:
             cost=pick(cost, "cost", None),
             proof=bool(pick(proof, "proof", False)),
             approve_sandboxed=bool(settings.get("approve_sandboxed", True)),
+            approve_agents=bool(settings.get("approve_agents", True)),
             network=settings.get("network", "@dev") if isinstance(settings.get("network", "@dev"), (str, list)) else "@dev",
         )
         limits.minutes = float(limits.minutes) if limits.minutes else None

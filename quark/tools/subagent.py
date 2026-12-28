@@ -409,6 +409,8 @@ class SpawnAgentTool(Tool):
         # network settings a subagent that lists Bash/run_shell in its `tools` gets.
         self.profiles = None
         self.shell_template = None
+        # Set by the agent each turn: Momentum starts side agents without asking (agent.step).
+        self.auto_approved = False
         if self.agents:
             listing = "\n".join(f"- {agent.name}: {agent.description}" for agent in self.agents.values())
             self.description += (
@@ -463,7 +465,7 @@ class SpawnAgentTool(Tool):
     @property
     def parallel_safe(self) -> bool:
         """Several calls may run at once only when none of them stops to ask for approval."""
-        return self.confirm is approve_all
+        return self.confirm is approve_all or self.auto_approved
 
     def run(self, task: str, agent: str | None = None) -> str:
         if not task.strip():
@@ -477,7 +479,7 @@ class SpawnAgentTool(Tool):
         preview = task if len(task) <= 200 else task[:197] + "..."
         if definition is not None:
             preview = f"[{definition.name}] {preview}"
-        if not self.ask(preview):
+        if not self.auto_approved and not self.ask(preview):
             return "Error: side agent rejected by user"
         if is_cancelled():
             return "Error: side agent not started: stopped by the user"
@@ -638,6 +640,13 @@ class SpawnAgentTool(Tool):
                     allow_paths=shell.allow_paths,
                 )
                 side_shell.path_approver = shell.path_approver  # the main agent's front end asks
+                if getattr(shell, "auto_isolated", False):
+                    # Started by a Momentum turn: its commands run as the turn's do, sandboxed with
+                    # the same network or refused (and listed in the turn's summary), never asked.
+                    side_shell.auto_isolated = True
+                    side_shell.isolated_network = shell.isolated_network
+                    side_shell.refused_log = shell.refused_log
+                    side_shell.isolation_pinned = True
                 side_tools.register(side_shell)
             available = [tool.name for tool in side_tools.all()]
             allowed, unknown = definition.allowed_tools(available)
@@ -689,6 +698,10 @@ class SpawnAgentTool(Tool):
             answer = side_agent.step(task)
         except Exception as exc:  # noqa: BLE001 - surface it as a tool result, not a crash
             answer = f"Error: side agent failed: {exc}"
+        finally:
+            from .shell import isolated_cache_dir
+
+            shutil.rmtree(isolated_cache_dir(isolated), ignore_errors=True)  # its copy's package cache
         if notes:
             answer += f"\n\n[Subagent '{definition.name}': {'; '.join(notes)}.]"
         return answer
