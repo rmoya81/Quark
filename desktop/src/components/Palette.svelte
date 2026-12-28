@@ -32,7 +32,7 @@
     { get label() { return t("pal.open"); }, icon: "folder", keys: `${M}O`, run: pickWorkspace },
     { get label() { return t("pal.window"); }, icon: "window", keys: `${M}⇧N`, run: newWindow },
     { get label() { return t("pal.sidebar"); }, icon: "sidebar", keys: `${M}B`, run: () => (app.sidebar = !app.sidebar) },
-    { get label() { return t("pal.settings"); }, icon: "settings", keys: `${M},`, run: loadSetup, idle: true },
+    { get label() { return t("pal.settings"); }, icon: "settings", keys: `${M},`, run: loadSetup },
     { get label() { return t("pal.dark"); }, icon: "moon", run: () => setTheme("dark") },
     { get label() { return t("pal.light"); }, icon: "sun", run: () => setTheme("light") },
     { get label() { return t("pal.system"); }, icon: "eye", run: () => setTheme("system") },
