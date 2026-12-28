@@ -161,6 +161,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_diff": "📄 Changes of {name}",
         "task_discarded": "Discarded {name}.",
         "task_no_diff": "{name} changed no files.",
+        "task_ended": "🌿 Task {name} is {status}.",
+        "task_waiting": "🌿 Task {name} is waiting for your permission: answer it in quark web or the phone app.",
         "web_timeout": "it isn't answering at {address}",
         "web_still_on": "it's still answering at {address}",
         "cmd_weboff": "Turn the web off",
@@ -314,6 +316,8 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_diff": "📄 Cambios de {name}",
         "task_discarded": "Descartada {name}.",
         "task_no_diff": "{name} no cambió ningún archivo.",
+        "task_ended": "🌿 La tarea {name} está {status}.",
+        "task_waiting": "🌿 La tarea {name} espera tu permiso: contéstalo en quark web o en la app del móvil.",
         "web_timeout": "no responde en {address}",
         "web_still_on": "sigue respondiendo en {address}",
         "cmd_weboff": "Apagar la web",
@@ -1230,6 +1234,63 @@ class TelegramBridge(ProfilesFlow, Server):
             return
         self.send(chat, self.t("task_started_local", name=name))
 
+    TASK_WATCH_SECONDS = 10.0
+    TASK_ENDED_WORDS = {
+        "es": {"done": "terminada", "failed": "fallida", "stopped": "parada", "interrupted": "interrumpida"},
+    }
+
+    def _task_watch(self, force: bool = False) -> None:
+        """Tells the chat when a background task of this folder ends or starts waiting for a
+        permission (one quark web runs). Tasks already over when the bot starts aren't told."""
+        from . import tasks
+
+        now = time.monotonic()
+        if not force and now - getattr(self, "_task_watched", 0.0) < self.TASK_WATCH_SECONDS:
+            return
+        self._task_watched = now
+        chat = self.chat
+        try:
+            top = tasks.repo_top(self.workspace or Path.cwd())
+        except tasks.TaskError:
+            return
+        found = [t for t in tasks.all_tasks(top) if t.get("status") != "merged"][:20]
+        seen = getattr(self, "_task_seen", None)
+        first = seen is None
+        if first:
+            seen = self._task_seen = {}
+        waiting: dict[str, str] = {}
+        if any(t.get("core") and t.get("status") in tasks.ACTIVE for t in found):
+            try:
+                cores = {c.get("core"): c for c in WebClient(self._web_port()).cores()}
+            except Exception:  # noqa: BLE001 - quark web restarting: next round
+                cores = {}
+            for task in found:
+                core = cores.get(task.get("core"))
+                if core and core.get("approvals"):
+                    waiting[task["name"]] = str(core.get("waiting") or "")
+        for task in found:
+            name, status = task["name"], tasks.status_of(task)
+            before = seen.get(name)
+            seen[name] = (status, waiting.get(name))
+            if first or chat is None or before == seen[name]:
+                continue
+            if status in ("done", "failed", "stopped", "interrupted") and (before is None or before[0] in tasks.ACTIVE):
+                shown = self.TASK_ENDED_WORDS.get((self.language or "en")[:2], {}).get(status, status)
+                lines = [self.t("task_ended", name=name, status=shown)]
+                summary = (task.get("summary") or task.get("error") or "").strip()
+                if summary:
+                    lines.append(summary[:1500])
+                keyboard = None
+                if status == "done":
+                    keyboard = [
+                        [{"text": self.t("task_merge", name=name), "callback_data": f"tk:m:{name}"},
+                         {"text": self.t("task_discard", name=name), "callback_data": f"tk:x:{name}"}],
+                        [{"text": self.t("task_diff", name=name), "callback_data": f"tk:d:{name}"}],
+                    ]
+                self.send(chat, "\n\n".join(lines), keyboard=keyboard)
+            elif waiting.get(name) and (before is None or before[1] != waiting[name]):
+                self.send(chat, self.t("task_waiting", name=name))
+
     def _task_list(self, chat: int) -> None:
         from . import tasks
 
@@ -2118,6 +2179,7 @@ class TelegramBridge(ProfilesFlow, Server):
                     self._typing()
                     self.mirror_once()
                     self._follow_check()
+                    self._task_watch()
                 except Exception as exc:  # noqa: BLE001
                     print(f"telegram: {exc}", file=sys.stderr)
 
