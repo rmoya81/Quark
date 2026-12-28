@@ -603,8 +603,9 @@ def task_command(agent, argument: str = "") -> str:
     lines = [f"Started task {task['name']} on branch {task['branch']}. /tasks shows how it goes."]
     if task.get("copied"):
         lines.append(f"It starts from your {task['copied']} uncommitted files too; yours stay as they are.")
-    if tasks._shell_mode(options) == "ask":
-        lines.append("Nobody can approve its commands while it runs: those that run in the sandbox go ahead, the rest are refused.")
+    note = tasks.shell_note(options)
+    if note:
+        lines.append(note)
     return "\n".join(lines)
 
 

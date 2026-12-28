@@ -14,7 +14,9 @@ All notable changes to this project are documented here. Format loosely follows
   (Momentum mode) sends the message as such a task; `quark web` runs it, so its permissions are
   asked on the page and the phone, and the sidebar lists the tasks with Merge and Discard.
   Telegram has `/task` and `/tasks`, with buttons to merge, discard (both confirmed with a second
-  button) or get the diff, and says when a task ends or waits for a permission.
+  button) or get the diff, and says when a task ends or waits for a permission. With commands off, a
+  task says so when it starts and how to turn them on. Names keep the base letter of accents
+  ("Añade" → `anade`), and new caches such as `__pycache__` aren't copied as uncommitted changes.
 
 ### Changed
 - Momentum runs a command that can run in the sandbox (writing only inside the workspace)
@@ -26,6 +28,8 @@ All notable changes to this project are documented here. Format loosely follows
   (`"momentum": {"network": "@dev"}`; `"on"` for any host), get no tokens from the environment, and on
   Windows need `quark sandbox setup`. Every sandboxed command now also has browser profiles, keyrings,
   shell history and anything in the home folder named like keys (`~/.android-keys`, `*.jks`) hidden.
+  Package managers get a cache of the workspace's own (`~/.cache/quark-sandbox/<id>`), so `npm install`
+  works there without opening the home folder; npm's own no-proxy list no longer skips the domain filter.
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
   as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the
   model's summary ends the turn. A stop without that (often "shall I go on?") gets one push to

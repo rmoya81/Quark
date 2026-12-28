@@ -101,3 +101,28 @@ def test_limits_read_the_network_setting():
     assert momentum.Limits.resolve({}).network == "@dev"
     assert momentum.Limits.resolve({"momentum": {"network": "on"}}).network == "on"
     assert momentum.Limits.resolve({"momentum": {"network": 3}}).network == "@dev"
+
+
+def test_package_managers_get_a_cache_of_the_workspaces_own(tmp_path):
+    env = isolated_env({"PATH": "/bin", "npm_config_cache": "/home/u/.npm"}, tmp_path / "c")
+    assert env["npm_config_cache"] == str(tmp_path / "c" / "npm")
+    assert env["PIP_CACHE_DIR"] == str(tmp_path / "c" / "pip") and env["PATH"] == "/bin"
+    one, two = shell_module.isolated_cache_dir(tmp_path / "a"), shell_module.isolated_cache_dir(tmp_path / "b")
+    assert one != two and one.parent == two.parent
+
+
+@pytest.mark.skipif(find_sandbox() is None or find_sandbox()[0] != "bwrap", reason="needs bwrap")
+def test_the_cache_is_writable_only_by_its_own_workspace(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    other = shell_module.isolated_cache_dir(second)
+    other.mkdir(parents=True)
+    tool = RunShellTool(first, confirm=lambda c: False)
+    tool.auto_isolated = True
+    tool.isolated_network = "off"
+    out = tool.run(command=f'echo ok > "$npm_config_cache.txt" && echo wrote; echo bad > "{other}/x" || echo refused')
+    assert "wrote" in out and "refused" in out, out
+    assert (shell_module.isolated_cache_dir(first) / "npm.txt").read_text() == "ok\n"
+    assert not (other / "x").exists()

@@ -154,6 +154,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_usage": "Say what the task should do: /task make the parser accept tabs",
         "task_started_web": "🌿 Task {name} started on branch quark/{name}. quark web runs it: its permissions are asked there and on the phone app. /tasks shows how it goes.",
         "task_started_local": "🌿 Task {name} started on branch quark/{name}. /tasks shows how it goes. Nobody can approve its commands while it runs: those that run in the sandbox go ahead, the rest are refused.",
+        "task_shell_off": "⚠️ Commands are off (shell_mode isn't set), so {name} can't run tests or builds and its check won't run. To let tasks run them in the sandbox, set \"shell_mode\": \"ask\" in ~/.quark/config.json on the computer and restart the bot.",
         "tasks_none": "No background tasks yet. Start one with /task <what>.",
         "tasks_head": "🌿 Background tasks:",
         "task_merge": "✅ Merge {name}",
@@ -315,6 +316,7 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_usage": "Di qué debe hacer la tarea: /task haz que el parser acepte tabuladores",
         "task_started_web": "🌿 Tarea {name} en marcha en la rama quark/{name}. La ejecuta quark web: sus permisos se piden allí y en la app del móvil. /tasks para ver cómo va.",
         "task_started_local": "🌿 Tarea {name} en marcha en la rama quark/{name}. /tasks para ver cómo va. Nadie puede aprobar sus comandos mientras trabaja: los que van en el entorno aislado siguen, el resto se rechaza.",
+        "task_shell_off": "⚠️ Los comandos están desactivados (shell_mode sin configurar), así que {name} no puede ejecutar pruebas ni compilar, y su comprobación no se hará. Para que las tareas los ejecuten en el entorno aislado, pon \"shell_mode\": \"ask\" en ~/.quark/config.json del ordenador y reinicia el bot.",
         "tasks_none": "Aún no hay tareas en segundo plano. Empieza una con /task <qué>.",
         "tasks_head": "🌿 Tareas en segundo plano:",
         "task_merge": "✅ Fusionar {name}",
@@ -1234,8 +1236,11 @@ class TelegramBridge(ProfilesFlow, Server):
         web = self._tasks_web()
         try:
             if web is not None:
-                name = web._call("POST", "/api/tasks/start", {"text": text}, timeout=30)["task"]
+                reply = web._call("POST", "/api/tasks/start", {"text": text}, timeout=30)
+                name = reply["task"]
                 self.send(chat, self.t("task_started_web", name=name))
+                if reply.get("note"):
+                    self.send(chat, self.t("task_shell_off", name=name))
                 return
             name = tasks.start(self.workspace or Path.cwd(), text, None, [])["name"]
         except WebError as exc:
@@ -1245,6 +1250,8 @@ class TelegramBridge(ProfilesFlow, Server):
             self.send(chat, self.t("error", error=exc))
             return
         self.send(chat, self.t("task_started_local", name=name))
+        if tasks._shell_mode([]) == "off":
+            self.send(chat, self.t("task_shell_off", name=name))
 
     TASK_WATCH_SECONDS = 10.0
     TASK_ENDED_WORDS = {

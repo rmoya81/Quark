@@ -1134,11 +1134,14 @@ def test_task_and_tasks_start_list_and_merge_a_background_task(tmp_path, monkeyp
         raise webclient.WebError("`quark web` isn't answering.")
 
     monkeypatch.setattr(webclient.WebClient, "_call", no_web)
+    for name in ("QUARK_SHELL_MODE", "QUARK_ALLOW_SHELL"):
+        monkeypatch.delenv(name, raising=False)
     bridge, api, _agent = make_bridge(tmp_path, monkeypatch, [])
     bridge.workspace = repo
     api.push_text("/task Make x two")
     run_until(bridge, api, lambda: any("Task make-x-two started" in t for t in api.sent()))
     assert any("refused" in t for t in api.sent())
+    assert any("Commands are off" in t and '"shell_mode": "ask"' in t for t in api.sent())
     task = tasks.load(repo, "make-x-two")
     (Path(task["worktree"]) / "app.py").write_text("x = 2\n")
     tasks.finish(repo, "make-x-two", summary="x is two now.", ok=True)

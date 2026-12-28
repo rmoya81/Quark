@@ -265,6 +265,8 @@ def test_stopping_a_task_that_quark_web_runs_never_signals_quark_web(repo, monke
 
 
 def test_quark_web_lists_and_refuses_what_it_cant_do(repo, monkeypatch):
+    for name in ("QUARK_SHELL_MODE", "QUARK_ALLOW_SHELL"):
+        monkeypatch.delenv(name, raising=False)
     class Cores:
         cores: dict = {}
 
@@ -274,8 +276,33 @@ def test_quark_web_lists_and_refuses_what_it_cant_do(repo, monkeypatch):
     assert web.api("/api/tasks/start", "[]")[0] == 400
     monkeypatch.setattr(web, "launch", lambda task: task)
     status, body = web.api("/api/tasks/start", json.dumps({"text": "fix the add function"}))
-    assert (status, body) == (202, {"task": "fix-the-add-function"})
+    assert (status, body["task"]) == (202, "fix-the-add-function")
+    assert "shell_mode" in body["note"]  # commands are off in this HOME: the page says how to turn them on
     shown = web.listing()["tasks"][0]
     assert shown["name"] == "fix-the-add-function" and shown["branch"] == "quark/fix-the-add-function"
     outside = tasks.WebTasks(Cores(), str(repo.parent))
     assert outside.listing()["available"] is False
+
+
+def test_names_keep_the_base_letter_of_accents(repo):
+    assert tasks.start(repo, "Añade la búsqueda rápida", None, [])["name"] == "anade-la-busqueda-rapida"
+
+
+def test_new_caches_arent_copied_as_uncommitted_changes(repo):
+    (repo / "__pycache__").mkdir()
+    (repo / "__pycache__" / "app.cpython-312.pyc").write_bytes(b"\0")
+    (repo / ".pytest_cache").mkdir()
+    (repo / ".pytest_cache" / "README.md").write_text("x")
+    (repo / "new.py").write_text("y = 1\n")
+    task = tasks.start(repo, "use the new file", None, [])
+    worktree = Path(task["worktree"])
+    assert (worktree / "new.py").exists()
+    assert not (worktree / "__pycache__").exists() and not (worktree / ".pytest_cache").exists()
+
+
+def test_with_commands_off_the_user_is_told_how_to_turn_them_on(repo, monkeypatch):
+    monkeypatch.setattr(config, "load_saved_config", dict)
+    monkeypatch.delenv("QUARK_SHELL_MODE", raising=False)
+    monkeypatch.delenv("QUARK_ALLOW_SHELL", raising=False)
+    assert "shell_mode" in tasks.shell_note([]) and "ask" in tasks.shell_note([])
+    assert tasks.shell_note(["--shell-mode", "auto"]) is None

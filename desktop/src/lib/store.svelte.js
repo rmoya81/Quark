@@ -873,8 +873,9 @@ export async function refreshTasks() {
 /** Starts `text` as a background task. True when it started. */
 export async function startTask(text) {
   try {
-    const { task } = await taskAction("start", { text });
+    const { task, note } = await taskAction("start", { text });
     toast(t("tasks.started", { name: task }));
+    if (note) toast(note, "error"); // replaces the line above: this one matters more
     tasks.background = false;
     await refreshTasks();
     return true;
