@@ -851,7 +851,7 @@ export async function refreshHistory() {
 // ------------------------------------------------------------------ background tasks
 // Momentum on its own branch and working copy, run by `quark web` (quark/tasks.py). Only in a
 // page `quark web` served: the desktop app has no such server.
-export const tasks = $state({ list: [], available: false, background: false, detail: null, diff: null, busy: false, viewing: null });
+export const tasks = $state({ list: [], available: false, background: false, detail: null, diff: null, busy: false, viewing: null, target: null });
 let tasksTimer = 0;
 
 export async function refreshTasks() {
@@ -860,6 +860,7 @@ export async function refreshTasks() {
     const data = await listTasks();
     tasks.list = data.tasks || [];
     tasks.available = !!data.available;
+    tasks.target = data.target || null;
     if (tasks.detail) tasks.detail = tasks.list.find((x) => x.name === tasks.detail.name) || null;
   } catch {
     // quark web restarting: the next round tries again
@@ -917,9 +918,22 @@ export async function leaveTask() {
   await openWorkspace(workspace);
 }
 
+/** Where Merge puts a task's work, said before it happens: folder, branch, and how. */
+export function mergeQuestion(name) {
+  const task = tasks.list.find((x) => x.name === name);
+  const target = tasks.target || {};
+  return t(task?.uncommitted ? "tasks.mergeConfirmUncommitted" : "tasks.mergeConfirm", {
+    name,
+    n: task?.files?.length ?? 0,
+    folder: target.folder || "?",
+    branch: target.branch || t("tasks.noBranch"),
+  });
+}
+
 export async function runTaskAction(name, action, text = "") {
   if ((action === "merge" || action === "discard") && tasks.viewing === name) await leaveTask();
   if (action === "discard" && !(await confirmAction(t("tasks.discardConfirm", { name }), t("tasks.discard")))) return;
+  if (action === "merge" && !(await confirmAction(mergeQuestion(name), t("tasks.merge")))) return;
   tasks.busy = true;
   try {
     const result = await taskAction(action, { name, text });

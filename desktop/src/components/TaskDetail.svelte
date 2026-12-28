@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { tasks, runTaskAction, focusComposer } from "../lib/store.svelte.js";
   import Icon from "./Icon.svelte";
-  import { t } from "../lib/i18n.svelte.js";
+  import { t, localizeMomentum } from "../lib/i18n.svelte.js";
 
   let box;
   let follow = $state("");
@@ -46,7 +46,7 @@
     </div>
     <p class="asked">{task.prompt}</p>
     <p class="meta">{t("tasks.branch", { branch: task.branch })}{#if task.copied} · {t("tasks.copied", { n: task.copied })}{/if}</p>
-    {#if task.summary}<pre class="summary">{task.summary}</pre>{/if}
+    {#if task.summary}<pre class="summary">{localizeMomentum(task.summary)}</pre>{/if}
     {#if task.error}<p class="error"><Icon name="alert" size={14} /> {task.error}</p>{/if}
     {#each task.refused as question}<p class="refused">{t("tasks.refused", { what: question })}</p>{/each}
 
@@ -66,11 +66,16 @@
       {:else}
         <p class="muted">{t("tasks.noChanges")}</p>
       {/if}
+      {#if task.files.length && tasks.target}
+        <p class="muted">{t("tasks.mergeTarget", { folder: tasks.target.folder, branch: tasks.target.branch || t("tasks.noBranch") })}</p>
+      {/if}
       <div class="actions">
-        <button class="btn primary" disabled={tasks.busy} onclick={() => runTaskAction(task.name, "merge")}><Icon name="check" size={15} /> {t("tasks.merge")}</button>
+        {#if task.files.length}
+          <button class="btn primary" disabled={tasks.busy} onclick={() => runTaskAction(task.name, "merge")}><Icon name="check" size={15} /> {t("tasks.merge")}</button>
+        {/if}
         <button class="btn danger" disabled={tasks.busy} onclick={() => runTaskAction(task.name, "discard")}><Icon name="trash" size={15} /> {t("tasks.discard")}</button>
       </div>
-      {#if task.push}<p class="muted pr">{t("tasks.pr")}</p><pre class="cmd">{task.push}</pre>{/if}
+      {#if task.push && task.files.length}<p class="muted pr">{t("tasks.pr")}</p><pre class="cmd">{task.push}</pre>{/if}
     {:else if task.status === "running" || task.status === "queued"}
       <p class="muted">{task.status === "queued" ? t("tasks.queuedHint") : t("tasks.startingHint")}</p>
       <div class="actions">

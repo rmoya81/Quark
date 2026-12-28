@@ -53,6 +53,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlencode, urlsplit
 
+from .i18n import momentum_line
 from .momentum import EMOJI as MOMENTUM_EMOJI, MODE as MOMENTUM_MODE, NAME as MOMENTUM_NAME
 from . import config
 from .server import RequestError, Server
@@ -161,7 +162,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_discard": "🗑 Discard {name}",
         "task_diff": "📄 Changes of {name}",
         "task_discarded": "Discarded {name}.",
-        "task_sure_merge": "Merge quark/{name} into your working copy?",
+        "task_sure_merge": "Merge {name}? Its {count} changed files go into {folder}, on branch {branch}{how}. Nothing is pushed to GitHub.",
+        "task_how_uncommitted": ", as uncommitted changes",
+        "task_how_commit": ", with a merge commit",
+        "task_no_branch": "(none: detached HEAD)",
+        "task_nothing": "{name} changed no files, so there's nothing to merge. Discard it when you've read its answer.",
+        "task_merge_short": "✅ Merge",
+        "task_discard_short": "🗑 Discard",
+        "task_diff_short": "📄 Changes",
+        "task_files": "{n} files",
+        "task_waiting_what": "🌿 Task {name} is waiting for your permission: {question}\nAnswer it in quark web or the phone app. In Momentum only sandboxed commands go ahead alone; other steps (side agents, MCP tools, edits when edits ask) still ask.",
         "task_sure_discard": "Discard {name}? Its branch and its changes are deleted, and that can't be undone.",
         "task_yes_merge": "✅ Yes, merge",
         "task_yes_discard": "🗑 Yes, discard",
@@ -323,7 +333,16 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_discard": "🗑 Descartar {name}",
         "task_diff": "📄 Cambios de {name}",
         "task_discarded": "Descartada {name}.",
-        "task_sure_merge": "¿Fusionar quark/{name} en tu copia de trabajo?",
+        "task_sure_merge": "¿Fusionar {name}? Sus {count} archivos cambiados pasan a {folder}, rama {branch}{how}. No se sube nada a GitHub.",
+        "task_how_uncommitted": ", como cambios sin confirmar",
+        "task_how_commit": ", con un commit de fusión",
+        "task_no_branch": "(ninguna: HEAD suelto)",
+        "task_nothing": "{name} no cambió ningún archivo, así que no hay nada que fusionar. Descártala cuando hayas leído su respuesta.",
+        "task_merge_short": "✅ Fusionar",
+        "task_discard_short": "🗑 Descartar",
+        "task_diff_short": "📄 Cambios",
+        "task_files": "{n} archivos",
+        "task_waiting_what": "🌿 La tarea {name} espera tu permiso: {question}\nContéstalo en quark web o en la app del móvil. En Momentum solo los comandos del entorno aislado siguen solos; otros pasos (agentes laterales, herramientas MCP, ediciones si las ediciones piden permiso) siguen preguntando.",
         "task_sure_discard": "¿Descartar {name}? Se borran su rama y sus cambios, y no se puede deshacer.",
         "task_yes_merge": "✅ Sí, fusionar",
         "task_yes_discard": "🗑 Sí, descartar",
@@ -1255,7 +1274,10 @@ class TelegramBridge(ProfilesFlow, Server):
 
     TASK_WATCH_SECONDS = 10.0
     TASK_ENDED_WORDS = {
-        "es": {"done": "terminada", "failed": "fallida", "stopped": "parada", "interrupted": "interrumpida"},
+        "es": {
+            "done": "terminada", "failed": "fallida", "stopped": "parada", "interrupted": "interrumpida",
+            "running": "trabajando", "queued": "en cola",
+        },
     }
 
     def _task_watch(self, force: bool = False) -> None:
@@ -1278,6 +1300,7 @@ class TelegramBridge(ProfilesFlow, Server):
         if first:
             seen = self._task_seen = {}
         waiting: dict[str, str] = {}
+        asked: dict[str, str] = {}
         if any(t.get("core") and t.get("status") in tasks.ACTIVE for t in found):
             try:
                 cores = {c.get("core"): c for c in WebClient(self._web_port()).cores()}
@@ -1287,6 +1310,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 core = cores.get(task.get("core"))
                 if core and core.get("approvals"):
                     waiting[task["name"]] = str(core.get("waiting") or "")
+                    asked[task["name"]] = str(core.get("question") or "")
         for task in found:
             name, status = task["name"], tasks.status_of(task)
             before = seen.get(name)
@@ -1298,17 +1322,23 @@ class TelegramBridge(ProfilesFlow, Server):
                 lines = [self.t("task_ended", name=name, status=shown)]
                 summary = (task.get("summary") or task.get("error") or "").strip()
                 if summary:
-                    lines.append(summary[:1500])
+                    lines.append(momentum_line(summary[:1500], (self.language or "en")[:2]))
                 keyboard = None
-                if status == "done":
+                if status == "done" and task.get("files"):
                     keyboard = [
-                        [{"text": self.t("task_merge", name=name), "callback_data": f"tk:m:{name}"},
-                         {"text": self.t("task_discard", name=name), "callback_data": f"tk:x:{name}"}],
-                        [{"text": self.t("task_diff", name=name), "callback_data": f"tk:d:{name}"}],
+                        [{"text": self.t("task_merge_short"), "callback_data": f"tk:m:{name}"},
+                         {"text": self.t("task_discard_short"), "callback_data": f"tk:x:{name}"}],
+                        [{"text": self.t("task_diff_short"), "callback_data": f"tk:d:{name}"}],
                     ]
+                elif status == "done":
+                    lines.append(self.t("task_nothing", name=name))
+                    keyboard = [[{"text": self.t("task_discard_short"), "callback_data": f"tk:x:{name}"}]]
                 self.send(chat, "\n\n".join(lines), keyboard=keyboard)
             elif waiting.get(name) and (before is None or before[1] != waiting[name]):
-                self.send(chat, self.t("task_waiting", name=name))
+                if asked.get(name):
+                    self.send(chat, self.t("task_waiting_what", name=name, question=asked[name]))
+                else:
+                    self.send(chat, self.t("task_waiting", name=name))
 
     def _task_list(self, chat: int) -> None:
         from . import tasks
@@ -1325,9 +1355,12 @@ class TelegramBridge(ProfilesFlow, Server):
         lines, keyboard = [self.t("tasks_head")], []
         for task in found:
             status = tasks.status_of(task)
-            files = f" · {len(task.get('files') or [])} files" if status == "done" else ""
-            lines.append(f"• {task['name']}: {status}{files}\n  {task['prompt'][:120]}")
-            if status == "done":
+            files = " · " + self.t("task_files", n=len(task.get("files") or [])) if status == "done" else ""
+            shown = self.TASK_ENDED_WORDS.get((self.language or "en")[:2], {}).get(status, status)
+            lines.append(f"• {task['name']}: {shown}{files}\n  {task['prompt'][:120]}")
+            if status == "done" and not task.get("files"):
+                keyboard.append([{"text": self.t("task_discard", name=task["name"]), "callback_data": f"tk:x:{task['name']}"}])
+            elif status == "done":
                 lines.append("  " + (task.get("summary") or "").strip().splitlines()[0][:200] if task.get("summary") else "")
                 keyboard.append([
                     {"text": self.t("task_merge", name=task["name"]), "callback_data": f"tk:m:{task['name']}"},
@@ -1359,9 +1392,22 @@ class TelegramBridge(ProfilesFlow, Server):
             if action in ("m", "x"):
                 # One tap only asks: merging changes the working copy and discarding deletes the
                 # task's work, so a stray tap on a list must not do either.
-                tasks.load(top, name)
+                task = tasks.load(top, name)
                 merge = action == "m"
-                self.send(chat, self.t("task_sure_merge" if merge else "task_sure_discard", name=name), keyboard=[[
+                if merge:
+                    files = tasks.changed_files(task)
+                    if not files:
+                        self.send(chat, self.t("task_nothing", name=name))
+                        return
+                    target = tasks.merge_target(top)
+                    asked = self.t(
+                        "task_sure_merge", name=name, count=len(files), folder=target["folder"],
+                        branch=target["branch"] or self.t("task_no_branch"),
+                        how=self.t("task_how_uncommitted" if task.get("snapshot") else "task_how_commit"),
+                    )
+                else:
+                    asked = self.t("task_sure_discard", name=name)
+                self.send(chat, asked, keyboard=[[
                     {"text": self.t("task_yes_merge" if merge else "task_yes_discard"), "callback_data": f"tk:{action.upper()}:{name}"},
                     {"text": self.t("task_cancel"), "callback_data": f"tk:c:{name}"},
                 ]])
