@@ -81,7 +81,7 @@
       if (inChat) toggleMode();
     } else if (mod(e) && e.key === ",") {
       e.preventDefault();
-      if (inChat && !app.busy) loadSetup();
+      if (inChat) loadSetup();
     } else if (e.key === "Escape" && app.screen === "setup" && app.info?.ready) {
       e.preventDefault();
       closeSetup();
