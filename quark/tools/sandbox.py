@@ -109,7 +109,34 @@ def _secret_paths(workspace: Path, home: Path | None = None) -> tuple[list[Path]
 
     dirs = [home / name for name in SECRET_DIRS if keep(home / name) and (home / name).is_dir()]
     files = [home / name for name in SECRET_FILES if keep(home / name) and (home / name).is_file()]
+    # A secret folder that contains the workspace (a background task's worktree lives in
+    # ~/.quark/tasks/…) can't be hidden whole, or the workspace would go too: everything in it
+    # beside the way down to the workspace is hidden instead (keys, the web token, other tasks).
+    for name in SECRET_DIRS:
+        folder = Path(os.path.realpath(home / name))
+        if folder.is_dir() and folder in resolved.parents:
+            _hide_beside(folder, resolved, dirs, files)
     return dirs, files
+
+
+def _hide_beside(folder: Path, workspace: Path, dirs: list[Path], files: list[Path]) -> None:
+    current = folder
+    while current != workspace:
+        try:
+            children = list(current.iterdir())
+        except OSError:
+            return
+        step = None
+        for child in children:
+            if child == workspace or child in workspace.parents:
+                step = child
+            elif child.is_dir():
+                dirs.append(child)
+            elif child.exists():
+                files.append(child)
+        if step is None:
+            return
+        current = step
 
 
 def _git_protected(workspace: Path) -> list[Path]:
