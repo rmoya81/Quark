@@ -650,7 +650,14 @@ def _apply_on_top(task: dict, files: list[str]) -> str:
 
 
 def _cleanup(task: dict) -> None:
+    import shutil
+
+    from .tools.shell import isolated_cache_dir
+
     top = Path(task["project"])
+    # Its package cache too: a later task of the same name gets the same folder, and so would
+    # get packages the earlier one's commands put there.
+    shutil.rmtree(isolated_cache_dir(Path(task["workspace"])), ignore_errors=True)
     _git(["worktree", "remove", "--force", task["worktree"]], top)
     if Path(task["worktree"]).exists():
         import shutil
