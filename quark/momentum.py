@@ -813,6 +813,7 @@ class Limits:
     minutes: float | None = DEFAULT_MINUTES
     cost: float | None = None
     proof: bool = False  # ask for proof of each requirement of the request before finishing
+    approve_sandboxed: bool = True  # commands that run in the sandbox go ahead without asking
 
     @classmethod
     def resolve(cls, saved: dict | None = None, steps=None, minutes=None, cost=None, proof=None) -> "Limits":
@@ -833,6 +834,7 @@ class Limits:
             minutes=pick(minutes, "minutes", DEFAULT_MINUTES),
             cost=pick(cost, "cost", None),
             proof=bool(pick(proof, "proof", False)),
+            approve_sandboxed=bool(settings.get("approve_sandboxed", True)),
         )
         limits.minutes = float(limits.minutes) if limits.minutes else None
         limits.cost = float(limits.cost) if limits.cost else None
@@ -892,6 +894,7 @@ class Run:
         self.changes = 0  # file changes that succeeded in this turn
         self.attempts = 0  # calls that tried to change files, whatever came of them
         self.challenged_block = False
+        self.refused_commands: list[str] = []  # not run: outside the sandbox (see run_shell)
         self.asked_done = False  # the model was asked once to say whether it's done
         self.done_now = False  # the stop being judged is a goal call with done=
         self.nudged_no_change = False  # "done" with no file changed was questioned once
@@ -1033,6 +1036,10 @@ class Run:
                 parts.append(f"check `{goal.check}` {goal.check_result or 'not run'}")
             if goal.blocked:
                 parts.append("blocked")
+        if self.refused_commands:
+            shown = ", ".join(f"`{c[:60]}`" for c in self.refused_commands[:3])
+            more = f" and {len(self.refused_commands) - 3} more" if len(self.refused_commands) > 3 else ""
+            parts.append(f"refused outside the sandbox: {shown}{more}")
         parts.append(f"{self.steps} steps, {self.elapsed()}")
         line = f"— {NAME}: " + " · ".join(parts)
         if reason:

@@ -16,6 +16,11 @@ All notable changes to this project are documented here. Format loosely follows
   Telegram has `/task` and `/tasks`, with buttons to merge, discard or get the diff.
 
 ### Changed
+- Momentum runs a command that can run in the sandbox (writing only inside the workspace)
+  without asking, even with `--shell-sandbox` off, and refuses without asking one that would
+  reach outside it (or any, on a computer with no sandbox, which it says at the start); the model
+  is told to find another way and the answer's last line names what was refused. Build and Plan
+  don't change. Off with `"momentum": {"approve_sandboxed": false}`.
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
   as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the
   model's summary ends the turn. A stop without that (often "shall I go on?") gets one push to

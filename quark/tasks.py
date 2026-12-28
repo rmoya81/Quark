@@ -756,7 +756,7 @@ def command(args) -> int:
             mode = _shell_mode(options)
             if mode == "ask":
                 print(
-                    "Note: nobody is here to approve commands, so those that would ask are refused. "
+                    "Note: nobody is here to approve commands: those that run in the sandbox go ahead, the rest are refused. "
                     "To allow them for tasks, put e.g. --shell-mode auto before `task`."
                 )
             return 0
