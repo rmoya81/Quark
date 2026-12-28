@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.1] - 2026-12-29
+
 ### Changed
 - Momentum starts side agents without asking, within the turn's limits: their commands run sandboxed
   with the same network or are refused and listed, as the turn's own. Not while edits ask. Off with
@@ -14,6 +16,16 @@ All notable changes to this project are documented here. Format loosely follows
   A task that changed no files offers no Merge. Telegram's task buttons are short enough to read, its
   notices give Momentum's closing line in the chat's language, and a task waiting for a permission says
   what it asks.
+
+### Fixed
+- Settings in `quark web` and the desktop app: "main" (the provider Quark starts with) can now be
+  edited like the other profiles. A new context size applies at once; another change reopens the
+  conversation on screen with the new settings, losing nothing. A setting fixed for this run by a
+  command-line flag or an environment variable is saved and the page says it counts only once Quark
+  starts without it. With main as the only profile, the page says what other profiles are for.
+- On a phone, scrolling up works while an approval waits (the chat no longer pulls back down after
+  a few pixels), and Settings opens while Quark answers: a note says Quark is still working, with a
+  button back to the chat, and Save waits until the reply ends.
 
 ## [0.17.0] - 2026-12-28
 
