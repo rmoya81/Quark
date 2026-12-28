@@ -739,6 +739,15 @@ class Agent:
         goal = store.load()
         if goal is None:
             return None
+        last = self.session.messages[-1] if self.session.messages else None
+        if last is not None and last.role == "assistant" and not last.tool_calls and not (last.content or "").strip():
+            # An empty reply is no answer and no "done" (seen: a run that read five files, then
+            # replied with nothing, and the turn ended with the task untouched).
+            if run.idle_nudges >= momentum.MAX_IDLE_NUDGES:
+                run.stop_reason = "the model gave no answer"
+                return None
+            run.idle_nudges += 1
+            return momentum.EMPTY_NUDGE
         if goal.blocked:
             if goal.refused or run.challenged_block:
                 return None
@@ -767,6 +776,10 @@ class Agent:
                     "errors). If the request asks for changes, make them now with small tool calls, "
                     "reading a file before editing it. If it is only a question, answer it."
                 )
+            if run.done_now and not run.nudged_no_change and can_write:
+                # "Done" with nothing changed: asked once, since a task may truly need no change.
+                run.nudged_no_change = True
+                return momentum.NO_CHANGE_DONE
             # A question, an explanation, a review: nothing to prove.
             goal.finished = True
             store.save(goal)
@@ -1445,7 +1458,11 @@ class Agent:
                 # words end the turn without another request.
                 summary, tool.done = tool.done, None
                 run.asked_done = True
-                nudge = self._momentum_unfinished(run, on_tool, cancel)
+                run.done_now = True
+                try:
+                    nudge = self._momentum_unfinished(run, on_tool, cancel)
+                finally:
+                    run.done_now = False
                 if nudge:
                     self.session.append(Message(role="user", content=nudge))
                     self.session.save()
