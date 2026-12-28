@@ -1173,6 +1173,17 @@ class Agent:
         plan = (self.running_mode or self.mode) == "plan"
         run = self._momentum = self._start_momentum(user_input) if (self.running_mode or self.mode) == momentum.MODE else None
         shell = self.tools.get("run_shell")
+        if getattr(shell, "isolation_pinned", False):
+            shell = None  # a side agent's shell keeps the limits of the turn that started it
+        spawn = self.tools.get("spawn_agent")
+        if spawn is not None and hasattr(spawn, "auto_approved"):
+            limits = self.momentum_limits
+            # Momentum starts side agents without asking, as Rubén chose: they get the turn's own
+            # limits (see SpawnAgentTool), so never while edits ask, which a side agent's don't.
+            spawn.auto_approved = bool(
+                run is not None and limits is not None and limits.approve_agents
+                and getattr(self.tools, "edit_mode", "auto") != "ask"
+            )
         if shell is not None and hasattr(shell, "auto_isolated"):
             limits = self.momentum_limits
             shell.auto_isolated = bool(run is not None and limits is not None and limits.approve_sandboxed)

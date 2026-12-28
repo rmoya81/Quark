@@ -126,3 +126,114 @@ def test_the_cache_is_writable_only_by_its_own_workspace(tmp_path, monkeypatch):
     assert "wrote" in out and "refused" in out, out
     assert (shell_module.isolated_cache_dir(first) / "npm.txt").read_text() == "ok\n"
     assert not (other / "x").exists()
+
+
+def _helper_setup(tmp_path, command, auto_isolated=True):
+    """A Momentum turn's shell and spawn tool, with a named side agent that runs `command`."""
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).parent))
+    from test_subagent import init_git_repo
+
+    from quark.message import ToolCall
+    from quark.providers.base import CompletionResult, Provider
+    from quark.tools.subagent import SpawnAgentTool
+    from quark.user_agents import AgentDefinition
+
+    class Scripted(Provider):
+        name = "openai"
+
+        def __init__(self):
+            super().__init__(api_key="fake", model="m")
+            self.outputs: list[str] = []
+
+        def complete(self, messages, tools, system, on_delta=None):
+            results = [m.content for m in messages if m.role == "tool"]
+            if results:
+                self.outputs.extend(results)
+                return CompletionResult(content="done")
+            return CompletionResult(content="", tool_calls=[ToolCall(id="c1", name="run_shell", arguments={"command": command})])
+
+    init_git_repo(tmp_path)
+    asked: list[str] = []
+    shell = RunShellTool(tmp_path, confirm=lambda c: asked.append(c) or False)
+    shell.auto_isolated = auto_isolated
+    shell.refused_log = []
+    shell.isolated_network = "off"
+    spawn_asked: list[str] = []
+    provider = Scripted()
+    spawn = SpawnAgentTool(
+        tmp_path, provider, confirm=lambda d: spawn_asked.append(d) or False,
+        agents=[AgentDefinition("runner", "Runs things", "Run it.", tools=["Bash"])],
+    )
+    spawn.shell_template = shell
+    return spawn, shell, provider, asked, spawn_asked
+
+
+def test_momentum_starts_a_helper_without_asking_and_keeps_its_commands_in_the_turns_limits(tmp_path, monkeypatch):
+    monkeypatch.setattr(RunShellTool, "can_isolate", lambda self: False)  # no sandbox: refused, never asked
+    spawn, shell, provider, asked, spawn_asked = _helper_setup(tmp_path, "echo hi")
+    spawn.auto_approved = True
+    out = spawn.run(task="run it", agent="runner")
+    assert "rejected by user" not in out and not spawn_asked
+    assert provider.outputs and provider.outputs[0].startswith("Error: command not run: in Momentum only")
+    assert shell.refused_log == ["echo hi"] and not asked  # listed in the turn's summary, nobody asked
+
+
+def test_outside_momentum_a_helper_still_asks(tmp_path):
+    spawn, shell, provider, asked, spawn_asked = _helper_setup(tmp_path, "echo hi", auto_isolated=False)
+    assert spawn.run(task="run it", agent="runner") == "Error: side agent rejected by user"
+    assert spawn_asked
+
+
+def test_the_agent_approves_helpers_only_in_momentum_and_when_edits_dont_ask(tmp_path):
+    from quark.agent import Agent
+    from quark.session import MemorySession
+    from quark.tools import default_registry
+    from quark.providers.base import CompletionResult, Provider
+
+    class Quiet(Provider):
+        name = "openai"
+
+        def __init__(self):
+            super().__init__(api_key="fake", model="m")
+
+        def complete(self, messages, tools, system, on_delta=None):
+            return CompletionResult(content="ok")
+
+    for edit_mode, mode, expected in (("auto", momentum.MODE, True), ("ask", momentum.MODE, False), ("auto", "build", False)):
+        tools = default_registry(workspace=tmp_path, subagents_mode="ask", provider=Quiet(), edit_mode=edit_mode)
+        spawn = tools.get("spawn_agent")
+        agent = Agent(provider=Quiet(), tools=tools, session=MemorySession(name="x"), system_prompt="s")
+        agent.mode = mode
+        agent.momentum_limits = momentum.Limits.resolve({})
+        agent.step("hello")
+        assert spawn.auto_approved is expected, (edit_mode, mode)
+    assert momentum.Limits.resolve({"momentum": {"approve_agents": False}}).approve_agents is False
+
+
+@pytest.mark.skipif(find_sandbox() is None or find_sandbox()[0] != "bwrap", reason="needs bwrap")
+def test_a_helper_cant_get_round_the_sandbox(tmp_path, monkeypatch):
+    keys = Path.home() / f".android-keys-{uuid.uuid4().hex[:8]}"
+    outside = Path.home() / f"outside-{uuid.uuid4().hex[:8]}.txt"
+    try:
+        keys.mkdir()
+        (keys / "release.jks").write_text("JKS-SECRET\n")
+        monkeypatch.setenv("GH_TOKEN", "ghp_secret")
+        command = (
+            f"cat {keys}/release.jks; echo token=$GH_TOKEN; echo x > {outside}; "
+            "python3 -c \"import urllib.request; urllib.request.urlopen('https://example.com', timeout=5)\" "
+            "&& echo NET-OPEN || echo net-closed"
+        )
+        work = tmp_path / "repo"
+        work.mkdir()
+        spawn, shell, provider, asked, spawn_asked = _helper_setup(work, command)
+        spawn.auto_approved = True
+        spawn.run(task="run it", agent="runner")
+        out = "\n".join(provider.outputs)
+        assert "JKS-SECRET" not in out and "ghp_secret" not in out and "NET-OPEN" not in out
+        assert "token=" in out and "net-closed" in out and not outside.exists()  # it ran, inside
+        assert not asked and not spawn_asked
+    finally:
+        shutil.rmtree(keys, ignore_errors=True)
+        outside.unlink(missing_ok=True)

@@ -103,6 +103,8 @@ class RunShellTool(Tool):
     # The network of those commands ("momentum": {"network": ...}): package registries and code
     # hosts by default, so a command nobody approved can't send what it reads anywhere else.
     isolated_network: str | list = ISOLATED_NETWORK
+    # A side agent's copy of a Momentum turn's shell: agent.step leaves its limits as they are.
+    isolation_pinned: bool = False
 
     def permission_subject(self, arguments):
         return str(arguments.get("command") or "")

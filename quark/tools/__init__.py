@@ -108,6 +108,7 @@ def default_registry(
         tools = _read_only_tools(workspace, evidence, roots)
         registry = ToolRegistry(tools, evidence, roots)
         registry.rules = Rules(workspace)
+        registry.edit_mode = edit_mode
         # cli.build_agent() always loads plugins eagerly now (a plugin can contribute a
         # provider, resolved before the registry even exists — see _register_extensions()'s
         # own note), so exposing them here costs nothing extra; only registering their
@@ -191,6 +192,7 @@ def default_registry(
         tools.append(RunShellTool(workspace, confirm=shell_confirm, evidence=evidence, sandbox=shell_sandbox, network=shell_network, allow_domains=shell_allow_domains, allow_paths=shell_allow_paths))
     registry = ToolRegistry(tools, evidence, roots)
     registry.rules = Rules(workspace)
+    registry.edit_mode = edit_mode
     _register_extensions(
         registry,
         workspace,

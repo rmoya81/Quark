@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Changed
+- Momentum starts side agents without asking, within the turn's limits: their commands run sandboxed
+  with the same network or are refused and listed, as the turn's own. Not while edits ask. Off with
+  `"momentum": {"approve_agents": false}`.
 - Background tasks say where Merge puts their work (folder, branch, and whether as a merge commit or as
   uncommitted changes) in Telegram's confirmation and in `quark web`, which now asks before merging too.
   A task that changed no files offers no Merge. Telegram's task buttons are short enough to read, its
