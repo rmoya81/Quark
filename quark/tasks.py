@@ -559,6 +559,17 @@ def stop_task(top: Path, name: str, wait: float = 10.0) -> dict:
     return task
 
 
+def merge_target(top: Path) -> dict:
+    """Where `merge` puts a task's work: the project folder (with ~ for the home folder) and the
+    branch checked out there now (None when detached)."""
+    folder = str(top)
+    home = str(Path.home())
+    if folder == home or folder.startswith(home + os.sep):
+        folder = "~" + folder[len(home):]
+    branch = _git(["symbolic-ref", "--quiet", "--short", "HEAD"], top).stdout.strip() or None
+    return {"folder": folder, "branch": branch}
+
+
 def merge(top: Path, name: str) -> str:
     task = load(top, name)
     status = status_of(task)
@@ -932,8 +943,12 @@ class WebTasks:
                 "files": task.get("files") or [], "created": task.get("created"), "ended": task.get("ended"),
                 "refused": task.get("refused") or [], "copied": task.get("copied", 0),
                 "push": push_hint(task).strip() if status == "done" else "",
+                "uncommitted": bool(task.get("snapshot")),
             })
-        return {"tasks": shown, "available": True, "parallel": parallel_limit(), "workspace": str(top)}
+        return {
+            "tasks": shown, "available": True, "parallel": parallel_limit(), "workspace": str(top),
+            "target": merge_target(top),
+        }
 
     def diff(self, name: str) -> tuple[int, dict]:
         try:

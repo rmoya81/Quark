@@ -1148,7 +1148,8 @@ def test_task_and_tasks_start_list_and_merge_a_background_task(tmp_path, monkeyp
     api.push_text("/tasks")
     run_until(bridge, api, lambda: any("make-x-two: done · 1 files" in t for t in api.sent()))
     api.push_button("tk:m:make-x-two")
-    run_until(bridge, api, lambda: any("Merge quark/make-x-two into" in t for t in api.sent()))
+    run_until(bridge, api, lambda: any("Merge make-x-two? Its 1 changed files go into" in t for t in api.sent()))
+    assert any(", on branch main, with a merge commit" in t for t in api.sent())
     assert (repo / "app.py").read_text() == "x = 1\n"  # one tap only asks
     api.push_button("tk:c:make-x-two")
     run_until(bridge, api, lambda: any("Nothing done with make-x-two" in t for t in api.sent()))
@@ -1186,14 +1187,49 @@ def test_the_chat_is_told_when_a_background_task_ends_or_waits(tmp_path, monkeyp
     monkeypatch.setattr(webclient.WebClient, "cores", lambda self: cores)
     bridge._task_watch(force=True)  # what was there at start isn't news
     assert not [t for t in api.sent() if "two" in t]
-    cores[0].update(approvals=1, waiting="a1")
+    cores[0].update(approvals=1, waiting="a1", question="Spawn a side agent? review the site")
     bridge._task_watch(force=True)
     bridge._task_watch(force=True)
-    assert len([t for t in api.sent() if "waiting for your permission" in t]) == 1
+    asked = [t for t in api.sent() if "waiting for your permission" in t]
+    assert len(asked) == 1 and "Spawn a side agent? review the site" in asked[0]
     (Path(tasks.load(repo, "two")["worktree"]) / "app.py").write_text("x = 2\n")
-    tasks.finish(repo, "two", summary="x is two now.", ok=True)
+    tasks.finish(repo, "two", summary="x is two now.\n\n— Momentum: 8 steps, 1m 24s", ok=True)
+    bridge.language = "es"
     bridge._task_watch(force=True)
-    ended = [t for t in api.sent() if t.startswith("🌿 Task two is done.")]
-    assert ended and "x is two now." in ended[0]
-    buttons = [p.get("reply_markup") for m, p in api.calls if m == "sendMessage" and p["text"] == ended[0]]
-    assert "tk:m:two" in json.dumps(buttons)
+    ended = [t for t in api.sent() if t.startswith("🌿 La tarea two está terminada.")]
+    assert ended and "x is two now." in ended[0] and "8 pasos, 1 min 24 s" in ended[0]
+    buttons = json.dumps([p.get("reply_markup") for m, p in api.calls if m == "sendMessage" and p["text"] == ended[0]])
+    assert "tk:m:two" in buttons and "Fusionar two" not in buttons  # short labels: the name is in the text
+
+
+def test_a_task_that_changed_nothing_offers_no_merge(tmp_path, monkeypatch):
+    import subprocess
+
+    from quark import config, tasks
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "home")
+    monkeypatch.setattr(config, "load_saved_config", lambda: {})
+    for key, value in (("NAME", "Tester"), ("EMAIL", "tester@example.com")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["config", "commit.gpgsign", "false"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "first"], cwd=repo, check=True)
+    bridge, api, _agent = make_bridge(tmp_path, monkeypatch, [])
+    bridge.workspace = repo
+    me = os.getpid()
+    tasks.prepare(repo, "look at the site", "look", [])
+    tasks.update(repo, "look", status="running", runner="cli", runner_pid=me, runner_token=tasks.command_line(me))
+    bridge._task_watch(force=True)
+    tasks.finish(repo, "look", summary="The site is fine.", ok=True)
+    bridge._task_watch(force=True)
+    ended = [t for t in api.sent() if t.startswith("🌿 Task look is done.")]
+    assert ended and "nothing to merge" in ended[0]
+    buttons = json.dumps([p.get("reply_markup") for m, p in api.calls if m == "sendMessage" and p["text"] == ended[0]])
+    assert "tk:x:look" in buttons and "tk:m:look" not in buttons
+    bridge._task_button(111, "m", "look")
+    assert api.sent()[-1].startswith("look changed no files")

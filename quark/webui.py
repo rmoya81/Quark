@@ -428,6 +428,7 @@ class Core:
         self._turn_seq = 0  # the log entry the task in progress started at
         self._approvals: set[str] = set()
         self.last_approval: str | None = None  # the newest permission waiting (for a notice's Deny)
+        self.last_question: str = ""  # what it asks, for a notice that says it
         self._asked: dict[tuple[str, str], str] = {}  # (client, request id) -> method
         self._text: tuple[str, str, list[str]] | None = None  # (event, turn, pieces) not logged yet
         self.turn: str | None = None  # the last turn that started
@@ -546,6 +547,8 @@ class Core:
         elif event == "approval_request":
             self._approvals.add(str(data.get("id")))
             self.last_approval = str(data.get("id"))
+            detail = str(data.get("detail") or "").strip().splitlines()
+            self.last_question = " ".join([str(data.get("question") or ""), *(detail[:1])]).strip()[:300]
         elif event == "approval_done":
             self._approvals.discard(str(data.get("id")))
             if self.last_approval not in self._approvals:
@@ -686,6 +689,7 @@ class Cores:
             {
                 "core": core.id, "workspace": core.workspace, "session": core.session, "busy": core.busy,
                 "approvals": len(core._approvals), "waiting": core.last_approval, "pages": len(core.clients),
+                "question": core.last_question if core._approvals else "",
                 "running": core.process.poll() is None,
             }
             for core in cores

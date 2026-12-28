@@ -223,10 +223,10 @@ def _momentum_part(part: str, words: dict[str, str]) -> str:
     return part
 
 
-def momentum_line(text: str) -> str:
+def momentum_line(text: str, lang: str | None = None) -> str:
     """`text` (an answer, or a streamed piece of one) with Momentum's closing line in the
-    terminal's language; anything else as it was."""
-    words = _MOMENTUM_WORDS.get(language())
+    terminal's language (or `lang`); anything else as it was."""
+    words = _MOMENTUM_WORDS.get(lang or language())
     if not words or not isinstance(text, str) or "— " not in text:
         return text
     return _MOMENTUM_LINE.sub(

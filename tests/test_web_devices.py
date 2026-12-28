@@ -169,13 +169,14 @@ def test_quark_web_revoke_in_another_process_applies_to_the_running_server(phone
 
 def test_cores_lists_what_is_running(server, scripted):
     core = start(server, "a")
-    emit(server, "a", ("ready", {"session": "chat-1"}), ("approval_request", {"id": "x1"}))
+    emit(server, "a", ("ready", {"session": "chat-1"}), ("approval_request", {"id": "x1", "question": "Spawn a side agent?", "detail": "review it\nmore"}))
     wait_until(lambda: core.busy)
     _, res = request(server, "GET", "/api/cores")
     (found,) = json.loads(res.read())["cores"]
     assert found == {
         "core": core.id, "workspace": core.workspace, "session": "chat-1", "busy": True,
         "approvals": 1, "waiting": "x1", "pages": 1, "running": True,
+        "question": "Spawn a side agent? review it",
     }
 
 

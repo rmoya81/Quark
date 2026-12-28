@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- Background tasks say where Merge puts their work (folder, branch, and whether as a merge commit or as
+  uncommitted changes) in Telegram's confirmation and in `quark web`, which now asks before merging too.
+  A task that changed no files offers no Merge. Telegram's task buttons are short enough to read, its
+  notices give Momentum's closing line in the chat's language, and a task waiting for a permission says
+  what it asks.
+
 ## [0.17.0] - 2026-12-28
 
 ### Security

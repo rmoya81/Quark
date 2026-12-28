@@ -271,7 +271,11 @@ def test_quark_web_lists_and_refuses_what_it_cant_do(repo, monkeypatch):
         cores: dict = {}
 
     web = tasks.WebTasks(Cores(), str(repo))
-    assert web.listing() == {"tasks": [], "available": True, "parallel": 2, "workspace": str(repo.resolve())}
+    assert web.listing() == {
+        "tasks": [], "available": True, "parallel": 2, "workspace": str(repo.resolve()),
+        "target": tasks.merge_target(repo.resolve()),
+    }
+    assert tasks.merge_target(repo.resolve())["branch"] == "main"
     assert web.api("/api/tasks/merge", '{"name": "nope"}')[0] == 409
     assert web.api("/api/tasks/start", "[]")[0] == 400
     monkeypatch.setattr(web, "launch", lambda task: task)
@@ -306,3 +310,8 @@ def test_with_commands_off_the_user_is_told_how_to_turn_them_on(repo, monkeypatc
     monkeypatch.delenv("QUARK_ALLOW_SHELL", raising=False)
     assert "shell_mode" in tasks.shell_note([]) and "ask" in tasks.shell_note([])
     assert tasks.shell_note(["--shell-mode", "auto"]) is None
+
+
+def test_the_merge_target_shows_the_home_folder_as_a_tilde(repo, monkeypatch):
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: repo.parent))
+    assert tasks.merge_target(repo) == {"folder": "~" + os.sep + repo.name, "branch": "main"}
