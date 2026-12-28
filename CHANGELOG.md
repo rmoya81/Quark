@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-28
+
+### Security
+- Every sandboxed command now also has browser profiles, keyrings, shell history and anything in
+  the home folder named like keys (`~/.android-keys`, `*.jks`) hidden.
+- With the network limited by domain (`--shell-allow-domain`), npm's own no-proxy list no longer
+  lets it skip the filter.
+
 ### Added
 - Background tasks (`quark task start|list|show|stop|resume|merge|discard`, `/task`, `/tasks`):
   Momentum works on its own git worktree and branch `quark/<name>` while you go on with yours,
@@ -19,33 +27,25 @@ All notable changes to this project are documented here. Format loosely follows
   ("Añade" → `anade`), and new caches such as `__pycache__` aren't copied as uncommitted changes.
 
 ### Changed
-- Momentum runs a command that can run in the sandbox (writing only inside the workspace)
-  without asking, even with `--shell-sandbox` off, and refuses without asking one that would
-  reach outside it (or any, on a computer with no sandbox, which it says at the start); the model
-  is told to find another way and the answer's last line names what was refused. Build and Plan
-  don't change. Off with `"momentum": {"approve_sandboxed": false}`.
-- Those commands, which nobody approves, reach only package registries and code hosts by default
-  (`"momentum": {"network": "@dev"}`; `"on"` for any host), get no tokens from the environment, and on
-  Windows need `quark sandbox setup`. Every sandboxed command now also has browser profiles, keyrings,
-  shell history and anything in the home folder named like keys (`~/.android-keys`, `*.jks`) hidden.
-  Package managers get a cache of the workspace's own (`~/.cache/quark-sandbox/<id>`), so `npm install`
-  works there without opening the home folder; npm's own no-proxy list no longer skips the domain filter.
-- Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
-  as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the
-  model's summary ends the turn. A stop without that (often "shall I go on?") gets one push to
-  decide and continue. Proof per requirement is now optional (`--momentum-proof`, or
-  `"momentum": {"proof": true}`): on the benchmark's hardest task it solved fewer tasks than Build
-  (17/40 against 27/38) with more requests. Approvals work as in any mode.
-  An empty reply never ends a Momentum turn (measured: one run read five files, replied with
-  nothing and stopped), and "done" with no file changed is questioned once. With this,
-  query-engine (glm-5.3-flash, 10 runs) went 7/10 before the empty-reply fix, against 27/38 for
-  Build and 17/40 for the earlier Momentum.
 - When the model thinks through a whole reply up to the output limit, the notice now suggests only
   a larger `--max-tokens`. Measured with glm-5.3-flash, a lower `--effort` stopped those cut-offs but
   solved no more and took more steps, and `--effort medium` changed nothing at all.
+- Package managers in the sandbox get a cache of the workspace's own
+  (`~/.cache/quark-sandbox/<id>`), so `npm install` works there without opening the home folder.
 - Benchmark: bench/README.md adds the follow-up with a 64,000-token output cap. pi solved 5 of 5
   query-engine runs with it, against 1 of 10 with the 32,000-token cap all agents had, so the
   main table no longer reads as a measure of pi.
+- Momentum (experimental) works like GitHub Copilot's Autopilot by default: the model works as in
+  Build mode and says when it's done (`goal` with `done`); Quark runs the check and the model's
+  summary ends the turn. A stop without that (often "shall I go on?") gets one push to decide and
+  continue, an empty reply never ends the turn, and "done" with no file changed is questioned
+  once. Proof per requirement is now optional (`--momentum-proof`, or
+  `"momentum": {"proof": true}`). In Momentum, a command that can run in the sandbox (writing only
+  inside the workspace) runs without asking, even with `--shell-sandbox` off, and one that would
+  reach outside it is refused without asking and named in the answer's last line; off with
+  `"momentum": {"approve_sandboxed": false}`. Those commands reach only package registries and
+  code hosts by default (`"momentum": {"network": "@dev"}`; `"on"` for any host), get no tokens
+  from the environment, and on Windows need `quark sandbox setup`. Build and Plan don't change.
 
 ### Fixed
 - `quark web`: Shift+Tab in the message box (switch mode) did nothing, with an error in the page.
