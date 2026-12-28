@@ -75,7 +75,7 @@ def test_an_untracked_link_to_a_key_is_copied_as_a_link_not_as_the_key(repo, tmp
     (repo / "key").symlink_to(secret)  # left by an earlier sandboxed command, say
     task = tasks.start(repo, "fix add", None, [])
     copied = Path(task["worktree"]) / "key"
-    assert copied.is_symlink() and os.readlink(copied) == str(secret)
+    assert copied.is_symlink() and os.path.samefile(copied, secret)  # readlink adds \\?\ on Windows
     shown = git(repo, "show", f"{task['branch']}:key")
     assert "PRIVATE KEY" not in shown
 
