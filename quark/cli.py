@@ -362,7 +362,8 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "Start in Momentum mode: the model works on its own until the task is done (it doesn't "
             "stop to ask whether to go on) and the check passes (Quark runs it), within the limits "
-            "below. "
+            "below. Commands that run in the sandbox go ahead without asking (network only to "
+            "package registries and code hosts, no tokens); the rest are refused. "
             "Switch with /momentum, /build and /plan."
         ),
     )

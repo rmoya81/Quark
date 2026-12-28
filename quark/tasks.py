@@ -16,7 +16,8 @@ it), and commits what changed on the task's branch. Nothing reaches your working
 
 Processes are only ever stopped by a PID whose command line is checked first. There is nobody
 at the terminal to approve a step, so, as in `quark chat --json`, a step that would ask is
-refused and the model is told so (pass e.g. `--shell-mode auto` before `task` to allow it).
+refused and the model is told so, except commands that run in the sandbox, as in Momentum (pass
+e.g. `--shell-mode auto` before `task` to allow the rest).
 """
 
 from __future__ import annotations
