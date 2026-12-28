@@ -1147,3 +1147,42 @@ def test_task_and_tasks_start_list_and_merge_a_background_task(tmp_path, monkeyp
     api.push_button("tk:m:make-x-two")
     run_until(bridge, api, lambda: any(t.startswith("Merged quark/make-x-two") for t in api.sent()))
     assert (repo / "app.py").read_text() == "x = 2\n"
+
+
+def test_the_chat_is_told_when_a_background_task_ends_or_waits(tmp_path, monkeypatch):
+    import subprocess
+
+    from quark import config, tasks, webclient
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "home")
+    monkeypatch.setattr(config, "load_saved_config", lambda: {})
+    for key, value in (("NAME", "Tester"), ("EMAIL", "tester@example.com")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["config", "commit.gpgsign", "false"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "first"], cwd=repo, check=True)
+    bridge, api, _agent = make_bridge(tmp_path, monkeypatch, [])
+    bridge.workspace = repo
+    me = os.getpid()
+    tasks.prepare(repo, "make x two", "two", [])
+    tasks.update(repo, "two", status="running", runner="web", runner_pid=me, runner_token=tasks.command_line(me), core="c1")
+    cores = [{"core": "c1", "approvals": 0, "waiting": None}]
+    monkeypatch.setattr(webclient.WebClient, "cores", lambda self: cores)
+    bridge._task_watch(force=True)  # what was there at start isn't news
+    assert not [t for t in api.sent() if "two" in t]
+    cores[0].update(approvals=1, waiting="a1")
+    bridge._task_watch(force=True)
+    bridge._task_watch(force=True)
+    assert len([t for t in api.sent() if "waiting for your permission" in t]) == 1
+    (Path(tasks.load(repo, "two")["worktree"]) / "app.py").write_text("x = 2\n")
+    tasks.finish(repo, "two", summary="x is two now.", ok=True)
+    bridge._task_watch(force=True)
+    ended = [t for t in api.sent() if t.startswith("🌿 Task two is done.")]
+    assert ended and "x is two now." in ended[0]
+    buttons = [p.get("reply_markup") for m, p in api.calls if m == "sendMessage" and p["text"] == ended[0]]
+    assert "tk:m:two" in json.dumps(buttons)
