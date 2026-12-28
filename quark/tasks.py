@@ -84,7 +84,13 @@ def project_dir(top: Path) -> Path:
     return tasks_root() / f"{slug}-{hashlib.sha1(str(top).encode()).hexdigest()[:8]}"
 
 
+NAME_PATTERN = r"[a-z0-9][a-z0-9-]{0,39}"
+
+
 def record_path(top: Path, name: str) -> Path:
+    # A name from a request (the web API, a Telegram button) never makes a path elsewhere.
+    if not re.fullmatch(NAME_PATTERN, name or ""):
+        raise TaskError(f"No task named {name!r} in this project (see `quark task list`).")
     return project_dir(top) / f"{name}.json"
 
 
@@ -162,6 +168,17 @@ def is_ours(pid: int | None, token: str | None) -> bool:
     return bool(line) and token in line
 
 
+def _child_is_ours(task: dict) -> bool:
+    """The task's `quark chat` carries no token of its own: its command line must name both its
+    working copy and its session, so an editor opened on that folder (which may since have
+    been given the PID) is never stopped."""
+    pid = task.get("child_pid")
+    line = command_line(pid) if pid else None
+    if not line or not task.get("workspace") or not task.get("session"):
+        return False
+    return task["workspace"] in line and f"--session {task['session']}" in line and "quark" in line
+
+
 def _terminate(pid: int) -> None:
     try:
         if sys.platform == "win32":
@@ -190,7 +207,7 @@ def _slug(text: str, words: int = 4) -> str:
 
 
 def check_name(top: Path, name: str) -> str:
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}", name or ""):
+    if not re.fullmatch(NAME_PATTERN, name or ""):
         raise TaskError("A task name is 1 to 40 lowercase letters, digits and dashes, starting with a letter or digit.")
     if _git(["check-ref-format", "--branch", BRANCH_PREFIX + name], top).returncode != 0:
         raise TaskError(f"{BRANCH_PREFIX}{name} isn't a valid branch name.")
@@ -446,8 +463,8 @@ def run(top: Path, name: str, token: str) -> int:
     events_path = project_dir(top) / f"{name}.events.jsonl"
     argv = [
         sys.executable, "-m", "quark", *task.get("options", []), "--momentum",
-        "--workspace", task["workspace"], "--session", task["session"], "chat", "--json", task["message"],
-    ]
+        "--workspace", task["workspace"], "--session", task["session"], "chat", "--json", "--", task["message"],
+    ]  # after "--": a request that starts with a dash ("-h", "--plan") is still the request
     with open(events_path, "w", encoding="utf-8") as out:
         child = _spawn(argv, project_dir(top) / f"{name}.log", stdout=out)
         stop["child"] = child
@@ -457,11 +474,31 @@ def run(top: Path, name: str, token: str) -> int:
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     error = next((e.get("message", "") for e in reversed(events) if e.get("type") == "error"), "")
     refused = [e.get("question", "") for e in events if e.get("type") == "approval" and not e.get("approved")]
+    summary = (result or {}).get("text", "") or ""
+    unfinished = unfinished_reason(summary)
     finish(
-        top, name, summary=(result or {}).get("text", "") or "", ok=code == 0 and result is not None,
-        error=error or f"the task's process ended with code {code}", stopped=stop["asked"], refused=refused,
+        top, name, summary=summary, ok=code == 0 and result is not None and not unfinished,
+        error=unfinished or error or f"the task's process ended with code {code}", stopped=stop["asked"], refused=refused,
     )
     return 0
+
+
+def unfinished_reason(summary: str) -> str:
+    """Why a run that ended normally didn't finish the task, from the line Momentum puts under
+    the answer ("— Momentum: … · stopped: the check still fails", "· blocked"), or "". Without
+    it a task that hit its step limit, or whose check still failed, showed as done."""
+    from .momentum import NAME
+
+    lines = [line.strip() for line in summary.strip().splitlines() if line.strip()]
+    if not lines or not lines[-1].startswith(f"— {NAME}:"):
+        return ""
+    parts = [part.strip() for part in lines[-1][len(f"— {NAME}:"):].split(" · ")]
+    stopped = next((part for part in parts if part.startswith("stopped: ")), None)
+    if stopped:
+        return "Momentum stopped before the end: " + stopped.removeprefix("stopped: ")
+    if "blocked" in parts:
+        return "Momentum is blocked: it needs something from you (see its last answer)"
+    return ""
 
 
 def finish(
@@ -500,7 +537,7 @@ def stop_task(top: Path, name: str, wait: float = 10.0) -> dict:
         while time.monotonic() < deadline and load(top, name).get("status") in ACTIVE:
             time.sleep(0.5)
         return load(top, name)
-    child_alive = is_ours(task.get("child_pid"), task.get("workspace"))
+    child_alive = _child_is_ours(task)
     runner_alive = is_ours(task.get("runner_pid"), task.get("runner_token"))
     if child_alive:
         _terminate(task["child_pid"])
@@ -563,9 +600,13 @@ def _apply_on_top(task: dict, files: list[str]) -> str:
     top = Path(task["project"])
     plan: list[tuple[Path, bytes | None]] = []
     conflicts: list[str] = []
+    real_top = Path(os.path.realpath(top))
     for name in files:
         base, theirs = _blob(top, task["snapshot"], name), _blob(top, task["branch"], name)
         target = top / name
+        if target.is_symlink() or not Path(os.path.realpath(target.parent)).is_relative_to(real_top):
+            conflicts.append(name)  # a link in your copy leads outside it: never written through
+            continue
         ours = target.read_bytes() if target.is_file() else None
         if ours == theirs:
             continue
@@ -656,6 +697,10 @@ def _ago(moment: float | None) -> str:
 def push_hint(task: dict) -> str:
     top = Path(task["project"])
     remote = _git(["remote", "get-url", "origin"], top).stdout.strip()
+    if task.get("snapshot"):
+        # Its branch starts with a commit of your uncommitted files (keys in an untracked file
+        # included): pushing it publishes them. `merge` applies only the task's own changes.
+        return f"  (don't push {task['branch']}: it also holds your uncommitted files from when it started; merge it instead)"
     lines = [f"  git push -u origin {task['branch']}"]
     found = re.match(r"(?:git@github\.com:|https://github\.com/)([^/]+/[^/]+?)(?:\.git)?$", remote)
     if found:
@@ -960,7 +1005,9 @@ class WebTasks:
             elif end.get("error"):
                 finish(top, name, summary=str(end.get("text") or ""), ok=False, error=str(end["error"]))
             else:
-                finish(top, name, summary=str(end.get("text") or ""), ok=True)
+                text = str(end.get("text") or "")
+                unfinished = unfinished_reason(text)
+                finish(top, name, summary=text, ok=not unfinished, error=unfinished)
         except Exception as exc:  # noqa: BLE001 - recorded on the task, which the page shows
             try:
                 finish(top, name, summary="", ok=False, error=str(exc) or exc.__class__.__name__)
