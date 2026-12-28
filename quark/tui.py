@@ -56,7 +56,7 @@ WELCOME_TEXT = (
     "accepts, Esc dismisses), Ctrl+J adds a line, ↑/↓ otherwise browse history, Tab switches "
     "Build/Plan/Momentum, Esc stops a reply and drops queued messages, Ctrl+C stops a reply or, pressed twice, quits. "
     "!command runs a command here and gives its output to Quark with your next message. "
-    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /share, /mcp, /plan, /build, /momentum, /init, /panel, /read-dir, /exit."
+    "Commands: /model, /provider, /profiles, /duo, /expert, /equipo, /context, /memory, /hooks, /compact, /new, /rename, /fork, /clone, /rewind, /undo, /diff, /tree, /resume, /export, /share, /mcp, /task, /tasks, /plan, /build, /momentum, /init, /panel, /read-dir, /exit."
 )
 MAX_MENTION_MATCHES = 8
 ROLE_LABELS = {"user": "You", "assistant": "Quark", "system": "System"}
@@ -74,6 +74,8 @@ SLASH_COMMANDS = (
     "/export",
     "/share",
     "/mcp",
+    "/task",
+    "/tasks",
     "/plan",
     "/build",
     f"/{MOMENTUM_MODE}",
@@ -96,7 +98,7 @@ MAX_HISTORY = 200
 STREAM_REFRESH_SECONDS = 0.08
 MAX_PROMPT_LINES = 8
 # Commands that are safe while a reply is running.
-BUSY_COMMANDS = ("/plan", "/build", f"/{MOMENTUM_MODE}", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit", "/panel")
+BUSY_COMMANDS = ("/plan", "/build", f"/{MOMENTUM_MODE}", "/read-dir", "/model", "/context", "/diff", "/mcp", "/exit", "/panel", "/task", "/tasks")
 MODE_PLACEHOLDERS = {
     "build": "Build › ask Quark… (Tab: Plan mode)",
     "plan": f"Plan › read-only, Quark proposes changes… (Tab: {MOMENTUM_NAME} mode)",
@@ -563,6 +565,8 @@ COMMAND_HELP = {
     "/resume": "Open a saved conversation",
     "/export": "Save this conversation as Markdown",
     "/share": "Save this conversation as a web page",
+    "/task": "Run Momentum in the background on its own branch",
+    "/tasks": "Background tasks and how they are going",
     "/mcp": "MCP servers and their tools",
     "/plan": "Plan mode: read only, Quark proposes",
     "/build": "Build mode: Quark changes files",
@@ -1021,7 +1025,7 @@ class QuarkTUI(App):
                 self._refresh_mode()
 
             self.push_screen(ProfilesScreen(self.agent, report))
-        elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory", "/diff", "/export", "/share", "/mcp"):
+        elif command in ("/context", "/hooks", "/rename", "/provider", "/duo", "/equipo", "/team", "/memory", "/diff", "/export", "/share", "/mcp", "/task", "/tasks"):
             self._add_message("system", run_builtin_command(self.agent, text))
             self._refresh_mode()
         elif command == "/panel":

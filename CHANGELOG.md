@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- Background tasks (`quark task start|list|show|stop|resume|merge|discard`, `/task`, `/tasks`):
+  Momentum works on its own git worktree and branch `quark/<name>` while you go on with yours,
+  two at a time by default, and commits its result there; `merge` brings it into your branch
+  (nothing changes on a conflict), `discard` deletes it, and Quark prints the push command for a
+  pull request instead of pushing.
+
 ### Changed
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
   as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the

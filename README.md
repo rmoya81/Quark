@@ -545,6 +545,25 @@ Switch with **Tab** in `quark tui`, or `/plan` and `/build` in `quark tui` and t
 
 Pick it with `--momentum`, `/momentum` (terminal, TUI, Telegram), **Tab** in the TUI (Build → Plan → Momentum), the mode switch or Shift+Tab in `quark web` and the desktop app, or the mode menu of an editor over ACP. A new message after a finished task starts a new goal; after a stop (a limit, Esc, a blocker you've now answered) the open goal carries on, and what a longer follow-up asks for joins its requirements ("go on" adds nothing).
 
+#### Background tasks on their own branch
+
+Like the GitHub Copilot app, Momentum can work in the background on its own branch while you go on with yours (git repositories only):
+
+```bash
+quark task start "make the parser accept tabs"   # --name parser-tabs; branch quark/parser-tabs
+quark task list                                  # queued, running, done, failed, stopped
+quark task show parser-tabs                      # last steps, result, changed files; --diff for the diff
+quark task stop parser-tabs                      # quark task resume parser-tabs ["also handle CRLF"]
+quark task merge parser-tabs                     # or: quark task discard parser-tabs
+```
+
+Each task gets a git worktree under `~/.quark/tasks/` on a new branch made from your current HEAD, plus your uncommitted changes, so your working copy is never touched while it runs. A background process runs one Momentum turn there (with the options given before `task`, such as `--model`) and commits the result on the task's branch, unsigned. `merge` brings it into your current branch and stops without changing anything if a file changed on both sides; if the task started from uncommitted changes, only its own work is applied to your working copy, uncommitted. Quark never pushes: `show` prints the `git push` command and the link to open a pull request.
+
+- Two tasks run at a time; more wait in a queue (`"tasks": {"parallel": 2}` in `~/.quark/config.json`).
+- Nobody is at the terminal to approve a step, so, as with `quark chat --json`, a step that would ask is refused and the model is told. Allow commands for tasks with e.g. `quark --shell-mode auto task start ...` (they run in the task's own copy).
+- `/task WHAT` and `/tasks` do the same from the chat and the TUI, with the conversation's model.
+- Processes are stopped only by a PID whose command line is checked first; a task whose process is gone (say, after a restart) shows as interrupted and can be resumed.
+
 ### Read-only directories
 
 The file tools only see the workspace. To let the model also read files elsewhere on your computer without being able to change them, add read-only directories:
