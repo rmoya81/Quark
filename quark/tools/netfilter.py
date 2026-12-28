@@ -488,7 +488,7 @@ def proxy_env(url: str) -> dict[str, str]:
         env[name] = url
     for name in ("ALL_PROXY", "all_proxy"):
         env[name] = url
-    for name in ("NO_PROXY", "no_proxy", "GLOBAL_AGENT_NO_PROXY"):
+    for name in ("NO_PROXY", "no_proxy", "GLOBAL_AGENT_NO_PROXY", "npm_config_noproxy", "YARN_NO_PROXY"):
         env[name] = "localhost,127.0.0.1,::1"
     return env
 

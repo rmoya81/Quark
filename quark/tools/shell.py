@@ -34,8 +34,34 @@ ISOLATED_ENV_DROP = re.compile(
 )
 
 
-def isolated_env(env: dict[str, str]) -> dict[str, str]:
-    return {key: value for key, value in env.items() if not ISOLATED_ENV_DROP.search(key)}
+# Where package managers keep their caches, for a command nobody approved: the home folder is
+# read-only in the sandbox, so `npm install` couldn't even start. Each workspace gets its own
+# cache (isolated_cache_dir), writable only by its own commands: a task can't poison the user's
+# caches or another task's, and nothing in the home folder opens.
+CACHE_VARIABLES = {
+    "npm_config_cache": "npm", "YARN_CACHE_FOLDER": "yarn", "npm_config_store_dir": "pnpm",
+    "BUN_INSTALL_CACHE_DIR": "bun", "PIP_CACHE_DIR": "pip", "UV_CACHE_DIR": "uv",
+    "POETRY_CACHE_DIR": "poetry", "XDG_CACHE_HOME": "xdg", "GOCACHE": "go-build",
+    "GOMODCACHE": "go-mod", "CARGO_HOME": "cargo", "GRADLE_USER_HOME": "gradle",
+    "DENO_DIR": "deno", "COMPOSER_CACHE_DIR": "composer",
+}
+
+
+def isolated_cache_dir(workspace: Path) -> Path:
+    import hashlib
+
+    real = os.path.realpath(workspace)
+    base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    return base / "quark-sandbox" / hashlib.sha256(real.encode("utf-8", "surrogateescape")).hexdigest()[:16]
+
+
+def isolated_env(env: dict[str, str], cache: Path | None = None) -> dict[str, str]:
+    kept = {key: value for key, value in env.items() if not ISOLATED_ENV_DROP.search(key)}
+    if cache is not None:
+        for key, folder in CACHE_VARIABLES.items():
+            kept[key] = str(cache / folder)
+        kept["npm_config_update_notifier"] = "false"
+    return kept
 from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
 from .sandbox import (
     NETWORK_UNAVAILABLE_ERROR,
@@ -320,14 +346,37 @@ class RunShellTool(Tool):
             return "Error: command not run: stopped by the user"
 
         _isolated_state.on = isolated
+        _isolated_state.cache = None
         if isolated:
             _isolated_state.network, _isolated_state.domains = self._isolated_limits()
+            cache = self._cache_grant()
+            if cache is not None:
+                grants = [*grants, cache]
+                _isolated_state.cache = cache.path
         try:
             grants = self.trusted_grants() + grants
             with self.network_filter() as proxy:
                 return self._run(command, timeout, proxy, grants)
         finally:
             _isolated_state.on = False
+            _isolated_state.cache = None
+
+    def _cache_grant(self):
+        """The workspace's own package cache, opened for writing to this command (bubblewrap and
+        Seatbelt; on Windows the sandbox already has a home folder of its own per workspace)."""
+        sandbox = find_sandbox()
+        if sandbox is None or sandbox[0] not in ("bwrap", "seatbelt"):
+            return None
+        path = isolated_cache_dir(self.workspace)
+        try:
+            path.mkdir(parents=True, exist_ok=True, mode=0o700)
+            real = Path(os.path.realpath(path))
+            info = os.lstat(real)
+        except OSError:
+            return None
+        if not os.path.isdir(real) or real == Path(os.path.realpath(self.workspace)):
+            return None
+        return pathgrants.PathGrant(requested=str(path), path=real, identity=(info.st_dev, info.st_ino))
 
     def _run(self, command: str, timeout: int, proxy: DomainProxy | None, grants: list | None = None) -> str:
         grants = grants or []
@@ -371,7 +420,10 @@ class RunShellTool(Tool):
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=isolated_env(subprocess_env()) if getattr(_isolated_state, "on", False) else subprocess_env(),
+            env=(
+                isolated_env(subprocess_env(), getattr(_isolated_state, "cache", None))
+                if getattr(_isolated_state, "on", False) else subprocess_env()
+            ),
             **({"pass_fds": fds} if fds else {}),
             **_NEW_GROUP,
         )

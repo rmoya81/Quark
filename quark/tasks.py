@@ -44,7 +44,7 @@ ACTIVE = ("queued", "running")
 POLL_SECONDS = 2.0
 # Global options a task sets itself: dropped from the ones forwarded to it.
 OWN_OPTIONS = {"--workspace": 1, "--session": 1, "--momentum": 0, "--plan": 0}
-CACHE_GLOBS = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache")
+CACHE_GLOBS = ("__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis")
 
 
 class TaskError(Exception):
@@ -203,7 +203,11 @@ def status_of(task: dict) -> str:
 
 
 def _slug(text: str, words: int = 4) -> str:
-    picked = re.findall(r"[a-z0-9]+", text.lower())[:words]
+    import unicodedata
+
+    # "Añade la búsqueda" -> anade-la-busqueda: letters with accents keep their base letter.
+    plain = unicodedata.normalize("NFKD", text.lower()).encode("ascii", "ignore").decode("ascii")
+    picked = re.findall(r"[a-z0-9]+", plain)[:words]
     return "-".join(picked)[:40].strip("-") or "task"
 
 
@@ -673,6 +677,11 @@ def discard(top: Path, name: str) -> None:
     if status_of(task) in ACTIVE:
         raise TaskError(f"{name} is still working: `quark task stop {name}` first.")
     _forget_conversation(Path(task["workspace"]))
+    import shutil
+
+    from .tools.shell import isolated_cache_dir
+
+    shutil.rmtree(isolated_cache_dir(Path(task["workspace"])), ignore_errors=True)  # its package cache
     _cleanup(task)
     folder = project_dir(top)
     for suffix in (".json", ".log", ".events.jsonl"):
@@ -800,7 +809,9 @@ def command(args) -> int:
             if task.get("copied"):
                 print(f"It starts from your {task['copied']} uncommitted files too; yours stay as they are.")
             mode = _shell_mode(options)
-            if mode == "ask":
+            if mode == "off":
+                print(f"Note: {SHELL_OFF_NOTE}")
+            elif mode == "ask":
                 print(
                     "Note: nobody is here to approve commands: those that run in the sandbox go ahead, the rest are refused. "
                     "To allow them for tasks, put e.g. --shell-mode auto before `task`."
@@ -848,6 +859,21 @@ def command(args) -> int:
         print(f"quark task: {exc}", file=sys.stderr)
         return 1
     return 1
+
+
+SHELL_OFF_NOTE = (
+    "Commands are off (`shell_mode` isn't set), so this task can't run tests or builds and its check "
+    "won't run. To let tasks run them in the sandbox, set \"shell_mode\": \"ask\" in ~/.quark/config.json "
+    "(or put --shell-mode ask before `task`)."
+)
+SHELL_ASK_NOTE = "Nobody can approve its commands while it runs: those that run in the sandbox go ahead, the rest are refused."
+
+
+def shell_note(options: list[str]) -> str | None:
+    """What to tell the user when a task starts, about the commands it may run. Quark never turns
+    commands on by itself: with them off, the task still edits files but can't check its work."""
+    mode = _shell_mode(options)
+    return SHELL_OFF_NOTE if mode == "off" else SHELL_ASK_NOTE if mode == "ask" else None
 
 
 def _shell_mode(options: list[str]) -> str:
@@ -922,7 +948,10 @@ class WebTasks:
             top = self.top()
             if path == "/api/tasks/start":
                 task = prepare(Path(self.workspace).expanduser(), str(options.get("text") or ""), name or None, [])
-                return 202, {"task": self.launch(task)["name"]}
+                reply = {"task": self.launch(task)["name"]}
+                if _shell_mode([]) == "off":
+                    reply["note"] = SHELL_OFF_NOTE
+                return 202, reply
             if path == "/api/tasks/stop":
                 return 200, {"status": status_of(self.stop(top, name))}
             if path == "/api/tasks/resume":

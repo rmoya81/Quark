@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -56,15 +57,29 @@ def _is_git_repo(workspace: Path) -> bool:
     return _run_git(["rev-parse", "--is-inside-work-tree"], workspace).returncode == 0
 
 
+# Files that tools make by themselves, never written by anyone: left out when they're new and
+# untracked (a project with no .gitignore), so they don't show up as the user's changes.
+GENERATED_DIRS = frozenset({"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis"})
+GENERATED_FILES = re.compile(r"(\.py[co]|^\.DS_Store|^Thumbs\.db)$")
+
+
+def generated(name: str) -> bool:
+    parts = name.split("/")
+    return any(part in GENERATED_DIRS for part in parts[:-1]) or bool(GENERATED_FILES.search(parts[-1]))
+
+
 def copy_uncommitted(top: Path, isolated: Path, unreadable: list[str] | None = None) -> list[str]:
     """Copies the uncommitted state of the repository at `top` (modified, new and deleted files,
-    not ignored ones) onto the worktree `isolated`. Returns the paths it touched."""
+    not ignored ones, nor new caches such as __pycache__) onto the worktree `isolated`. Returns
+    the paths it touched."""
     touched: list[str] = []
     status = _run_git(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], top)
     for entry in status.stdout.split("\0"):
         if len(entry) < 4:
             continue
         name = entry[3:]
+        if entry[:2] == "??" and generated(name):
+            continue
         source, target = top / name, isolated / name
         if not _parents_inside(isolated, target):
             continue  # a link in the copy's own path would carry the write outside it
