@@ -160,6 +160,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_discard": "🗑 Discard {name}",
         "task_diff": "📄 Changes of {name}",
         "task_discarded": "Discarded {name}.",
+        "task_sure_merge": "Merge quark/{name} into your working copy?",
+        "task_sure_discard": "Discard {name}? Its branch and its changes are deleted, and that can't be undone.",
+        "task_yes_merge": "✅ Yes, merge",
+        "task_yes_discard": "🗑 Yes, discard",
+        "task_cancel": "Cancel",
+        "task_cancelled": "Nothing done with {name}.",
         "task_no_diff": "{name} changed no files.",
         "task_ended": "🌿 Task {name} is {status}.",
         "task_waiting": "🌿 Task {name} is waiting for your permission: answer it in quark web or the phone app.",
@@ -315,6 +321,12 @@ STRINGS: dict[str, dict[str, str]] = {
         "task_discard": "🗑 Descartar {name}",
         "task_diff": "📄 Cambios de {name}",
         "task_discarded": "Descartada {name}.",
+        "task_sure_merge": "¿Fusionar quark/{name} en tu copia de trabajo?",
+        "task_sure_discard": "¿Descartar {name}? Se borran su rama y sus cambios, y no se puede deshacer.",
+        "task_yes_merge": "✅ Sí, fusionar",
+        "task_yes_discard": "🗑 Sí, descartar",
+        "task_cancel": "Cancelar",
+        "task_cancelled": "No se ha hecho nada con {name}.",
         "task_no_diff": "{name} no cambió ningún archivo.",
         "task_ended": "🌿 La tarea {name} está {status}.",
         "task_waiting": "🌿 La tarea {name} espera tu permiso: contéstalo en quark web o en la app del móvil.",
@@ -1337,12 +1349,25 @@ class TelegramBridge(ProfilesFlow, Server):
                     path.write_text(shown, encoding="utf-8")
                     self.api.call("sendDocument", chat_id=chat, document=path, caption=f"quark/{name}")
                 return
-            if action == "m":
+            if action in ("m", "x"):
+                # One tap only asks: merging changes the working copy and discarding deletes the
+                # task's work, so a stray tap on a list must not do either.
+                tasks.load(top, name)
+                merge = action == "m"
+                self.send(chat, self.t("task_sure_merge" if merge else "task_sure_discard", name=name), keyboard=[[
+                    {"text": self.t("task_yes_merge" if merge else "task_yes_discard"), "callback_data": f"tk:{action.upper()}:{name}"},
+                    {"text": self.t("task_cancel"), "callback_data": f"tk:c:{name}"},
+                ]])
+                return
+            if action == "c":
+                self.send(chat, self.t("task_cancelled", name=name))
+                return
+            if action == "M":
                 if web is not None:
                     self.send(chat, web._call("POST", "/api/tasks/merge", {"name": name}, timeout=60)["message"])
                 else:
                     self.send(chat, tasks.merge(top, name))
-            elif action == "x":
+            elif action == "X":
                 if web is not None:
                     web._call("POST", "/api/tasks/discard", {"name": name}, timeout=60)
                 else:

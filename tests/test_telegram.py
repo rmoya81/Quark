@@ -1145,6 +1145,14 @@ def test_task_and_tasks_start_list_and_merge_a_background_task(tmp_path, monkeyp
     api.push_text("/tasks")
     run_until(bridge, api, lambda: any("make-x-two: done · 1 files" in t for t in api.sent()))
     api.push_button("tk:m:make-x-two")
+    run_until(bridge, api, lambda: any("Merge quark/make-x-two into" in t for t in api.sent()))
+    assert (repo / "app.py").read_text() == "x = 1\n"  # one tap only asks
+    api.push_button("tk:c:make-x-two")
+    run_until(bridge, api, lambda: any("Nothing done with make-x-two" in t for t in api.sent()))
+    api.push_button("tk:x:make-x-two")
+    run_until(bridge, api, lambda: any("Discard make-x-two?" in t for t in api.sent()))
+    assert tasks.load(repo, "make-x-two")
+    api.push_button("tk:M:make-x-two")
     run_until(bridge, api, lambda: any(t.startswith("Merged quark/make-x-two") for t in api.sent()))
     assert (repo / "app.py").read_text() == "x = 2\n"
 
