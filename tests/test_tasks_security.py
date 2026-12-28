@@ -178,3 +178,16 @@ def test_merge_never_writes_through_a_link_in_your_copy(repo, monkeypatch, tmp_p
     with pytest.raises(tasks.TaskError):
         tasks.merge(repo, task["name"])
     assert outside.read_text() != "changed\n"
+
+
+def test_merging_drops_the_tasks_package_cache(repo, monkeypatch, tmp_path):
+    from quark.tools.shell import isolated_cache_dir
+
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    task = tasks.start(repo, "fix add", None, [])
+    cache = isolated_cache_dir(Path(task["workspace"]))
+    (cache / "pip").mkdir(parents=True)
+    (cache / "pip" / "planted.whl").write_text("x")
+    finish(monkeypatch, repo, task["name"], fix_add)
+    tasks.merge(repo, task["name"])
+    assert not cache.exists()
