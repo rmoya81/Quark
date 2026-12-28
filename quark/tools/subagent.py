@@ -66,18 +66,51 @@ def copy_uncommitted(top: Path, isolated: Path, unreadable: list[str] | None = N
             continue
         name = entry[3:]
         source, target = top / name, isolated / name
-        if source.is_file():
+        if not _parents_inside(isolated, target):
+            continue  # a link in the copy's own path would carry the write outside it
+        if source.is_symlink():
+            # Copied as a link, never followed: following one put whatever it points at (a key
+            # the sandbox hides, say) into the copy as a plain file the agent can read.
             target.parent.mkdir(parents=True, exist_ok=True)
             try:
+                if target.is_symlink() or target.exists():
+                    target.unlink()
+                os.symlink(os.readlink(source), target)
+                touched.append(name)
+            except OSError:  # Windows without the right to make links
+                if unreadable is not None:
+                    unreadable.append(name)
+        elif source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                if target.is_symlink():
+                    target.unlink()  # a tracked link here: copy2 would write where it points
                 shutil.copy2(source, target)
                 touched.append(name)
             except OSError:  # held open by another program (Windows), or not ours to read
                 if unreadable is not None:
                     unreadable.append(name)
-        elif target.is_file():
+        elif target.is_symlink() or target.is_file():
             target.unlink()
             touched.append(name)
     return touched
+
+
+def _parents_inside(root: Path, target: Path) -> bool:
+    """True when no folder between `root` and `target` is a link (git doesn't follow them, a
+    copy that writes through one lands outside `root`). A link that is there is replaced by a
+    folder, as the path is in the repository being copied."""
+    current = root
+    for part in target.relative_to(root).parts[:-1]:
+        current = current / part
+        if current.is_symlink():
+            try:
+                current.unlink()
+            except OSError:
+                return False
+        elif current.exists() and not current.is_dir():
+            return False
+    return True
 
 
 def _copy_workspace(workspace: Path, destination: Path) -> None:
