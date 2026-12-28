@@ -322,16 +322,5 @@ def test_a_reply_spent_on_reasoning_gives_one_notice_with_what_to_change(tmp_pat
     assert agent.step("fix it") == "Fixed."
     notices = agent.pop_notices()
     assert len(notices) == 1  # once, not after every cut-off reply
-    assert "up to the output limit" in notices[0] and "--effort low or medium" in notices[0] and "--max-tokens" in notices[0]
-
-
-def test_the_notice_leaves_out_effort_when_it_is_already_set(tmp_path, monkeypatch):
-    rounds = [CompletionResult(content="", stop_reason="length"), CompletionResult(content="Done.")]
-    session = make_session(tmp_path, monkeypatch)
-    provider = FakeProvider(rounds)
-    provider.supports_effort, provider.effort = True, "low"
-    agent = Agent(provider=provider, tools=ToolRegistry([EchoTool()]), session=session)
-
-    agent.step("fix it")
-    (notice,) = agent.pop_notices()
-    assert "--effort" not in notice and "--max-tokens" in notice
+    # A lower effort was measured: no more tasks solved, more steps. Only the output limit is suggested.
+    assert "--max-tokens" in notices[0] and "--effort" not in notices[0]

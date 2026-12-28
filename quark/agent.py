@@ -345,18 +345,13 @@ class Agent:
         if self._overthinking_noticed:
             return
         self._overthinking_noticed = True
-        effort = getattr(self.provider, "supports_effort", False) and not getattr(self.provider, "effort", None)
-        if effort:
-            self._notify(
-                "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked "
-                "it to act. If this happens often, try a lower reasoning effort (--effort low or "
-                "medium) or a larger output limit (--max-tokens)."
-            )
-        else:
-            self._notify(
-                "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked "
-                "it to act. If this happens often, try a larger output limit (--max-tokens)."
-            )
+        # Measured with glm-5.3-flash (bench/README.md): a lower --effort stopped the cut-offs but
+        # solved no more and took more steps, so only a larger output limit is suggested.
+        self._notify(
+            "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it "
+            "to act. If this happens often, raise the output limit (--max-tokens): with a thinking model, "
+            "writing a whole new file can take 50,000 tokens or more."
+        )
 
     def pop_notices(self) -> list[str]:
         notices, self.notices = self.notices, []

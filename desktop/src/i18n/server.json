@@ -720,16 +720,6 @@
   "la teva sessió de ChatGPT ha acabat: torna a executar `quark login chatgpt`"
  ],
  [
-  "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, try a lower reasoning effort (--effort low or medium) or a larger output limit (--max-tokens).",
-  "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, prueba con menos esfuerzo de razonamiento (--effort low o medium) o con un límite de salida mayor (--max-tokens).",
-  "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, prova amb menys esforç de raonament (--effort low o medium) o amb un límit de sortida més gran (--max-tokens)."
- ],
- [
-  "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, try a larger output limit (--max-tokens).",
-  "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, prueba con un límite de salida mayor (--max-tokens).",
-  "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, prova amb un límit de sortida més gran (--max-tokens)."
- ],
- [
   "{1} is not a file",
   "{1} no es un archivo",
   "{1} no és un fitxer"
@@ -768,5 +758,10 @@
   "Missing API key for provider '{1}'. Set {2} or pass --api-key.",
   "Falta la clave de API de {1}. Escríbela aquí o ponla en {2}.",
   "Falta la clau d'API de {1}. Escriu-la aquí o posa-la a {2}."
+ ],
+ [
+  "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, raise the output limit (--max-tokens): with a thinking model, writing a whole new file can take 50,000 tokens or more.",
+  "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, sube el límite de salida (--max-tokens): con un modelo que razona, escribir un archivo nuevo entero puede llevar 50.000 tokens o más.",
+  "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, apuja el límit de sortida (--max-tokens): amb un model que raona, escriure un fitxer nou sencer pot costar 50.000 tokens o més."
  ]
 ]

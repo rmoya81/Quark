@@ -194,14 +194,43 @@ How to read it:
 - Claude Code did best: every run solved, the least time, and about half Quark's requests.
 - Between Claude Code, Quark, OpenCode and Codex the differences are not statistically
   significant with 20 runs each (Fisher's exact test, two-sided: Claude Code vs Quark p ≈ 0.49).
-  All four solved clearly more than pi (p < 0.001).
+  All four solved more than pi **with this 32,000-token output cap** (p < 0.001), but that
+  difference comes from the cap (see the follow-up below), so don't read pi's 4/20 as a measure
+  of pi.
 - Every failed pi run, and OpenCode's three failed query-engine runs, changed no file: the model
   reasoned up to the 32,000-token cap in its first reply, and pi stopped there (OpenCode after two
-  continuations). A higher cap would likely help both. The other failures are real bugs against
-  rules the prompt states.
+  continuations). The other failures are real bugs against rules the prompt states.
 - Quark was changed after a short trial run on these same tasks (the 32-request limit per turn
   was raised to 120). The fix is general, but Quark's result is not independent of that trial.
 - One model, five tasks written by Quark's author. Other models may order the agents differently.
+
+#### Follow-up: a 64,000-token cap, and Quark's reasoning effort (2026-12-27)
+
+query-engine only, same model, Quark at 0.16.0's code (Momentum with numbered requirements).
+Up to five runs went at once, so minutes are not comparable with the table above.
+
+| Setting | Solved | Requests per run | Runs with a cut-off reply |
+|---|---|---|---|
+| pi, 64K cap | **5/5** (1/10 with 32K) | 32 | 0/5 |
+| OpenCode, 64K cap | 4/5 (7/10 with 32K) | 25 | 3/5 |
+| Quark, 32K cap, default effort | 5/9 | 49 | 9/9 |
+| Quark, 32K, `--effort medium` | 7/9 | 61 | 9/9 |
+| Quark, 32K, `--effort low` | 5/11 | 70 | 0/11 |
+| Quark, 64K cap | 3/5 | 51 | 3/5 |
+| Quark (Momentum), 32K | 4/10 | 74 | 10/10 |
+
+- **The 32K cap is what sank pi.** With 64K it solved every run (p ≈ 0.002 against 1/10). Its
+  first big reply, the whole engine designed and written at once, takes glm-5.3-flash 48,000 to
+  63,000 tokens; under 32K it is always cut, and pi stops. Claude Code and Codex rarely hit the cap,
+  so their results stand; Quark recovers from the cut by asking the model to act.
+- **`--effort medium` changes nothing with this model** (same cut-offs, same output): Ollama
+  falls back to the model's default for a level it doesn't know. Its 7/9 against the default's
+  5/9 is the noise between two identical settings. `--effort low` stops the cut-offs but solves no
+  more and takes more steps, so Quark's default stays.
+- Quark needs more requests than pi and OpenCode mostly in fix-and-retest cycles (16-23 edits and
+  10-16 test runs per run, against pi's 10 and 8). A 64K cap didn't change that for Quark.
+- Momentum solved fewer query-engine runs than the normal mode across its versions (17/40 against
+  27/38, p ≈ 0.01) and used more requests.
 
 ### Qwen4-35B-A3B on a 4 GB laptop GPU (December 2026)
 

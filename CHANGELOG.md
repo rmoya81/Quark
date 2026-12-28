@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Changed
+- When the model thinks through a whole reply up to the output limit, the notice now suggests only
+  a larger `--max-tokens`. Measured with glm-5.3-flash, a lower `--effort` stopped those cut-offs but
+  solved no more and took more steps, and `--effort medium` changed nothing at all.
+- Benchmark: bench/README.md adds the follow-up with a 64,000-token output cap. pi solved 5 of 5
+  query-engine runs with it, against 1 of 10 with the 32,000-token cap all agents had, so the
+  main table no longer reads as a measure of pi.
+
 ### Fixed
 - The Docker image (`docker compose -f deploy/compose.yaml up -d --build`, also the update
   command quark web shows on a server) failed to build from the source in 0.16.0 with
