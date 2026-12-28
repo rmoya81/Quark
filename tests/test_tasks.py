@@ -238,3 +238,44 @@ def test_slash_task_and_tasks(repo):
     listing = commands.run_builtin_command(Agent(), "/tasks")
     assert "fix-the-add-function" in listing
     assert "fix the add function" in commands.run_builtin_command(Agent(), "/tasks fix-the-add-function")
+
+
+def test_a_new_task_with_an_old_name_starts_a_new_conversation(repo, monkeypatch, tmp_path):
+    from quark import session
+
+    monkeypatch.setattr(session, "SESSIONS_DIR", tmp_path / "sessions")
+    task = tasks.start(repo, "fix add", "fix", [])
+    saved = session.workspace_dir(Path(task["workspace"]))
+    saved.mkdir(parents=True)
+    (saved / "tarea-fix.json").write_text("{}")
+    tasks.discard(repo, "fix")
+    assert not saved.exists()
+    saved.mkdir(parents=True)  # left over some other way
+    tasks.start(repo, "fix add", "fix", [])
+    assert not saved.exists()
+
+
+def test_stopping_a_task_that_quark_web_runs_never_signals_quark_web(repo, monkeypatch):
+    tasks.prepare(repo, "fix add", "fix", [])
+    me = os.getpid()
+    tasks.update(repo, "fix", status="running", runner="web", runner_pid=me, runner_token=tasks.command_line(me))
+    monkeypatch.setattr(tasks, "_terminate", lambda pid: pytest.fail(f"signalled {pid}"))
+    task = tasks.stop_task(repo, "fix", wait=0)
+    assert task["stop_requested"] and task["status"] == "running"  # quark web sees it and cancels
+
+
+def test_quark_web_lists_and_refuses_what_it_cant_do(repo, monkeypatch):
+    class Cores:
+        cores: dict = {}
+
+    web = tasks.WebTasks(Cores(), str(repo))
+    assert web.listing() == {"tasks": [], "available": True, "parallel": 2}
+    assert web.api("/api/tasks/merge", '{"name": "nope"}')[0] == 409
+    assert web.api("/api/tasks/start", "[]")[0] == 400
+    monkeypatch.setattr(web, "launch", lambda task: task)
+    status, body = web.api("/api/tasks/start", json.dumps({"text": "fix the add function"}))
+    assert (status, body) == (202, {"task": "fix-the-add-function"})
+    shown = web.listing()["tasks"][0]
+    assert shown["name"] == "fix-the-add-function" and shown["branch"] == "quark/fix-the-add-function"
+    outside = tasks.WebTasks(Cores(), str(repo.parent))
+    assert outside.listing()["available"] is False

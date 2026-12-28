@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, setMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList, modeHint, modeIcon, modelName } from "../lib/store.svelte.js";
+  import { app, send, cancel, setMode, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList, modeHint, modeIcon, modelName, tasks, startTask } from "../lib/store.svelte.js";
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
@@ -79,6 +79,8 @@
       ? t("composer.busyShort") // the stop button takes the room of the longer hint
       : app.status.mode === "plan"
       ? app.narrow ? t("composer.planShort") : t("composer.planLong")
+      : isMomentum(app.status.mode) && tasks.background
+        ? t("tasks.placeholder")
       : isMomentum(app.status.mode)
         ? app.narrow
           ? t("composer.momentumShort")
@@ -98,7 +100,9 @@
     app.composer.images = [];
     app.composer.files = [];
     menu = null;
-    const ok = await send(text, images, files);
+    // "In the background" (Momentum, `quark web`): a task on its own branch, not this conversation.
+    const background = tasks.background && isMomentum(app.status.mode) && !images.length && !files.length;
+    const ok = background ? await startTask(text) : await send(text, images, files);
     sending = false;
     if (ok) {
       if (text.trim()) history = [text, ...history.filter((h) => h !== text)].slice(0, 100);
@@ -475,6 +479,14 @@
         <button class="icon-btn mic off" title={t("composer.voiceOff")} aria-label={t("composer.voiceOff")}
           onclick={() => toast(t("composer.voiceOff"))}><Icon name="mic" /></button>
       {/if}
+      {#if webBoot && tasks.available && isMomentum(app.status.mode)}
+        <!-- Momentum on its own branch, in the background, instead of in this conversation. -->
+        <button class="icon-btn background" class:on={tasks.background} aria-pressed={tasks.background}
+          title={tasks.background ? t("tasks.backgroundOn") : t("tasks.backgroundOff")}
+          aria-label={t("tasks.background")} onclick={() => (tasks.background = !tasks.background)}>
+          <Icon name="branch" />
+        </button>
+      {/if}
       {#if !app.narrow && app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
         <button class="mode effort" class:set={app.status.effort} onclick={cycleEffort}
           title={app.status.effort_supported
@@ -524,6 +536,10 @@
   .composer.plan:focus-within {
     border-color: color-mix(in srgb, var(--warn) 60%, var(--border));
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent), 0 4px 18px rgba(0, 0, 0, 0.12);
+  }
+  .icon-btn.background.on {
+    color: var(--accent-fg);
+    background: var(--accent-soft);
   }
   .composer.momentum:focus-within {
     border-color: color-mix(in srgb, var(--accent) 60%, var(--border));

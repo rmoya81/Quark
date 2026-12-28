@@ -380,3 +380,27 @@ export class Core {
 }
 
 export const core = new Core();
+
+// Background tasks (quark/tasks.py WebTasks): Momentum on its own branch, run by `quark web`.
+export async function listTasks() {
+  const res = await fetch(`${BRIDGE}/api/tasks`, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(serverText((await res.text()) || `HTTP ${res.status}`));
+  return res.json();
+}
+
+export async function taskDiff(name) {
+  const res = await fetch(`${BRIDGE}/api/tasks/diff?name=${encodeURIComponent(name)}`, { credentials: "same-origin" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(serverText(data.error || `HTTP ${res.status}`));
+  return data;
+}
+
+/** action: start ({text, name?}), stop, resume ({text?}), merge, discard. */
+export async function taskAction(action, body) {
+  const res = await fetch(`${BRIDGE}/api/tasks/${action}`, {
+    method: "POST", credentials: "same-origin", body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(serverText(data.error || `HTTP ${res.status}`));
+  return data;
+}

@@ -29,6 +29,7 @@ import secrets
 import signal
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -277,12 +278,17 @@ def _start_runner(task: dict) -> dict:
         [sys.executable, "-m", "quark", "task", "_run", task["name"], "--project", str(top), "--token", token],
         log,
     )
-    task.update(status="queued", runner_pid=runner.pid, runner_token=token, stop_requested=False, error="")
+    task.update(status="queued", runner="process", runner_pid=runner.pid, runner_token=token, stop_requested=False, error="")
     save(task)
     return task
 
 
 def start(workspace: Path, prompt: str, name: str | None, options: list[str]) -> dict:
+    return _start_runner(prepare(workspace, prompt, name, options))
+
+
+def prepare(workspace: Path, prompt: str, name: str | None, options: list[str]) -> dict:
+    """The task's branch, worktree and record, not started yet."""
     prompt = prompt.strip()
     if not prompt:
         raise TaskError('Say what the task should do: quark task start "make the parser accept tabs"')
@@ -294,6 +300,8 @@ def start(workspace: Path, prompt: str, name: str | None, options: list[str]) ->
     worktree.parent.mkdir(parents=True, exist_ok=True)
     base = _git(["rev-parse", "HEAD"], top, check=True).stdout.strip()
     _git(["worktree", "add", "-q", "-b", branch, str(worktree), "HEAD"], top, check=True)
+    relative = workspace.relative_to(top) if workspace != top and workspace.is_relative_to(top) else Path()
+    _forget_conversation(worktree / relative)  # left by an earlier task of this name
 
     from .tools.subagent import copy_uncommitted
 
@@ -306,7 +314,6 @@ def start(workspace: Path, prompt: str, name: str | None, options: list[str]) ->
         _git(["add", "-A"], worktree)
         _commit(worktree, "Uncommitted changes when the task started", quark_identity=True)
         snapshot = _git(["rev-parse", "HEAD"], worktree, check=True).stdout.strip()
-    relative = workspace.relative_to(top) if workspace != top and workspace.is_relative_to(top) else Path()
     task = {
         "name": name,
         "project": str(top),
@@ -323,11 +330,13 @@ def start(workspace: Path, prompt: str, name: str | None, options: list[str]) ->
         "unreadable": unreadable,
         "created": time.time(),
         "runs": 0,
+        "status": "queued",
     }
-    return _start_runner(task)
+    save(task)
+    return task
 
 
-def resume(top: Path, name: str, message: str | None) -> dict:
+def resume(top: Path, name: str, message: str | None, web: "WebTasks | None" = None) -> dict:
     task = load(top, name)
     status = status_of(task)
     if status in ACTIVE:
@@ -339,10 +348,16 @@ def resume(top: Path, name: str, message: str | None) -> dict:
     task["message"] = (message or "").strip() or (
         "Continue the task from where you left off, and call goal with done when it is complete."
     )
+    if web is not None:
+        return web.launch(task)
     return _start_runner(task)
 
 
 # -- the runner (`quark task _run`, started by start/resume, never by hand)
+
+
+def _alive(task: dict) -> bool:
+    return is_ours(task.get("runner_pid"), task.get("runner_token"))
 
 
 def _slot_free(top: Path, name: str) -> bool:
@@ -442,25 +457,36 @@ def run(top: Path, name: str, token: str) -> int:
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
     error = next((e.get("message", "") for e in reversed(events) if e.get("type") == "error"), "")
     refused = [e.get("question", "") for e in events if e.get("type") == "approval" and not e.get("approved")]
-    summary = (result or {}).get("text", "") or ""
+    finish(
+        top, name, summary=(result or {}).get("text", "") or "", ok=code == 0 and result is not None,
+        error=error or f"the task's process ended with code {code}", stopped=stop["asked"], refused=refused,
+    )
+    return 0
+
+
+def finish(
+    top: Path, name: str, *, summary: str, ok: bool, error: str = "", stopped: bool = False,
+    refused: list[str] | None = None,
+) -> dict:
+    """Records how a run ended and commits what it changed on the task's branch."""
     task = load(top, name)
-    fields: dict = {"ended": time.time(), "child_pid": None, "refused": refused[-10:]}
+    fields: dict = {"ended": time.time(), "child_pid": None, "refused": (refused or [])[-10:]}
     if summary:
         fields["summary"] = summary
     worktree = Path(task["worktree"])
-    if stop["asked"] or task.get("stop_requested"):
+    if stopped or task.get("stop_requested"):
         fields["status"] = "stopped"
-    elif code == 0 and result is not None:
+    elif ok:
         _commit(worktree, _commit_message(task, summary))
         fields["status"] = "done"
     else:
         # What it did so far is kept on the branch, so it can be looked at or resumed.
         _commit(worktree, f"Quark task {name}: work so far (the run failed)\n\n{error}\n")
-        fields.update(status="failed", error=error or f"the task's process ended with code {code}")
+        fields.update(status="failed", error=error)
     task.update(fields)
     task["files"] = changed_files(task)
     save(task)
-    return 0
+    return task
 
 
 # -- stopping, merging, discarding
@@ -468,6 +494,12 @@ def run(top: Path, name: str, token: str) -> int:
 
 def stop_task(top: Path, name: str, wait: float = 10.0) -> dict:
     task = update(top, name, stop_requested=True)
+    if task.get("runner") == "web" and _alive(task):
+        # `quark web` runs it: that process is never touched; it sees the request and cancels.
+        deadline = time.monotonic() + wait
+        while time.monotonic() < deadline and load(top, name).get("status") in ACTIVE:
+            time.sleep(0.5)
+        return load(top, name)
     child_alive = is_ours(task.get("child_pid"), task.get("workspace"))
     runner_alive = is_ours(task.get("runner_pid"), task.get("runner_token"))
     if child_alive:
@@ -582,10 +614,23 @@ def _cleanup(task: dict) -> None:
     _git(["branch", "-D", task["branch"]], top)
 
 
+def _forget_conversation(workspace: Path) -> None:
+    """Deletes the saved conversation of a task's working copy, so a later task that gets the
+    same name (and so the same folder) doesn't carry on an old one."""
+    import shutil
+
+    from .session import SESSIONS_DIR, workspace_dir
+
+    folder = workspace_dir(workspace)
+    if folder.parent == SESSIONS_DIR and folder.is_dir():
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def discard(top: Path, name: str) -> None:
     task = load(top, name)
     if status_of(task) in ACTIVE:
         raise TaskError(f"{name} is still working: `quark task stop {name}` first.")
+    _forget_conversation(Path(task["workspace"]))
     _cleanup(task)
     folder = project_dir(top)
     for suffix in (".json", ".log", ".events.jsonl"):
@@ -769,3 +814,171 @@ def _shell_mode(options: list[str]) -> str:
         return config.resolve_shell_mode()
     except ValueError:
         return "ask"
+
+
+# -- run by `quark web`: each task in a core of its own
+
+
+WEB_TIMEOUT = 6 * 3600.0  # seconds a task's turn may run in `quark web` before it counts as failed
+
+
+class WebTasks:
+    """Background tasks that `quark web` runs. Each one gets a core of its own (webui.Cores) on
+    its worktree, so its permission questions reach the page and the phone like any other
+    conversation's, a page can follow it live (its core id is in the listing), and a push says
+    when it's done. Only in the folder `quark web` serves."""
+
+    def __init__(self, cores, workspace: str):
+        self.cores = cores
+        self.workspace = workspace
+
+    def top(self) -> Path:
+        return repo_top(Path(self.workspace).expanduser())
+
+    # -- HTTP: GET /api/tasks, GET /api/tasks/diff, POST /api/tasks/{start,stop,resume,merge,discard}
+
+    def listing(self) -> dict:
+        try:
+            top = self.top()
+        except TaskError as exc:
+            return {"tasks": [], "available": False, "reason": str(exc)}
+        shown = []
+        for task in all_tasks(top)[:50]:
+            status = status_of(task)
+            core = task.get("core") if status in ACTIVE else None
+            shown.append({
+                "name": task["name"], "status": status, "prompt": task["prompt"][:500],
+                "branch": task["branch"], "session": task["session"], "core": core,
+                "summary": (task.get("summary") or "")[-4000:], "error": task.get("error") or "",
+                "files": task.get("files") or [], "created": task.get("created"), "ended": task.get("ended"),
+                "refused": task.get("refused") or [], "copied": task.get("copied", 0),
+                "push": push_hint(task).strip() if status == "done" else "",
+            })
+        return {"tasks": shown, "available": True, "parallel": parallel_limit()}
+
+    def diff(self, name: str) -> tuple[int, dict]:
+        try:
+            task = load(self.top(), name)
+        except TaskError as exc:
+            return 404, {"error": str(exc)}
+        shown = diff(task)
+        return 200, {"diff": shown[:400_000], "cut": len(shown) > 400_000}
+
+    def api(self, path: str, body: str) -> tuple[int, dict]:
+        try:
+            options = json.loads(body or "{}")
+        except ValueError:
+            options = None
+        if not isinstance(options, dict):
+            return 400, {"error": "The request body must be a JSON object."}
+        name = str(options.get("name") or "")
+        try:
+            top = self.top()
+            if path == "/api/tasks/start":
+                task = prepare(Path(self.workspace).expanduser(), str(options.get("text") or ""), name or None, [])
+                return 202, {"task": self.launch(task)["name"]}
+            if path == "/api/tasks/stop":
+                return 200, {"status": status_of(self.stop(top, name))}
+            if path == "/api/tasks/resume":
+                return 202, {"status": resume(top, name, str(options.get("text") or ""), web=self)["status"]}
+            if path == "/api/tasks/merge":
+                message = merge(top, name)
+                self._close_pages(top, name)
+                return 200, {"message": message}
+            if path == "/api/tasks/discard":
+                discard(top, name)
+                self._close_pages(top, name)
+                return 200, {"ok": True}
+        except TaskError as exc:
+            return 409, {"error": str(exc)}
+        return 404, {"error": "No such action."}
+
+    def _close_pages(self, top: Path, name: str) -> None:
+        """Its working copy is gone: a core still open on it (a page that followed the task)
+        would only fail from now on."""
+        worktree = str(project_dir(top) / name)
+        for core in list(self.cores.cores.values()):
+            if core.workspace == worktree or core.workspace.startswith(worktree + os.sep):
+                self.cores._drop(core)
+
+    # -- running
+
+    def launch(self, task: dict) -> dict:
+        task.update(
+            status="queued", runner="web", runner_pid=os.getpid(), runner_token=command_line(os.getpid()) or "quark",
+            stop_requested=False, error="", core=None,
+        )
+        save(task)
+        top = Path(task["project"])
+        threading.Thread(target=self._run, args=(top, task["name"]), daemon=True).start()
+        return task
+
+    def stop(self, top: Path, name: str) -> dict:
+        task = update(top, name, stop_requested=True)
+        core = self.cores.cores.get(task.get("core") or "")
+        if core is not None:
+            core.send(f"task-{name}", json.dumps({"id": "stop", "method": "cancel"}))
+        if task.get("runner") != "web" or not _alive(task):
+            return stop_task(top, name, wait=0)
+        return task
+
+    def _run(self, top: Path, name: str) -> None:
+        from .momentum import MODE
+        from .schedule import Runner
+
+        client = f"task-{name}"
+        core = None
+        finished = threading.Event()
+        try:
+            while not _slot_free(top, name):
+                if load(top, name).get("stop_requested"):
+                    update(top, name, status="stopped", ended=time.time())
+                    return
+                time.sleep(POLL_SECONDS)
+            task = load(top, name)
+            runner = Runner(self.cores, None, timeout=WEB_TIMEOUT)
+            core = self.cores.start(client, task["workspace"])
+            reply = runner._ask(core, client, "open_session", {"name": task["session"]})
+            if "error" in reply:
+                raise TaskError(str((reply["error"] or {}).get("message") or reply["error"]))
+            runner._ask(core, client, "set_mode", {"mode": MODE})  # a page that follows it shows Momentum
+            update(top, name, core=core.id, runs=task.get("runs", 0) + 1)
+            core.pending_labels.append((task["message"].strip(), f"background task {name}"))
+            after = core.seq
+            reply = runner._ask(core, client, "send", {"text": task["message"], "mode": MODE})
+            if "error" in reply:
+                raise TaskError(str((reply["error"] or {}).get("message") or reply["error"]))
+            turn = (reply.get("result") or {}).get("turn")
+            threading.Thread(target=self._watch_stop, args=(top, name, core, client, finished), daemon=True).start()
+            end = runner._wait(core, client, after, lambda e, d: e == "turn_end" and d.get("turn") == turn)
+            if end is None:
+                finish(top, name, summary="", ok=False, error="still running after the time limit for tasks")
+            elif end.get("exit") is not None:
+                finish(top, name, summary="", ok=False, error="Quark's core stopped")
+            elif end.get("cancelled"):
+                finish(top, name, summary=str(end.get("text") or ""), ok=False, stopped=True)
+            elif end.get("error"):
+                finish(top, name, summary=str(end.get("text") or ""), ok=False, error=str(end["error"]))
+            else:
+                finish(top, name, summary=str(end.get("text") or ""), ok=True)
+        except Exception as exc:  # noqa: BLE001 - recorded on the task, which the page shows
+            try:
+                finish(top, name, summary="", ok=False, error=str(exc) or exc.__class__.__name__)
+            except Exception:  # noqa: BLE001 - its record is gone (discarded meanwhile)
+                pass
+        finally:
+            finished.set()
+            if core is not None:
+                self.cores.detach(client)
+
+    @staticmethod
+    def _watch_stop(top: Path, name: str, core, client: str, finished: threading.Event) -> None:
+        """A stop asked from elsewhere (`quark task stop` in a terminal) cancels the turn."""
+        while not finished.wait(POLL_SECONDS):
+            try:
+                asked = load(top, name).get("stop_requested")
+            except TaskError:
+                asked = True
+            if asked:
+                core.send(client, json.dumps({"id": "stop", "method": "cancel"}))
+                return

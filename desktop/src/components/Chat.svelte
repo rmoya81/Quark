@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel, tasks, leaveTask } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -139,6 +139,10 @@
       <span class="where">
         <span class="sep">·</span>
         <span class="ws" title={app.workspace}>{whereLabel()}</span>
+        {#if tasks.viewing}
+          <span class="also" title={tasks.viewing}>{t("tasks.viewing")}</span>
+          <button class="back-task" onclick={leaveTask}>{t("tasks.backShort")}</button>
+        {/if}
         {#if app.sharedWith && app.sharedWith === app.sessionsCurrent}
           <span class="also" title={t("chat.sharedNote")}>{t("chat.alsoOpen")}</span>
         {/if}
@@ -261,6 +265,17 @@
 </main>
 
 <style>
+  .back-task {
+    margin-left: 6px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    border-radius: var(--r-full);
+    padding: 1px 10px;
+    font: inherit;
+    font-size: var(--fs-xs);
+    color: var(--accent-fg);
+    cursor: pointer;
+  }
   .opening {
     align-self: center;
     margin: 8px 0 -8px;

@@ -2,6 +2,7 @@
   import {
     app, newSession, openSession, deleteSession, renameSession, markSession, pickWorkspace, closeWorkspace, openWorkspace,
     loadSetup, setTheme, baseName, newWindow, confirmAction, setSearch, answeringElsewhere, canLeave, sessionLabel, exportChat,
+    tasks, openTask, leaveTask,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import { android, tellAndroid } from "../lib/android.js";
@@ -304,6 +305,22 @@
         </button>
       {/each}
     {/if}
+    {#if tasks.list.some((x) => x.status !== "merged")}
+      <div class="list-title">{t("tasks.title")}</div>
+      {#each tasks.list.filter((x) => x.status !== "merged").slice(0, 8) as task (task.name)}
+        <button class="panel-row task-row" title={task.prompt}
+          onclick={() => { closeDrawer(); openTask(task); }}>
+          <Icon name={task.status === "done" ? "check" : task.status === "running" || task.status === "queued" ? "momentum" : "branch"} size={15} />
+          <span class="sname">{task.name}</span>
+          <span class="tstate s-{task.status}">{t(`tasks.status.${task.status}`)}</span>
+        </button>
+      {/each}
+    {/if}
+    {#if tasks.viewing}
+      <button class="panel-row" onclick={() => { closeDrawer(); leaveTask(); }}>
+        <Icon name="chevron" size={15} /><span class="sname">{t("tasks.back")}</span>
+      </button>
+    {:else}
     {#if pinned.length}
       <div class="list-title">{t("side.pinned")}</div>
       {#each pinned as row (row.name)}{@render session(row)}{/each}
@@ -322,6 +339,7 @@
       {#each archived as row (row.name)}
         {#if showArchived || row.name === app.sessionsCurrent || app.others[row.name]}{@render session(row)}{/if}
       {/each}
+    {/if}
     {/if}
     {/if}
   </div>
@@ -713,6 +731,20 @@
     margin-top: 10px;
     line-height: 1.4;
   }
+  .task-row .sname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tstate {
+    font-size: var(--fs-xs);
+    color: var(--muted);
+  }
+  .tstate.s-running, .tstate.s-queued { color: var(--accent-fg); }
+  .tstate.s-done { color: var(--ok); }
+  .tstate.s-failed, .tstate.s-interrupted { color: var(--danger); }
   .panel-row {
     display: flex;
     align-items: center;

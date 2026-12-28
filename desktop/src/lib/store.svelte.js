@@ -2,7 +2,7 @@
 // functions; everything the core reports arrives through the event handlers below.
 
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
-import { core, isTauri, manyCores, webBoot } from "./core.js";
+import { core, isTauri, manyCores, webBoot, listTasks, taskAction, taskDiff } from "./core.js";
 import { i18n, t, serverText } from "./i18n.svelte.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
@@ -846,6 +846,90 @@ export async function saveSetup(values) {
 export async function refreshHistory() {
   const result = await attempt(core.request("history"));
   if (result) applyHistory(result);
+}
+
+// ------------------------------------------------------------------ background tasks
+// Momentum on its own branch and working copy, run by `quark web` (quark/tasks.py). Only in a
+// page `quark web` served: the desktop app has no such server.
+export const tasks = $state({ list: [], available: false, background: false, detail: null, diff: null, busy: false, viewing: null });
+let tasksTimer = 0;
+
+export async function refreshTasks() {
+  if (!webBoot) return;
+  try {
+    const data = await listTasks();
+    tasks.list = data.tasks || [];
+    tasks.available = !!data.available;
+    if (tasks.detail) tasks.detail = tasks.list.find((x) => x.name === tasks.detail.name) || null;
+  } catch {
+    // quark web restarting: the next round tries again
+  }
+  clearTimeout(tasksTimer);
+  // Often while one is working, so its state and the Merge button show up soon.
+  const working = tasks.list.some((x) => x.status === "queued" || x.status === "running");
+  tasksTimer = setTimeout(refreshTasks, working ? 4000 : 30000);
+}
+
+/** Starts `text` as a background task. True when it started. */
+export async function startTask(text) {
+  try {
+    const { task } = await taskAction("start", { text });
+    toast(t("tasks.started", { name: task }));
+    tasks.background = false;
+    await refreshTasks();
+    return true;
+  } catch (err) {
+    toast(err.message || String(err), "error");
+    return false;
+  }
+}
+
+/** Follows a working task live (its permissions get answered there), or shows a finished one. */
+export async function openTask(task) {
+  if ((task.status === "running" || task.status === "queued") && !task.core) {
+    await refreshTasks(); // its conversation may have just started
+    task = tasks.list.find((x) => x.name === task.name) || task;
+  }
+  if (task.core && (await attachTo(task.core, task.session))) {
+    tasks.detail = null;
+    tasks.viewing = task.name; // this page now follows the task's own working copy
+    app.sharedWith = null;
+    return;
+  }
+  tasks.detail = task;
+  tasks.diff = null;
+  if (task.status === "done") {
+    try {
+      tasks.diff = await taskDiff(task.name);
+    } catch (err) {
+      tasks.diff = { diff: "", error: err.message };
+    }
+  }
+}
+
+/** Back from following a task to this folder's own conversations. */
+export async function leaveTask() {
+  if (!tasks.viewing) return;
+  tasks.viewing = null;
+  const { workspace } = app;
+  app.workspace = null; // so openWorkspace starts this folder's core again
+  await openWorkspace(workspace);
+}
+
+export async function runTaskAction(name, action, text = "") {
+  if ((action === "merge" || action === "discard") && tasks.viewing === name) await leaveTask();
+  if (action === "discard" && !(await confirmAction(t("tasks.discardConfirm", { name }), t("tasks.discard")))) return;
+  tasks.busy = true;
+  try {
+    const result = await taskAction(action, { name, text });
+    if (result.message) toast(result.message);
+    if (action === "merge" || action === "discard") tasks.detail = null;
+  } catch (err) {
+    toast(err.message || String(err), "error");
+  } finally {
+    tasks.busy = false;
+    await refreshTasks();
+  }
 }
 
 export async function refreshSessions() {
