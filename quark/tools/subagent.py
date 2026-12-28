@@ -56,6 +56,30 @@ def _is_git_repo(workspace: Path) -> bool:
     return _run_git(["rev-parse", "--is-inside-work-tree"], workspace).returncode == 0
 
 
+def copy_uncommitted(top: Path, isolated: Path, unreadable: list[str] | None = None) -> list[str]:
+    """Copies the uncommitted state of the repository at `top` (modified, new and deleted files,
+    not ignored ones) onto the worktree `isolated`. Returns the paths it touched."""
+    touched: list[str] = []
+    status = _run_git(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], top)
+    for entry in status.stdout.split("\0"):
+        if len(entry) < 4:
+            continue
+        name = entry[3:]
+        source, target = top / name, isolated / name
+        if source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                shutil.copy2(source, target)
+                touched.append(name)
+            except OSError:  # held open by another program (Windows), or not ours to read
+                if unreadable is not None:
+                    unreadable.append(name)
+        elif target.is_file():
+            target.unlink()
+            touched.append(name)
+    return touched
+
+
 def _copy_workspace(workspace: Path, destination: Path) -> None:
     def ignore(_directory: str, names: list[str]) -> list[str]:
         return [name for name in names if _is_skipped_dir(name)]
@@ -514,21 +538,7 @@ class SpawnAgentTool(Tool):
         created = _run_git(["worktree", "add", "--detach", str(isolated), "HEAD"], top)
         if created.returncode != 0:
             return created.stderr.strip()
-        status = _run_git(["status", "--porcelain=v1", "-z", "-uall", "--no-renames"], top)
-        for entry in status.stdout.split("\0"):
-            if len(entry) < 4:
-                continue
-            name = entry[3:]
-            source, target = top / name, isolated / name
-            if source.is_file():
-                target.parent.mkdir(parents=True, exist_ok=True)
-                try:
-                    shutil.copy2(source, target)
-                except OSError:  # held open by another program (Windows), or not ours to read
-                    if unreadable is not None:
-                        unreadable.append(name)
-            elif target.is_file():
-                target.unlink()
+        copy_uncommitted(top, isolated, unreadable)
         return None
 
     def _commit_snapshot(self, top: Path, isolated: Path) -> str | None:

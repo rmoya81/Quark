@@ -581,6 +581,57 @@ def diff_command(agent, argument: str = "") -> str:
     return last_turn_diff(agent)
 
 
+def task_command(agent, argument: str = "") -> str:
+    """/task WHAT starts a background Momentum task on its own branch; /task alone lists them."""
+    from pathlib import Path
+
+    from . import tasks
+
+    workspace = Path(getattr(agent, "workspace", None) or Path.cwd())
+    try:
+        if not argument.strip():
+            return tasks_command(agent)
+        # The same model as this conversation: the options Quark was started with, or the
+        # profile switched to since.
+        options = list(getattr(agent, "launch_options", None) or [])
+        profile = getattr(agent.provider, "profile", None)
+        if profile and profile != "main":
+            options = ["--profile", profile]
+        task = tasks.start(workspace, argument, None, options)
+    except tasks.TaskError as exc:
+        return f"Error: {exc}"
+    lines = [f"Started task {task['name']} on branch {task['branch']}. /tasks shows how it goes."]
+    if task.get("copied"):
+        lines.append(f"It starts from your {task['copied']} uncommitted files too; yours stay as they are.")
+    if tasks._shell_mode(options) == "ask":
+        lines.append("Nobody can approve its commands while it runs, so those that would ask are refused.")
+    return "\n".join(lines)
+
+
+def tasks_command(agent, argument: str = "") -> str:
+    """/tasks lists this project's background tasks; /tasks NAME shows one."""
+    from pathlib import Path
+
+    from . import tasks
+
+    workspace = Path(getattr(agent, "workspace", None) or Path.cwd())
+    try:
+        top = tasks.repo_top(workspace)
+        if argument.strip():
+            return tasks.describe(tasks.load(top, argument.strip()))
+        found = tasks.all_tasks(top)
+    except tasks.TaskError as exc:
+        return f"Error: {exc}"
+    if not found:
+        return "No background tasks yet. Start one with /task WHAT TO DO."
+    lines = ["Background tasks (`quark task merge|discard NAME` in a terminal; /tasks NAME for one):"]
+    for task in found[:20]:
+        status = tasks.status_of(task)
+        files = f", {len(task.get('files') or [])} files" if status == "done" else ""
+        lines.append(f"- {task['name']}: {status}{files} · {task['prompt'][:60]}")
+    return "\n".join(lines)
+
+
 def export_command(agent, argument: str = "") -> str:
     from pathlib import Path
 
@@ -612,6 +663,8 @@ BUILTIN_COMMANDS = {
     "mcp": mcp_command,
     "export": export_command,
     "share": share_command,
+    "task": task_command,
+    "tasks": tasks_command,
 }
 
 

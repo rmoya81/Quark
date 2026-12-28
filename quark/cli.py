@@ -612,6 +612,9 @@ def build_parser() -> argparse.ArgumentParser:
     from .schedule import add_parser as add_schedule_parser
 
     add_schedule_parser(subparsers)
+    from .tasks import add_parser as add_task_parser
+
+    add_task_parser(subparsers)
     from .relay import add_parser as add_relay_parser
 
     add_relay_parser(subparsers)
@@ -1091,6 +1094,10 @@ def build_agent(args: argparse.Namespace) -> Agent:
         spawn = tools.get("spawn_agent")
         if spawn is not None and hasattr(spawn, "provider"):
             spawn.provider = duo.worker
+    # What `/task` passes to a background task's own Quark: the options this one was started with.
+    from .tasks import global_options
+
+    agent.launch_options = global_options(getattr(args, "argv", None), getattr(args, "command", None))
     return agent
 
 
@@ -1203,6 +1210,7 @@ _CHAT_HELP = """Commands:
   /diff                what the last turn changed in the files
   /export [html|md|json]  write this conversation to a file;  /mcp  MCP servers
   /share [PATH]        one web page to send to someone, keys and tokens hidden
+  /task WHAT           Momentum in the background on its own branch;  /tasks  how they go
   !COMMAND             run a command here; Quark sees its output with your next message
   /init                write QUARK.md;  /read-dir DIR  add a read-only folder
   @file                attach a file;  exit or Ctrl+D  quit"""
@@ -2134,6 +2142,7 @@ def main(argv: list[str] | None = None) -> int:
             server_command, argv = argv[cut + 1 :], head
     args = parser.parse_args(argv)
     args.server_command = server_command
+    args.argv = argv  # `quark task start` forwards the global options given before it
 
     try:
         if args.command == "sessions":
@@ -2148,6 +2157,10 @@ def main(argv: list[str] | None = None) -> int:
             from .relay import run as run_relay
 
             return run_relay(args)
+        if args.command == "task":
+            from .tasks import command as task_command
+
+            return task_command(args)
         if args.command == "schedule":
             from .schedule import run as run_schedule
 
