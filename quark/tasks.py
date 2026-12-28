@@ -854,7 +854,7 @@ class WebTasks:
                 "refused": task.get("refused") or [], "copied": task.get("copied", 0),
                 "push": push_hint(task).strip() if status == "done" else "",
             })
-        return {"tasks": shown, "available": True, "parallel": parallel_limit()}
+        return {"tasks": shown, "available": True, "parallel": parallel_limit(), "workspace": str(top)}
 
     def diff(self, name: str) -> tuple[int, dict]:
         try:

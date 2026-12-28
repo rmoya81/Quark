@@ -13,6 +13,7 @@ All notable changes to this project are documented here. Format loosely follows
   pull request instead of pushing. In `quark web` and on the phone, a button next to the box
   (Momentum mode) sends the message as such a task; `quark web` runs it, so its permissions are
   asked on the page and the phone, and the sidebar lists the tasks with Merge and Discard.
+  Telegram has `/task` and `/tasks`, with buttons to merge, discard or get the diff.
 
 ### Changed
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
