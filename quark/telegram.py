@@ -118,6 +118,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/mcp — MCP servers and how they are doing\n"
             "/plan · /build — switch mode\n"
             f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} {MOMENTUM_NAME} mode: works until the task is done and checked\n"
+            f"/task <what> — {MOMENTUM_NAME} in the background on its own branch · /tasks — how they go, merge or discard\n"
             "/sh <command> — run a shell command directly\n"
             "/help — this message"
         ),
@@ -148,6 +149,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "web_off_anyway": "🌙 Turn it off anyway",
         "web_keep": "Leave it on",
         "web_kept": "The web stays on.",
+        "cmd_task": "Momentum in the background on its own branch",
+        "cmd_tasks": "Background tasks: how they go, merge or discard",
+        "task_usage": "Say what the task should do: /task make the parser accept tabs",
+        "task_started_web": "🌿 Task {name} started on branch quark/{name}. quark web runs it: its permissions are asked there and on the phone app. /tasks shows how it goes.",
+        "task_started_local": "🌿 Task {name} started on branch quark/{name}. /tasks shows how it goes. Nobody can approve its commands while it runs, so those that would ask are refused.",
+        "tasks_none": "No background tasks yet. Start one with /task <what>.",
+        "tasks_head": "🌿 Background tasks:",
+        "task_merge": "✅ Merge {name}",
+        "task_discard": "🗑 Discard {name}",
+        "task_diff": "📄 Changes of {name}",
+        "task_discarded": "Discarded {name}.",
+        "task_no_diff": "{name} changed no files.",
         "web_timeout": "it isn't answering at {address}",
         "web_still_on": "it's still answering at {address}",
         "cmd_weboff": "Turn the web off",
@@ -258,6 +271,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "/mcp — servidores MCP y cómo van\n"
             "/plan · /build — cambiar de modo\n"
             f"/{MOMENTUM_MODE} — {MOMENTUM_EMOJI} modo {MOMENTUM_NAME}: trabaja hasta terminar y comprobar la tarea\n"
+            f"/task <qué> — {MOMENTUM_NAME} en segundo plano, en su propia rama · /tasks — cómo van, fusionar o descartar\n"
             "/sh <comando> — ejecutar un comando de shell directamente\n"
             "/help — este mensaje"
         ),
@@ -288,6 +302,18 @@ STRINGS: dict[str, dict[str, str]] = {
         "web_off_anyway": "🌙 Apagarla igualmente",
         "web_keep": "Dejarla encendida",
         "web_kept": "La web sigue encendida.",
+        "cmd_task": "Momentum en segundo plano, en su propia rama",
+        "cmd_tasks": "Tareas en segundo plano: cómo van, fusionar o descartar",
+        "task_usage": "Di qué debe hacer la tarea: /task haz que el parser acepte tabuladores",
+        "task_started_web": "🌿 Tarea {name} en marcha en la rama quark/{name}. La ejecuta quark web: sus permisos se piden allí y en la app del móvil. /tasks para ver cómo va.",
+        "task_started_local": "🌿 Tarea {name} en marcha en la rama quark/{name}. /tasks para ver cómo va. Nadie puede aprobar sus comandos mientras trabaja, así que los que pedirían permiso se rechazan.",
+        "tasks_none": "Aún no hay tareas en segundo plano. Empieza una con /task <qué>.",
+        "tasks_head": "🌿 Tareas en segundo plano:",
+        "task_merge": "✅ Fusionar {name}",
+        "task_discard": "🗑 Descartar {name}",
+        "task_diff": "📄 Cambios de {name}",
+        "task_discarded": "Descartada {name}.",
+        "task_no_diff": "{name} no cambió ningún archivo.",
         "web_timeout": "no responde en {address}",
         "web_still_on": "sigue respondiendo en {address}",
         "cmd_weboff": "Apagar la web",
@@ -1035,6 +1061,10 @@ class TelegramBridge(ProfilesFlow, Server):
             self.send(chat, self.t("new", session=self.agent.session.name))
         elif name in ("equipo", "team") and self.agent is not None and team_task(f"/equipo {argument}") is not None:
             self._send_to_agent(chat, f"/equipo {argument}")
+        elif name == "task":
+            self._task_start(chat, argument)
+        elif name == "tasks":
+            self._task_list(chat)
         elif name == "export":
             self._send_export(chat, argument)
         elif name == "share":
@@ -1153,6 +1183,115 @@ class TelegramBridge(ProfilesFlow, Server):
                 turn.chat = chat
                 turn.user_text = text
 
+    # -- background tasks (quark/tasks.py): through quark web when it serves this folder, so its
+    # permissions are asked there and on the phone; otherwise a process of their own.
+
+    def _tasks_web(self) -> WebClient | None:
+        web = WebClient(self._web_port())
+        try:
+            listing = web._call("GET", "/api/tasks", timeout=3)
+        except WebError:
+            return None
+        if not isinstance(listing, dict) or not listing.get("available") or not listing.get("workspace"):
+            return None
+        from .tasks import TaskError, repo_top
+
+        try:
+            mine = repo_top(self.workspace or Path.cwd())
+        except TaskError:
+            return None
+        return web if Path(listing["workspace"]).resolve() == mine else None
+
+    @staticmethod
+    def _web_error(exc: WebError) -> str:
+        try:
+            return json.loads(str(exc)).get("error") or str(exc)
+        except (ValueError, AttributeError):
+            return str(exc)
+
+    def _task_start(self, chat: int, text: str) -> None:
+        from . import tasks
+
+        if not text:
+            self.send(chat, self.t("task_usage"))
+            return
+        web = self._tasks_web()
+        try:
+            if web is not None:
+                name = web._call("POST", "/api/tasks/start", {"text": text}, timeout=30)["task"]
+                self.send(chat, self.t("task_started_web", name=name))
+                return
+            name = tasks.start(self.workspace or Path.cwd(), text, None, [])["name"]
+        except WebError as exc:
+            self.send(chat, self.t("error", error=self._web_error(exc)))
+            return
+        except tasks.TaskError as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
+        self.send(chat, self.t("task_started_local", name=name))
+
+    def _task_list(self, chat: int) -> None:
+        from . import tasks
+
+        try:
+            top = tasks.repo_top(self.workspace or Path.cwd())
+            found = [t for t in tasks.all_tasks(top) if t.get("status") != "merged"][:10]
+        except tasks.TaskError as exc:
+            self.send(chat, self.t("error", error=exc))
+            return
+        if not found:
+            self.send(chat, self.t("tasks_none"))
+            return
+        lines, keyboard = [self.t("tasks_head")], []
+        for task in found:
+            status = tasks.status_of(task)
+            files = f" · {len(task.get('files') or [])} files" if status == "done" else ""
+            lines.append(f"• {task['name']}: {status}{files}\n  {task['prompt'][:120]}")
+            if status == "done":
+                lines.append("  " + (task.get("summary") or "").strip().splitlines()[0][:200] if task.get("summary") else "")
+                keyboard.append([
+                    {"text": self.t("task_merge", name=task["name"]), "callback_data": f"tk:m:{task['name']}"},
+                    {"text": self.t("task_discard", name=task["name"]), "callback_data": f"tk:x:{task['name']}"},
+                ])
+                keyboard.append([{"text": self.t("task_diff", name=task["name"]), "callback_data": f"tk:d:{task['name']}"}])
+            elif status in ("stopped", "failed", "interrupted"):
+                keyboard.append([{"text": self.t("task_discard", name=task["name"]), "callback_data": f"tk:x:{task['name']}"}])
+        self.send(chat, "\n".join(line for line in lines if line), keyboard=keyboard or None)
+
+    def _task_button(self, chat: int, action: str, name: str) -> None:
+        from . import tasks
+
+        web = self._tasks_web()
+        try:
+            top = tasks.repo_top(self.workspace or Path.cwd())
+            if action == "d":
+                shown = tasks.diff(tasks.load(top, name))
+                if not shown.strip():
+                    self.send(chat, self.t("task_no_diff", name=name))
+                    return
+                import tempfile
+
+                with tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder) / f"{name}.diff"
+                    path.write_text(shown, encoding="utf-8")
+                    self.api.call("sendDocument", chat_id=chat, document=path, caption=f"quark/{name}")
+                return
+            if action == "m":
+                if web is not None:
+                    self.send(chat, web._call("POST", "/api/tasks/merge", {"name": name}, timeout=60)["message"])
+                else:
+                    self.send(chat, tasks.merge(top, name))
+            elif action == "x":
+                if web is not None:
+                    web._call("POST", "/api/tasks/discard", {"name": name}, timeout=60)
+                else:
+                    tasks.discard(top, name)
+                self.send(chat, self.t("task_discarded", name=name))
+        except WebError as exc:
+            self.send(chat, self.t("error", error=self._web_error(exc)))
+        except (tasks.TaskError, TelegramError) as exc:
+            self.send(chat, self.t("error", error=exc))
+
     def _handle_button(self, query: dict) -> None:
         sender = (query.get("from") or {}).get("id")
         data = query.get("data") or ""
@@ -1210,6 +1349,10 @@ class TelegramBridge(ProfilesFlow, Server):
                 self._web_off(chat, force=True)
             else:
                 self.edit(chat, message["message_id"], self.t("web_kept"))
+        elif kind == "tk":
+            self._answer(query)
+            action, _, task_name = rest.partition(":")
+            self._task_button((message.get("chat") or {}).get("id", sender), action, task_name)
         elif kind == "sn":
             self._answer(query)
             chat = (message.get("chat") or {}).get("id", sender)
@@ -1922,7 +2065,7 @@ class TelegramBridge(ProfilesFlow, Server):
                 raise
         commands = [
             "stop", "status", "sessions", "web", "weboff", "new", "rename", "undo", "diff", "share", "export", "plan", "build", MOMENTUM_MODE,
-            "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "hooks", "mcp", "sh", "help",
+            "expert", "equipo", "duo", "profiles", "provider", "context", "memory", "hooks", "mcp", "sh", "task", "tasks", "help",
         ]
         try:
             self.api.call(

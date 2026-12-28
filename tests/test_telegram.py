@@ -5,6 +5,7 @@ import os
 import subprocess
 import threading
 import time
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -1104,3 +1105,45 @@ def test_always_in_this_project_from_telegram_saves_a_rule(tmp_path, monkeypatch
     assert [m.content for m in agent.session.messages if m.role == "tool"] == ["ran pytest -x", "ran pytest -q"]
     assert any(e.endswith("from now on in this project: run_shell(pytest *)") for e in api.edits())
     assert Rules(project).current()["user"]["allow"] == ["run_shell(pytest *)"]
+
+
+def test_task_and_tasks_start_list_and_merge_a_background_task(tmp_path, monkeypatch):
+    import subprocess
+
+    from quark import config, tasks, webclient
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "home")
+    monkeypatch.setattr(config, "load_saved_config", lambda: {})
+    for key, value in (("NAME", "Tester"), ("EMAIL", "tester@example.com")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{key}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    for args in (["init", "-q", "-b", "main"], ["config", "commit.gpgsign", "false"]):
+        subprocess.run(["git", *args], cwd=repo, check=True)
+    (repo / "app.py").write_text("x = 1\n")
+    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "first"], cwd=repo, check=True)
+
+    class Runner:
+        pid = 999999
+
+    monkeypatch.setattr(tasks, "_spawn", lambda argv, log, stdout=None: Runner())
+
+    def no_web(self, method, path, body=None, timeout=None):
+        raise webclient.WebError("`quark web` isn't answering.")
+
+    monkeypatch.setattr(webclient.WebClient, "_call", no_web)
+    bridge, api, _agent = make_bridge(tmp_path, monkeypatch, [])
+    bridge.workspace = repo
+    api.push_text("/task Make x two")
+    run_until(bridge, api, lambda: any("Task make-x-two started" in t for t in api.sent()))
+    assert any("refused" in t for t in api.sent())
+    task = tasks.load(repo, "make-x-two")
+    (Path(task["worktree"]) / "app.py").write_text("x = 2\n")
+    tasks.finish(repo, "make-x-two", summary="x is two now.", ok=True)
+    api.push_text("/tasks")
+    run_until(bridge, api, lambda: any("make-x-two: done · 1 files" in t for t in api.sent()))
+    api.push_button("tk:m:make-x-two")
+    run_until(bridge, api, lambda: any(t.startswith("Merged quark/make-x-two") for t in api.sent()))
+    assert (repo / "app.py").read_text() == "x = 2\n"

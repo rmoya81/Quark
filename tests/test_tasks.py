@@ -269,7 +269,7 @@ def test_quark_web_lists_and_refuses_what_it_cant_do(repo, monkeypatch):
         cores: dict = {}
 
     web = tasks.WebTasks(Cores(), str(repo))
-    assert web.listing() == {"tasks": [], "available": True, "parallel": 2}
+    assert web.listing() == {"tasks": [], "available": True, "parallel": 2, "workspace": str(repo.resolve())}
     assert web.api("/api/tasks/merge", '{"name": "nope"}')[0] == 409
     assert web.api("/api/tasks/start", "[]")[0] == 400
     monkeypatch.setattr(web, "launch", lambda task: task)
