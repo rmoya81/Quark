@@ -80,6 +80,15 @@ DONE_NUDGE = (
     "go on now with a tool call: don't ask whether to continue."
 )
 
+EMPTY_NUDGE = (
+    f"[{NAME}] Your reply was empty. Go on with the task now with a tool call, or, if it is "
+    f"complete, call {TOOL} with done=\"what you did\"."
+)
+NO_CHANGE_DONE = (
+    f"[{NAME}] You said the task is done, but no file has changed. If the request asks for "
+    f"changes, make them now. If nothing needed changing, call {TOOL} with done again and say why."
+)
+
 # With "proof" on (--momentum-proof, or "momentum": {"proof": true}), the model must back each
 # requirement of the request with a test before it finishes. Measured with glm-5.3-flash it
 # solved fewer tasks than Build at more requests (17/40 against 27/38 on query-engine), so it's
@@ -884,6 +893,8 @@ class Run:
         self.attempts = 0  # calls that tried to change files, whatever came of them
         self.challenged_block = False
         self.asked_done = False  # the model was asked once to say whether it's done
+        self.done_now = False  # the stop being judged is a goal call with done=
+        self.nudged_no_change = False  # "done" with no file changed was questioned once
         self.idle_nudged = False
         self.audits = 0  # times the unproven requirements were listed back
         self.passed: dict[str, int] = {}  # command -> self.changes when it last exited 0

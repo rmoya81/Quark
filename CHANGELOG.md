@@ -12,6 +12,10 @@ All notable changes to this project are documented here. Format loosely follows
   decide and continue. Proof per requirement is now optional (`--momentum-proof`, or
   `"momentum": {"proof": true}`): on the benchmark's hardest task it solved fewer tasks than Build
   (17/40 against 27/38) with more requests. Approvals work as in any mode.
+  An empty reply never ends a Momentum turn (measured: one run read five files, replied with
+  nothing and stopped), and "done" with no file changed is questioned once. With this,
+  query-engine (glm-5.3-flash, 10 runs) went 7/10 before the empty-reply fix, against 27/38 for
+  Build and 17/40 for the earlier Momentum.
 - When the model thinks through a whole reply up to the output limit, the notice now suggests only
   a larger `--max-tokens`. Measured with glm-5.3-flash, a lower `--effort` stopped those cut-offs but
   solved no more and took more steps, and `--effort medium` changed nothing at all.

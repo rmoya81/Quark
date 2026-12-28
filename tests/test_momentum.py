@@ -962,3 +962,53 @@ def test_a_question_is_just_answered_by_default(tmp_path, monkeypatch):
     agent, provider = make(tmp_path, monkeypatch, [text("It parses SQL.")], proof=False)
     assert agent.step("What does engine.py do?").startswith("It parses SQL.")
     assert len(provider.systems) == 1
+
+
+def test_an_empty_reply_is_not_the_end(tmp_path, monkeypatch):
+    # Seen measuring: read five files, replied with nothing, and the turn ended (25/66 hidden tests).
+    root = project(tmp_path)
+    shell = FakeShell(["1 passed\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [call("read_file", 1, path="engine.py"), text(""), call("write_file", 2, path="engine.py"), call("goal", 3, done="Extended the engine.")],
+        tools=[shell, DiskWrite(root), type("R", (WriteTool,), {"name": "read_file"})()],
+        proof=False,
+    )
+    agent.workspace = root
+    reply = agent.step("Extend the engine to support GROUP BY.")
+    assert user_texts(agent).count(momentum.EMPTY_NUDGE) == 1
+    assert reply.startswith("Extended the engine.")
+
+
+def test_empty_replies_end_the_turn_after_three_pushes(tmp_path, monkeypatch):
+    agent, _ = make(tmp_path, monkeypatch, [text("")] * 6, proof=False)
+    reply = agent.step("Extend the engine.")
+    assert user_texts(agent).count(momentum.EMPTY_NUDGE) == momentum.MAX_IDLE_NUDGES
+    assert "stopped: the model gave no answer" in reply
+
+
+def test_done_with_nothing_changed_is_questioned_once(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [call("goal", 1, done="All good."), call("goal", 2, done="Nothing needed changing: the tests already cover it.")],
+        tools=[FakeShell([]), DiskWrite(root)],
+        proof=False,
+    )
+    agent.workspace = root
+    reply = agent.step("Make sure the parser handles tabs.")
+    assert user_texts(agent).count(momentum.NO_CHANGE_DONE) == 1
+    assert reply.startswith("Nothing needed changing")
+
+
+def test_a_plain_answer_with_no_change_still_ends_at_once(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    agent, provider = make(
+        tmp_path, monkeypatch, [call("read_file", 1, path="a.py"), text("a.py parses SQL.")],
+        tools=[DiskWrite(root), type("R", (WriteTool,), {"name": "read_file"})()], proof=False,
+    )
+    agent.workspace = root
+    assert agent.step("What does a.py do?").startswith("a.py parses SQL.")
+    assert len(provider.systems) == 2
