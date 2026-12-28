@@ -33,6 +33,10 @@
   let toolMode = $state(setup.tool_mode || "progressive");
   let shellMode = $state(setup.shell_mode || "ask");
   let saving = $state(false);
+  // A question of Quark's waits in the chat (a command or an edit to allow).
+  let waitingAnswer = $derived(
+    app.busy && app.timeline.some((i) => i.kind === "assistant" && !i.done && i.blocks?.some((b) => (b.type === "approval" ? b : b.approval)?.state === "pending")),
+  );
   // On a first run the failed start (no key yet) is expected: nothing to alarm anyone about.
   let error = $state(app.info?.ready || firstRun ? null : app.error);
 
@@ -142,6 +146,13 @@
   </div>
 
   <div class="page">
+    {#if app.busy && !firstRun}
+      <!-- Settings can be looked at while Quark answers; what restarts the agent waits. -->
+      <div class="busy" role="status">
+        <span class="text">{waitingAnswer ? t("setup.busyWaiting") : t("setup.busy")}</span>
+        <button type="button" class="btn" onclick={closeSetup}>{waitingAnswer ? t("chat.answer") : t("setup.chat")}</button>
+      </div>
+    {/if}
     {#if page === "home"}
       <p class="lead">{t("setup.appliesAll", { name: baseName(app.workspace) })}</p>
 
@@ -264,11 +275,11 @@
     <button type="button" class="btn ghost" onclick={() => (firstRun ? closeWorkspace() : cancel())}>
       {firstRun ? t("common.back") : t("common.cancel")}
     </button>
-    <button type="button" class="btn primary" disabled={saving} onclick={save}>
+    <button type="button" class="btn primary" disabled={saving || (app.busy && !firstRun)} onclick={save}>
       {saving ? t("setup.starting") : firstRun ? t("setup.start") : t("common.save")}
     </button>
   </div>
-  {#if !firstRun}<p class="foot">{t("setup.saveFoot")}</p>{/if}
+  {#if !firstRun}<p class="foot">{app.busy ? t("setup.saveBusy") : t("setup.saveFoot")}</p>{/if}
 {/snippet}
 
 <style>
@@ -405,6 +416,25 @@
   .tick {
     width: 20px;
     color: var(--accent-fg);
+  }
+  .busy {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 4px 0 12px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border));
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--warn) 12%, var(--bg-elev));
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+  }
+  .busy .text {
+    flex: 1;
+    min-width: 0;
+  }
+  .busy .btn {
+    flex: none;
   }
   .foot {
     margin: 8px 14px 0;

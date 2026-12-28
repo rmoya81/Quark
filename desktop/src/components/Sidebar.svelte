@@ -345,7 +345,7 @@
   </div>
 
   <div class="bottom">
-    <button class="icon-btn" title={t("side.settings")} onclick={() => { closeDrawer(); loadSetup(); }} disabled={app.busy}><Icon name="settings" /><span class="blabel">{t("side.settingsShort")}</span></button>
+    <button class="icon-btn" title={t("side.settings")} onclick={() => { closeDrawer(); loadSetup(); }}><Icon name="settings" /><span class="blabel">{t("side.settingsShort")}</span></button>
     <button class="icon-btn" title={t("side.theme", { theme: t(`theme.${app.theme}`) })} onclick={cycleTheme}>
       <Icon name={app.theme === "light" ? "sun" : app.theme === "dark" ? "moon" : "monitor"} /><span class="blabel">{t("side.themeShort")}</span>
     </button>
