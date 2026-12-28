@@ -1012,3 +1012,46 @@ def test_a_plain_answer_with_no_change_still_ends_at_once(tmp_path, monkeypatch)
     agent.workspace = root
     assert agent.step("What does a.py do?").startswith("a.py parses SQL.")
     assert len(provider.systems) == 2
+
+
+def test_momentum_lets_sandboxed_commands_run_without_asking_and_build_doesnt(tmp_path, monkeypatch):
+    class Shell(FakeShell):
+        auto_isolated = False
+
+        def run(self, command: str) -> str:
+            self.seen = self.auto_isolated
+            return super().run(command)
+
+    shell = Shell([])
+    agent, _ = make(tmp_path, monkeypatch, [call("run_shell", 1, command="ls"), text("Listed.")] * 2, tools=[shell], proof=False)
+    agent.step("What is here?")
+    assert shell.seen is True
+    agent.momentum_limits.approve_sandboxed = False  # "momentum": {"approve_sandboxed": false}
+    agent.step("And now?")
+    assert shell.seen is False
+    agent.mode = "build"
+    agent.step("ls again")
+    assert shell.seen is False
+    assert momentum.Limits.resolve({M: {"approve_sandboxed": False}}).approve_sandboxed is False
+    assert momentum.Limits.resolve({}).approve_sandboxed is True
+
+
+def test_commands_refused_outside_the_sandbox_are_named_at_the_end(tmp_path, monkeypatch):
+    class Shell(FakeShell):
+        auto_isolated = False
+        refused_log = None
+
+        def can_isolate(self):
+            return False
+
+        def run(self, command: str) -> str:
+            self.refused_log.append(command)
+            return "Error: command not run: outside the sandbox"
+
+    agent, _ = make(tmp_path, monkeypatch, [call("run_shell", 1, command="npm install"), text("Couldn't install.")],
+                    tools=[Shell([])], proof=False)
+    notices = []
+    agent.on_notice = notices.append
+    reply = agent.step("Set up the project.")
+    assert "refused outside the sandbox: `npm install`" in reply
+    assert any("no sandbox" in n for n in notices)

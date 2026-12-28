@@ -4,6 +4,7 @@ import os
 import re
 import signal
 import subprocess
+import threading
 import sys
 import time
 from contextlib import nullcontext
@@ -16,6 +17,9 @@ from .cancel import is_cancelled
 from .evidence import FileEvidence
 from . import pathgrants
 from .base import _rules_state
+
+# Set while a command approved for running isolated (Momentum) runs: it then runs sandboxed.
+_isolated_state = threading.local()
 from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
 from .sandbox import (
     NETWORK_UNAVAILABLE_ERROR,
@@ -51,6 +55,9 @@ def _kill_tree(process: subprocess.Popen) -> None:
 class RunShellTool(Tool):
     name = "run_shell"
     approval_question = SHELL_QUESTION
+    # Set by the agent for each turn: in Momentum, sandboxed commands run without asking.
+    auto_isolated = False
+    refused_log: list | None = None  # where Momentum keeps the commands refused that way
 
     def permission_subject(self, arguments):
         return str(arguments.get("command") or "")
@@ -148,7 +155,7 @@ class RunShellTool(Tool):
         """The Popen target for `command`, and whether it needs shell=True. None
         when the network must be cut, or limited to some domains, but there's no
         sandbox to enforce it (or, for a domain list, no running proxy)."""
-        if self.sandbox:
+        if self._sandbox_now():
             sandbox = find_sandbox()
             if self.allow_domains and (proxy is None or not is_supported(sandbox)):
                 return None
@@ -180,10 +187,19 @@ class RunShellTool(Tool):
             return argv, isinstance(argv, str)
         return command, True
 
+    def _sandbox_now(self) -> bool:
+        """Whether this command runs sandboxed: always with --shell-sandbox, and in Momentum for
+        a command approved because it runs isolated (see run)."""
+        return self.sandbox or bool(getattr(_isolated_state, "on", False))
+
+    def can_isolate(self) -> bool:
+        """A sandbox that confines writes to the workspace is there to run a command in."""
+        return find_sandbox() is not None
+
     @property
     def confines_writes(self) -> bool:
         """Whether commands run in a sandbox that confines writes (so write_paths means something)."""
-        return self.sandbox and find_sandbox() is not None
+        return self._sandbox_now() and find_sandbox() is not None
 
     def trusted_grants(self) -> list:
         """Grants for the paths the user opened in their settings (--shell-allow-path). Ones
@@ -215,7 +231,27 @@ class RunShellTool(Tool):
                     "Error: command not run: write_paths can't open " + "; ".join(refused) + ". Nothing was "
                     "asked. Run it without those paths, or write inside the workspace instead."
                 )
-        if not self.ask(command):
+        # Momentum (unless "momentum": {"approve_sandboxed": false}): a command that runs in the
+        # sandbox, writing only inside the workspace, goes ahead without asking; one that would
+        # reach outside it (extra paths to write, or no sandbox on this computer) is refused
+        # without asking, and the model is told to find another way. A permission rule the user
+        # saved, or --shell-mode auto, still lets a command run as before.
+        isolated = False
+        if self.auto_isolated and not getattr(_rules_state, "allowed", False) and self.confirm is not approve_all:
+            if write_paths or not self.can_isolate():
+                if self.refused_log is not None:
+                    self.refused_log.append(command)
+                why = (
+                    "it writes outside the workspace" if write_paths
+                    else "this computer has no sandbox to run it in (`quark sandbox status`)"
+                )
+                return (
+                    f"Error: command not run: in Momentum only commands that run in the sandbox, writing "
+                    f"inside the workspace, run without the user; {why}. Nobody was asked. Find another "
+                    "way inside the workspace, or leave that step for the user and say so in your summary."
+                )
+            isolated = True
+        if not isolated and not self.ask(command):
             return f"Error: command rejected by user: {command}"
         for grant in grants:
             if is_cancelled():
@@ -229,13 +265,17 @@ class RunShellTool(Tool):
         if is_cancelled():
             return "Error: command not run: stopped by the user"
 
-        grants = self.trusted_grants() + grants
-        with self.network_filter() as proxy:
-            return self._run(command, timeout, proxy, grants)
+        _isolated_state.on = isolated
+        try:
+            grants = self.trusted_grants() + grants
+            with self.network_filter() as proxy:
+                return self._run(command, timeout, proxy, grants)
+        finally:
+            _isolated_state.on = False
 
     def _run(self, command: str, timeout: int, proxy: DomainProxy | None, grants: list | None = None) -> str:
         grants = grants or []
-        sandbox = find_sandbox() if self.sandbox else None
+        sandbox = find_sandbox() if self._sandbox_now() else None
         try:
             pathgrants.pin(grants, keep_fds=bool(sandbox and sandbox[0] == "bwrap"))
         except (pathgrants.PathChanged, OSError) as exc:
@@ -259,7 +299,7 @@ class RunShellTool(Tool):
 
         # What git would run later, outside the sandbox, because of this command (gitguard.py).
         git_before = None
-        if self.sandbox and find_sandbox():
+        if self._sandbox_now() and find_sandbox():
             from . import gitguard
 
             git_before = gitguard.snapshot(self.workspace)
@@ -322,11 +362,11 @@ class RunShellTool(Tool):
             return f"Error: command {failure}" + (f"\n{output.strip()}" if output.strip() else "")
         can_grant = "write_paths" in self.parameters["properties"]
         hint = ""
-        if process.returncode and self.sandbox and find_sandbox():
+        if process.returncode and self._sandbox_now() and find_sandbox():
             hint = signing_hint(output)
         if not hint and process.returncode and self.confines_writes:
             hint = pathgrants.blocked_hint(output, can_grant=can_grant)
-        if not hint and self.sandbox and (find_sandbox() or ("",))[0] == "bwrap":
+        if not hint and self._sandbox_now() and (find_sandbox() or ("",))[0] == "bwrap":
             hint = pathgrants.private_tmp_hint(command, output, self.workspace, grants, can_grant,
                                                   failed=bool(process.returncode))
         if hint:

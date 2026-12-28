@@ -763,5 +763,10 @@
   "The model spent a whole reply thinking, up to the output limit, without acting; Quark asked it to act. If this happens often, raise the output limit (--max-tokens): with a thinking model, writing a whole new file can take 50,000 tokens or more.",
   "El modelo gastó una respuesta entera pensando, hasta el límite de salida, sin actuar; Quark le pidió que actuara. Si pasa a menudo, sube el límite de salida (--max-tokens): con un modelo que razona, escribir un archivo nuevo entero puede llevar 50.000 tokens o más.",
   "El model ha gastat una resposta sencera pensant, fins al límit de sortida, sense actuar; Quark li ha demanat que actuï. Si passa sovint, apuja el límit de sortida (--max-tokens): amb un model que raona, escriure un fitxer nou sencer pot costar 50.000 tokens o més."
+ ],
+ [
+  "{1}: this computer has no sandbox (`quark sandbox status`), so the commands that would ask you are refused in this mode. Install bubblewrap (Linux, WSL) or use Build mode to approve them yourself.",
+  "{1}: este ordenador no tiene entorno aislado (`quark sandbox status`), así que en este modo se rechazan los comandos que te pedirían permiso. Instala bubblewrap (Linux, WSL) o usa el modo Construir para aprobarlos tú.",
+  "{1}: aquest ordinador no té entorn aïllat (`quark sandbox status`), així que en aquest mode es rebutgen les ordres que et demanarien permís. Instal·la bubblewrap (Linux, WSL) o fes servir el mode Construir per aprovar-les tu."
  ]
 ]

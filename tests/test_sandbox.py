@@ -1,3 +1,4 @@
+import shutil
 import socket
 import sys
 import threading
@@ -244,3 +245,54 @@ def test_sandbox_hides_credentials_but_never_the_workspace(tmp_path, monkeypatch
     assert argv[argv.index(str(home / ".netrc")) - 1] == "/dev/null"
     inside = build_sandboxed_argv("/usr/bin/bwrap", "ls", home / ".quark" / "work")
     assert str(home / ".quark") not in inside  # hiding it would hide the workspace too
+
+
+def test_momentum_runs_a_sandboxed_command_without_asking(tmp_path, monkeypatch):
+    from quark.tools import shell as shell_module
+    from quark.tools.shell import RunShellTool
+
+    asked = []
+    tool = RunShellTool(tmp_path, confirm=lambda detail: asked.append(detail) or False)
+    monkeypatch.setattr(shell_module, "find_sandbox", lambda: None)
+    tool.auto_isolated = True
+    tool.refused_log = []
+    # No sandbox here: refused without asking, and the model told why.
+    refused = tool.run("echo hi")
+    assert refused.startswith("Error: command not run") and "no sandbox" in refused
+    assert asked == [] and tool.refused_log == ["echo hi"]
+    tool.auto_isolated = False  # Build: asked as always
+    assert tool.run("echo again").startswith("Error: command rejected")
+    assert asked == ["echo again"]
+    asked.append("padding")
+    seen = {}
+
+    def fake_run(command, timeout, proxy, grants=None):
+        seen["sandboxed"] = tool._sandbox_now()
+        return "ran"
+
+    monkeypatch.setattr(shell_module, "find_sandbox", lambda: ("bwrap", "/usr/bin/bwrap"))
+    monkeypatch.setattr(tool, "_run", fake_run)
+    tool.auto_isolated = True
+    assert tool.run("echo isolated") == "ran"
+    assert seen["sandboxed"] is True and len(asked) == 2
+    assert tool._sandbox_now() is False  # only for that command
+    # Writing outside the workspace: refused without asking.
+    assert tool.run("echo x", write_paths=[str(tmp_path.parent / "out")]).startswith("Error: command not run")
+    assert len(asked) == 2 and tool.refused_log == ["echo hi", "echo x"]
+
+
+@pytest.mark.skipif(not shutil.which("bwrap") or sys.platform != "linux", reason="needs bubblewrap")
+def test_an_isolated_momentum_command_really_cant_write_outside(tmp_path):
+    from quark.tools.sandbox import find_sandbox
+    from quark.tools.shell import RunShellTool
+
+    if find_sandbox() is None:
+        pytest.skip("bubblewrap can't run here")
+    outside = tmp_path / "outside.txt"
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    tool = RunShellTool(workspace, confirm=lambda detail: False)
+    tool.auto_isolated = True
+    result = tool.run(f"echo in > inside.txt; echo out > {outside}; echo done")
+    assert (workspace / "inside.txt").read_text() == "in\n"
+    assert not outside.exists(), result

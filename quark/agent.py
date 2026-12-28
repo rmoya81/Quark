@@ -1172,6 +1172,20 @@ class Agent:
         # Captured once so switching modes mid-turn only affects the next message.
         plan = (self.running_mode or self.mode) == "plan"
         run = self._momentum = self._start_momentum(user_input) if (self.running_mode or self.mode) == momentum.MODE else None
+        shell = self.tools.get("run_shell")
+        if shell is not None and hasattr(shell, "auto_isolated"):
+            limits = self.momentum_limits
+            shell.auto_isolated = bool(run is not None and limits is not None and limits.approve_sandboxed)
+            shell.refused_log = run.refused_commands if run is not None else None
+            can_isolate = getattr(shell, "can_isolate", None)
+            if shell.auto_isolated and not getattr(self, "_told_no_sandbox", False) and callable(can_isolate) and not can_isolate():
+                # Said once, at the start: otherwise every command failing looks like a fault.
+                self._told_no_sandbox = True
+                self._notify(
+                    f"{momentum.NAME}: this computer has no sandbox (`quark sandbox status`), so the "
+                    "commands that would ask you are refused in this mode. Install bubblewrap (Linux, "
+                    "WSL) or use Build mode to approve them yourself."
+                )
         self._restore_tools()
         system = self.full_system_prompt() + self._stale_tools_note()
         if plan:

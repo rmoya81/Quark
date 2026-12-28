@@ -604,7 +604,7 @@ def task_command(agent, argument: str = "") -> str:
     if task.get("copied"):
         lines.append(f"It starts from your {task['copied']} uncommitted files too; yours stay as they are.")
     if tasks._shell_mode(options) == "ask":
-        lines.append("Nobody can approve its commands while it runs, so those that would ask are refused.")
+        lines.append("Nobody can approve its commands while it runs: those that run in the sandbox go ahead, the rest are refused.")
     return "\n".join(lines)
 
 
