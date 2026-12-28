@@ -21,6 +21,10 @@ All notable changes to this project are documented here. Format loosely follows
   reach outside it (or any, on a computer with no sandbox, which it says at the start); the model
   is told to find another way and the answer's last line names what was refused. Build and Plan
   don't change. Off with `"momentum": {"approve_sandboxed": false}`.
+- Those commands, which nobody approves, reach only package registries and code hosts by default
+  (`"momentum": {"network": "@dev"}`; `"on"` for any host), get no tokens from the environment, and on
+  Windows need `quark sandbox setup`. Every sandboxed command now also has browser profiles, keyrings,
+  shell history and anything in the home folder named like keys (`~/.android-keys`, `*.jks`) hidden.
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
   as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the
   model's summary ends the turn. A stop without that (often "shall I go on?") gets one push to

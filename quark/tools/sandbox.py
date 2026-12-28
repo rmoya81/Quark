@@ -28,6 +28,7 @@ and runs unsandboxed, same as before this existed."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -91,8 +92,24 @@ def find_sandbox() -> tuple[str, str] | None:
 # Credentials in the home folder a command has no business reading: hidden inside the sandbox
 # (an empty folder in their place), since with the network on it could send them anywhere.
 # One that contains the workspace is left alone, or the workspace itself would disappear.
-SECRET_DIRS = (".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".quark", ".config/gh", ".config/gcloud")
-SECRET_FILES = (".netrc", ".git-credentials", ".pypirc", ".npmrc")
+SECRET_DIRS = (
+    ".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".quark", ".config/gh", ".config/gcloud",
+    # Browsers (cookies, saved passwords), keyrings and password managers, other tools' logins.
+    ".mozilla", ".config/google-chrome", ".config/chromium", ".config/BraveSoftware",
+    ".config/microsoft-edge", ".config/vivaldi", ".local/share/keyrings", ".password-store",
+    ".config/op", ".config/hub", ".config/rclone", ".terraform.d", ".config/doctl", ".oci",
+    ".config/Bitwarden", ".config/keepassxc",
+    "Library/Keychains", "Library/Cookies", "Library/Application Support/Google/Chrome",
+    "Library/Application Support/Firefox", "Library/Application Support/BraveSoftware",
+)
+SECRET_FILES = (
+    ".netrc", ".git-credentials", ".pypirc", ".npmrc", ".vault-token", ".cargo/credentials",
+    ".cargo/credentials.toml", ".config/git/credentials", ".bash_history", ".zsh_history",
+    ".python_history", ".psql_history", ".mysql_history",
+)
+# Anything else directly in the home folder whose name says it holds keys (~/.android-keys,
+# ~/secrets, ~/tokens.txt): hidden too.
+SECRET_WORDS = re.compile(r"key|secret|credential|token|passw|vault|\.jks$|\.keystore$|\.pem$|\.p12$|\.pfx$", re.IGNORECASE)
 # Inside the workspace's .git, what git runs later, outside the sandbox (hooks, and config
 # settings such as core.hooksPath or core.fsmonitor): read-only, so a sandboxed command can't
 # plant something that runs unsandboxed at the user's next commit. Commits still work.
@@ -109,6 +126,17 @@ def _secret_paths(workspace: Path, home: Path | None = None) -> tuple[list[Path]
 
     dirs = [home / name for name in SECRET_DIRS if keep(home / name) and (home / name).is_dir()]
     files = [home / name for name in SECRET_FILES if keep(home / name) and (home / name).is_file()]
+    try:
+        named = sorted(home.iterdir())
+    except OSError:
+        named = []
+    for path in named:
+        if not SECRET_WORDS.search(path.name) or path in dirs or path in files or not keep(path):
+            continue
+        if path.is_dir():
+            dirs.append(path)
+        elif path.is_file():
+            files.append(path)
     # A secret folder that contains the workspace (a background task's worktree lives in
     # ~/.quark/tasks/…) can't be hidden whole, or the workspace would go too: everything in it
     # beside the way down to the workspace is hidden instead (keys, the web token, other tasks).

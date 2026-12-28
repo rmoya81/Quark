@@ -18,8 +18,24 @@ from .evidence import FileEvidence
 from . import pathgrants
 from .base import _rules_state
 
-# Set while a command approved for running isolated (Momentum) runs: it then runs sandboxed.
+# Set while a command approved for running isolated (Momentum) runs: it then runs sandboxed,
+# with the network and environment below.
 _isolated_state = threading.local()
+
+# The network of a command Momentum runs without asking: "@dev" (package registries and code
+# hosts), "on", "off", or a list of domains and presets (netfilter.PRESETS).
+ISOLATED_NETWORK = "@dev"
+# Variables a command nobody approved doesn't get: tokens and keys in the environment, and the
+# agents that sign or log in for you (ssh-agent, gpg-agent).
+ISOLATED_ENV_DROP = re.compile(
+    r"(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|_AUTH\b|^AUTH_|"
+    r"^SSH_AUTH_SOCK$|^SSH_AGENT_PID$|^GPG_AGENT_INFO$|^GNUPGHOME$|^VAULT_|^NPM_CONFIG__)",
+    re.IGNORECASE,
+)
+
+
+def isolated_env(env: dict[str, str]) -> dict[str, str]:
+    return {key: value for key, value in env.items() if not ISOLATED_ENV_DROP.search(key)}
 from .netfilter import DOMAINS_UNAVAILABLE_ERROR, DomainProxy, describe as describe_domains, is_supported, normalize_domains
 from .sandbox import (
     NETWORK_UNAVAILABLE_ERROR,
@@ -58,6 +74,9 @@ class RunShellTool(Tool):
     # Set by the agent for each turn: in Momentum, sandboxed commands run without asking.
     auto_isolated = False
     refused_log: list | None = None  # where Momentum keeps the commands refused that way
+    # The network of those commands ("momentum": {"network": ...}): package registries and code
+    # hosts by default, so a command nobody approved can't send what it reads anywhere else.
+    isolated_network: str | list = ISOLATED_NETWORK
 
     def permission_subject(self, arguments):
         return str(arguments.get("command") or "")
@@ -140,14 +159,15 @@ class RunShellTool(Tool):
         sandbox = find_sandbox()
         if sandbox is not None and sandbox[0] == "windows" and not winusers.configured():
             return WINDOWS_NETWORK_ERROR
-        return NETWORK_UNAVAILABLE_ERROR if not self.network else DOMAINS_UNAVAILABLE_ERROR
+        return NETWORK_UNAVAILABLE_ERROR if not self._network_now() else DOMAINS_UNAVAILABLE_ERROR
 
     def network_filter(self):
         """A context that runs the domain proxy for one command (see netfilter.py), giving
         the proxy, or None when the network isn't limited to some domains."""
-        if not self.allow_domains or not is_supported(find_sandbox()):
+        domains = self._domains_now()
+        if not domains or not is_supported(find_sandbox()):
             return nullcontext(None)
-        return DomainProxy(self.allow_domains)
+        return DomainProxy(domains)
 
     def _argv(
         self, command: str, proxy: DomainProxy | None = None, grants: list | None = None
@@ -157,10 +177,10 @@ class RunShellTool(Tool):
         sandbox to enforce it (or, for a domain list, no running proxy)."""
         if self._sandbox_now():
             sandbox = find_sandbox()
-            if self.allow_domains and (proxy is None or not is_supported(sandbox)):
+            if self._domains_now() and (proxy is None or not is_supported(sandbox)):
                 return None
             if sandbox is not None and sandbox[0] == "windows":
-                if not self.network:
+                if not self._network_now():
                     network = "off"
                 elif proxy is not None:
                     network = f"proxy:{proxy.port}"
@@ -176,8 +196,8 @@ class RunShellTool(Tool):
                 extra = {"proxy": proxy} if proxy is not None else {}
                 if grants:
                     extra["grants"] = grants
-                return sandbox_argv(sandbox, command, self.workspace, network=self.network, **extra), False
-            if not self.network:
+                return sandbox_argv(sandbox, command, self.workspace, network=self._network_now(), **extra), False
+            if not self._network_now():
                 return None
             if not self._warned_sandbox_unavailable:
                 print(SANDBOX_UNAVAILABLE_WARNING, file=sys.stderr)
@@ -192,9 +212,43 @@ class RunShellTool(Tool):
         a command approved because it runs isolated (see run)."""
         return self.sandbox or bool(getattr(_isolated_state, "on", False))
 
+    def _network_now(self) -> bool:
+        override = getattr(_isolated_state, "network", None) if getattr(_isolated_state, "on", False) else None
+        return self.network if override is None else override
+
+    def _domains_now(self) -> list[str]:
+        override = getattr(_isolated_state, "domains", None) if getattr(_isolated_state, "on", False) else None
+        return self.allow_domains if override is None else override
+
+    def _isolated_limits(self) -> tuple[bool, list[str]]:
+        """(network, domains) for a command Momentum runs without asking: the user's own limit
+        (--shell-network off, --shell-allow-domain) when there's one, else isolated_network. A
+        domain list the sandbox here can't enforce becomes no network."""
+        if not self.network or self.allow_domains:
+            return self.network, self.allow_domains
+        wanted = self.isolated_network
+        if wanted == "on":
+            return True, []
+        if wanted == "off" or not wanted:
+            return False, []
+        try:
+            domains = normalize_domains(wanted)
+        except ValueError:
+            domains = normalize_domains(ISOLATED_NETWORK)
+        if not is_supported(find_sandbox()):
+            return False, []
+        return True, domains
+
     def can_isolate(self) -> bool:
-        """A sandbox that confines writes to the workspace is there to run a command in."""
-        return find_sandbox() is not None
+        """A sandbox is there to run a command in that confines writes to the workspace, hides
+        credentials and limits the network as _isolated_limits says. The Windows sandbox does
+        the last two only with the accounts of `quark sandbox setup`."""
+        sandbox = find_sandbox()
+        if sandbox is None:
+            return False
+        if sandbox[0] == "windows":
+            return winusers.configured()
+        return True
 
     @property
     def confines_writes(self) -> bool:
@@ -266,6 +320,8 @@ class RunShellTool(Tool):
             return "Error: command not run: stopped by the user"
 
         _isolated_state.on = isolated
+        if isolated:
+            _isolated_state.network, _isolated_state.domains = self._isolated_limits()
         try:
             grants = self.trusted_grants() + grants
             with self.network_filter() as proxy:
@@ -315,7 +371,7 @@ class RunShellTool(Tool):
             text=True,
             encoding="utf-8",
             errors="replace",
-            env=subprocess_env(),
+            env=isolated_env(subprocess_env()) if getattr(_isolated_state, "on", False) else subprocess_env(),
             **({"pass_fds": fds} if fds else {}),
             **_NEW_GROUP,
         )
