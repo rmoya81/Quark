@@ -280,7 +280,7 @@
   "prof.name": "Nombre",
   "prof.new": "Perfil nuevo",
   "prof.nobody": "Ninguno",
-  "prof.none": "Aún no hay perfiles.",
+  "prof.none": "Solo está main. Añade otro perfil para cambiar de modelo o usar el dúo.",
   "prof.role.expert": "experto",
   "prof.role.worker": "trabajador",
   "prof.save": "Guardar perfil",
@@ -604,5 +604,13 @@
   "when.days": "{n} d",
   "when.hours": "{n} h",
   "when.minutes": "{n} min",
-  "when.now": "ahora"
+  "when.now": "ahora",
+  "prof.mainSaved": "main guardado",
+  "prof.mainHint": "main es el proveedor con el que arranca Quark. Si solo cambias el contexto, se aplica ya; otro cambio reinicia la conversación abierta con los nuevos ajustes (sin perder nada).",
+  "prof.mainLocked": "Esta ejecución fija {what} desde la línea de órdenes o una variable de entorno: se guarda, pero no cuenta hasta que Quark arranque sin ella.",
+  "prof.field.provider": "el proveedor",
+  "prof.field.model": "el modelo",
+  "prof.field.base_url": "la dirección",
+  "prof.field.context_window": "el contexto",
+  "prof.ctxShort": "{n}k de contexto"
 }

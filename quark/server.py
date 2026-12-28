@@ -397,14 +397,20 @@ class Server:
         self._try_build()
         self.emit("ready", **self.info())
 
-    def _try_build(self) -> None:
+    def _try_build(self, session: str | None = None) -> None:
+        """Builds the agent from self.args; `session` reopens that conversation instead of the
+        one Quark was started with (a rebuild after Settings keeps the one on screen)."""
         build = self._build
         if build is None:
             from .cli import build_agent
 
             build = build_agent
+        args = self.args
+        if session:
+            args = argparse.Namespace(**vars(self.args))
+            args.session = session
         try:
-            agent = build(self.args)
+            agent = build(args)
         except Exception as exc:  # noqa: BLE001 - e.g. no API key yet: the client shows setup
             self.agent = None
             self.build_error = str(exc)
@@ -1019,7 +1025,7 @@ class Server:
             row["model_now"] = self._picked.get(row["name"], {}).get("id") or row["model"]
         return {
             "profiles": profiles,
-            "main": {"provider": getattr(main, "name", ""), "model": main.model},
+            "main": self._main_details(agent, main),
             "presets": PRESETS,
             "context_choices": list(CONTEXT_CHOICES),
             "duo": {
@@ -1031,6 +1037,68 @@ class Server:
             "current": getattr(agent.provider, "profile", None),
         }
 
+    def _main_locked(self) -> list[str]:
+        """The settings of "main" that a command-line flag or an environment variable fixes for
+        this run: saving them in Settings would change nothing until Quark starts without it."""
+        locked = [k for k in ("provider", "model", "base_url", "context_window") if getattr(self.args, k, None)]
+        for key, var in (("provider", "QUARK_PROVIDER"), ("base_url", "QUARK_BASE_URL"), ("context_window", "QUARK_CONTEXT_WINDOW")):
+            if os.environ.get(var, "").strip() and key not in locked:
+                locked.append(key)
+        return locked
+
+    def _main_details(self, agent, main) -> dict:
+        from .profile_setup import main_settings
+
+        saved = main_settings()
+        profiles = getattr(agent, "profiles", None)
+        window = profiles.window("main") if profiles is not None else getattr(agent, "context_window", None)
+        return {
+            "provider": getattr(main, "name", ""),
+            "model": main.model,
+            "base_url": getattr(main, "base_url", None),
+            "context_window": window,
+            "has_key": saved["has_key"],
+            "saved": saved,
+            "locked": self._main_locked(),
+        }
+
+    def _save_main(self, spec: dict, api_key: str | None) -> dict:
+        """Settings › Profiles › main: writes the top-level config (see profile_setup.save_main).
+        Only the context window changed: applied now, even mid-answer, like /context. Anything
+        else: Quark is built again from the config, as the setup screen does (needs idle)."""
+        from .commands import _profiles, apply_context_window
+        from .profile_setup import main_settings, save_main
+        from .routing import ProfileError
+
+        agent = self._require_agent()
+        before = main_settings()
+        window = spec.get("context_window")
+        only_window = bool(window) and all(
+            (spec.get(k) or None) == (before.get(k) or None) for k in ("provider", "model", "base_url")
+        ) and not api_key
+        if not only_window:
+            self._require_idle()
+        try:
+            save_main(spec, api_key or None)
+        except (ProfileError, ValueError) as exc:
+            raise RequestError(str(exc)) from exc
+        if only_window:
+            if "context_window" not in self._main_locked():
+                window = int(window)
+                _profiles(agent).set_window("main", window)
+                if agent.duo_active():
+                    self._apply_duo()
+                elif getattr(agent.provider, "profile", None) == "main":
+                    apply_context_window(agent, window)
+            self._emit_status()
+            return self.m_profiles()
+        self._try_build(agent.session.name)
+        info = self.info()
+        self.emit("ready", **info)
+        if self.agent is None:
+            raise RequestError(self.build_error or "Quark couldn't start with these settings.")
+        return self.m_profiles()
+
     def m_profile_test(self, spec: dict, api_key: str | None = None) -> dict:
         from .profile_setup import probe
 
@@ -1039,8 +1107,12 @@ class Server:
     def m_profile_save(self, name: str, spec: dict, api_key: str | None = None, previous: str | None = None) -> dict:
         from .commands import _profiles
         from .profile_setup import remove_profile, save_profile, save_duo
-        from .routing import ProfileError, load_duo_settings
+        from .routing import MAIN_PROFILE, ProfileError, load_duo_settings
 
+        if name == MAIN_PROFILE or previous == MAIN_PROFILE:
+            if name != previous:
+                raise RequestError("'main' can't be renamed: it is the provider Quark starts with.")
+            return self._save_main(spec, api_key)
         agent = self._require_agent()
         try:
             if previous and previous != name:

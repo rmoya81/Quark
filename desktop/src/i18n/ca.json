@@ -280,7 +280,7 @@
   "prof.name": "Nom",
   "prof.new": "Perfil nou",
   "prof.nobody": "Cap",
-  "prof.none": "Encara no hi ha perfils.",
+  "prof.none": "Només hi ha main. Afegeix un altre perfil per canviar de model o fer servir el duo.",
   "prof.role.expert": "expert",
   "prof.role.worker": "treballador",
   "prof.save": "Desa el perfil",
@@ -604,5 +604,13 @@
   "when.days": "{n} d",
   "when.hours": "{n} h",
   "when.minutes": "{n} min",
-  "when.now": "ara"
+  "when.now": "ara",
+  "prof.mainSaved": "main desat",
+  "prof.mainHint": "main és el proveïdor amb què arrenca Quark. Si només canvies el context, s'aplica ara; un altre canvi torna a obrir la conversa amb els ajustos nous (sense perdre res).",
+  "prof.mainLocked": "Aquesta execució fixa {what} des de la línia d'ordres o una variable d'entorn: es desa, però no compta fins que Quark arrenqui sense.",
+  "prof.field.provider": "el proveïdor",
+  "prof.field.model": "el model",
+  "prof.field.base_url": "l'adreça",
+  "prof.field.context_window": "el context",
+  "prof.ctxShort": "{n}k de context"
 }

@@ -208,6 +208,45 @@ def save_profile(name: str, spec: dict, api_key: str | None = None) -> dict:
     return clean
 
 
+MAIN_KEYS = ("provider", "model", "base_url", "context_window")
+
+
+def main_settings() -> dict:
+    """What ~/.quark/config.json says about "main" (the provider Quark starts with)."""
+    saved = config.load_saved_config()
+    provider = saved.get("provider") or ""
+    env_var = config.API_KEY_ENV_VARS.get(provider)
+    return {
+        "provider": provider,
+        "model": saved.get("model") or config.DEFAULT_MODELS.get(provider, ""),
+        "base_url": saved.get("base_url"),
+        "context_window": saved.get("context_window"),
+        "has_key": bool(env_var and os.environ.get(env_var, "").strip()),
+    }
+
+
+def save_main(spec: dict, api_key: str | None = None) -> dict:
+    """Changes "main" in ~/.quark/config.json: the top-level provider, model, base_url and
+    context_window, the same keys `quark init` and the setup screen write. An empty value
+    removes the key (the provider's default). A typed key goes to ~/.quark/.env under the
+    provider's usual variable (OPENAI_API_KEY...). Returns the saved settings."""
+    clean = clean_spec({k: spec.get(k) for k in MAIN_KEYS})
+    saved = config.load_saved_config()
+    provider_changed = saved.get("provider") != clean["provider"]
+    for key in MAIN_KEYS:
+        if key in clean:
+            saved[key] = clean[key]
+        else:
+            saved.pop(key, None)
+    if "model" not in clean and provider_changed:
+        saved["model"] = config.DEFAULT_MODELS.get(clean["provider"], "")
+    config.save_config(saved)
+    env_var = config.API_KEY_ENV_VARS.get(clean["provider"])
+    if api_key and api_key.strip() and env_var:
+        set_global_env(env_var, api_key.strip())
+    return clean
+
+
 def remove_profile(name: str) -> None:
     saved = config.load_saved_config()
     profiles = dict(saved.get("profiles") or {})
