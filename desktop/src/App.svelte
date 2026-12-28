@@ -3,6 +3,7 @@
   import {
     app, startCore, pickWorkspace, newSession, toggleMode, cancel, newWindow, focusComposer,
     openWorkspace, closeWorkspace, loadSetup, closeSetup, layerOpen, syncBack, watchScreen, canLeave,
+    tasks, refreshTasks,
   } from "./lib/store.svelte.js";
   import Welcome from "./components/Welcome.svelte";
   import Setup from "./components/Setup.svelte";
@@ -14,6 +15,7 @@
   import Phone from "./components/Phone.svelte";
   import PluginPanel from "./components/PluginPanel.svelte";
   import Toast from "./components/Toast.svelte";
+  import TaskDetail from "./components/TaskDetail.svelte";
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import { startUpdateChecks } from "./lib/updater.svelte.js";
   import Logo from "./components/Logo.svelte";
@@ -49,6 +51,7 @@
     media.addEventListener("change", onChange);
     startCore();
     startUpdateChecks();
+    refreshTasks();
     return () => {
       unwatch();
       media.removeEventListener("change", onChange);
@@ -151,6 +154,9 @@
   {/if}
   {#if app.modelPicker}
     <ModelPicker />
+  {/if}
+  {#if tasks.detail}
+    <TaskDetail />
   {/if}
 {/if}
 

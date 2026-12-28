@@ -1051,6 +1051,9 @@ class WebServer(ThreadingHTTPServer):
         self.push = webpush.WebPush() if token is not None and webpush.available() else None
         self.scheduler = Scheduler(self.cores)  # started by serve_web
         self.scheduler.default_workspace = workspace
+        from .tasks import WebTasks
+
+        self.tasks = WebTasks(self.cores, workspace)  # background Momentum tasks on their own branch
         self.updates = WebUpdates(busy=lambda: self.cores.state()["busy"], shutdown=self.shutdown)
         self.scheduler.paused = lambda: self.updates.locked  # no task or webhook starts mid-update
         url, notify_token = notify_settings()
@@ -1334,6 +1337,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, answer)
         if url.path == "/api/schedules":
             return self._json(200, self.server.scheduler.listing())
+        if url.path == "/api/tasks":
+            return self._json(200, self.server.tasks.listing())
+        if url.path == "/api/tasks/diff":
+            return self._json(*self.server.tasks.diff(query.get("name", "")))
         if url.path == "/api/me":
             # "name": what the phone app calls this computer, instead of an address.
             return self._json(200, {"device": self.device, "computer": self._is_computer, "name": computer_name()})
@@ -1377,6 +1384,10 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path.startswith("/api/schedules/"):
             return self._json(*self.server.scheduler.api(path, body))
+        if path.startswith("/api/tasks/"):
+            if self.server.updates.locked and path in ("/api/tasks/start", "/api/tasks/resume"):
+                return self._reply(503, b"Quark is updating and restarts in a moment.")
+            return self._json(*self.server.tasks.api(path, body))
         if path == "/api/update":
             return self._update(body)
         if self.server.updates.locked and path in ("/api/start", "/api/send"):

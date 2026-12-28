@@ -562,6 +562,7 @@ Each task gets a git worktree under `~/.quark/tasks/` on a new branch made from 
 - Two tasks run at a time; more wait in a queue (`"tasks": {"parallel": 2}` in `~/.quark/config.json`).
 - Nobody is at the terminal to approve a step, so, as with `quark chat --json`, a step that would ask is refused and the model is told. Allow commands for tasks with e.g. `quark --shell-mode auto task start ...` (they run in the task's own copy).
 - `/task WHAT` and `/tasks` do the same from the chat and the TUI, with the conversation's model.
+- In `quark web` (and on the phone), in Momentum mode, the branch button next to the box sends the message as a background task instead. `quark web` runs it, so its permission questions reach the page and the phone like any conversation's, with a push when it's done. Tasks are listed in the sidebar: a working one opens as its conversation (approve its steps there; "Back" returns to yours), a finished one shows its result and diff with **Merge into my branch** and **Discard**.
 - Processes are stopped only by a PID whose command line is checked first; a task whose process is gone (say, after a restart) shows as interrupted and can be resumed.
 
 ### Read-only directories

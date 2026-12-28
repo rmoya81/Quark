@@ -10,7 +10,9 @@ All notable changes to this project are documented here. Format loosely follows
   Momentum works on its own git worktree and branch `quark/<name>` while you go on with yours,
   two at a time by default, and commits its result there; `merge` brings it into your branch
   (nothing changes on a conflict), `discard` deletes it, and Quark prints the push command for a
-  pull request instead of pushing.
+  pull request instead of pushing. In `quark web` and on the phone, a button next to the box
+  (Momentum mode) sends the message as such a task; `quark web` runs it, so its permissions are
+  asked on the page and the phone, and the sidebar lists the tasks with Merge and Discard.
 
 ### Changed
 - Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
@@ -31,6 +33,7 @@ All notable changes to this project are documented here. Format loosely follows
   main table no longer reads as a measure of pi.
 
 ### Fixed
+- `quark web`: Shift+Tab in the message box (switch mode) did nothing, with an error in the page.
 - The Docker image (`docker compose -f deploy/compose.yaml up -d --build`, also the update
   command quark web shows on a server) failed to build from the source in 0.16.0 with
   "Forced include not found: /src/desktop/src/i18n/server.json": `.dockerignore` left out the
