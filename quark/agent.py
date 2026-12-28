@@ -665,10 +665,18 @@ class Agent:
     # -- Momentum mode (see momentum.py) --------------------------------------------------
 
     def _start_momentum(self, user_input: str) -> "momentum.Run":
+        if self.momentum_limits is None:
+            try:
+                self.momentum_limits = momentum.Limits.resolve()
+            except (TypeError, ValueError) as exc:
+                self.momentum_limits = momentum.Limits()
+                self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
+        proof = self.momentum_limits.proof
         tool = self.tools.get(momentum.TOOL)
-        if not isinstance(tool, momentum.GoalTool) or tool.store.session is not self.session:
-            tool = momentum.GoalTool(momentum.GoalStore(self.session))
+        if not isinstance(tool, momentum.GoalTool) or tool.store.session is not self.session or tool.proof != proof:
+            tool = momentum.GoalTool(momentum.GoalStore(self.session), proof=proof)
             self.tools.register(tool)
+        tool.done = None
         self._goal_tool = tool
         root = Path(self.workspace) if self.workspace else None
         goal = tool.store.load()
@@ -688,12 +696,6 @@ class Agent:
         tool.store.save(goal)
         tool.request = user_input[:500]
         tool.root = root
-        if self.momentum_limits is None:
-            try:
-                self.momentum_limits = momentum.Limits.resolve()
-            except (TypeError, ValueError) as exc:
-                self.momentum_limits = momentum.Limits()
-                self.notices.append(f'Ignoring "{momentum.MODE}" in ~/.quark/config.json: {exc}')
         limits = self.momentum_limits
         if self.unattended and limits.steps > self.max_tool_iterations:
             # Nobody can press Stop: the unattended cap applies to Momentum as to Build, since
@@ -708,7 +710,8 @@ class Agent:
     def _momentum_system(self, system: str) -> str:
         """The mode's short instructions. They never change within a conversation, so the
         server's prompt cache keeps working; the goal itself is kept by _momentum_note()."""
-        return f"{system}\n\n{momentum.PROMPT}"
+        proof = self.momentum_limits is not None and self.momentum_limits.proof
+        return f"{system}\n\n{momentum.PROOF_PROMPT if proof else momentum.PROMPT}"
 
     def _momentum_note(self) -> None:
         """Keep the current goal in front of the model. Each goal call already returns the
@@ -773,6 +776,14 @@ class Agent:
             if detected:
                 goal.check, goal.check_auto, goal.check_result = detected, True, ""
         tool = self._goal_tool
+        if tool is not None and not tool.proof:
+            # Like Copilot's Autopilot: the model says when it's done. A stop without that (often
+            # "shall I go on?") gets one push to decide; a second stop is taken as the end.
+            if tool.done is None and not run.asked_done:
+                run.asked_done = True
+                store.save(goal)
+                return momentum.DONE_NUDGE
+            return self._momentum_check_gate(run, goal, on_tool, cancel)
         for number, proof in list(goal.proof.items()):
             # A command's pass is stale after a later change; a cited test may be gone.
             if tool is None or tool._validate(goal, number, proof):
@@ -804,6 +815,11 @@ class Agent:
                 f"proof yet. Write the tests they need and give them with {momentum.TOOL} proof=..., "
                 f"or n/a: why for a sentence that isn't behaviour.\n{goal.summary()}"
             )
+        return self._momentum_check_gate(run, goal, on_tool, cancel)
+
+    def _momentum_check_gate(self, run: "momentum.Run", goal: "momentum.Goal", on_tool, cancel) -> str | None:
+        """The check must pass after the last change: None to end the turn, else what to tell the model."""
+        store = run.store
         if goal.check and (goal.check_result != "passed" or run.dirty) and not (cancel is not None and cancel.is_set()):
             if goal.check_result == "failed" and not run.dirty:
                 # Nothing changed since it failed: running it again would only fail again.
@@ -837,7 +853,7 @@ class Agent:
                 return None
             store.save(goal)
             return (
-                f"[{momentum.NAME}] Every requirement has proof, but Quark ran the check `{goal.check}` "
+                f"[{momentum.NAME}] Quark ran the check `{goal.check}` "
                 f"and it failed:\n{head_and_tail(output, momentum.CHECK_OUTPUT_CHARS)}\n"
                 "Find the cause and fix it (or correct the check if it is wrong), then finish."
             )
@@ -1423,6 +1439,20 @@ class Agent:
                 invalid_rounds = 0
                 seen_results.clear()
                 continue
+            tool = self._goal_tool
+            if run is not None and tool is not None and tool.done is not None and not self._hook_stop:
+                # The model said it's done: Quark checks the work, and if it holds, the model's own
+                # words end the turn without another request.
+                summary, tool.done = tool.done, None
+                run.asked_done = True
+                nudge = self._momentum_unfinished(run, on_tool, cancel)
+                if nudge:
+                    self.session.append(Message(role="user", content=nudge))
+                    self.session.save()
+                    continue
+                if on_delta:
+                    on_delta(summary)
+                return self._finish(summary)
             if run is not None and not self._hook_stop and invalid_rounds <= MAX_INVALID_ROUNDS:
                 # A loop: one nudge to change approach, then stop. A run of steps with no change: one nudge.
                 stuck = run.stuck(repeating=stop_reason is not None)

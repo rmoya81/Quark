@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Changed
+- Momentum (experimental) now works like GitHub Copilot's Autopilot by default: the model works
+  as in Build mode and says when it's done (`goal` with `done`); Quark runs the check and the
+  model's summary ends the turn. A stop without that (often "shall I go on?") gets one push to
+  decide and continue. Proof per requirement is now optional (`--momentum-proof`, or
+  `"momentum": {"proof": true}`): on the benchmark's hardest task it solved fewer tasks than Build
+  (17/40 against 27/38) with more requests. Approvals work as in any mode.
 - When the model thinks through a whole reply up to the output limit, the notice now suggests only
   a larger `--max-tokens`. Measured with glm-5.3-flash, a lower `--effort` stopped those cut-offs but
   solved no more and took more steps, and `--effort medium` changed nothing at all.

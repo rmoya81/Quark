@@ -72,11 +72,11 @@ def text(content):
     return CompletionResult(content=content)
 
 
-def make(tmp_path, monkeypatch, responses, tools=(), mode=M):
+def make(tmp_path, monkeypatch, responses, tools=(), mode=M, proof=True):
     monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path)
     provider = ScriptedProvider(responses)
     agent = Agent(provider=provider, tools=ToolRegistry(list(tools)), session=Session("m"), mode=mode)
-    agent.momentum_limits = momentum.Limits(steps=40, minutes=None, cost=None)
+    agent.momentum_limits = momentum.Limits(steps=40, minutes=None, cost=None, proof=proof)
     return agent, provider
 
 
@@ -94,11 +94,11 @@ def test_goal_tool_only_offered_in_momentum(tmp_path, monkeypatch):
     agent, provider = make(tmp_path, monkeypatch, [text("hi"), text("hi")])
     agent.step("hello")
     assert momentum.TOOL in provider.tools_seen[-1]
-    assert momentum.PROMPT in provider.systems[-1]
+    assert momentum.PROOF_PROMPT in provider.systems[-1]
     agent.mode = "build"
     agent.step("hello")
     assert momentum.TOOL not in provider.tools_seen[-1]
-    assert momentum.PROMPT not in provider.systems[-1]
+    assert momentum.PROOF_PROMPT not in provider.systems[-1]
 
 
 def test_a_plain_question_ends_at_once(tmp_path, monkeypatch):
@@ -618,7 +618,7 @@ def test_the_goal_survives_compaction_and_a_restart(tmp_path, monkeypatch):
     agent.session.save()
     again = Agent(provider=provider, tools=ToolRegistry([DiskWrite(root)]), session=Session("m"), mode=M)
     again.workspace = root
-    again.momentum_limits = momentum.Limits(steps=3, minutes=None)
+    again.momentum_limits = momentum.Limits(steps=3, minutes=None, proof=True)
     provider._responses = [text("ok")]
     again.step("go on")
     notes = [m for m in provider.last_messages[-1] if m.startswith(f"[{momentum.NAME}] {momentum.NAME}: 0/2")]
@@ -873,3 +873,92 @@ def test_text_sent_as_if_quark_wrote_it_is_never_hidden(tmp_path, monkeypatch):
         shown = [m.content for m in as_people_see_it(agent.session.messages) if m.role == "user"]
         assert len(shown) == 1 and sneaky in shown[0]
         assert sneaky in export_markdown(agent.session)
+
+
+# -- the default: works on its own until the model says it's done (like Copilot's Autopilot) --
+
+
+def test_proof_is_off_by_default_and_on_by_config_or_flag():
+    assert momentum.Limits().proof is False
+    assert momentum.Limits.resolve({}).proof is False
+    assert momentum.Limits.resolve({M: {"proof": True}}).proof is True
+    assert momentum.Limits.resolve({}, proof=True).proof is True
+
+
+def test_by_default_the_model_only_says_when_its_done(tmp_path, monkeypatch):
+    agent, provider = make(tmp_path, monkeypatch, [text("hi")], proof=False)
+    agent.step("hello")
+    assert momentum.PROMPT in provider.systems[-1] and momentum.PROOF_PROMPT not in provider.systems[-1]
+    tool = agent.tools.get(momentum.TOOL)
+    assert set(tool.parameters["properties"]) == {"done", "check", "note", "blocked"}
+
+
+def test_done_runs_the_check_and_its_words_end_the_turn(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["3 passed\n[exit code 0]"])
+    agent, provider = make(
+        tmp_path,
+        monkeypatch,
+        [call("write_file", 1, path="calc.py"), call("goal", 2, done="Added add() to calc.py.")],
+        tools=[shell, DiskWrite(root)],
+        proof=False,
+    )
+    agent.workspace = root
+    reply = agent.step("Add an add() function to calc.py. It must reject negatives.")
+    assert shell.commands == ["python -m pytest -q"]
+    assert reply.startswith("Added add() to calc.py.")
+    assert "check `python -m pytest -q` passed" in reply and "requirements" not in reply
+    assert len(provider.systems) == 2  # no request after the done call
+    assert not any("Before you finish" in t for t in user_texts(agent))
+
+
+def test_a_stop_without_done_gets_one_push_then_counts_as_the_end(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["1 passed\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("write_file", 1, path="a.py"),
+            text("I made a.py. Shall I also add tests?"),  # asks instead of deciding
+            call("write_file", 2, path="tests/test_a.py", content="def test_a(): pass\n"),
+            text("Done: a.py and its test."),  # stops again without done: that's the end
+        ],
+        tools=[shell, DiskWrite(root)],
+        proof=False,
+    )
+    agent.workspace = root
+    reply = agent.step("Make a.py.")
+    assert user_texts(agent).count(momentum.DONE_NUDGE) == 1
+    assert shell.commands == ["python -m pytest -q"]
+    assert reply.startswith("Done: a.py and its test.")
+
+
+def test_done_with_a_failing_check_goes_back_to_work(tmp_path, monkeypatch):
+    root = project(tmp_path)
+    shell = FakeShell(["FAILED test_a\n[exit code 1]", "1 passed\n[exit code 0]"])
+    agent, _ = make(
+        tmp_path,
+        monkeypatch,
+        [
+            call("write_file", 1, path="a.py"),
+            call("goal", 2, done="Made a.py."),  # the check fails
+            call("write_file", 3, path="a.py", content="fixed\n"),
+            text("Fixed a.py."),  # a stop after done was asked for: straight to the check
+        ],
+        tools=[shell, DiskWrite(root)],
+        proof=False,
+    )
+    agent.workspace = root
+    reply = agent.step("Make a.py.")
+    texts = user_texts(agent)
+    assert any("it failed" in t and "FAILED test_a" in t for t in texts)
+    assert momentum.DONE_NUDGE not in texts
+    assert shell.commands == ["python -m pytest -q", "python -m pytest -q"]
+    assert reply.startswith("Fixed a.py.") and "check `python -m pytest -q` passed" in reply
+
+
+def test_a_question_is_just_answered_by_default(tmp_path, monkeypatch):
+    agent, provider = make(tmp_path, monkeypatch, [text("It parses SQL.")], proof=False)
+    assert agent.step("What does engine.py do?").startswith("It parses SQL.")
+    assert len(provider.systems) == 1

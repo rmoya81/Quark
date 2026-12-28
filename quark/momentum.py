@@ -61,7 +61,30 @@ MAX_PER_TEST = 3
 SPEC_MAX_BYTES = 8000
 SPEC_SUFFIXES = (".md", ".txt", ".rst")
 
+# The mode works like Build, on its own until the task is finished (as GitHub Copilot's
+# Autopilot does): it doesn't stop to ask whether to go on, and the model says when it's done.
 PROMPT = (
+    f"{NAME} mode: work on your own until the task is finished.\n"
+    "- Don't stop to ask whether to go on, and don't stop at a plan, one edit or one passing "
+    "command: decide and continue.\n"
+    f"- When the task is complete, call {TOOL} with done=\"what you did\"; Quark then runs the check "
+    f"({TOOL} check=, or the project's tests) and, if it passes, that is your final answer.\n"
+    "- When something fails, read the error and try another way; never repeat an identical call.\n"
+    "- A refused permission or deny rule is final: don't retry it or reach the same result another way.\n"
+    f"- If you truly can't go on (information only the user has, a refusal), call {TOOL} with "
+    "blocked=\"why\", then say what's done and what's missing.\n"
+    "- For a question, explanation or review, just answer."
+)
+DONE_NUDGE = (
+    f"[{NAME}] You stopped. If the task is complete, call {TOOL} with done=\"what you did\". If not, "
+    "go on now with a tool call: don't ask whether to continue."
+)
+
+# With "proof" on (--momentum-proof, or "momentum": {"proof": true}), the model must back each
+# requirement of the request with a test before it finishes. Measured with glm-5.3-flash it
+# solved fewer tasks than Build at more requests (17/40 against 27/38 on query-engine), so it's
+# off by default.
+PROOF_PROMPT = (
     f"{NAME} mode: carry the request through to a finished, proven result.\n"
     "- Work as usual. A plan, one edit or one passing command is a step, not the end. Don't ask "
     "whether to go on.\n"
@@ -639,8 +662,30 @@ class GoalTool(Tool):
         },
     }
 
-    def __init__(self, store: GoalStore):
+    # Without proof (the default), the model only says when it's done, sets the check, keeps
+    # notes or reports a blocker: the proof arguments would cost tokens in every request.
+    plain_description = (
+        "Say when the task is finished: `done` (what you did; Quark runs the check, then ends the "
+        "task). Also: `check` (the command that runs all tests), `note` (decisions, failed attempts) "
+        "and `blocked` (only the user can unblock you)."
+    )
+    plain_parameters = {
+        "type": "object",
+        "properties": {
+            "done": {"type": "string", "description": "The task is complete: what you did, for the user."},
+            "check": {"type": "string", "description": "One shell command whose success proves the work (runs all tests)."},
+            "note": {"type": "string", "description": "A decision, finding or failed approach worth keeping."},
+            "blocked": {"type": "string", "description": "Why you can't go on without the user."},
+        },
+    }
+
+    def __init__(self, store: GoalStore, proof: bool = True):
         self.store = store
+        self.proof = proof
+        if not proof:
+            self.description = self.plain_description
+            self.parameters = self.plain_parameters
+        self.done: str | None = None  # set by a call with done=, read (and cleared) by the agent
         self.request = ""
         self.root: Path | None = None
         self.turn: "Run | None" = None  # the turn in progress: which commands passed since the last change
@@ -719,9 +764,16 @@ class GoalTool(Tool):
         if isinstance(blocked, str) and blocked.strip():
             newly_blocked = not goal.blocked
             goal.blocked = blocked.strip()[:500]
+        done = kwargs.get("done")
+        if isinstance(done, str) and done.strip() and not goal.blocked:
+            self.done = done.strip()
         # Restating the same proof isn't progress (small models do it every few steps).
         self.touched = bool(newly or changed or newly_blocked)
         self.store.save(goal)
+        if self.done and not self.proof:
+            return f"{NAME}: done noted. Quark checks the work now."
+        if not self.proof:
+            return f"{NAME}: noted." if not goal.blocked else "Blocked: now tell the user what's done and what's missing."
         if goal.blocked:
             tail = "Blocked: now tell the user what's done and what's missing."
         elif not goal.audited:
@@ -751,9 +803,10 @@ class Limits:
     steps: int = DEFAULT_STEPS
     minutes: float | None = DEFAULT_MINUTES
     cost: float | None = None
+    proof: bool = False  # ask for proof of each requirement of the request before finishing
 
     @classmethod
-    def resolve(cls, saved: dict | None = None, steps=None, minutes=None, cost=None) -> "Limits":
+    def resolve(cls, saved: dict | None = None, steps=None, minutes=None, cost=None, proof=None) -> "Limits":
         """Flags win over ~/.quark/config.json "momentum", which wins over the defaults."""
         if saved is None:
             from . import config
@@ -770,6 +823,7 @@ class Limits:
             steps=int(pick(steps, "steps", DEFAULT_STEPS) or DEFAULT_STEPS),
             minutes=pick(minutes, "minutes", DEFAULT_MINUTES),
             cost=pick(cost, "cost", None),
+            proof=bool(pick(proof, "proof", False)),
         )
         limits.minutes = float(limits.minutes) if limits.minutes else None
         limits.cost = float(limits.cost) if limits.cost else None
@@ -829,6 +883,7 @@ class Run:
         self.changes = 0  # file changes that succeeded in this turn
         self.attempts = 0  # calls that tried to change files, whatever came of them
         self.challenged_block = False
+        self.asked_done = False  # the model was asked once to say whether it's done
         self.idle_nudged = False
         self.audits = 0  # times the unproven requirements were listed back
         self.passed: dict[str, int] = {}  # command -> self.changes when it last exited 0
@@ -981,7 +1036,7 @@ def mode_name(mode: str) -> str:
 def mode_line(mode: str) -> str:
     """What a front end says after switching mode."""
     if mode == MODE:
-        return f"{NAME} mode: Quark keeps working until every requirement has proof and the check passes."
+        return f"{NAME} mode: Quark works on its own until the task is done and the check passes."
     return f"{mode.capitalize()} mode."
 
 
@@ -993,6 +1048,7 @@ def limits_from_args(args) -> "Limits | None":
             steps=getattr(args, "momentum_steps", None),
             minutes=getattr(args, "momentum_minutes", None),
             cost=getattr(args, "momentum_cost", None),
+            proof=getattr(args, "momentum_proof", None) or None,
         )
     except (TypeError, ValueError):
         return None

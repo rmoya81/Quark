@@ -64,7 +64,7 @@ MODES = [
     {
         "id": momentum.MODE,
         "name": momentum.NAME,
-        "description": "Keeps working until every requirement of the request has proof and the check passes.",
+        "description": "Works on its own until the task is done and the check passes.",
     },
 ]
 MODE_IDS = {mode["id"] for mode in MODES}

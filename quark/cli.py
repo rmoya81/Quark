@@ -360,9 +360,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--momentum",
         action="store_true",
         help=(
-            "Start in Momentum mode: the model keeps working until every requirement of the "
-            "request has proof (a test, a passing command) and the check passes (Quark runs it), "
-            "within the limits below. "
+            "Start in Momentum mode: the model works on its own until the task is done (it doesn't "
+            "stop to ask whether to go on) and the check passes (Quark runs it), within the limits "
+            "below. "
             "Switch with /momentum, /build and /plan."
         ),
     )
@@ -383,6 +383,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Momentum mode: most dollars one turn may spend, for models with a known price (default: no limit).",
+    )
+    parser.add_argument(
+        "--momentum-proof",
+        action="store_true",
+        default=None,
+        help=(
+            "Momentum mode: before finishing, back each requirement of the request with a test "
+            "Quark checks (slower; it solved fewer benchmark tasks than without)."
+        ),
     )
     parser.add_argument(
         "--no-stream",
@@ -1183,7 +1192,7 @@ def turn_summary(before: dict, after: dict, seconds: float) -> str:
 
 _CHAT_HELP = """Commands:
   /plan, /build        switch mode (Plan only reads)
-  /momentum            Momentum mode: works until each requirement has proof and the check passes
+  /momentum            Momentum mode: works on its own until the task is done and checked
   /model [NAME]        list or pick a model;  /provider, /duo, /context, /rename
   /hooks [trust]       list hooks; approve this project's .quark/hooks.json
   /new [NAME]          start a new conversation (the current one is kept)

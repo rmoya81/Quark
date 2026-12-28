@@ -118,6 +118,9 @@ def plan(task: str | None, tools: dict[str, dict], tasks: dict[str, dict]) -> li
         steps.append((GOAL_TOOL, {"check": TEST_COMMAND}))
     steps.append((shell, shell_arguments(tools[shell], apply_command(tasks[task]["archive"]))))
     steps.append((shell, shell_arguments(tools[shell], TEST_COMMAND)))
+    if "done" in (tools.get(GOAL_TOOL) or {}).get("properties", {}):
+        # Momentum's default: say it's done; Quark checks and ends the task with these words.
+        steps.append((GOAL_TOOL, {"done": f"Fixed {task} and ran the tests: everything passes."}))
     steps.append(f"Fixed {task} and ran the tests: everything passes.")
     return steps
 
