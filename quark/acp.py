@@ -41,7 +41,7 @@ from .server import _describe_error, _protocol_streams, save_pasted_images
 from .toolnames import describe_step
 from .tools.base import deny_with
 from .session import validate_name, workspace_dir
-from .message import said_by_user
+from .message import said_by_user, without_summary
 
 PROTOCOL_VERSION = 1
 
@@ -164,7 +164,7 @@ def _session_title(path: Path) -> tuple[str | None, int]:
     messages = data.get("messages", [])
     for message in messages:
         if said_by_user(message) and isinstance(message.get("content"), str):
-            return title_from(message["content"]), len(messages)
+            return title_from(without_summary(message["content"])), len(messages)
     return None, len(messages)
 
 

@@ -17,12 +17,28 @@ OVERTHINKING_NUDGE = (
 QUARK_TURN_PREFIXES = ("[Momentum] ", "[Stop hook] ")
 
 
+# Compaction folds its summary into the first message it keeps (quark/compact.py): that message
+# reads "[Earlier conversation summary]\n<summary>\n\n---\n\n<what was said>".
+SUMMARY_HEADING = "[Earlier conversation summary]\n"
+SUMMARY_SEPARATOR = "\n\n---\n\n"
+
+
+def without_summary(text: str) -> str:
+    """A message's own text, without the summary compaction put in front of it. The summary is
+    written by a model and may hold a "---" line of its own, so the text is what follows the last
+    separator."""
+    if isinstance(text, str) and text.startswith(SUMMARY_HEADING) and SUMMARY_SEPARATOR in text:
+        return text.rpartition(SUMMARY_SEPARATOR)[2]
+    return text
+
+
 def written_by_quark(role: str | None, content: object) -> bool:
     """A user turn that Quark wrote to steer the model, not something the person said. The
     model needs it; titles, the history people see, exports and "go back to this message" leave
     it out. Told by its text, so conversations saved by earlier versions read the same."""
     if role != "user" or not isinstance(content, str):
         return False
+    content = without_summary(content)
     return content == OVERTHINKING_NUDGE or content.startswith(QUARK_TURN_PREFIXES)
 
 
