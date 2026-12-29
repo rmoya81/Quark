@@ -6,6 +6,9 @@ All notable changes to this project are documented here. Format loosely follows
 ## [Unreleased]
 
 ### Fixed
+- A model in the cloud (or a `:cloud` model through Ollama) that sends nothing for 5 minutes is
+  dropped and asked once more, instead of waiting up to an hour; models on your computer or network
+  keep the long wait, and a `request_timeout` you set yourself wins.
 - Momentum: a shell unlocked during the turn (progressive tools, `request_tools`) or restored from
   history asked for every command and ran it with the open network, as in Build; it now gets
   Momentum's permissions (sandboxed without asking, network limited) like one there from the start.

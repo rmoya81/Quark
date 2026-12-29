@@ -27,6 +27,10 @@ PROBE_CONNECT_TIMEOUT = 1.0  # forced onto a server that failed a moment ago: ju
 # With another model ready to take over, a server that accepted the connection but says nothing
 # for this long (a hung local server; a model that loads slower than this loses to the expert).
 FAIL_FAST_READ_TIMEOUT = 120.0
+# A model in the cloud that sends nothing for this long has hung (a local one may still be reading
+# a long prompt): the request is dropped and sent once more (Rubén's choice, 2026-12-29).
+STALL_TIMEOUT = 300.0
+STALL_ERROR = "the model sent nothing for {minutes:g} minutes; Quark stopped waiting"
 
 
 EFFORT_LEVELS = (None, "low", "medium", "high")
@@ -82,6 +86,8 @@ class Provider(ABC):
         # long ones. Only reaching it: a slow reply (a local model loading) still gets `timeout`.
         self.fail_fast = False
         self.probe = False  # with fail_fast: a shorter wait still, for a server known to be down
+        # None when the user set their own request timeout: then it's theirs alone.
+        self.stall_timeout: float | None = STALL_TIMEOUT
         self._emitted = False
         self.supports_images = True
         # Whether the model hears audio (MCP tool results); only OpenAI-compatible servers
@@ -95,10 +101,38 @@ class Provider(ABC):
         # Set by the agent for the duration of a request to show the model's reasoning.
         self.on_reasoning: OnDelta | None = None
 
+    def in_the_cloud(self) -> bool:
+        """Whether the model runs on someone else's servers: a remote address, or a cloud model
+        that a local Ollama passes on (`glm-5.3-flash:cloud`). A model on this computer or the
+        local network may take minutes before its first token."""
+        import ipaddress
+        from urllib.parse import urlsplit
+
+        model = (self.model or "").lower()
+        if model.endswith((":cloud", "-cloud")):
+            return True
+        url = getattr(self, "base_url", "") or ""
+        host = (urlsplit(url).hostname or "") if url else ""
+        if not host:
+            return True  # the provider's own endpoint
+        if host == "localhost" or host.endswith((".local", ".lan", ".internal", ".ts.net")):
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return True
+        return not (address.is_private or address.is_loopback or address.is_link_local)
+
+    def _stall_limit(self) -> float | None:
+        if self.stall_timeout and self.in_the_cloud() and self.stall_timeout < self.timeout:
+            return self.stall_timeout
+        return None
+
     def http(self) -> httpx.Client:
         """One connection pool per provider, so each request doesn't pay a new TLS handshake."""
+        stall = self._stall_limit()
         wanted = (
-            min(self.timeout, FAIL_FAST_READ_TIMEOUT) if self.fail_fast else self.timeout,
+            min(self.timeout, FAIL_FAST_READ_TIMEOUT) if self.fail_fast else (stall or self.timeout),
             (PROBE_CONNECT_TIMEOUT if self.probe else FAIL_FAST_CONNECT_TIMEOUT) if self.fail_fast else CONNECT_TIMEOUT,
         )
         if self._client is None or self._client_timeout != wanted:
@@ -113,11 +147,18 @@ class Provider(ABC):
         has been streamed to the user yet (a retry would repeat text they already saw)."""
         from ..tools.cancel import is_cancelled
 
+        stalls = 0
         for number in range(MAX_ATTEMPTS):
             self._emitted = False
             try:
                 return attempt()
             except (RetryableError, httpx.TransportError) as exc:
+                stall = self._stall_limit() if not self.fail_fast else None
+                if stall and isinstance(exc, httpx.ReadTimeout):
+                    # A hung cloud model: sent once more, then given up on, and said plainly.
+                    stalls += 1
+                    if stalls > 1 or self._emitted:
+                        raise ProviderError(STALL_ERROR.format(minutes=stall / 60)) from exc
                 unreachable = self.fail_fast and isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.ReadTimeout))
                 if self._emitted or unreachable or number == MAX_ATTEMPTS - 1 or is_cancelled():
                     if isinstance(exc, ProviderError):

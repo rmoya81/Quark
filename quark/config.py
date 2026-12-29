@@ -517,6 +517,16 @@ def resolve_read_dirs(override: list[str] | None = None) -> list[str]:
 DEFAULT_REQUEST_TIMEOUT = 3600
 
 
+def request_timeout_is_set(override: float | None = None) -> bool:
+    """Whether the user chose a request timeout (flag, QUARK_REQUEST_TIMEOUT or the config):
+    then Quark doesn't drop a cloud request that goes quiet sooner (providers.base.STALL_TIMEOUT)."""
+    return (
+        override is not None
+        or bool(os.environ.get("QUARK_REQUEST_TIMEOUT", "").strip())
+        or bool(load_saved_config().get("request_timeout"))
+    )
+
+
 def resolve_request_timeout(override: float | None = None) -> float:
     """Seconds to wait for the model's next bytes: generous, since a local model may
     take minutes to read a long prompt before its first token."""
