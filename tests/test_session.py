@@ -508,6 +508,20 @@ def test_first_words_makes_a_one_line_title_from_the_first_message():
     assert len(first_words([{"role": "user", "content": "word " * 40}])) <= 60
 
 
+def test_a_title_after_compaction_is_what_was_said_not_the_summary():
+    from quark.session import first_words
+
+    compacted = [
+        {"role": "system", "content": "x"},
+        # The summary is the model's text and may carry a "---" line of its own.
+        {"role": "user", "content": "[Earlier conversation summary]\nWe fixed login.\n\n---\n\nThen tests.\n\n---\n\nNow add the dark theme"},
+    ]
+    assert first_words(compacted) == "Now add the dark theme"
+    # A Momentum reminder that got the summary is still Quark's, not the person's.
+    reminder = {"role": "user", "content": "[Earlier conversation summary]\nS\n\n---\n\n[Momentum] keep going"}
+    assert first_words([reminder, {"role": "user", "content": "Real ask"}]) == "Real ask"
+
+
 @pytest.mark.parametrize(
     "said, title",
     [

@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
-from .message import Message, said_by_user
+from .message import Message, said_by_user, without_summary
 
 SESSIONS_DIR = Path.home() / ".quark" / "sessions"
 
@@ -51,7 +51,8 @@ def first_words(messages, limit: int = TITLE_LENGTH) -> str | None:
         content = message.get("content")
         if not isinstance(content, str):
             continue
-        text = re.sub(r"<attached_file[^>]*>.*?</attached_file>", " ", content, flags=re.S)
+        # After a compaction the first message kept starts with the summary of the earlier ones.
+        text = re.sub(r"<attached_file[^>]*>.*?</attached_file>", " ", without_summary(content), flags=re.S)
         text = re.sub(
             r"<command_output[^>]*>.*?</command_output>\s*(\(I ran that command myself; its output is above\.\))?",
             " ",

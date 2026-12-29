@@ -43,6 +43,16 @@
   let layer = $derived(layerOpen());
   $effect(() => syncBack(layer));
 
+  // Text selected in the conversation stays selected when something else takes the screen, and a
+  // phone keeps drawing its handles over the sidebar, Settings or the next conversation. A new
+  // screen starts with nothing selected.
+  $effect(() => {
+    void [app.screen, app.drawer, app.sidebar, app.sessionsCurrent, app.palette, app.phone, app.panel,
+      app.modelPicker, app.providerPicker, tasks.detail];
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed) selection.removeAllRanges();
+  });
+
   onMount(() => {
     const unwatch = watchScreen();
     document.documentElement.dataset.platform = isMac ? "mac" : navigator.userAgent.includes("Windows") ? "windows" : "linux";

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from .message import Message
+from .message import SUMMARY_HEADING, SUMMARY_SEPARATOR, Message
 from .providers.base import Provider
 
 DEFAULT_COMPACT_THRESHOLD = 20_000
@@ -195,7 +195,7 @@ def maybe_compact(
     first = recent[0]
     merged_first = Message(
         role=first.role,
-        content=f"[Earlier conversation summary]\n{summary}\n\n---\n\n{first.content}",
+        content=f"{SUMMARY_HEADING}{summary}{SUMMARY_SEPARATOR}{first.content}",
         tool_calls=first.tool_calls,
         tool_call_id=first.tool_call_id,
         name=first.name,
