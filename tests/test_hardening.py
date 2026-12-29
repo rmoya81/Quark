@@ -157,6 +157,7 @@ def test_providers_use_the_configured_timeout():
 
     provider = OpenAIProvider(api_key="k", model="m", base_url="http://x/v1")
     provider.timeout = 1234
+    provider.stall_timeout = None  # set by the user (cli.build_agent does this), so it is theirs alone
     timeout = provider.http().timeout
     assert isinstance(timeout, httpx.Timeout)
     assert timeout.read == 1234 and timeout.connect == 30

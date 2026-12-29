@@ -778,5 +778,10 @@
   "Commands are off (`shell_mode` isn't set), so this task can't run tests or builds and its check won't run. To let tasks run them in the sandbox, set \"shell_mode\": \"ask\" in ~/.quark/config.json (or put --shell-mode ask before `task`).",
   "Los comandos están desactivados (`shell_mode` sin configurar), así que esta tarea no puede ejecutar pruebas ni compilar, y su comprobación no se hará. Para que las tareas los ejecuten en el entorno aislado, pon \"shell_mode\": \"ask\" en ~/.quark/config.json (o --shell-mode ask antes de `task`).",
   "Les ordres estan desactivades (`shell_mode` sense configurar), així que aquesta tasca no pot executar proves ni compilar, i la seva comprovació no es farà. Perquè les tasques les executin a l'entorn aïllat, posa \"shell_mode\": \"ask\" a ~/.quark/config.json (o --shell-mode ask abans de `task`)."
+ ],
+ [
+  "the model sent nothing for {1} minutes; Quark stopped waiting",
+  "el modelo no mandó nada en {1} minutos; Quark ha dejado de esperar",
+  "el model no ha enviat res en {1} minuts; Quark ha deixat d'esperar"
  ]
 ]
