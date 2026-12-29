@@ -16,7 +16,7 @@ from .base import Tool
 from .cancel import is_cancelled
 from .evidence import FileEvidence
 from . import pathgrants
-from .base import _rules_state
+from .base import _rules_state, timed_ask
 
 # Set while a command approved for running isolated (Momentum) runs: it then runs sandboxed,
 # with the network and environment below.
@@ -299,7 +299,7 @@ class RunShellTool(Tool):
         saved_call = getattr(_rules_state, "call", None)
         _rules_state.call = None
         try:
-            return bool(self.path_approver(grant.question, grant.describe(command)))
+            return bool(timed_ask(self.path_approver, grant.question, grant.describe(command)))
         finally:
             _rules_state.call = saved_call
 

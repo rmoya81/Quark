@@ -31,6 +31,29 @@ DENIAL_NOTE = "\n\nThe user refused and said what to do instead: {note}"
 _rules_state = threading.local()
 
 
+# Seconds spent waiting for the user to answer a permission, in this process: Momentum's time
+# limit leaves them out, so a question answered an hour later doesn't end the work.
+_approval_wait = [0.0]
+_approval_lock = threading.Lock()
+
+
+def approval_seconds() -> float:
+    with _approval_lock:
+        return _approval_wait[0]
+
+
+def timed_ask(confirm, *args):
+    """confirm(*args), its time counted as waiting for the user (approval_seconds)."""
+    import time
+
+    began = time.monotonic()
+    try:
+        return confirm(*args)
+    finally:
+        with _approval_lock:
+            _approval_wait[0] += time.monotonic() - began
+
+
 def active_rules():
     """The permission rules of the tool call running on this thread, if any."""
     return getattr(_rules_state, "rules", None)
@@ -105,7 +128,7 @@ class Tool(ABC):
         """Asks permission through `self.confirm`, unless a permission rule already allows it."""
         if getattr(_rules_state, "allowed", False):
             return True
-        return bool(self.confirm(detail))
+        return bool(timed_ask(self.confirm, detail))
 
 
 class ToolRegistry:
