@@ -22,10 +22,11 @@ adb reverse tcp:8790 tcp:8790
 relay=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | sed -n 2p)
 # The conversation test pairs on its own (a pairing code works once).
 link3=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
+link4=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 echo "Pairing links: ${link%%=*}=… ${link2%%=*}=… ${relay%%\?*}?…"
 adb logcat -c
-adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" \
-    -e class io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest \
+adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" -e pairLink4 "$link4" \
+    -e class "${E2E_CLASSES:-io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest,io.github.rmoya81.quark.PasteTest}" \
     io.github.rmoya81.quark.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
 adb pull /sdcard/Android/data/io.github.rmoya81.quark.debug/files/e2e "$out/" || true
 adb logcat -d > "$out/logcat.txt" || true
