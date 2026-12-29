@@ -4,6 +4,7 @@
   import Icon from "./Icon.svelte";
   import Profiles from "./Profiles.svelte";
   import Permissions from "./Permissions.svelte";
+  import { core } from "../lib/core.js";
   import { t, i18n, LANGUAGES, setLanguage, serverText } from "../lib/i18n.svelte.js";
 
   const setup = app.setup ?? { providers: [] };
@@ -33,7 +34,14 @@
   const savedProvider = started.provider || setup.provider || "anthropic";
   let apiKey = $state("");
   let showKey = $state(false);
-  let baseUrl = $state(started.base_url || setup.base_url || "");
+  // Every provider keeps its own name in the list ("openai" pointed at Ollama's address is still
+  // OpenAI, so Ollama never shows up twice). The address it was given is kept and shown instead.
+  const URL_PROVIDERS = ["ollama", "custom", "azure", "cloudflare"];
+  // The address that goes with the provider in use: the one Quark was started with, else the saved one.
+  const savedUrl = started.base_url || (setup.provider === savedProvider ? setup.base_url : null) || "";
+  const redirected = (name) => name === savedProvider && savedUrl && !URL_PROVIDERS.includes(name);
+  const takesUrl = (name) => URL_PROVIDERS.includes(name) || redirected(name);
+  let baseUrl = $state(savedUrl);
   let toolMode = $state(setup.tool_mode || "progressive");
   let shellMode = $state(setup.shell_mode || "ask");
   let saving = $state(false);
@@ -44,16 +52,37 @@
   // On a first run the failed start (no key yet) is expected: nothing to alarm anyone about.
   let error = $state(app.info?.ready || firstRun ? null : app.error);
 
-  // "openai" started with Ollama's address is Ollama: name it by where it really goes.
-  const redirected = (name) => name === started.provider && started.base_url && !["ollama", "custom", "azure"].includes(name);
-  const shownAs = (name) => (redirected(name) ? serverName(started.base_url, true) : providerName(name));
   let current = $derived(setup.providers.find((p) => p.name === provider));
   let modelPlaceholder = $derived(current?.default_model || t("setup.modelName"));
 
   function choose(name) {
-    if (name !== provider) model = "";
+    if (name !== provider) {
+      model = name === savedProvider ? started.model || setup.model || "" : "";
+      baseUrl = name === savedProvider ? savedUrl : "";
+      probe = null;
+    }
     provider = name;
     apiKey = "";
+  }
+
+  // "Test the connection" for a server at an address: lists its models and, from WSL, finds a
+  // server that runs on Windows (the answer then carries the address that works).
+  let probe = $state(null);
+  let probing = $state(false);
+  async function test() {
+    probing = true;
+    try {
+      probe = await core.request("profile.test", {
+        spec: { provider, base_url: baseUrl.trim() || null, model: model.trim() || null },
+        api_key: apiKey.trim() || null,
+      });
+      if (probe.base_url) baseUrl = probe.base_url;
+      if (probe.ok && probe.models.length === 1 && !model.trim()) model = probe.models[0].id;
+    } catch (err) {
+      probe = { ok: false, models: [], error: err.message };
+    } finally {
+      probing = false;
+    }
   }
 
   // Calm Settings: one short page of grouped rows; each row opens its own page. The first run
@@ -64,9 +93,10 @@
   const THEMES = ["system", "light", "dark"];
   let languageName = $derived(LANGUAGES.find(([code]) => code === i18n.lang)?.[1] ?? i18n.lang);
   function cancel() {
-    provider = started.provider || setup.provider || "anthropic";
+    provider = savedProvider;
     model = started.model || setup.model || "";
-    baseUrl = started.base_url || setup.base_url || "";
+    baseUrl = savedUrl;
+    probe = null;
     apiKey = "";
     toolMode = setup.tool_mode || "progressive";
     shellMode = setup.shell_mode || "ask";
@@ -80,6 +110,11 @@
 
   async function save(event) {
     event?.preventDefault();
+    if ((provider === "custom" || provider === "cloudflare") && !baseUrl.trim()) {
+      error = t("setup.needsUrl");
+      open("provider");
+      return;
+    }
     saving = true;
     error = null;
     try {
@@ -87,10 +122,11 @@
         provider,
         model: model.trim() || current?.default_model,
         api_key: apiKey.trim(),
+        // The address stays with its provider: saving the model never drops "openai"'s address.
         base_url:
           provider === "ollama"
             ? baseUrl.trim() || "http://localhost:11434/v1"
-            : provider === "custom" || provider === "azure"
+            : takesUrl(provider)
               ? baseUrl.trim() || null
               : null,
         tool_mode: toolMode,
@@ -163,7 +199,7 @@
       <h2>{t("setup.groupModel")}</h2>
       <div class="group">
         {@render row("bot", "#7c55f5", t("setup.model"), modelName(started.model || model || current?.default_model || ""), "model")}
-        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerName(provider), "provider")}
+        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerShown(provider, baseUrl), "provider")}
         {@render row("list", "#14a37f", t("prof.title"), "", "profiles")}
       </div>
       {#if fixed}<p class="foot">{t("setup.fixedShort")}</p>{/if}
@@ -209,7 +245,7 @@
           {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
             <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
               title={serverText(p.description)}>
-              <span class="pname">{shownAs(p.name)}</span>
+              <span class="pname">{providerName(p.name)}</span>
               {#if p.has_key}<span class="dot" title={t("setup.keyFound")}></span>{/if}
             </button>
           {/each}
@@ -217,7 +253,7 @@
             <button type="button" class="more" onclick={() => (allProviders = true)}>{t("setup.changeProvider")}</button>
           {/if}
         </div>
-        {#if current}<p class="hint">{redirected(provider) ? t("setup.compatible", { provider: providerName(provider) }) : serverText(current.description)}</p>{/if}
+        {#if current}<p class="hint">{redirected(provider) ? t("setup.pointsAt", { provider: providerName(provider), server: serverName(savedUrl, true) }) : serverText(current.description)}</p>{/if}
 
         <div class="fields">
           {#if current?.needs_key}
@@ -233,13 +269,36 @@
               </div>
             </label>
           {/if}
-          {#if provider === "ollama" || provider === "custom" || provider === "azure"}
+          {#if takesUrl(provider)}
             <label>
-              <span class="flabel">{provider === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
-              <input bind:value={baseUrl} placeholder="http://localhost:11434/v1" spellcheck="false" />
+              <span class="flabel">{provider === "ollama" ? t("setup.ollamaUrl") : provider === "custom" ? t("setup.serverUrl") : t("setup.endpointUrl")}</span>
+              <input bind:value={baseUrl} spellcheck="false" inputmode="url" autocomplete="off"
+                placeholder={provider === "custom" ? "http://127.0.0.1:8080/v1" : provider === "ollama" ? "http://localhost:11434/v1" : ""} />
             </label>
           {/if}
-          {#if !firstRun && provider !== savedProvider}<p class="hint">{t("setup.providerResetsModel")}</p>{/if}
+          {#if provider === "custom" || provider === "ollama"}
+            <div class="test">
+              <button type="button" class="btn-test" onclick={test} disabled={probing || (provider === "custom" && !baseUrl.trim())}>
+                <Icon name="refresh" size={14} /> {probing ? t("setup.testing") : t("prof.test")}
+              </button>
+              {#if probe}
+                <p class="probe" class:bad={!probe.ok}>
+                  <Icon name={probe.ok ? "check" : "alert"} size={15} />
+                  <span>{probe.ok ? (probe.models.length ? t("prof.working", { n: probe.models.length }) : t("prof.workingNoList")) : serverText(probe.error)}</span>
+                </p>
+                {#if probe.note}<p class="hint">{serverText(probe.note)}</p>{/if}
+                {#if probe.ok && probe.models.length}
+                  <div class="models" role="radiogroup" aria-label={t("setup.model")}>
+                    {#each probe.models.slice(0, 30) as m (m.id)}
+                      <button type="button" role="radio" class="mchip" class:active={model === m.id} aria-checked={model === m.id}
+                        onclick={() => (model = m.id)}>{m.id}</button>
+                    {/each}
+                  </div>
+                {/if}
+              {/if}
+            </div>
+          {/if}
+          {#if !firstRun && provider !== savedProvider && !model.trim()}<p class="hint">{t("setup.providerResetsModel")}</p>{/if}
         </div>
         {/if}
         {#if showModel}
@@ -541,6 +600,59 @@
     height: 6px;
     border-radius: 50%;
     background: var(--ok);
+  }
+  .test {
+    display: grid;
+    gap: 8px;
+    justify-items: start;
+  }
+  .btn-test,
+  .mchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-weight: var(--fw-medium);
+  }
+  .btn-test:disabled {
+    opacity: 0.5;
+  }
+  .mchip {
+    min-height: 34px;
+    font-family: var(--font-mono, monospace);
+    font-size: var(--fs-sm);
+    font-weight: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .mchip.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .models {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .probe {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0 4px;
+    color: var(--ok);
+    font-size: var(--fs-sm);
+  }
+  .probe.bad {
+    color: var(--danger, var(--err, #d33));
+  }
+  .probe :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   .hint {
     margin: 8px 4px 0;

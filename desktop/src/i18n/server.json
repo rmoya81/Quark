@@ -585,6 +585,11 @@
   "models locals amb Ollama: sense clau ni núvol"
  ],
  [
+  "any OpenAI-compatible server (LM Studio, llama.cpp, vLLM…) at the address you give",
+  "cualquier servidor compatible con OpenAI (LM Studio, llama.cpp, vLLM…) en la dirección que indiques",
+  "qualsevol servidor compatible amb OpenAI (LM Studio, llama.cpp, vLLM…) a l'adreça que indiquis"
+ ],
+ [
   "Gemini, via Google's OpenAI-compatible endpoint",
   "Gemini, con la dirección compatible con OpenAI de Google",
   "Gemini, amb l'adreça compatible amb OpenAI de Google"

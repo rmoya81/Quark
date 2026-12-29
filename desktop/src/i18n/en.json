@@ -325,8 +325,7 @@
   "setup.appliesAll": "Applies to every project. Open now: {name}.",
   "setup.changeProvider": "Change the provider",
   "setup.chat": "Chat",
-  "setup.compatible": "Through its {provider}-compatible connection.",
-  "setup.custom": "Custom",
+  "setup.custom": "Local server",
   "setup.endpointUrl": "Endpoint URL",
   "setup.fixedModel": "Quark uses {model} on {provider} because that's how it was started, and that wins over what you save here.",
   "setup.fixedModelOnly": "Quark uses {model} because that's how it was started, and that wins over the model you save here.",
@@ -612,5 +611,9 @@
   "prof.field.model": "the model",
   "prof.field.base_url": "the address",
   "prof.field.context_window": "the context",
-  "prof.ctxShort": "{n}k context"
+  "prof.ctxShort": "{n}k context",
+  "setup.serverUrl": "Server address",
+  "setup.needsUrl": "Type the server's address (for example http://127.0.0.1:8080/v1).",
+  "setup.pointsAt": "Uses the {provider}-compatible connection to talk to {server}. Its address is kept when you save.",
+  "setup.testing": "Testing…"
 }

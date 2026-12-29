@@ -184,6 +184,9 @@ def save_pasted_images(images: list[dict]) -> list[Path]:
     return paths
 
 
+CUSTOM_DESCRIPTION = "any OpenAI-compatible server (LM Studio, llama.cpp, vLLM…) at the address you give"
+
+
 def setup_state() -> dict:
     """What the setup screen needs: the providers, their default models, and what's set."""
     from .onboarding import PROVIDER_CHOICES
@@ -203,6 +206,19 @@ def setup_state() -> dict:
                 "has_key": bool(env_var and os.environ.get(env_var)),
             }
         )
+        if name == "ollama":
+            # Right after Ollama: any other server on this computer or the network that speaks
+            # OpenAI's API (LM Studio, llama.cpp, vLLM…). It is "custom", named by its address.
+            providers.append(
+                {
+                    "name": "custom",
+                    "description": CUSTOM_DESCRIPTION,
+                    "default_model": "",
+                    "key_env_var": config.API_KEY_ENV_VARS.get("custom"),
+                    "needs_key": False,
+                    "has_key": bool(os.environ.get(config.API_KEY_ENV_VARS.get("custom", ""))),
+                }
+            )
         if name == "chatgpt":
             # No key: a sign-in, which happens on this computer (the browser comes back to it).
             from . import chatgpt_auth
