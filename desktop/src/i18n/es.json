@@ -325,8 +325,7 @@
   "setup.appliesAll": "Vale para todos los proyectos. Abierto ahora: {name}.",
   "setup.changeProvider": "Cambiar de proveedor",
   "setup.chat": "Chat",
-  "setup.compatible": "A través de su conexión compatible con {provider}.",
-  "setup.custom": "Otro",
+  "setup.custom": "Servidor local",
   "setup.endpointUrl": "URL del servicio",
   "setup.fixedModel": "Quark usa {model} en {provider} porque así se arrancó, y eso manda sobre lo que guardes aquí.",
   "setup.fixedModelOnly": "Quark usa {model} porque así se arrancó, y eso manda sobre el modelo que guardes aquí.",
@@ -612,5 +611,9 @@
   "prof.field.model": "el modelo",
   "prof.field.base_url": "la dirección",
   "prof.field.context_window": "el contexto",
-  "prof.ctxShort": "{n}k de contexto"
+  "prof.ctxShort": "{n}k de contexto",
+  "setup.serverUrl": "Dirección del servidor",
+  "setup.needsUrl": "Escribe la dirección del servidor (por ejemplo http://127.0.0.1:8080/v1).",
+  "setup.pointsAt": "Usa la conexión compatible con {provider} para hablar con {server}. Su dirección se mantiene al guardar.",
+  "setup.testing": "Probando…"
 }

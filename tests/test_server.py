@@ -627,3 +627,26 @@ def test_setup_first_run_survives_the_pages_language(tmp_path, monkeypatch):
     assert setup_state()["configured"] is False
     (tmp_path / "config.json").write_text(json.dumps({"web_language": "es", "provider": "ollama"}))
     assert setup_state()["configured"] is True
+
+
+def test_setup_lists_a_local_server_once_and_keeps_openais_address(tmp_path, monkeypatch):
+    # Settings offers any OpenAI-compatible server on its own ("custom", shown as Local server),
+    # right after Ollama, and only once even when it is the saved provider. Saving the model of
+    # "openai" pointed at Ollama keeps that address.
+    from quark.server import save_setup, setup_state
+
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path)
+    monkeypatch.setattr(config, "SAVED_CONFIG_PATH", tmp_path / "config.json")
+    monkeypatch.setattr(config, "GLOBAL_ENV_PATH", tmp_path / ".env")
+    names = [p["name"] for p in setup_state()["providers"]]
+    assert names.count("custom") == 1 and names.count("ollama") == 1
+    assert names.index("custom") == names.index("ollama") + 1
+    custom = next(p for p in setup_state()["providers"] if p["name"] == "custom")
+    assert custom["needs_key"] is False
+    save_setup({"provider": "custom", "model": "strata", "base_url": "http://127.0.0.1:8080/v1"})
+    state = setup_state()
+    assert [p["name"] for p in state["providers"]].count("custom") == 1
+    assert (state["provider"], state["base_url"]) == ("custom", "http://127.0.0.1:8080/v1")
+    save_setup({"provider": "openai", "model": "glm-5.3-flash:cloud", "base_url": "http://localhost:11434/v1"})
+    save_setup({"provider": "openai", "model": "other", "base_url": "http://localhost:11434/v1"})
+    assert setup_state()["base_url"] == "http://localhost:11434/v1"
