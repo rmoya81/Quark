@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.2] - 2026-12-29
+
 ### Fixed
 - A model in the cloud (or a `:cloud` model through Ollama) that sends nothing for 5 minutes is
   dropped and asked once more, instead of waiting up to an hour; models on your computer or network
@@ -14,6 +16,12 @@ All notable changes to this project are documented here. Format loosely follows
   Momentum's permissions (sandboxed without asking, network limited) like one there from the start.
   Same for side agents.
 - Momentum's time limit leaves out the time spent waiting for you to answer a permission.
+- Settings in `quark web` and the desktop app: Model and Provider open separate pages, and each
+  shows only its own choice.
+- On a phone, text selected in the conversation no longer keeps its handles over the sidebar,
+  Settings or the next conversation: a new screen starts with nothing selected.
+- After a compaction, the conversation list (web, terminal, editors) showed "[Earlier conversation
+  summary]…" as the title; titles now use what was said after the summary.
 
 ## [0.17.1] - 2026-12-29
 
