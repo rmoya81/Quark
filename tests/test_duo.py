@@ -182,6 +182,7 @@ def test_only_a_worker_with_an_expert_behind_it_fails_fast(tmp_path):
 
 def test_fail_fast_gives_up_on_an_unreachable_server_at_once():
     provider = ScriptedProvider("custom", "m")
+    provider.base_url = "http://localhost:8081/v1"  # a local server: the cloud gets STALL_TIMEOUT instead
     provider.fail_fast = True
     assert provider.http().timeout.connect == 5 and provider.http().timeout.read == 120 and provider.timeout > 120
     for error in (httpx.ConnectError("refused"), httpx.ConnectTimeout("timed out"), httpx.ReadTimeout("silent")):

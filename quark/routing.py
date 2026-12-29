@@ -178,6 +178,8 @@ def build_profile_provider(name: str, spec: dict, extra: dict | None = None) -> 
         extra=extra,
     )
     provider.timeout = float(spec.get("request_timeout") or config.resolve_request_timeout())
+    if spec.get("request_timeout") or config.request_timeout_is_set():
+        provider.stall_timeout = None
     if spec.get("max_tokens"):
         provider.max_tokens = int(spec["max_tokens"])
     if "images" in spec:
