@@ -1496,7 +1496,7 @@ const PROVIDER_NAMES = {
   azure: "Azure", bedrock: "Bedrock", vertex: "Vertex", cloudflare: "Cloudflare",
 };
 
-/** A provider's id as people write it: "openrouter" -> "OpenRouter", "custom" -> "Otro". */
+/** A provider's id as people write it: "openrouter" -> "OpenRouter", "custom" -> "Servidor local". */
 export function providerName(id) {
   if (!id) return "";
   if (id === "custom") return t("setup.custom");
