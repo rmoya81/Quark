@@ -18,7 +18,7 @@ from typing import Any
 from ..lazy import lazy_import
 from ..config import subprocess_env
 from .approval import ApprovalCallback, approve_all, stdin_approver
-from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_audio, output_images
+from .base import RULE_REFUSED, Tool, ToolOutput, active_rules, output_audio, output_images, timed_ask
 from .evidence import FileEvidence
 
 httpx = lazy_import("httpx")  # imported on first use, not at start: see quark/lazy.py
@@ -343,7 +343,7 @@ class McpTool(Tool):
         decision = rules.decide(self.name, self.permission_subject(arguments), "mcp") if rules is not None else None
         if decision is not None and decision[0] == "deny":
             return RULE_REFUSED.format(rule=decision[1])
-        if not (decision is not None and decision[0] == "allow") and not self.confirm(detail):
+        if not (decision is not None and decision[0] == "allow") and not timed_ask(self.confirm, detail):
             return f"Error: MCP call {self.server.name}.{self.remote_name} was rejected by the user"
         try:
             return _format_result(self.server.call("tools/call", {"name": self.remote_name, "arguments": arguments}))

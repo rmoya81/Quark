@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from ..tools.base import Tool
+from ..tools.base import Tool, timed_ask
 from ..tools.workspace import WorkspaceError, resolve_within
 from .client import LspError, char_column, path_to_uri, uri_to_path, utf16_column
 from .manager import LspManager
@@ -211,7 +211,7 @@ class InstallServerTool(Tool):
         recipe = recipe_for(key)
         if recipe is None:
             return f"Quark can't install one for {LANGUAGE_LABELS.get(key, key)} by itself. Tell the user to install {MANUAL.get(key, 'a language server')}."
-        if not self.confirm(recipe.text()):
+        if not timed_ask(self.confirm, recipe.text()):
             return "The user declined; nothing was installed. Don't offer it again in this conversation."
         ok, output = run_install(recipe)
         if not ok:

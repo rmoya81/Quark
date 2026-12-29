@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .tools.base import Tool
+from .tools.base import Tool, approval_seconds
 
 NAME = "Momentum"
 MODE = NAME.lower()
@@ -889,6 +889,7 @@ class Run:
         self.last_seen = self.baseline  # after the last tool call, to see what a command changed
         self.limits = limits
         self.started = time.monotonic()
+        self.waited_before = approval_seconds()  # time asking the user doesn't count (_elapsed)
         self._cost_now = cost_now
         self.cost_start = cost_now() or 0.0
         self.steps = 0
@@ -1013,7 +1014,7 @@ class Run:
     def limit_reached(self) -> str | None:
         if self.steps >= self.limits.steps:
             return f"the step limit ({self.limits.steps})"
-        if self.limits.minutes and time.monotonic() - self.started >= self.limits.minutes * 60:
+        if self.limits.minutes and self._elapsed() >= self.limits.minutes * 60:
             return f"the time limit ({self.limits.minutes:g} min)"
         if self.limits.cost:
             now = self._cost_now()
@@ -1023,12 +1024,17 @@ class Run:
 
     def out_of_time(self) -> bool:
         """Checked while a request runs; once true, the request's stream is dropped."""
-        if self.limits.minutes and time.monotonic() - self.started >= self.limits.minutes * 60:
+        if self.limits.minutes and self._elapsed() >= self.limits.minutes * 60:
             self.expired = True
         return self.expired
 
+    def _elapsed(self) -> float:
+        """Seconds of work so far: the time waiting for the user to answer a permission is left
+        out, so the limit measures Momentum's own work."""
+        return time.monotonic() - self.started - (approval_seconds() - self.waited_before)
+
     def elapsed(self) -> str:
-        seconds = int(time.monotonic() - self.started)
+        seconds = int(self._elapsed())
         return f"{seconds // 60}m {seconds % 60:02d}s" if seconds >= 60 else f"{seconds}s"
 
     # -- the end of a turn --------------------------------------------------------------

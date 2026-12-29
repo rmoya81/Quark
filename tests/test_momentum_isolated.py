@@ -237,3 +237,62 @@ def test_a_helper_cant_get_round_the_sandbox(tmp_path, monkeypatch):
     finally:
         shutil.rmtree(keys, ignore_errors=True)
         outside.unlink(missing_ok=True)
+
+
+def test_a_shell_unlocked_mid_turn_gets_momentums_permissions(tmp_path):
+    """With progressive tools, run_shell only exists after request_tools: it used to ask (and
+    run with the open network) as in Build."""
+    from quark.agent import Agent
+    from quark.message import ToolCall
+    from quark.providers.base import CompletionResult, Provider
+    from quark.session import MemorySession
+    from quark.tools import default_registry
+
+    class Unlocks(Provider):
+        name = "openai"
+
+        def __init__(self):
+            super().__init__(api_key="fake", model="m")
+            self.n = 0
+
+        def complete(self, messages, tools, system, on_delta=None):
+            self.n += 1
+            if self.n == 1:
+                return CompletionResult(content="", tool_calls=[ToolCall(id="a", name="request_tools", arguments={"topics": ["shell"]})])
+            if self.n == 2:
+                return CompletionResult(content="", tool_calls=[ToolCall(id="b", name="run_shell", arguments={"command": "echo hi"})])
+            return CompletionResult(content="Done.")
+
+    asked: list[str] = []
+    tools = default_registry(workspace=tmp_path, allow_shell=True, progressive=True, shell_confirm=lambda c: asked.append(c) or False)
+    assert tools.get("run_shell") is None
+    agent = Agent(provider=Unlocks(), tools=tools, session=MemorySession(name="x"), system_prompt="s")
+    agent.mode = momentum.MODE
+    agent.momentum_limits = momentum.Limits.resolve({})
+    agent.workspace = tmp_path
+    agent.step("say hi")
+    shell = tools.get("run_shell")
+    assert shell is not None and shell.auto_isolated and not asked
+
+
+def test_time_waiting_for_a_permission_doesnt_count(monkeypatch):
+    from quark.tools import base
+
+    clock = [1000.0]
+    monkeypatch.setattr(momentum.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(base, "_approval_wait", [0.0])
+    run = momentum.Run.__new__(momentum.Run)
+    run.limits = momentum.Limits.resolve({})
+    run.started, run.waited_before, run.steps, run.expired = clock[0], base.approval_seconds(), 0, False
+    run.limits.cost = None
+
+    def answer_later(detail):
+        clock[0] += 50 * 60  # the user answers 50 minutes later
+        return True
+
+    base.timed_ask(answer_later, "x")
+    clock[0] += 20 * 60  # and 20 minutes of work
+    assert run.limit_reached() is None and not run.out_of_time()
+    assert run.elapsed().startswith("20m")
+    clock[0] += 41 * 60
+    assert run.limit_reached() == "the time limit (60 min)"

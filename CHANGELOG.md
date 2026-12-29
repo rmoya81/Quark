@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- Momentum: a shell unlocked during the turn (progressive tools, `request_tools`) or restored from
+  history asked for every command and ran it with the open network, as in Build; it now gets
+  Momentum's permissions (sandboxed without asking, network limited) like one there from the start.
+  Same for side agents.
+- Momentum's time limit leaves out the time spent waiting for you to answer a permission.
+
 ## [0.17.1] - 2026-12-29
 
 ### Changed

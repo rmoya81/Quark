@@ -982,9 +982,43 @@ class Agent:
         arguments = result.updated_input if result.updated_input is not None else intercepted["arguments"]
         return {"arguments": arguments, "permission": result.permission, "reason": result.reason}
 
+    def _momentum_permissions(self, run) -> None:
+        """What Momentum runs without asking (sandboxed commands, side agents), set on the tools
+        there are now. Called again after tools are restored or unlocked mid-turn, which would
+        otherwise ask as in Build."""
+        shell = self.tools.get("run_shell")
+        if getattr(shell, "isolation_pinned", False):
+            shell = None  # a side agent's shell keeps the limits of the turn that started it
+        spawn = self.tools.get("spawn_agent")
+        if spawn is not None and hasattr(spawn, "auto_approved"):
+            limits = self.momentum_limits
+            # Momentum starts side agents without asking, as Rubén chose: they get the turn's own
+            # limits (see SpawnAgentTool), so never while edits ask, which a side agent's don't.
+            spawn.auto_approved = bool(
+                run is not None and limits is not None and limits.approve_agents
+                and getattr(self.tools, "edit_mode", "auto") != "ask"
+            )
+        if shell is not None and hasattr(shell, "auto_isolated"):
+            limits = self.momentum_limits
+            shell.auto_isolated = bool(run is not None and limits is not None and limits.approve_sandboxed)
+            shell.refused_log = run.refused_commands if run is not None else None
+            if limits is not None:
+                shell.isolated_network = limits.network
+            can_isolate = getattr(shell, "can_isolate", None)
+            if shell.auto_isolated and not getattr(self, "_told_no_sandbox", False) and callable(can_isolate) and not can_isolate():
+                # Said once, at the start: otherwise every command failing looks like a fault.
+                self._told_no_sandbox = True
+                self._notify(
+                    f"{momentum.NAME}: this computer has no sandbox (`quark sandbox status`), so the "
+                    "commands that would ask you are refused in this mode. Install bubblewrap (Linux, "
+                    "WSL), run `quark sandbox setup` (Windows), or use Build mode to approve them yourself."
+                )
+
     def _execute(self, name: str, intercepted: dict) -> str:
         """Runs the call. A hook's "allow" skips the tool's own approval; its "ask" asks the
         user even when the tool wouldn't."""
+        if getattr(self, "_momentum", None) is not None:
+            self._momentum_permissions(self._momentum)
         permission = intercepted.get("permission")
         tool = self.tools.get(name)
         if permission not in ("allow", "ask") or tool is None:
@@ -1172,34 +1206,11 @@ class Agent:
         # Captured once so switching modes mid-turn only affects the next message.
         plan = (self.running_mode or self.mode) == "plan"
         run = self._momentum = self._start_momentum(user_input) if (self.running_mode or self.mode) == momentum.MODE else None
-        shell = self.tools.get("run_shell")
-        if getattr(shell, "isolation_pinned", False):
-            shell = None  # a side agent's shell keeps the limits of the turn that started it
-        spawn = self.tools.get("spawn_agent")
-        if spawn is not None and hasattr(spawn, "auto_approved"):
-            limits = self.momentum_limits
-            # Momentum starts side agents without asking, as Rubén chose: they get the turn's own
-            # limits (see SpawnAgentTool), so never while edits ask, which a side agent's don't.
-            spawn.auto_approved = bool(
-                run is not None and limits is not None and limits.approve_agents
-                and getattr(self.tools, "edit_mode", "auto") != "ask"
-            )
-        if shell is not None and hasattr(shell, "auto_isolated"):
-            limits = self.momentum_limits
-            shell.auto_isolated = bool(run is not None and limits is not None and limits.approve_sandboxed)
-            shell.refused_log = run.refused_commands if run is not None else None
-            if limits is not None:
-                shell.isolated_network = limits.network
-            can_isolate = getattr(shell, "can_isolate", None)
-            if shell.auto_isolated and not getattr(self, "_told_no_sandbox", False) and callable(can_isolate) and not can_isolate():
-                # Said once, at the start: otherwise every command failing looks like a fault.
-                self._told_no_sandbox = True
-                self._notify(
-                    f"{momentum.NAME}: this computer has no sandbox (`quark sandbox status`), so the "
-                    "commands that would ask you are refused in this mode. Install bubblewrap (Linux, "
-                    "WSL), run `quark sandbox setup` (Windows), or use Build mode to approve them yourself."
-                )
+        self._momentum_permissions(run)
         self._restore_tools()
+        # Tools restored just now, or unlocked later with request_tools (agent.step's progressive
+        # mode), get the same Momentum permissions: see _execute.
+        self._momentum_permissions(run)
         system = self.full_system_prompt() + self._stale_tools_note()
         if plan:
             system = f"{system}\n\n{PLAN_PROMPT}"
