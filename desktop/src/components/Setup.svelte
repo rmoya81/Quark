@@ -25,8 +25,12 @@
         : t("setup.fixedModelOnly", { model: modelName(started.model) })
       : startedWith ? t("setup.fixedServer", { provider: startedWith }) : "",
   );
+  // Model and Provider are separate pages: each note only names its own thing.
+  const fixedModel = $derived(started.model ? t("setup.fixedModelOnly", { model: modelName(started.model) }) : "");
+  const fixedProvider = $derived(startedWith ? t("setup.fixedServer", { provider: startedWith }) : "");
   let provider = $state(started.provider || setup.provider || "anthropic");
   let model = $state(started.model || setup.model || "");
+  const savedProvider = started.provider || setup.provider || "anthropic";
   let apiKey = $state("");
   let showKey = $state(false);
   let baseUrl = $state(started.base_url || setup.base_url || "");
@@ -55,7 +59,7 @@
   // Calm Settings: one short page of grouped rows; each row opens its own page. The first run
   // goes straight to the model, which is the one thing Quark can't start without.
   let page = $state(firstRun ? "model" : "home");
-  const TITLES = { model: "setup.modelAndProvider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
+  const TITLES = { model: "setup.model", provider: "setup.provider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
     theme: "setup.theme", profiles: "prof.title", perms: "perm.title", about: "setup.about" };
   const THEMES = ["system", "light", "dark"];
   let languageName = $derived(LANGUAGES.find(([code]) => code === i18n.lang)?.[1] ?? i18n.lang);
@@ -159,7 +163,7 @@
       <h2>{t("setup.groupModel")}</h2>
       <div class="group">
         {@render row("bot", "#7c55f5", t("setup.model"), modelName(started.model || model || current?.default_model || ""), "model")}
-        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerName(provider), "model")}
+        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerName(provider), "provider")}
         {@render row("list", "#14a37f", t("prof.title"), "", "profiles")}
       </div>
       {#if fixed}<p class="foot">{t("setup.fixedShort")}</p>{/if}
@@ -181,7 +185,11 @@
         {@render row("info", "#5b6472", t("setup.aboutQuark"), app.info?.version ?? "", "about")}
       </div>
 
-    {:else if page === "model"}
+    {:else if page === "model" || page === "provider"}
+      <!-- First run: both on one page (Quark can't start without them). Settings: Model shows only
+           the model, Provider only the provider with its key and address. -->
+      {@const showProvider = firstRun || page === "provider"}
+      {@const showModel = firstRun || page === "model"}
       <form onsubmit={save}>
         {#if firstRun}
           <div class="welcome"><Logo size={40} /><p>{t("setup.welcomeText")}</p></div>
@@ -192,8 +200,11 @@
             {/each}
           </div>
         {/if}
-        {#if fixed}<p class="note"><Icon name="info" size={15} /><span>{fixed}</span></p>{/if}
-        <h2>{t("setup.provider")}</h2>
+        {#if firstRun ? fixed : showModel ? fixedModel : fixedProvider}
+          <p class="note"><Icon name="info" size={15} /><span>{firstRun ? fixed : showModel ? fixedModel : fixedProvider}</span></p>
+        {/if}
+        {#if showProvider}
+        {#if firstRun}<h2>{t("setup.provider")}</h2>{/if}
         <div class="providers">
           {#each setup.providers.filter((p) => allProviders || p.name === provider) as p (p.name)}
             <button type="button" class="provider" class:active={p.name === provider} onclick={() => choose(p.name)}
@@ -228,11 +239,17 @@
               <input bind:value={baseUrl} placeholder="http://localhost:11434/v1" spellcheck="false" />
             </label>
           {/if}
+          {#if !firstRun && provider !== savedProvider}<p class="hint">{t("setup.providerResetsModel")}</p>{/if}
+        </div>
+        {/if}
+        {#if showModel}
+        <div class="fields">
           <label>
             <span class="flabel">{t("setup.model")}</span>
             <input bind:value={model} placeholder={modelPlaceholder} spellcheck="false" />
           </label>
         </div>
+        {/if}
         {@render actions()}
       </form>
 
