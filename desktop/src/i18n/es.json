@@ -619,5 +619,6 @@
   "setup.testing": "Probando…",
   "files.download": "Descargar",
   "files.downloadNamed": "Descargar {name}",
-  "files.title": "Archivos de esta respuesta"
+  "files.title": "Archivos de esta respuesta",
+  "files.updateApp": "Para descargar archivos, actualiza la app de Quark."
 }

@@ -44,8 +44,9 @@ object Downloads {
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
             ?: "application/octet-stream"
 
-    fun start(activity: Activity, server: Server, key: String, url: String, name: String) {
-        if (!allowed(url, server.origin)) return
+    /** Starts the download; false when [url] isn't the paired computer's download address. */
+    fun start(activity: Activity, server: Server, key: String, url: String, name: String): Boolean {
+        if (!allowed(url, server.origin)) return false
         val file = safeName(name)
         Toast.makeText(activity, activity.getString(R.string.download_started, file), Toast.LENGTH_SHORT).show()
         Thread({
@@ -60,6 +61,7 @@ object Downloads {
                 }
             }
         }, "quark-download").apply { isDaemon = true }.start()
+        return true
     }
 
     /** Saves it and answers where (Android 10+: Downloads), or null when it went to the share

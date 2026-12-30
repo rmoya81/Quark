@@ -17,6 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = int(os.environ.get("QUARK_MOCK_PORT", "8766"))
 
+DOWNLOAD_TEXT = "# Informe\n\nDescargado desde Quark en el móvil.\n"
+
 ANSWER = """Here's how this project is laid out:
 
 - **`quark/agent.py`** runs a turn: it calls the model, executes the tools it asks for and loops until there's a final answer.
@@ -80,7 +82,11 @@ class Handler(BaseHTTPRequestHandler):
             if pause:
                 time.sleep(pause)
 
-        if last["role"] == "user":
+        if "file to download" in user_text and tools_done == 0:
+            # The Android app's download test (DownloadTest.kt): one file written, then the answer.
+            write(tool_call(0, "write_file", {"path": "docs/informe-descarga.md", "content": DOWNLOAD_TEXT}, "c5"))
+            write(chunk({}, "tool_calls"))
+        elif last["role"] == "user":
             for word in "The user wants an overview. I'll look at the layout first, then the core loop.".split(" "):
                 write(chunk({"reasoning_content": word + " "}), 0.03)
             write(tool_call(0, "list_dir", {"path": "."}, "c1"))
