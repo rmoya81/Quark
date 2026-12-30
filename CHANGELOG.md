@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.4] - 2026-12-30
+
+### Fixed
+- Quark for Android: every Copy button (a message, a reply, a code block, the update command) did
+  nothing, with no error, because the app's web view refuses the page the clipboard; a long press
+  on the message box then offered no Paste. Copying now falls back to the app's own clipboard, and
+  a button says so when copying fails. Needs the 0.17.4 app.
+
 ## [0.17.3] - 2026-12-30
 
 ### Fixed
