@@ -1,6 +1,8 @@
 import { Marked } from "marked";
 import DOMPurify from "dompurify";
 import { t } from "./i18n.svelte.js";
+import { toast } from "./store.svelte.js";
+import { copyText } from "./clipboard.js";
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import c from "highlight.js/lib/languages/c";
@@ -101,7 +103,7 @@ export function markdownClicks(node) {
     const copy = event.target.closest("[data-copy]");
     if (copy) {
       const code = copy.closest(".code-block")?.querySelector("code")?.innerText ?? "";
-      await navigator.clipboard.writeText(code);
+      if (!(await copyText(code))) return toast(t("common.cantCopy"), "error");
       copy.textContent = t("common.copiedShort");
       setTimeout(() => (copy.textContent = t("common.copy")), 1200);
       return;
