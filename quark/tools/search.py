@@ -83,7 +83,7 @@ class SearchFilesTool(Tool):
         "type": "object",
         "properties": {
             "query": {"type": "string", "description": "Literal substring to search for."},
-            "path": {"type": "string", "description": "Directory to search (default: workspace root)."},
+            "path": {"type": "string", "description": "Directory or file to search (default: workspace root)."},
             "mode": {
                 "type": "string",
                 "enum": ["filename", "content", "both"],
@@ -113,8 +113,12 @@ class SearchFilesTool(Tool):
             return f"Error: invalid mode '{mode}'; use filename, content, or both"
 
         root = resolve_readable(self.workspace, self.read_roots, path)
-        if not root.is_dir():
-            return f"Error: {path} is not a directory"
+        if root.is_file():
+            files = iter([root])  # one file: models often narrow a search to the file they mean
+        elif root.is_dir():
+            files = _iter_files(root)
+        else:
+            return f"Error: {path} is not a file or directory"
 
         needle = query if case_sensitive else query.lower()
         want_filename = mode in {"filename", "both"}
@@ -129,7 +133,7 @@ class SearchFilesTool(Tool):
         read_bytes = 0
         stop = ""
 
-        for file_path in _iter_files(root):
+        for file_path in files:
             if len(results) >= max_results:
                 stop = f"truncated at {max_results} results"
                 break

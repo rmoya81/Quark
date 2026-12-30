@@ -6,6 +6,7 @@ import re
 import shutil
 import stat
 import tempfile
+import threading
 from pathlib import Path
 from typing import Callable
 
@@ -33,6 +34,34 @@ def _preview(text: str) -> str:
 UNSAVED_NOTE = "this is the editor's open buffer, with changes not saved to disk yet"
 
 
+# A model's own chat-template markup that ended up inside a tool argument: GLM's tool-call
+# syntax, DeepSeek's and Qwen/Hermes-style tags, or the end of a reasoning block followed by
+# a tool call. It means the model's output broke down mid-argument (a GLM model once wrote
+# 41 KB of that into a document), not text anyone wants in a file.
+_LEAKED_MARKUP = re.compile(
+    r"<tool_call>\s*[\w.-]+\s*<arg_key>"
+    r"|<arg_key>[^<]{1,80}</arg_key>\s*<arg_value>"
+    r"|<\uff5ctool\u2581calls?\u2581begin\uff5c>|<\|tool_calls?_(?:section_)?begin\|>"
+    r"|</think>\s*\S[^\n]*\n?[\s\S]{0,400}?<tool_call>"
+)
+
+
+def _leaked_markup(new: str, old: str = "") -> str | None:
+    """The first piece of leaked markup in `new` that `old` (the file as it was) lacks."""
+    for match in _LEAKED_MARKUP.finditer(new):
+        if match.group(0) not in old:
+            return match.group(0)[:60]
+    return None
+
+
+def _leak_error(path: str, found: str) -> str:
+    return (
+        f"Error: nothing written to {path}: the content contains your own tool-call markup "
+        f"({found!r}), so your output broke down while writing it. Write the file again, "
+        "shorter or in parts. If that text really belongs in the file, repeat this exact call."
+    )
+
+
 class _FileTool(Tool):
     # With --edit-mode ask, set on the tools that change files: called with what the change is
     # (front ends replace it with their own dialog, as for run_shell), False refuses the change.
@@ -52,6 +81,17 @@ class _FileTool(Tool):
     # Set by `quark acp` when the editor can read files (fs/read_text_file): returns the
     # editor's text for a file (its open buffer, unsaved changes included), or None.
     client_read: Callable[[Path], "str | None"] | None = None
+
+    # The last call refused for leaked markup: repeating it exactly writes it anyway.
+    _leak_refused: tuple | None = None
+
+    def _leak_check(self, path: str, key: tuple, new: str, old: str = "") -> str | None:
+        found = _leaked_markup(new, old)
+        if found is None or self._leak_refused == key:
+            self._leak_refused = None
+            return None
+        self._leak_refused = key
+        return _leak_error(path, found)
 
     def __init__(self, workspace: Path, evidence: FileEvidence | None = None):
         self.workspace = workspace
@@ -136,9 +176,30 @@ def _unsafe_target(target: Path) -> str | None:
     return None
 
 
+_UMASK_LOCK = threading.Lock()
+
+
+def _new_file_mode() -> int | None:
+    """The mode open() would give a new file (0o666 less the umask). mkstemp makes its temp
+    file 0o600, so without this every file Quark created was readable only by its owner."""
+    if os.name == "nt":
+        return None
+    try:
+        with open("/proc/self/status", encoding="ascii") as status:
+            for line in status:
+                if line.startswith("Umask:"):
+                    return 0o666 & ~int(line.split()[1], 8)
+    except (OSError, ValueError):
+        pass
+    with _UMASK_LOCK:  # os.umask can only be read by setting it
+        mask = os.umask(0o022)
+        os.umask(mask)
+    return 0o666 & ~mask
+
+
 def _atomic_write(target: Path, content: str) -> None:
     """Write via a temp file in the same directory, so a crash never leaves half a file."""
-    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else None
+    mode = stat.S_IMODE(target.stat().st_mode) if target.exists() else _new_file_mode()
     fd, temp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
@@ -269,6 +330,15 @@ class WriteFileTool(_FileTool):
             if error:
                 return error
 
+        before = ""
+        if target.exists():
+            try:
+                before = target.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                pass
+        leak = self._leak_check(path, ("write", path, hash(content)), content, before)
+        if leak:
+            return leak
         verb = "overwrite" if target.exists() else "create"
         if not self._approved(f"{verb} {path}:\n{_preview(content)}"):
             return f"Error: the user rejected writing {path}"
@@ -371,6 +441,7 @@ class EditFileTool(_FileTool):
             return error
 
         text = current.decode("utf-8") if unsaved else target.read_text(encoding="utf-8")
+        original = text
         for index, (old, new) in enumerate(pairs, start=1):
             label = path if len(pairs) == 1 else f"{path} (edit {index}/{len(pairs)})"
             occurrences = text.count(old)
@@ -383,6 +454,11 @@ class EditFileTool(_FileTool):
                 return error
             text = text.replace(old, new, 1)
 
+        leak = self._leak_check(
+            path, ("edit", path, hash(tuple(pairs))), "\n".join(new for _, new in pairs), original
+        )
+        if leak:
+            return leak
         change = "\n".join(
             "\n".join(["- " + line for line in old.splitlines()] + ["+ " + line for line in new.splitlines()])
             for old, new in pairs

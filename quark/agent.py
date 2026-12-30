@@ -40,6 +40,30 @@ from .session import Session
 from .tools.base import ToolRegistry, output_audio, output_images
 from .tools.cancel import Cancelled, current_cancel
 
+def workspace_description(folder: Path) -> str:
+    """One paragraph for the system prompt: the working folder and how the user reaches it."""
+    import os
+    import platform
+
+    folder = folder.expanduser().resolve()
+    system = {"Darwin": "macOS"}.get(platform.system(), platform.system() or os.name)
+    extra = ""
+    if system == "Linux":
+        from .profile_setup import in_wsl
+
+        if in_wsl():
+            system = "Linux under WSL on Windows"
+            distro = os.environ.get("WSL_DISTRO_NAME")
+            if distro and str(folder).startswith("/") and not str(folder).startswith("/mnt/"):
+                windows = "\\\\wsl.localhost\\" + distro + str(folder).replace("/", "\\")
+                extra = f" From Windows the user opens it as {windows}."
+    return (
+        f"Working folder: {folder} ({system}). Relative paths in your tools are relative to it."
+        f"{extra} When you tell the user where a file is, give the full path built from this "
+        "folder; never a path you recall or guess."
+    )
+
+
 DEFAULT_SYSTEM_PROMPT = (
     "You are Quark, a lightweight AI agent. Use the available tools when they "
     "help you complete the user's request, then reply concisely. Work in as few "
@@ -212,7 +236,7 @@ class Agent:
 
     def full_system_prompt(self) -> str:
         """The system prompt plus the project guide, reread so edits (or /init) apply at once."""
-        prompt = self.system_prompt + self._model_line()
+        prompt = self.system_prompt + self._model_line() + self._workspace_line()
         roots = list(self.tools.read_roots)
         if roots:
             listing = "\n".join(f"- {root}" for root in roots)
@@ -269,6 +293,15 @@ class Agent:
             return repair_history(self.session.messages, {spec.name for spec in specs}, topics)
         except Exception:  # noqa: BLE001 - never lose a turn over this repair
             return self.session.messages
+
+    def _workspace_line(self) -> str:
+        """The folder the tools work in, as a full path, and the system it is on. Without it a
+        model asked "where is the file?" answers with a path it guesses or recalls from another
+        project (it once told a user C:\\ia\\... for a file it had written under WSL)."""
+        folder = self._hook_cwd() or self.workspace
+        if not folder:
+            return ""
+        return "\n\n" + workspace_description(Path(folder))
 
     def _model_line(self) -> str:
         """Which provider and model are answering, read on every request so a /model switch
@@ -893,7 +926,12 @@ class Agent:
         """Runs the goal's check through run_shell, so approvals, rules and the sandbox apply
         exactly as to the model's own commands. None when there's no shell to run it."""
         if self.tools.get("run_shell") is None:
-            return None
+            # With --progressive-tools the shell may only be locked, not off: unlock it as a
+            # call from the model would, or the check is skipped and the goal ends unchecked.
+            # The index never offers "shell" when shell mode is off.
+            index = getattr(self.tools, "tool_index", None)
+            if index is None or not index.prepare_call("run_shell"):
+                return None
         arguments = {"command": command}
         if self._momentum is not None and self._momentum.already_refused(momentum.call_key("run_shell", arguments)):
             return momentum.ALREADY_REFUSED
