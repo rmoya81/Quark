@@ -5,6 +5,26 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.5] - 2026-12-30
+
+### Changed
+- Momentum's step limit now counts model requests in a row with no file changed, so a run that is
+  still changing files goes on (its minutes, cost and ten times the step limit still end it); a
+  turn nobody watches keeps its cap on all requests. After the first "8 steps without changing a
+  file" reminder, a firmer one comes every 24 more steps; with a duo the expert takes over instead.
+  Seen on a phone with a local model: a run was cut at "the step limit (120)" after 10 minutes,
+  with the context full and its last steps nearly identical debug scripts.
+
+### Fixed
+- One turn that outgrows the context by itself: long arguments of old tool calls (whole files,
+  scripts) are shortened, then the turn's earlier steps are summarized into its request (the request
+  is kept word for word, and /undo and /rewind still restore the whole turn). Before, only tool
+  results were trimmed and a local server could drop the start of the conversation, request too.
+- Quark's own "Stopped…" lines and every stop reason in Momentum's last line are in Spanish and
+  Catalan (terminal, TUI, web, desktop); `quark chat` no longer prints the last line twice.
+- Hiding secrets in a tool result with a long run of letters (minified code, base64) took time
+  growing with the square of its length (20,000 characters: 10 s per result); it is now quick.
+
 ## [0.17.4] - 2026-12-30
 
 ### Fixed
