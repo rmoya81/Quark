@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from .message import SUMMARY_HEADING, SUMMARY_SEPARATOR, Message
+from dataclasses import replace
+
+from .message import SUMMARY_HEADING, SUMMARY_SEPARATOR, Message, said_by_user, without_summary
 from .providers.base import Provider
 
 DEFAULT_COMPACT_THRESHOLD = 20_000
@@ -223,6 +225,109 @@ def compact_now(messages: list[Message], provider: Provider, focus: str = "") ->
 
     summary = _summarize(messages, provider, focus)
     return [Message(role="assistant", content=f"[Conversation summary]\n{summary}")]
+
+
+# Arguments of old tool calls (a whole file given to write_file, a script in a heredoc) are kept
+# to this many characters once the history no longer fits: the model sees what it did, the file
+# on disk keeps the rest.
+TRIMMED_ARGUMENT_CHARS = 600
+LONG_ARGUMENT_CHARS = 1_500
+
+TURN_SUMMARY_PROMPT = (
+    "An AI coding agent is in the middle of a long task and its context is full. Below is the "
+    "request and the steps it took so far. Summarize those steps so it can continue from the "
+    "summary alone. Keep: files created or changed and what is in them now; what it tried that "
+    "failed or proved nothing, so it isn't tried again; what the evidence showed (error "
+    "messages, values, the likely cause); what is verified versus assumed; and the next step. "
+    "Be concise; use short bullet points. Write it in the language of the request."
+)
+TURN_SUMMARY_LABEL = "Steps taken so far on the request below (summarized to free context):\n"
+
+
+def trim_old_tool_arguments(messages: list[Message], threshold: int, keep_last: int) -> list[Message]:
+    """Under context pressure, shortens long string arguments of tool calls older than the last
+    `keep_last` messages (a file's whole content, a long script) to their beginning and end.
+    Ids and names stay, so every call still pairs with its result."""
+    if estimate_tokens(messages) <= threshold:
+        return messages
+    cutoff = len(messages) - keep_last
+    changed = False
+    out: list[Message] = []
+    for i, m in enumerate(messages):
+        if i < cutoff and m.role == "assistant" and m.tool_calls:
+            calls = []
+            for tc in m.tool_calls:
+                arguments = tc.arguments
+                if isinstance(arguments, dict) and any(
+                    isinstance(v, str) and len(v) > LONG_ARGUMENT_CHARS for v in arguments.values()
+                ):
+                    arguments = {
+                        k: head_and_tail(v, TRIMMED_ARGUMENT_CHARS) if isinstance(v, str) and len(v) > LONG_ARGUMENT_CHARS else v
+                        for k, v in arguments.items()
+                    }
+                    tc = replace(tc, arguments=arguments)
+                    changed = True
+                calls.append(tc)
+            m = replace(m, tool_calls=calls)
+        out.append(m)
+    return out if changed else messages
+
+
+def compact_within_turn(
+    messages: list[Message], provider: Provider, threshold: int, keep_recent_tokens: int
+) -> list[Message]:
+    """For a turn that outgrew the context by itself (maybe_compact only runs between turns):
+    summarizes this turn's earlier steps into its request, keeping the most recent steps as
+    they are. The request stays word for word (after the summary, as maybe_compact leaves it),
+    the kept steps start with an assistant message whose calls all have their results, and the
+    first file snapshot of the dropped steps moves onto it, so /undo and /rewind still restore
+    the whole turn. Returns `messages` unchanged when there's nothing safe to fold."""
+    if estimate_tokens(messages) <= threshold:
+        return messages
+    start = next((i for i in range(len(messages) - 1, -1, -1) if said_by_user(messages[i])), None)
+    if start is None:
+        return messages
+    assistants = [i for i in range(start + 1, len(messages)) if messages[i].role == "assistant"]
+    if len(assistants) < 3:
+        return messages
+    # Keep at least the last two steps; more while they fit in keep_recent_tokens.
+    cut = assistants[-2]
+    for i in reversed(assistants[1:-2]):
+        if estimate_tokens(messages[i:]) > keep_recent_tokens:
+            break
+        cut = i
+    steps, recent = messages[start + 1 : cut], messages[cut:]
+    request = messages[start]
+    # What came before: a summary of earlier turns (maybe_compact) and/or of this turn's earlier
+    # steps (an earlier call of this function). The first is kept; the second goes into the new one.
+    earlier, previous = "", ""
+    if request.content.startswith(SUMMARY_HEADING) and SUMMARY_SEPARATOR in request.content:
+        earlier = request.content[len(SUMMARY_HEADING) :].rpartition(SUMMARY_SEPARATOR)[0]
+        earlier, _, previous = earlier.partition(TURN_SUMMARY_LABEL)
+    asked = without_summary(request.content)
+    lead = f"{asked}\n\n(Summary of the earlier steps on it:\n{previous.strip()})" if previous.strip() else asked
+    text = _render_for_summary([Message(role="user", content=lead), *steps])
+    if not text:
+        return messages
+    # The summary request has to fit in the same window: drop the middle if it wouldn't.
+    text = head_and_tail(text, max(8_000, threshold * CHARS_PER_TOKEN * 3 // 4))
+    result = provider.complete(
+        messages=[Message(role="user", content=text)],
+        tools=[],
+        system=TURN_SUMMARY_PROMPT,
+    )
+    summary = (result.content or "").strip()
+    if not summary:
+        return messages
+    earlier = f"{earlier.strip()}\n\n" if earlier.strip() else ""
+    merged = replace(
+        request,
+        content=f"{SUMMARY_HEADING}{earlier}{TURN_SUMMARY_LABEL}{summary}{SUMMARY_SEPARATOR}{asked}",
+    )
+    first_snapshot = next((m.checkpoint for m in steps if m.checkpoint), None)
+    if first_snapshot and recent:
+        recent = [replace(recent[0], checkpoint=first_snapshot), *recent[1:]]
+    return [*messages[:start], merged, *recent]
 
 
 ABANDONED_BRANCH_SYSTEM_PROMPT = (

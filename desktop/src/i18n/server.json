@@ -828,5 +828,85 @@
   "the model sent nothing for {1} minutes; Quark stopped waiting",
   "el modelo no mandó nada en {1} minutos; Quark ha dejado de esperar",
   "el model no ha enviat res en {1} minuts; Quark ha deixat d'esperar"
+ ],
+ [
+  "Stopped at {1} before the work was finished.",
+  "Parado antes de terminar el trabajo: {1}.",
+  "Aturat abans d'acabar la feina: {1}."
+ ],
+ [
+  "Stopped at {1} in the middle of a reply, before the work was finished.",
+  "Parado a mitad de una respuesta, antes de terminar el trabajo: {1}.",
+  "Aturat a mitja resposta, abans d'acabar la feina: {1}."
+ ],
+ [
+  "the step limit ({1})",
+  "el límite de pasos ({1})",
+  "el límit de passos ({1})"
+ ],
+ [
+  "the time limit ({1})",
+  "el límite de tiempo ({1})",
+  "el límit de temps ({1})"
+ ],
+ [
+  "the cost limit ({1})",
+  "el límite de gasto ({1})",
+  "el límit de despesa ({1})"
+ ],
+ [
+  "the time limit",
+  "el límite de tiempo",
+  "el límit de temps"
+ ],
+ [
+  "{1} steps without progress",
+  "{1} pasos sin avances",
+  "{1} passos sense avenços"
+ ],
+ [
+  "Reached the maximum number of tool iterations without a final answer.",
+  "Se llegó al máximo de pasos sin una respuesta final.",
+  "S'ha arribat al màxim de passos sense una resposta final."
+ ],
+ [
+  "Stopped: no progress in the last steps, even after changing approach.",
+  "Parado: sin avances en los últimos pasos, ni siquiera tras cambiar de enfoque.",
+  "Aturat: sense avenços en els últims passos, ni tan sols després de canviar d'enfocament."
+ ],
+ [
+  "Stopped: the model's replies kept hitting the output token limit.",
+  "Parado: las respuestas del modelo seguían llegando al límite de tokens de salida.",
+  "Aturat: les respostes del model continuaven arribant al límit de tokens de sortida."
+ ],
+ [
+  "Stopped: the model kept sending invalid tool calls.",
+  "Parado: el modelo seguía enviando llamadas a herramientas no válidas.",
+  "Aturat: el model continuava enviant crides a eines no vàlides."
+ ],
+ [
+  "Stopped: {1} was called {2} times with the same arguments and got the same result.",
+  "Parado: {1} se llamó {2} veces con los mismos argumentos y dio el mismo resultado.",
+  "Aturat: {1} s'ha cridat {2} vegades amb els mateixos arguments i ha donat el mateix resultat."
+ ],
+ [
+  "Stopped by a hook: {1}",
+  "Parado por un hook: {1}",
+  "Aturat per un hook: {1}"
+ ],
+ [
+  "[stopped by the user]",
+  "[parado por el usuario]",
+  "[aturat per l'usuari]"
+ ],
+ [
+  "The context was full, so Quark summarized the earlier steps of this task and carries on.",
+  "El contexto estaba lleno: Quark ha resumido los pasos anteriores de esta tarea y sigue.",
+  "El context era ple: Quark ha resumit els passos anteriors d'aquesta tasca i continua."
+ ],
+ [
+  "the worker made no change in {1} steps",
+  "el trabajador no cambió nada en {1} pasos",
+  "el treballador no ha canviat res en {1} passos"
  ]
 ]
