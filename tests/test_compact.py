@@ -337,3 +337,93 @@ def test_collapse_superseded_tool_outputs_ignores_different_paths_and_tools():
     assert collapsed[2].content == "x" * 5000
     assert collapsed[4].content == "y" * 5000
     assert collapsed[6].content == "z" * 5000
+
+
+# -- one turn that outgrows the context by itself (a long Momentum run) -----------------------
+
+
+class ProbeTool:
+    """A shell stand-in for the turn below: every call prints a long trace."""
+
+    from quark.tools.base import Tool as _Tool
+
+    class Shell(_Tool):
+        name = "run_shell"
+        description = "shell"
+        parameters = {"type": "object", "properties": {"command": {"type": "string"}}}
+
+        def run(self, command: str = "") -> str:
+            return f"trace of {command[-12:]}\n" + "ball at 12 40, paddle at 10 44\n" * 100 + "[exit code 1]"
+
+
+class TurnProvider(Provider):
+    """Answers each step with a long script, the summary request with a summary, and stops after
+    `steps` scripts. Records how big every request it got was."""
+
+    name = "fake"
+
+    def __init__(self, steps: int):
+        super().__init__(api_key="fake", model="fake")
+        self.steps = steps
+        self.sizes: list[int] = []
+        self.summaries = 0
+        self.first_user: list[str] = []
+        self.summary_requests: list[str] = []
+
+    def complete(self, messages, tools, system, on_delta=None) -> CompletionResult:
+        if system.startswith("An AI coding agent is in the middle of a long task"):
+            self.summaries += 1
+            self.summary_requests.append(messages[0].content)
+            return CompletionResult(content="- tried dbg scripts 0..n; the ball misses the paddle edge")
+        self.sizes.append(estimate_tokens(messages))
+        self.first_user.append(next(m.content for m in messages if m.role == "user"))
+        if self.steps == 0:
+            return CompletionResult(content="Found it.")
+        self.steps -= 1
+        script = f"cat > /tmp/dbg{self.steps}.js <<'EOF'\n" + "const vm=require('vm');\n" * 120 + f"EOF\nnode /tmp/dbg{self.steps}.js"
+        return CompletionResult(content="", tool_calls=[ToolCall(id=f"c{self.steps}", name="run_shell", arguments={"command": script})])
+
+
+def test_a_long_turn_is_summarized_instead_of_overflowing(tmp_path, monkeypatch):
+    provider = TurnProvider(steps=60)
+    agent = Agent(
+        provider=provider,
+        tools=ToolRegistry([ProbeTool.Shell()]),
+        session=make_session(tmp_path, monkeypatch),
+        compact_threshold=12_000,
+    )
+    reply = agent.step("Haz que la bola rebote bien en la pala.")
+    assert reply.startswith("Found it.")
+    assert provider.summaries >= 1
+    budget = 12_000
+    # Without the summary 60 steps of ~1,500 tokens each would reach ~90,000.
+    assert max(provider.sizes) <= budget
+    # The request stays word for word, after the summary.
+    assert provider.first_user[-1].endswith("Haz que la bola rebote bien en la pala.")
+    assert "the ball misses the paddle edge" in provider.first_user[-1]
+    # A later summary folds in the one before rather than stacking up next to it.
+    assert provider.summaries >= 2
+    assert "Summary of the earlier steps on it" in provider.summary_requests[-1]
+    assert provider.first_user[-1].count("Steps taken so far") == 1
+    messages = agent.session.messages
+    assert messages[0].role == "user" and messages[1].role == "assistant"
+    ids = {tc.id for m in messages for tc in m.tool_calls}
+    assert ids == {m.tool_call_id for m in messages if m.role == "tool"}
+
+
+def test_old_tool_arguments_are_shortened_under_pressure():
+    from quark.compact import trim_old_tool_arguments
+
+    big = "a" * 10_000
+    messages = [
+        Message(role="user", content="go"),
+        Message(role="assistant", tool_calls=[ToolCall(id="1", name="write_file", arguments={"path": "g.js", "content": big})]),
+        Message(role="tool", content="Wrote g.js", tool_call_id="1", name="write_file"),
+        Message(role="assistant", tool_calls=[ToolCall(id="2", name="write_file", arguments={"path": "g.js", "content": big})]),
+        Message(role="tool", content="Wrote g.js", tool_call_id="2", name="write_file"),
+    ]
+    out = trim_old_tool_arguments(messages, threshold=1_000, keep_last=2)
+    assert len(out[1].tool_calls[0].arguments["content"]) < 1_000
+    assert out[1].tool_calls[0].arguments["path"] == "g.js"
+    assert out[3].tool_calls[0].arguments["content"] == big  # the latest call stays whole
+    assert messages[1].tool_calls[0].arguments["content"] == big  # the original isn't changed

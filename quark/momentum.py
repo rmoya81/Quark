@@ -47,7 +47,12 @@ EMOJI = "💨"
 
 # Defaults for the limits; ~/.quark/config.json "momentum": {"steps", "minutes", "cost"}
 # or the --momentum-* flags override them. 0 or null turns a limit off (steps can't be off).
+# Steps counts model requests in a row without progress (a file changed, the goal moved on):
+# a model still getting somewhere isn't stopped by it, only one going round in circles. The
+# minutes (and cost) end the whole turn; STEPS_CEILING times the step limit is the last stop
+# for a run with no time limit.
 DEFAULT_STEPS = 120
+STEPS_CEILING = 10
 DEFAULT_MINUTES = 60.0
 # Times Quark sends the model back to work in a row without anything getting done in between.
 MAX_IDLE_NUDGES = 3
@@ -118,6 +123,14 @@ REASSESS = (
 IDLE = (
     f"[{NAME}] {STALL_STEPS} steps without changing a file. If you're still narrowing down a "
     "cause, go on; if not, make the change now."
+)
+# Later reminders, every IDLE_AGAIN steps still without a change: a debugging run that writes
+# one throwaway script after another (seen with a local model: 79 in a row) needs more than one.
+IDLE_AGAIN = 3 * STALL_STEPS
+IDLE_LONG = (
+    f"[{NAME}] {{n}} steps without changing a file. Stop probing: write down in one or two "
+    "sentences what the evidence so far shows, then change the code that it points to. Don't "
+    f"write another throwaway script for the same question. If only the user can unblock this, call {TOOL} with blocked."
 )
 ALREADY_REFUSED = (
     "Error: this exact call was already refused in this task, so Quark didn't run or ask it again. "
@@ -881,6 +894,9 @@ def workspace_fingerprint(root: Path | None) -> dict[str, tuple[int, int]] | Non
 class Run:
     """The bookkeeping of one turn in this mode: what decides whether a reply may end it."""
 
+    total_steps: int | None = None
+    idle_steps = 0
+
     def __init__(self, store: GoalStore, limits: Limits, cost_now, root: Path | None = None):
         self.store = store
         self.root = root
@@ -908,6 +924,10 @@ class Run:
         self.done_now = False  # the stop being judged is a goal call with done=
         self.nudged_no_change = False  # "done" with no file changed was questioned once
         self.idle_nudged = False
+        self.next_idle_nudge = STALL_STEPS  # idle_steps at which the next reminder goes
+        # Total model requests allowed, whatever the progress (a turn nobody watches); else the
+        # step limit counts only requests without progress, up to STEPS_CEILING times it.
+        self.total_steps: int | None = None
         self.audits = 0  # times the unproven requirements were listed back
         self.passed: dict[str, int] = {}  # command -> self.changes when it last exited 0
         self.stop_reason: str | None = None
@@ -930,6 +950,7 @@ class Run:
         self.idle_steps = 0
         self.idle_nudges = 0
         self.reassessed = False
+        self.next_idle_nudge = STALL_STEPS
 
     def after_tool(self, name: str, arguments: Any, output: str, goal_tool: "GoalTool | None") -> None:
         """Bookkeeping after each tool call the model made."""
@@ -985,19 +1006,26 @@ class Run:
 
     def stuck(self, repeating: bool) -> str | None:
         """"nudge" the first time the model loops, "stop" if it loops again after that nudge.
-        STALL_STEPS steps with nothing changed get "idle" once per turn and never end it: a
-        model still reading and running commands may be narrowing down a bug (one run was cut
-        off that way while it debugged). Else None."""
+        STALL_STEPS steps with nothing changed get "idle", and so does every IDLE_AGAIN more
+        steps still without a change; those never end the turn by themselves: a model still
+        reading and running commands may be narrowing down a bug (one run was cut off that way
+        while it debugged). The step limit does, once that many go by. Else None."""
         if repeating:
             if not self.reassessed:
                 self.reassessed = True
                 self.idle_steps = 0
+                self.next_idle_nudge = STALL_STEPS
                 return "nudge"
             return "stop"
-        if self.idle_steps >= STALL_STEPS and not self.idle_nudged:
+        if self.idle_steps >= self.next_idle_nudge:
             self.idle_nudged = True
+            self.next_idle_nudge = self.idle_steps + IDLE_AGAIN
             return "idle"
         return None
+
+    def idle_text(self) -> str:
+        """The reminder for "idle": short the first time, firmer after that."""
+        return IDLE if self.idle_steps <= STALL_STEPS else IDLE_LONG.format(n=self.idle_steps)
 
     def note_refusal(self, key: str) -> None:
         goal = self.store.load()
@@ -1012,8 +1040,13 @@ class Run:
     # -- limits -------------------------------------------------------------------------
 
     def limit_reached(self) -> str | None:
-        if self.steps >= self.limits.steps:
-            return f"the step limit ({self.limits.steps})"
+        if self.total_steps is not None:
+            if self.steps >= self.total_steps:
+                return f"the step limit ({self.total_steps})"
+        elif self.idle_steps >= self.limits.steps:
+            return f"{self.idle_steps} steps without progress"
+        elif self.steps >= self.limits.steps * STEPS_CEILING:
+            return f"the step limit ({self.limits.steps * STEPS_CEILING})"
         if self.limits.minutes and self._elapsed() >= self.limits.minutes * 60:
             return f"the time limit ({self.limits.minutes:g} min)"
         if self.limits.cost:

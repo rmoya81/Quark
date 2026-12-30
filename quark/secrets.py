@@ -23,6 +23,9 @@ _PATTERNS = [
 # NAME=value / "name": "value" where the name looks like a credential.
 _ASSIGNMENT = re.compile(
     r"""(?ix)
+    # The name starts where a word does: tried from inside a long run of letters (minified code,
+    # base64) the match took time growing with the square of its length (20,000 characters: 10 s).
+    (?<![\w.-])
     ( [\w.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|credential)[\w.-]* ["']? \s* [:=] \s* ["']? )
     ( [^\s"',;]{6,} )
     """

@@ -120,14 +120,30 @@ function momentumPart(part) {
     const open = /^criteria (.+) still open$/.exec(m[1])?.[1];
     const unproven = /^requirements (.+) without proof$/.exec(m[1])?.[1];
     const key = STOP_REASONS[m[1]] || (open ? "momentum.stop.open" : unproven ? "momentum.stop.unproven" : null);
-    return t("momentum.stopped", { reason: key ? t(key, { criteria: open ?? unproven }) : m[1] });
+    // "the step limit (120)", "48 steps without progress": the rows of server.json.
+    return t("momentum.stopped", { reason: key ? t(key, { criteria: open ?? unproven }) : serverText(m[1], { lines: false }) });
   }
   return part;
 }
 
 /** Text of an answer with Momentum's closing line in the interface's language. */
+// The lines Quark itself writes when it ends a turn before the model finished ("Stopped at the
+// step limit (120) before the work was finished.", "[stopped by the user]"): only these, so
+// the model's own text around them stays as it was written. Their rows are in server.json.
+const STOP_LINE = /^(?:Stopped[ :].*|Reached the maximum number of tool iterations.*|\[stopped by the user\])$/;
+
+function stopLines(text) {
+  if (!/Stopped|Reached the maximum|\[stopped by/.test(text)) return text;
+  return text
+    .split("\n")
+    .map((line) => (STOP_LINE.test(line) ? serverText(line, { lines: false }) : line))
+    .join("\n");
+}
+
 export function localizeMomentum(text) {
-  if (i18n.lang === "en" || !text || !text.includes("— ")) return text;
+  if (i18n.lang === "en" || !text) return text;
+  text = stopLines(text);
+  if (!text.includes("— ")) return text;
   return text.replace(MOMENTUM_LINE, (all, start, name, rest) =>
     `${start}— ${name}: ${rest.split(" · ").map(momentumPart).join(" · ")}`);
 }
