@@ -96,13 +96,27 @@ class PasteTest {
         Thread.sleep(800)
     }
 
+    /** The emulator's launcher sometimes stops answering and its dialog takes the focus: Wait. */
+    private fun dismissSystemAnr() {
+        repeat(3) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+            if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+            var wait: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+            while (wait != null && !wait.isClickable) wait = wait.parent
+            wait?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            Thread.sleep(1500)
+        }
+    }
+
     private fun longPress(scenario: ActivityScenario<MainActivity>, selector: String) {
+        dismissSystemAnr()
         val (x, y) = centre(scenario, selector)
         touch(x, y, 1200)
         Thread.sleep(1500)
     }
 
     private fun tap(scenario: ActivityScenario<MainActivity>, selector: String) {
+        dismissSystemAnr()
         val (x, y) = centre(scenario, selector)
         touch(x, y, 60)
         Thread.sleep(800)
@@ -183,7 +197,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 1. Text copied in another app.
-        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "copied elsewhere")) }
+        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "copied elsewhere")) }
         if (!pasteInto(scenario, "1-otra-app", "copied elsewhere", notes)) failed += "1 (text from another app)"
         clearComposer(scenario)
 
@@ -193,7 +207,7 @@ class PasteTest {
         waitFor(scenario, "send button", 20, "!document.querySelector('button.send').disabled")
         js(scenario, "document.querySelector('button.send').click(); true")
         waitFor(scenario, "answer", 180, "document.body.innerText.includes('Want me to go deeper') && !document.querySelector('button.send.stop')")
-        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
         js(scenario, "document.querySelector('.user .utext').scrollIntoView({ block: 'center' }); true")
         Thread.sleep(1500)
         // A phone shows the message's actions after a long press on it; a screen with a precise
@@ -215,7 +229,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 2b. A code block's own Copy button (a real tap).
-        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
         js(scenario, "document.querySelector('[data-copy]').scrollIntoView({ block: 'center' }); true")
         Thread.sleep(1500)
         tap(scenario, "document.querySelector('[data-copy]')")
@@ -226,7 +240,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 3. After the left column was opened and closed (it clears a selection on the way).
-        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "after the drawer")) }
+        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "after the drawer")) }
         js(scenario, "document.querySelector('button[aria-label=\"Open the sidebar\"]').click(); true")
         Thread.sleep(1500)
         tapAt(scenario, 0.95, 0.5)
@@ -238,7 +252,7 @@ class PasteTest {
         // 4. The box already has text in it.
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = 'hello there';
             t.dispatchEvent(new Event('input', { bubbles: true })); return true })()""")
-        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "more text")) }
+        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "more text")) }
         if (!pasteInto(scenario, "4-con-texto", "more text", notes)) failed += "4 (box with text)"
 
         File(shots, "pegar-notas.txt").writeText(notes.joinToString("\n"))
