@@ -161,6 +161,8 @@ async function bridgeTransport(onLine, onExit, onGone) {
       return attached;
     },
     send: (line) => post(api("send", client), line),
+    /** Where to download a file of this core's folder from (GET /api/file). */
+    fileUrl: (path) => `${api("file", client)}&path=${encodeURIComponent(path)}`,
     // Without `force` a core that's working goes on (and is stopped once it's done) if this was
     // the last page on it; with it, it stops now (still not if another page follows it).
     async stop(force = false) {
@@ -269,6 +271,12 @@ export class Core {
   start(workspace) {
     this.link.failPending("The Quark core restarted.");
     return this.link.transport.start(workspace);
+  }
+
+  /** The link that downloads `path` (a file Quark wrote) from the folder of the conversation
+   * on screen, or null where there is none to give (the desktop app's window has no server). */
+  fileUrl(path) {
+    return this.link?.transport.fileUrl?.(path) ?? null;
   }
 
   stop() {

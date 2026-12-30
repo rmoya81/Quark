@@ -616,5 +616,8 @@
   "setup.serverUrl": "Dirección del servidor",
   "setup.needsUrl": "Escribe la dirección del servidor (por ejemplo http://127.0.0.1:8080/v1).",
   "setup.pointsAt": "Usa la conexión compatible con {provider} para hablar con {server}. Su dirección se mantiene al guardar.",
-  "setup.testing": "Probando…"
+  "setup.testing": "Probando…",
+  "files.download": "Descargar",
+  "files.downloadNamed": "Descargar {name}",
+  "files.title": "Archivos de esta respuesta"
 }

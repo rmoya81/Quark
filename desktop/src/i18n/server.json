@@ -908,5 +908,40 @@
   "the worker made no change in {1} steps",
   "el trabajador no cambió nada en {1} pasos",
   "el treballador no ha canviat res en {1} passos"
+ ],
+ [
+  "No file given.",
+  "No se indicó ningún archivo.",
+  "No s'ha indicat cap fitxer."
+ ],
+ [
+  "That file is no longer there.",
+  "Ese archivo ya no está.",
+  "Aquest fitxer ja no hi és."
+ ],
+ [
+  "Only files inside this conversation's folder can be downloaded.",
+  "Solo se pueden descargar archivos de la carpeta de esta conversación.",
+  "Només es poden baixar fitxers de la carpeta d'aquesta conversa."
+ ],
+ [
+  "Files inside .git can't be downloaded.",
+  "Los archivos de dentro de .git no se pueden descargar.",
+  "Els fitxers de dins de .git no es poden baixar."
+ ],
+ [
+  "That is not a file.",
+  "Eso no es un archivo.",
+  "Això no és un fitxer."
+ ],
+ [
+  "That file is larger than {1} MB.",
+  "Ese archivo pasa de {1} MB.",
+  "Aquest fitxer passa de {1} MB."
+ ],
+ [
+  "Can't read that file: {1}",
+  "No se puede leer ese archivo: {1}",
+  "No es pot llegir aquest fitxer: {1}"
  ]
 ]

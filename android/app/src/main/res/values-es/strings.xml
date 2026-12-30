@@ -158,4 +158,7 @@
     <string name="tool_delete_directory">Borrar carpeta</string>
     <string name="tool_web_fetch">Leer página web</string>
     <string name="tool_run_mcp_code">Ejecutar código MCP</string>
+    <string name="download_started">Descargando %1$s…</string>
+    <string name="download_done">Guardado en Descargas: %1$s</string>
+    <string name="download_failed">No se pudo descargar %1$s: %2$s</string>
 </resources>

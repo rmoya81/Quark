@@ -1030,6 +1030,55 @@ def phone_url(proxy_hosts: frozenset[str]) -> str | None:
     return None
 
 
+MAX_DOWNLOAD = 512 * 1024 * 1024  # the biggest file a page may download from its folder
+
+
+class NotDownloadable(Exception):
+    """Why a file can't be downloaded; `status` is the HTTP answer to give."""
+
+    def __init__(self, message: str, status: int = 403):
+        super().__init__(message)
+        self.status = status
+
+
+def download_target(workspace: str, path: str) -> Path:
+    """The file `path` names (relative to `workspace`, or absolute inside it), for the page's
+    Download button on a file Quark wrote. Only a regular file inside the conversation's own
+    folder, symbolic links followed (one that leads out is refused), and nothing inside a .git
+    folder (git's own files, its config among them, are not the project's documents)."""
+    from .tools.fs import _is_dot_git  # lazy: the tools aren't needed to start `quark web`
+
+    if not path or "\x00" in path:
+        raise NotDownloadable("No file given.", 400)
+    root = Path(workspace).resolve()
+    candidate = Path(path).expanduser()
+    candidate = candidate if candidate.is_absolute() else root / candidate
+    try:
+        resolved = candidate.resolve(strict=True)
+    except (OSError, RuntimeError):
+        raise NotDownloadable("That file is no longer there.", 404) from None
+    try:
+        inside = resolved.relative_to(root)
+    except ValueError:
+        raise NotDownloadable("Only files inside this conversation's folder can be downloaded.") from None
+    if any(_is_dot_git(part) for part in inside.parts):
+        raise NotDownloadable("Files inside .git can't be downloaded.")
+    if not resolved.is_file():
+        raise NotDownloadable("That is not a file.", 404 if not resolved.exists() else 403)
+    if resolved.stat().st_size > MAX_DOWNLOAD:
+        raise NotDownloadable(f"That file is larger than {MAX_DOWNLOAD // (1024 * 1024)} MB.", 413)
+    return resolved
+
+
+def attachment_header(name: str) -> str:
+    """Content-Disposition for a download called `name`: an ASCII fallback, and the real name
+    (accents, ñ) for every browser that reads `filename*`."""
+    from urllib.parse import quote
+
+    plain = "".join(c if 32 <= ord(c) < 127 and c not in '"\\;' else "_" for c in name) or "file"
+    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 def _same_token(given: str, token: str) -> bool:
     """compare_digest of two texts, which raises on non-ASCII ones: compare their bytes."""
     return hmac.compare_digest(given.encode("utf-8", "replace"), token.encode("utf-8", "replace"))
@@ -1345,12 +1394,49 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.server.tasks.listing())
         if url.path == "/api/tasks/diff":
             return self._json(*self.server.tasks.diff(query.get("name", "")))
+        if url.path == "/api/file":  # a file Quark wrote, from the conversation's folder
+            return self._download(query)
         if url.path == "/api/me":
             # "name": what the phone app calls this computer, instead of an address.
             return self._json(200, {"device": self.device, "computer": self._is_computer, "name": computer_name()})
         if url.path == "/api/update":  # is a newer Quark out, and how far an update has got
             return self._json(200, self.server.updates.status(force=query.get("check") == "1"))
         return self._static(url.path)
+
+    def _download(self, query: dict[str, str]) -> None:
+        """GET /api/file?client=…&path=…: the file, as a download, from the folder of that page's
+        core. `check=1` answers {name, size} instead, so the page can say why before leaving."""
+        core = self.server.cores.get(query.get("client", ""))
+        if core is None:
+            return self._reply(409, b"No core for this page; start one first.")
+        try:
+            target = download_target(core.workspace, query.get("path", ""))
+        except NotDownloadable as exc:
+            return self._reply(exc.status, str(exc).encode("utf-8"))
+        size = target.stat().st_size
+        if query.get("check") == "1":
+            return self._json(200, {"name": target.name, "size": size})
+        try:
+            handle = target.open("rb")
+        except OSError as exc:
+            return self._reply(403, f"Can't read that file: {exc.strerror or exc}".encode("utf-8"))
+        with handle:
+            self.send_response(200)
+            # Never shown as a page of this site (an .html or .svg Quark wrote could run scripts
+            # with the page's sign-in): always a download, of no type the browser would open.
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", attachment_header(target.name))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self._cors()
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            while chunk := handle.read(256 * 1024):
+                self.wfile.write(chunk)
 
     def _json(self, status: int, data) -> None:
         self._reply(status, json.dumps(data).encode("utf-8"), "application/json; charset=utf-8")

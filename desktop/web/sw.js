@@ -23,6 +23,9 @@ self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  // A file downloaded from the conversation's folder (GET /api/file) goes straight to the
+  // browser, never through the worker (nothing to keep offline, and it may be large).
+  if (url.pathname === "/api/file") return;
   if (request.mode === "navigate") {
     event.respondWith(fetch(request).catch(() => caches.match("/offline.html")));
   } else if (KEEP.includes(url.pathname)) {
