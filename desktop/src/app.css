@@ -162,7 +162,8 @@ select {
 ::-webkit-scrollbar-thumb:hover {
   background-color: color-mix(in srgb, var(--text) 24%, transparent);
 }
-::-webkit-scrollbar-track {
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
   background: transparent;
 }
 
