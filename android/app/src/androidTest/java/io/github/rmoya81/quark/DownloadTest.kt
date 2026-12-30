@@ -110,9 +110,11 @@ class DownloadTest {
         assumeTrue("Needs -e pairLink5 (android/scripts/e2e.sh)", link != null)
         // Nothing left from an earlier run.
         saved().forEach { context.contentResolver.delete(ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, it), null, null) }
+        // Run last (android/scripts/e2e.sh), its pairing code may be over 5 minutes old by then:
+        // the computer the paste test paired at 127.0.0.1 is the same quark web, so use it.
         val servers = Servers(context)
-        servers.all().forEach { servers.remove(it.id) }
-        Pairing.pair(context, Links.parsePairing(link!!)!!)
+        val earlier = servers.all().firstOrNull { it.origin.startsWith("http://127.0.0.1:8765") }
+        if (earlier != null) servers.currentId = earlier.id else Pairing.pair(context, Links.parsePairing(link!!)!!)
 
         val scenario = ActivityScenario.launch<MainActivity>(launcher())
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
