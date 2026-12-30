@@ -208,13 +208,13 @@ class PasteTest {
         js(scenario, "document.querySelector('button.send').click(); true")
         waitFor(scenario, "answer", 180, "document.body.innerText.includes('Want me to go deeper') && !document.querySelector('button.send.stop')")
         dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
-        js(scenario, "document.querySelector('.user .utext').scrollIntoView({ block: 'center' }); true")
+        js(scenario, "[...document.querySelectorAll('.user .utext')].at(-1).scrollIntoView({ block: 'center' }); true")
         Thread.sleep(1500)
         // A phone shows the message's actions after a long press on it; a screen with a precise
         // pointer (as the emulator reports) keeps a Copy icon under it.
-        val copyButton = "document.querySelector('.user-actions button[title=\"Copy\"]')"
-        if (!holds(scenario, copyButton)) longPress(scenario, "document.querySelector('.user .utext')")
-        val labelled = "[...document.querySelectorAll('.user-actions.labelled button')].find((b) => b.textContent.includes('Copy'))"
+        val copyButton = "[...document.querySelectorAll('.user-actions button[title=\"Copy\"]')].at(-1)"
+        if (!holds(scenario, copyButton)) longPress(scenario, "[...document.querySelectorAll('.user .utext')].at(-1)")
+        val labelled = "[...document.querySelectorAll('.user-actions.labelled button')].findLast((b) => b.textContent.includes('Copy'))"
         val button = if (holds(scenario, copyButton)) copyButton else labelled
         shot("2-acciones")
         var copied = ""
