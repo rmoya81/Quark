@@ -18,11 +18,13 @@ from .compact import (
     DEFAULT_COMPACT_THRESHOLD,
     MAX_TOOL_OUTPUT_CHARS,
     collapse_superseded_tool_outputs,
+    compact_within_turn,
     estimate_tokens,
     head_and_tail,
     keep_recent_tokens_for,
     threshold_for_window,
     maybe_compact,
+    trim_old_tool_arguments,
     trim_old_tool_outputs,
 )
 from .attachments import expand_with_images
@@ -664,6 +666,22 @@ class Agent:
 
     # -- Momentum mode (see momentum.py) --------------------------------------------------
 
+    def _compact_turn(self, budget: int) -> None:
+        """Folds this turn's earlier steps into a summary when they no longer fit (compact.py
+        compact_within_turn). A failed summary leaves the history as it was."""
+        try:
+            compacted = compact_within_turn(
+                self.session.messages, self.provider, budget, keep_recent_tokens_for(budget)
+            )
+        except Exception:  # noqa: BLE001 - the turn goes on; trimming already did what it could
+            return
+        if compacted is self.session.messages:
+            return
+        self.session.messages = compacted
+        self.invalidate_usage()
+        self.session.save()
+        self._notify("The context was full, so Quark summarized the earlier steps of this task and carries on.")
+
     def _start_momentum(self, user_input: str) -> "momentum.Run":
         if self.momentum_limits is None:
             try:
@@ -696,14 +714,11 @@ class Agent:
         tool.store.save(goal)
         tool.request = user_input[:500]
         tool.root = root
-        limits = self.momentum_limits
-        if self.unattended and limits.steps > self.max_tool_iterations:
-            # Nobody can press Stop: the unattended cap applies to Momentum as to Build, since
-            # Momentum no longer ends a turn after a few idle steps by itself.
-            import dataclasses
-
-            limits = dataclasses.replace(limits, steps=self.max_tool_iterations)
-        run = momentum.Run(tool.store, limits, self.session_cost, root)
+        run = momentum.Run(tool.store, self.momentum_limits, self.session_cost, root)
+        if self.unattended:
+            # Nobody can press Stop: the unattended cap on all requests applies to Momentum as
+            # to Build, progress or not, since Momentum's own step limit counts only idle steps.
+            run.total_steps = min(self.momentum_limits.steps, self.max_tool_iterations)
         tool.turn = run
         return run
 
@@ -1263,9 +1278,14 @@ class Agent:
                 # outright, before falling back to token-threshold head-and-tail trimming.
                 collapsed = collapse_superseded_tool_outputs(self.session.messages, budget, keep_last)
                 trimmed = trim_old_tool_outputs(collapsed, budget, keep_last)
+                trimmed = trim_old_tool_arguments(trimmed, budget, keep_last)
                 if trimmed is not self.session.messages and trimmed != self.session.messages:
                     self.invalidate_usage()
                 self.session.messages = trimmed
+                if iterations > 1 and estimate_tokens(self.session.messages) > budget:
+                    # This turn alone outgrew the context (a long Momentum run): without this a
+                    # local server drops the start of the conversation, request included.
+                    self._compact_turn(budget)
             specs = self.tools.specs()
             if plan:
                 specs = [spec for spec in specs if spec.name in READ_ONLY_TOOLS]
@@ -1512,7 +1532,11 @@ class Agent:
                 # A loop: one nudge to change approach, then stop. A run of steps with no change: one nudge.
                 stuck = run.stuck(repeating=stop_reason is not None)
                 if stuck == "idle":
-                    self.session.append(Message(role="user", content=momentum.IDLE))
+                    if run.idle_steps > momentum.STALL_STEPS and self._can_escalate():
+                        # The worker keeps probing without changing anything: the expert takes over.
+                        self._escalate(f"the worker made no change in {run.idle_steps} steps")
+                        continue
+                    self.session.append(Message(role="user", content=run.idle_text()))
                     self.session.save()
                     continue
                 if stuck == "nudge":

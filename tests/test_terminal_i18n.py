@@ -296,6 +296,33 @@ def test_momentum_s_closing_line_reads_as_on_the_web(lang):
             assert words[ours] == web[f"momentum.{key}"], (code, ours)
 
 
+def test_quark_s_own_stop_lines_are_translated_and_the_model_s_text_is_not(lang):
+    # Seen on Rubén's phone (2026-12-30): "Stopped at the step limit (120) before the work was
+    # finished." and "parado: the step limit (120)" stayed in English in a Spanish interface.
+    answer = (
+        "Stopped: the ball keeps going.\nStopped at 48 steps without progress before the work was finished."
+        "\n\n— Momentum: 140 steps, 10m 50s · stopped: 48 steps without progress"
+    )
+    lang("es")
+    assert i18n.momentum_line(answer) == (
+        "Stopped: the ball keeps going.\nParado antes de terminar el trabajo: 48 pasos sin avances."
+        "\n\n— Momentum: 140 pasos, 10 min 50 s · parado: 48 pasos sin avances"
+    )
+    assert i18n.momentum_line("Stopped at the step limit (120) before the work was finished.") == (
+        "Parado antes de terminar el trabajo: el límite de pasos (120)."
+    )
+    assert i18n.momentum_line("Reached the maximum number of tool iterations without a final answer.") == (
+        "Se llegó al máximo de pasos sin una respuesta final."
+    )
+    assert i18n.momentum_line("Half done\n[stopped by the user]") == "Half done\n[parado por el usuario]"
+    lang("ca")
+    assert i18n.momentum_line("Stopped at the time limit (60 min) in the middle of a reply, before the work was finished.") == (
+        "Aturat a mitja resposta, abans d'acabar la feina: el límit de temps (60 min)."
+    )
+    lang("en")
+    assert i18n.momentum_line(answer) == answer
+
+
 def test_a_momentum_turn_ends_with_its_line_in_spanish(capsys, lang):
     from quark.cli import _ChatTurn
 

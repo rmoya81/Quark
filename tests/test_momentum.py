@@ -115,14 +115,29 @@ def test_deny_rule_refusals_count_too():
     assert not momentum.refused("Error: command timed out after 120s")
 
 
-def test_step_limit_ends_the_turn_with_a_report(tmp_path, monkeypatch):
+def test_step_limit_counts_steps_without_progress(tmp_path, monkeypatch):
+    # Rubén's Arkanoid run (2026-12-30) was cut at 120 steps in all, while it still worked: the
+    # limit now counts model requests in a row with nothing changed.
     write = WriteTool()
-    responses = [call("goal", 0, criteria=["x"])] + [call("write_file", n, path=f"{n}.py") for n in range(1, 30)]
+    shell = FakeShell([f"probe {n}\n[exit code 1]" for n in range(40)])
+    responses = [call("goal", 0, criteria=["x"])] + [call("write_file", n, path=f"{n}.py") for n in range(1, 9)]
+    responses += [call("run_shell", n, command=f"node /tmp/dbg{n}.js") for n in range(10, 40)]
+    agent, _ = make(tmp_path, monkeypatch, responses, tools=[write, shell])
+    agent.momentum_limits = momentum.Limits(steps=5, minutes=None)
+    reply = agent.step("do x")
+    assert write.calls == 8  # well past 5 steps in all: each one changed a file
+    assert "5 steps without progress" in reply
+    assert len(shell.commands) == 5
+
+
+def test_a_run_with_no_time_limit_still_has_a_ceiling(tmp_path, monkeypatch):
+    write = WriteTool()
+    responses = [call("write_file", n, path=f"{n}.py") for n in range(1, 80)]
     agent, _ = make(tmp_path, monkeypatch, responses, tools=[write])
     agent.momentum_limits = momentum.Limits(steps=5, minutes=None)
     reply = agent.step("do x")
-    assert "step limit (5)" in reply
-    assert write.calls == 4
+    assert f"step limit ({5 * momentum.STEPS_CEILING})" in reply
+    assert write.calls == 5 * momentum.STEPS_CEILING
 
 
 def test_cost_limit(tmp_path, monkeypatch):
@@ -537,16 +552,19 @@ def test_a_question_has_nothing_to_prove(tmp_path, monkeypatch):
     assert momentum.GoalStore(agent.session).load().finished
 
 
-def test_steps_without_a_change_get_one_nudge_and_never_end_the_turn(tmp_path, monkeypatch):
+def test_steps_without_a_change_get_reminders_and_never_end_the_turn(tmp_path, monkeypatch):
     # Seen with glm-5.3-flash: a run still debugging (reading, running commands) was ended as stuck.
     root = project(tmp_path)
-    shell = FakeShell([f"trace {n}\n[exit code 1]" for n in range(20)])
-    responses = [call("run_shell", n, command=f"python -c 'probe({n})'") for n in range(20)]
-    responses += [call("write_file", 30, path="fix.py"), call("goal", 31, proof={"1": "n/a: a probe"}), text("Found and fixed.")]
+    shell = FakeShell([f"trace {n}\n[exit code 1]" for n in range(36)])
+    responses = [call("run_shell", n, command=f"python -c 'probe({n})'") for n in range(36)]
+    responses += [call("write_file", 40, path="fix.py"), call("goal", 41, proof={"1": "n/a: a probe"}), text("Found and fixed.")]
     agent, _ = make(tmp_path, monkeypatch, responses, tools=[shell, DiskWrite(root)])
     agent.workspace = root
     reply = agent.step("Find why it crashes.")
     assert user_texts(agent).count(momentum.IDLE) == 1
+    # A firmer one after IDLE_AGAIN more steps still without a change.
+    later = momentum.IDLE_LONG.format(n=momentum.STALL_STEPS + momentum.IDLE_AGAIN)
+    assert user_texts(agent).count(later) == 1
     assert momentum.REASSESS not in user_texts(agent)
     assert reply.startswith("Found and fixed.")
 

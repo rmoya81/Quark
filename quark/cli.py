@@ -371,7 +371,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--momentum-steps",
         type=int,
         default=None,
-        help='Momentum mode: most model requests in one turn (default 120; also "momentum": {"steps"} in ~/.quark/config.json).',
+        help='Momentum mode: most model requests in a row with no file changed before the turn stops (default 120; a run still changing files goes on, up to 10 times that; also "momentum": {"steps"} in ~/.quark/config.json).',
     )
     parser.add_argument(
         "--momentum-minutes",
@@ -1149,6 +1149,10 @@ class _ChatTurn:
             print()
         elif shown and final.startswith(shown):
             print(final[len(shown):].rstrip())
+        elif shown and final.endswith(shown):
+            # Only Momentum's closing line streamed; a safeguard wrote what goes before it
+            # ("Stopped at the step limit…"): print that part, not the line a second time.
+            print("\n" + final[: -len(shown)].rstrip())
         else:
             print(("\n" if shown else "") + final)
 

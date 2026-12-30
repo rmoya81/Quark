@@ -179,6 +179,7 @@ _MOMENTUM_WORDS = {
         "step limit": "el límite de pasos ({})", "time limit": "el límite de tiempo ({})",
         "cost limit": "el límite de gasto ({})",
         "no progress after a change of approach": "sin avances tras cambiar de enfoque",
+        "idle": "{} pasos sin avances",
     },
     "ca": {
         "criteria": "{done}/{n} criteris complerts", "proven": "{done}/{n} requisits amb prova",
@@ -193,6 +194,7 @@ _MOMENTUM_WORDS = {
         "step limit": "el límit de passos ({})", "time limit": "el límit de temps ({})",
         "cost limit": "el límit de despesa ({})",
         "no progress after a change of approach": "sense avenços després de canviar d'enfocament",
+        "idle": "{} passos sense avenços",
     },
 }
 
@@ -219,13 +221,33 @@ def _momentum_part(part: str, words: dict[str, str]) -> str:
             reason = words["unproven"].format(criteria=r[1])
         elif r := re.fullmatch(r"the (step|time|cost) limit \((.+)\)", reason):
             reason = words[f"{r[1]} limit"].format(r[2])
+        elif r := re.fullmatch(r"(\d+) steps without progress", reason):
+            reason = words["idle"].format(r[1])
         return words["stopped"].format(reason=reason)
     return part
 
 
+# The lines Quark itself writes when it ends a turn before the model finished (quark/agent.py:
+# "Stopped at the step limit (120) before the work was finished.", "[stopped by the user]"…).
+# Only these lines are translated: the model's own text around them stays as it wrote it.
+_STOP_LINE = re.compile(r"^(?:Stopped[ :].*|Reached the maximum number of tool iterations.*|\[stopped by the user\])$")
+
+
+def stop_lines(text: str, lang: str | None = None) -> str:
+    """`text` with Quark's own "stopped" lines in the terminal's language (or `lang`)."""
+    code = lang or language()
+    column = _COLUMN.get(code)
+    if not column or not isinstance(text, str) or ("Stopped" not in text and "Reached the maximum" not in text and "[stopped by" not in text):
+        return text
+    return "\n".join(
+        (_match(line, column, 0) or line) if _STOP_LINE.match(line) else line for line in text.split("\n")
+    )
+
+
 def momentum_line(text: str, lang: str | None = None) -> str:
-    """`text` (an answer, or a streamed piece of one) with Momentum's closing line in the
-    terminal's language (or `lang`); anything else as it was."""
+    """`text` (an answer, or a streamed piece of one) with Momentum's closing line, and Quark's
+    own "stopped" lines, in the terminal's language (or `lang`); anything else as it was."""
+    text = stop_lines(text, lang)
     words = _MOMENTUM_WORDS.get(lang or language())
     if not words or not isinstance(text, str) or "— " not in text:
         return text
