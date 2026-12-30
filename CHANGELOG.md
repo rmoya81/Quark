@@ -5,6 +5,23 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.3] - 2026-12-30
+
+### Fixed
+- Settings in `quark web` and the desktop app: Ollama showed twice in the provider list (OpenAI
+  pointed at Ollama took its name) and there was no way to pick another server on your computer or
+  network. Each provider now keeps its own name, and "Local server" comes right after Ollama: any
+  OpenAI-compatible server (LM Studio, llama.cpp, vLLM…) at the address you give, with a button
+  that tests the connection and lists its models (and finds a Windows server from WSL). Saving no
+  longer drops the address of a provider that had one, such as OpenAI pointed at Ollama.
+- The chat stopped following the answer while it was written: a finger resting on the text left it
+  "touched" for good, and the smallest jump then stopped following. Now only recent finger or wheel
+  movement counts, the very bottom always follows, and sending a message follows its answer even
+  if you had scrolled up.
+- A long name or path in the model's reasoning added a sideways scrollbar (and a white corner in dark
+  mode); it now wraps. The reasons for the expert taking over in a duo (request failed, error
+  mid-response, stuck, out of steps, asked for it) are now in Spanish and Catalan too.
+
 ## [0.17.2] - 2026-12-29
 
 ### Fixed
