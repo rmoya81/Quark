@@ -616,5 +616,8 @@
   "setup.serverUrl": "Adreça del servidor",
   "setup.needsUrl": "Escriu l'adreça del servidor (per exemple http://127.0.0.1:8080/v1).",
   "setup.pointsAt": "Fa servir la connexió compatible amb {provider} per parlar amb {server}. La seva adreça es manté en desar.",
-  "setup.testing": "Provant…"
+  "setup.testing": "Provant…",
+  "files.download": "Baixa",
+  "files.downloadNamed": "Baixa {name}",
+  "files.title": "Fitxers d'aquesta resposta"
 }

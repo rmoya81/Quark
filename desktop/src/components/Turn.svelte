@@ -7,6 +7,8 @@
   import { foldable } from "../lib/steps.js";
   import Approval from "./Approval.svelte";
   import Icon from "./Icon.svelte";
+  import Downloads from "./Downloads.svelte";
+  import { core } from "../lib/core.js";
   import { t, localizeMomentum, serverText } from "../lib/i18n.svelte.js";
 
   let { item, last = false } = $props();
@@ -39,6 +41,20 @@
   let finished = $derived(
     last && item.done && !app.busy && !item.error && steps > 0 && !item.blocks.some((b) => b.type === "text" && FOOTER.test(b.text)),
   );
+
+  // The files this task wrote or edited (each once, in the order it first touched them), to
+  // download under the answer once it's done. Not in the desktop app's window: it has no server
+  // to download from, and the files are on that same computer.
+  const WRITES = new Set(["write_file", "edit_file"]);
+  let written = $derived.by(() => {
+    if (!item.done || !core.fileUrl(".")) return [];
+    const seen = new Set();
+    for (const b of item.blocks) {
+      const path = b.type === "tool" && WRITES.has(b.name) && !b.error && b.output != null && b.approval?.state !== "denied" ? b.arguments?.path : null;
+      if (typeof path === "string" && path.trim()) seen.add(path.trim());
+    }
+    return [...seen];
+  });
 
   // Momentum's last line ("— Momentum: 2 steps, 1s"): a quiet footer instead of text.
   const FOOTER = /\n*— Momentum: ([^\n]+)\s*$/;
@@ -98,6 +114,10 @@
         <span class="dots"><i></i><i></i><i></i></span>
         {item.label || (item.blocks.length ? t("turn.working") : t("turn.thinking"))}
       </div>
+    {/if}
+
+    {#if written.length}
+      <Downloads paths={written} />
     {/if}
 
     {#if finished}

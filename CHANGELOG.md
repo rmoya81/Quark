@@ -5,6 +5,13 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `quark web` (computer, phone and the Android app): under an answer, the files Quark wrote or
+  edited in that task, each with a Download button, as a chat app offers its files. Only files
+  inside the conversation's own folder can be downloaded (nothing through `..`, a link that leads
+  out, or `.git`), always as an attachment and never shown as a page of the site. The Android app
+  saves them in Downloads. Not in the desktop app, whose files are already on that computer.
+
 ## [0.17.6] - 2026-12-30
 
 ### Fixed

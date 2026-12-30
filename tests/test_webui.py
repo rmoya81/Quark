@@ -513,3 +513,76 @@ def test_the_update_endpoint_says_what_is_known_and_refuses_new_tasks_while_upda
     server.updates.state = "idle"
     _, res = request(server, "GET", "/api/update", cookie=False)
     assert res.status == 401
+
+
+# --- Download button on a file Quark wrote (GET /api/file)
+
+
+def _started(server, tmp_path, client="a"):
+    _, res = request(server, "POST", f"/api/start?client={client}", body=json.dumps({"workspace": str(tmp_path)}))
+    assert res.status == 204
+
+
+def test_a_file_of_the_folder_downloads_as_an_attachment(server, tmp_path):
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "comparativa año.md").write_text("# hola\n", encoding="utf-8")
+    _started(server, tmp_path)
+    _, res = request(server, "GET", "/api/file?client=a&path=docs%2Fcomparativa%20a%C3%B1o.md&check=1")
+    assert res.status == 200
+    assert json.loads(res.read()) == {"name": "comparativa año.md", "size": 7}
+    absolute = str(tmp_path / "docs" / "comparativa año.md")
+    from urllib.parse import quote
+
+    _, res = request(server, "GET", f"/api/file?client=a&path={quote(absolute)}")
+    assert res.status == 200
+    assert res.read() == b"# hola\n"
+    assert res.getheader("Content-Type") == "application/octet-stream"
+    assert res.getheader("Content-Disposition") == (
+        "attachment; filename=\"comparativa a_o.md\"; filename*=UTF-8''comparativa%20a%C3%B1o.md"
+    )
+    assert "sandbox" in res.getheader("Content-Security-Policy")
+
+
+def test_downloads_stay_inside_the_folder(server, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    (tmp_path / "secret.txt").write_text("no")
+    (work / ".git").mkdir()
+    (work / ".git" / "config").write_text("[core]")
+    (work / "sub").mkdir()
+    link = work / "out.txt"
+    try:
+        link.symlink_to(tmp_path / "secret.txt")
+    except OSError:
+        link = None
+    _started(server, work)
+    from urllib.parse import quote
+
+    for path, status in [
+        ("../secret.txt", 403),
+        (quote(str(tmp_path / "secret.txt")), 403),
+        (".git/config", 403),
+        ("sub", 403),
+        ("nothere.md", 404),
+        ("", 400),
+    ] + ([("out.txt", 403)] if link else []):
+        _, res = request(server, "GET", f"/api/file?client=a&path={path}")
+        assert res.status == status, path
+        assert b"secret" not in res.read()
+
+
+def test_downloads_need_the_sign_in_and_a_core(server, tmp_path):
+    (tmp_path / "a.txt").write_text("x")
+    _, res = request(server, "GET", "/api/file?client=a&path=a.txt")
+    assert res.status == 409  # no core for that page
+    _started(server, tmp_path)
+    _, res = request(server, "GET", "/api/file?client=a&path=a.txt", cookie=False)
+    assert res.status == 401
+
+
+def test_a_file_too_large_is_refused(server, tmp_path, monkeypatch):
+    (tmp_path / "big.bin").write_bytes(b"x" * 20)
+    monkeypatch.setattr(webui, "MAX_DOWNLOAD", 10)
+    _started(server, tmp_path)
+    _, res = request(server, "GET", "/api/file?client=a&path=big.bin")
+    assert res.status == 413
