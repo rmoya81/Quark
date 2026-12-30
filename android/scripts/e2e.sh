@@ -26,13 +26,13 @@ link3=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 # so the page's own Copy can use the clipboard.
 link4=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 link4="http://127.0.0.1:8765/?${link4#*\?}"
-# The download test at 127.0.0.1 too (a pairing code works once).
+# The download test at 127.0.0.1 too (a pairing code works once, for 5 minutes: it runs first).
 link5=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 link5="http://127.0.0.1:8765/?${link5#*\?}"
 echo "Pairing links: ${link%%=*}=… ${link2%%=*}=… ${relay%%\?*}?…"
 adb logcat -c
 adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" -e pairLink4 "$link4" -e pairLink5 "$link5" \
-    -e class "${E2E_CLASSES:-io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest,io.github.rmoya81.quark.PasteTest,io.github.rmoya81.quark.DownloadTest}" \
+    -e class "${E2E_CLASSES:-io.github.rmoya81.quark.DownloadTest,io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest,io.github.rmoya81.quark.PasteTest}" \
     io.github.rmoya81.quark.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
 adb pull /sdcard/Android/data/io.github.rmoya81.quark.debug/files/e2e "$out/" || true
 adb logcat -d > "$out/logcat.txt" || true
