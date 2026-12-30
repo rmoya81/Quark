@@ -5,6 +5,21 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Fixed
+- The model is told the full path of the folder it works in and the system it runs on (under WSL,
+  also how Windows opens it), and to give that path when it says where a file is. Seen in `quark
+  web`: after writing a file it told the user `C:\ia\...`, a folder recalled from another project.
+- Momentum ran no check when the shell was only locked by `--progressive-tools`: the goal ended
+  with "check not run (no shell)". Quark now unlocks the shell for the check, as a call from the
+  model would; with the shell off it still says the check didn't run.
+- Files Quark creates get the usual permissions (`-rw-r--r--` with the common umask) instead of
+  being readable only by their owner.
+- `write_file` and `edit_file` refuse content holding the model's own tool-call markup (`</think>`
+  followed by `<tool_call>`, `<arg_key>`, DeepSeek's and Kimi's tags), which means its output broke
+  down mid-file: a GLM model once wrote 41 KB of that into a document. Repeating the exact call
+  writes it, for files where that text belongs.
+- `search_files` searches a single file when its path is one, instead of "is not a directory".
+
 ## [0.17.5] - 2026-12-30
 
 ### Changed
