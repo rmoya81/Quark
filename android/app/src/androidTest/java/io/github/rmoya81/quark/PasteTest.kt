@@ -194,6 +194,8 @@ class PasteTest {
         js(scenario, "document.querySelector('button.send').click(); true")
         waitFor(scenario, "answer", 180, "document.body.innerText.includes('Want me to go deeper') && !document.querySelector('button.send.stop')")
         instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        js(scenario, "document.querySelector('.user .utext').scrollIntoView({ block: 'center' }); true")
+        Thread.sleep(1500)
         longPress(scenario, "document.querySelector('.user .utext')")
         shot("2-acciones")
         if (holds(scenario, "document.querySelector('.user-actions.labelled button')")) {
@@ -204,6 +206,17 @@ class PasteTest {
         } else notes += "2: no Copy after a long press on the message"
         clearComposer(scenario)
         if (!pasteInto(scenario, "2-copiar-de-quark", "message to copy", notes)) failed += "2 (copied with Quark's Copy)"
+        clearComposer(scenario)
+
+        // 2b. A code block's own Copy button (a real tap).
+        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        js(scenario, "document.querySelector('[data-copy]').scrollIntoView({ block: 'center' }); true")
+        Thread.sleep(1500)
+        tap(scenario, "document.querySelector('[data-copy]')")
+        var code = ""
+        instrumentation.runOnMainSync { code = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() ?: "" }
+        notes += "2b: clipboard after a code block's Copy: '${code.take(60)}'; page errors: ${js(scenario, "JSON.stringify(window.__rejections)")}"
+        if (!code.contains("build_agent")) failed += "2b (a code block's Copy didn't copy)"
         clearComposer(scenario)
 
         // 3. After the left column was opened and closed (it clears a selection on the way).
