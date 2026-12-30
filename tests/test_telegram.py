@@ -452,7 +452,8 @@ def test_undo_restores_files_and_reports_them(tmp_path, monkeypatch):
     )
     agent.checkpoints = CheckpointStore(ws)
     api.push_text("write a.txt")
-    run_until(bridge, api, lambda: any("written" in e for e in api.edits()))
+    # The reply shows before the turn ends: wait for the end, or /undo is refused as busy.
+    run_until(bridge, api, lambda: any("written" in e for e in api.edits()) and not bridge.busy)
     assert (ws / "a.txt").exists()
     api.push_text("/undo")
     run_until(bridge, api, lambda: any("Last turn undone" in s for s in api.sent()))
