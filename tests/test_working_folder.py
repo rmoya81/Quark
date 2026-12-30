@@ -60,6 +60,7 @@ def test_no_folder_no_line(tmp_path, monkeypatch):
     assert "Working folder" not in agent.full_system_prompt()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="WSL is Linux; resolve() maps the path elsewhere")
 def test_under_wsl_the_windows_path_is_given(tmp_path, monkeypatch):
     monkeypatch.setattr("quark.profile_setup.in_wsl", lambda: True)
     monkeypatch.setattr("platform.system", lambda: "Linux")
@@ -197,7 +198,7 @@ def test_edit_with_leaked_markup_is_refused_but_existing_markup_is_fine(tmp_path
     assert target.read_text() == "# Title\nend\n"
     # A file that already holds such markup (a parser's fixture) can be edited elsewhere.
     fixture = tmp_path / "fixture.txt"
-    fixture.write_text(LEAK + "tail\n")
+    fixture.write_text(LEAK + "tail\n", encoding="utf-8")
     ReadFileTool(tmp_path, evidence=tool.evidence).run("fixture.txt")
     assert tool.run("fixture.txt", old_text="tail\n", new_text="tail\n" + LEAK).startswith("Edited")
 
