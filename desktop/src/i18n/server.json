@@ -215,6 +215,46 @@
   "L'expert {1} pren el relleu de {2}: {3}."
  ],
  [
+  "the worker's request failed ({1})",
+  "falló la petición del trabajador ({1})",
+  "ha fallat la petició del treballador ({1})"
+ ],
+ [
+  "the worker ran out of steps without finishing",
+  "el trabajador se quedó sin pasos antes de terminar",
+  "el treballador s'ha quedat sense passos abans d'acabar"
+ ],
+ [
+  "the worker asked for it: {1}",
+  "el trabajador lo pidió: {1}",
+  "el treballador ho ha demanat: {1}"
+ ],
+ [
+  "the worker got stuck ({1})",
+  "el trabajador se atascó ({1})",
+  "el treballador s'ha encallat ({1})"
+ ],
+ [
+  "the server reported an error mid-response: {1}",
+  "el servidor avisó de un error a mitad de la respuesta: {1}",
+  "el servidor ha avisat d'un error a mitja resposta: {1}"
+ ],
+ [
+  "{1} was called {2} times with the same arguments and got the same result.",
+  "{1} se llamó {2} veces con los mismos argumentos y dio el mismo resultado.",
+  "{1} s'ha cridat {2} vegades amb els mateixos arguments i ha donat el mateix resultat."
+ ],
+ [
+  "the model kept sending invalid tool calls.",
+  "el modelo siguió enviando llamadas a herramientas no válidas.",
+  "el model ha continuat enviant crides a eines no vàlides."
+ ],
+ [
+  "no progress in the last steps, even after changing approach.",
+  "sin avances en los últimos pasos, ni cambiando de enfoque.",
+  "sense avenços en els últims passos, ni canviant d'enfocament."
+ ],
+ [
   "Expert {1} asked for changes; {2} is making them.",
   "El experto {1} pidió cambios; {2} los está haciendo.",
   "L'expert {1} ha demanat canvis; {2} els està fent."

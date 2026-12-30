@@ -176,6 +176,9 @@
     line-height: 1.55;
     max-height: 320px;
     overflow-y: auto;
+    /* A long name or path in the reasoning wraps: no sideways scrollbar under it. */
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
   }
   .working {
     display: flex;
