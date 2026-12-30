@@ -61,27 +61,30 @@
   // line about a waiting approval appears as soon as the card leaves the view, shrinks the
   // conversation, and being pinned then pulled it back down after every few pixels of a swipe
   // (no reading what came before the approval).
+  // A finger resting on the answer while it streams is not a scroll up: the text under it is
+  // redrawn on every word, so its touchend never reached here and the chat stayed "touched" for
+  // good; then the smallest jump unpinned it and the answer kept growing out of view. So no
+  // "finger down" state, only when a finger or the wheel last moved; and at the very bottom it
+  // always follows, whatever moved it there.
   let lastTop = 0;
-  let touching = false;
   let lastInput = -Infinity; // when a finger or the wheel last moved the conversation
-  const byUser = () => touching || performance.now() - lastInput < 1000;
+  const byUser = () => performance.now() - lastInput < 1000;
   $effect(() => {
     if (!scroller) return;
-    const input = (finger) => () => {
-      if (finger !== null) touching = finger;
-      lastInput = performance.now();
-    };
-    const on = { touchstart: input(true), touchend: input(false), touchcancel: input(false), wheel: input(null) };
-    for (const [name, handler] of Object.entries(on)) scroller.addEventListener(name, handler, { passive: true });
+    const input = () => (lastInput = performance.now());
+    const names = ["touchstart", "touchmove", "wheel"];
+    for (const name of names) scroller.addEventListener(name, input, { passive: true });
     return () => {
-      for (const [name, handler] of Object.entries(on)) scroller.removeEventListener(name, handler);
+      for (const name of names) scroller.removeEventListener(name, input);
     };
   });
   function onScroll() {
     const top = scroller.scrollTop;
+    const gap = scroller.scrollHeight - top - scroller.clientHeight;
     const up = top < lastTop - 2 || (top < lastTop && byUser());
-    if (up && (byUser() || scroller.scrollHeight - top - scroller.clientHeight >= 80)) pinned = false;
-    else if (scroller.scrollHeight - top - scroller.clientHeight < 80) pinned = true;
+    if (gap <= 2) pinned = true;
+    else if (up && (byUser() || gap >= 80)) pinned = false;
+    else if (gap < 80) pinned = true;
     lastTop = top;
     findWaiting();
   }
@@ -123,6 +126,16 @@
     void app.sessionsCurrent;
     pinned = true;
     lastTop = 0; // another conversation: its own scroll, not the last one's
+    tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
+  });
+
+  // Sending a message means you want to see the answer: follow it again, even if you had
+  // scrolled up to read something before.
+  let lastSent = app.sent;
+  $effect(() => {
+    if (app.sent === lastSent) return;
+    lastSent = app.sent;
+    pinned = true;
     tick().then(() => scroller && (scroller.scrollTop = scroller.scrollHeight));
   });
 
