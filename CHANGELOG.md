@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.6] - 2026-12-30
+
 ### Fixed
 - The model is told the full path of the folder it works in and the system it runs on (under WSL,
   also how Windows opens it), and to give that path when it says where a file is. Seen in `quark
