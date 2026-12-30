@@ -78,7 +78,10 @@ class ReopenConversationTest {
         val text = js(scenario, "document.body ? document.body.innerText.slice(0, 1200) : ''")
         val requests = js(scenario, "JSON.stringify(performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/')).slice(-25).map((e) => [e.name.replace(location.origin, ''), Math.round(e.startTime), Math.round(e.duration), e.responseStatus]))")
         val toasts = js(scenario, "JSON.stringify([...document.querySelectorAll('.toast')].map((t) => t.textContent))")
-        return "URL: ${js(scenario, "location.href")}\nToasts: $toasts\nPage: $text\nAPI requests: $requests"
+        // The computer's side: each core, whether its process runs, which conversation it has
+        // and how many pages follow it (seen once: a page left on "Starting Quark…" for 2 min).
+        val cores = js(scenario, "(() => { try { const x = new XMLHttpRequest(); x.open('GET', '/api/cores', false); x.send(); return x.status + ' ' + x.responseText.slice(0, 1500) } catch (e) { return String(e) } })()")
+        return "URL: ${js(scenario, "location.href")}\nToasts: $toasts\nPage: $text\nAPI requests: $requests\nCores: $cores"
     }
 
     private fun title(scenario: ActivityScenario<MainActivity>) =

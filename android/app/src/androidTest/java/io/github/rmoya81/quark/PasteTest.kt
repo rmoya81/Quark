@@ -149,8 +149,44 @@ class PasteTest {
         tapAt(scenario, 0.5, 0.2)
     }
 
+    /** Android's clipboard preview: a system window (the copied text, Share, an X) that shows
+     * for a few seconds after anything is copied, over the bottom left of the screen, which is
+     * where the message box and its Paste menu are. A long press then found Paste under it, or
+     * the preview took the tap: the test failed at random (seen in cases 1 and 4). */
+    private fun clipboardPreview(): AccessibilityNodeInfo? {
+        for (window in instrumentation.uiAutomation.windows) {
+            val root = window.root ?: continue
+            if (root.packageName?.toString() != "com.android.systemui") continue
+            val ui = root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/clipboard_ui")
+            if (!ui.isNullOrEmpty()) return root
+        }
+        return null
+    }
+
+    /** Closes the clipboard preview (its X), or waits until it goes away by itself. */
+    private fun closeClipboardPreview() {
+        val until = System.currentTimeMillis() + 15_000
+        while (System.currentTimeMillis() < until) {
+            val root = clipboardPreview() ?: return
+            root.findAccessibilityNodeInfosByViewId("com.android.systemui:id/dismiss_button")
+                ?.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            Thread.sleep(700)
+        }
+        throw AssertionError("Android's clipboard preview is still on screen after 15 s")
+    }
+
+    /** Text copied by another app, as a person would have it: on the clipboard, with Android's
+     * preview of it gone. */
+    private fun copyElsewhere(label: String, text: String) {
+        dismissSystemAnr()
+        instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText(label, text)) }
+        Thread.sleep(500)
+        closeClipboardPreview()
+    }
+
     /** A long press on the box, then Paste: true when the box then holds [expected]. */
     private fun pasteInto(scenario: ActivityScenario<MainActivity>, name: String, expected: String, notes: MutableList<String>): Boolean {
+        closeClipboardPreview() // Quark's own Copy shows it too
         longPress(scenario, "document.querySelector('textarea')")
         val items = menu()
         shot("$name-menu")
@@ -197,7 +233,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 1. Text copied in another app.
-        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "copied elsewhere")) }
+        copyElsewhere("other app", "copied elsewhere")
         if (!pasteInto(scenario, "1-otra-app", "copied elsewhere", notes)) failed += "1 (text from another app)"
         clearComposer(scenario)
 
@@ -207,7 +243,7 @@ class PasteTest {
         waitFor(scenario, "send button", 20, "!document.querySelector('button.send').disabled")
         js(scenario, "document.querySelector('button.send').click(); true")
         waitFor(scenario, "answer", 180, "document.body.innerText.includes('Want me to go deeper') && !document.querySelector('button.send.stop')")
-        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        copyElsewhere("old", "old text")
         js(scenario, "[...document.querySelectorAll('.user .utext')].at(-1).scrollIntoView({ block: 'center' }); true")
         Thread.sleep(1500)
         // A phone shows the message's actions after a long press on it; a screen with a precise
@@ -229,7 +265,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 2b. A code block's own Copy button (a real tap).
-        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("old", "old text")) }
+        copyElsewhere("old", "old text")
         js(scenario, "document.querySelector('[data-copy]').scrollIntoView({ block: 'center' }); true")
         Thread.sleep(1500)
         tap(scenario, "document.querySelector('[data-copy]')")
@@ -240,7 +276,7 @@ class PasteTest {
         clearComposer(scenario)
 
         // 3. After the left column was opened and closed (it clears a selection on the way).
-        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "after the drawer")) }
+        copyElsewhere("other app", "after the drawer")
         js(scenario, "document.querySelector('button[aria-label=\"Open the sidebar\"]').click(); true")
         Thread.sleep(1500)
         tapAt(scenario, 0.95, 0.5)
@@ -252,7 +288,7 @@ class PasteTest {
         // 4. The box already has text in it.
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = 'hello there';
             t.dispatchEvent(new Event('input', { bubbles: true })); return true })()""")
-        dismissSystemAnr(); instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "more text")) }
+        copyElsewhere("other app", "more text")
         if (!pasteInto(scenario, "4-con-texto", "more text", notes)) failed += "4 (box with text)"
 
         File(shots, "pegar-notas.txt").writeText(notes.joinToString("\n"))
