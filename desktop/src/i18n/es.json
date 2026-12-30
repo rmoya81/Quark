@@ -90,6 +90,7 @@
   "common.close": "Cerrar",
   "common.continue": "Continuar",
   "common.copied": "Copiado.",
+  "common.cantCopy": "No se pudo copiar.",
   "common.copiedShort": "Copiado",
   "common.copy": "Copiar",
   "common.delete": "Borrar",

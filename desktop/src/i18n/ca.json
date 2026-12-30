@@ -90,6 +90,7 @@
   "common.close": "Tanca",
   "common.continue": "Continua",
   "common.copied": "Copiat.",
+  "common.cantCopy": "No s'ha pogut copiar.",
   "common.copiedShort": "Copiat",
   "common.copy": "Copia",
   "common.delete": "Esborra",

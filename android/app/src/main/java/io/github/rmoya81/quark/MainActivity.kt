@@ -328,6 +328,12 @@ class MainActivity : ComponentActivity() {
                     data.optString("mime"),
                     data.optString("text"),
                 )
+                // The page's Copy buttons: the WebView refuses the page the async clipboard
+                // (desktop/src/lib/clipboard.js), so the app copies for it as a last resort.
+                "copy" -> data.optString("text").takeIf { it.isNotEmpty() }?.let { text ->
+                    getSystemService(android.content.ClipboardManager::class.java)
+                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Quark", text))
+                }
                 "confirm" -> {
                     val id = data.optInt("id")
                     Biometric.confirm(this) { ok ->

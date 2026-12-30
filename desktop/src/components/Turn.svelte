@@ -1,6 +1,7 @@
 <script>
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
-  import { app } from "../lib/store.svelte.js";
+  import { app, toast } from "../lib/store.svelte.js";
+  import { copyText } from "../lib/clipboard.js";
   import ToolCard from "./ToolCard.svelte";
   import Steps from "./Steps.svelte";
   import { foldable } from "../lib/steps.js";
@@ -52,7 +53,7 @@
   let actions = $state(false);
 
   async function copy() {
-    await navigator.clipboard.writeText(lastText);
+    if (!(await copyText(lastText))) return toast(t("common.cantCopy"), "error");
     copied = true;
     setTimeout(() => (copied = false), 1200);
   }
