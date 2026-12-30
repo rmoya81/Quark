@@ -13,6 +13,7 @@ export const EFFORT_LEVELS = [null, "low", "medium", "high"];
 
 export const app = $state({
   focusProfiles: false,
+  sent: 0, // counts messages sent from this screen (the chat follows the answer to each)
   screen: "welcome", // welcome | starting | setup | chat | crashed
   workspace: null,
   info: null,
@@ -995,6 +996,7 @@ export async function send(text, images = [], files = []) {
   text = text.trim();
   if (!text && !images.length && !files.length) return false;
   if (text.startsWith("/") && !images.length && !files.length) return runSlash(text);
+  app.sent++;
   const result = await attempt(
     core.request("send", {
       text,
