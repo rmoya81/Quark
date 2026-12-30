@@ -3,6 +3,7 @@
   import { toast } from "../lib/store.svelte.js";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
   import Icon from "./Icon.svelte";
+  import { copyText } from "../lib/clipboard.js";
   import { t } from "../lib/i18n.svelte.js";
 
   let showNotes = $state(false);
@@ -12,12 +13,8 @@
   let manual = $derived(web && !web.automatic);
 
   async function copy(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast(t("common.copied"));
-    } catch {
-      toast(t("upd.cantCopy"), "error");
-    }
+    if (await copyText(text)) toast(t("common.copied"));
+    else toast(t("upd.cantCopy"), "error");
   }
 </script>
 

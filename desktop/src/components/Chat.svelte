@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel, tasks, leaveTask } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel, tasks, leaveTask, toast } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -8,6 +8,7 @@
   import PullReload from "./PullReload.svelte";
   import Toast from "./Toast.svelte";
   import { webBoot } from "../lib/core.js";
+  import { copyText } from "../lib/clipboard.js";
   import Logo from "./Logo.svelte";
   import { renderMarkdown, markdownClicks } from "../lib/markdown.js";
   import { t, i18n } from "../lib/i18n.svelte.js";
@@ -152,7 +153,7 @@
   }
 
   async function copy(text) {
-    await navigator.clipboard.writeText(text);
+    if (!(await copyText(text))) toast(t("common.cantCopy"), "error");
   }
 
   const SUGGESTIONS = ["chat.suggest1", "chat.suggest2", "chat.suggest3"];
