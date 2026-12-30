@@ -1,3 +1,4 @@
+import asyncio
 import sys
 
 import pytest
@@ -476,12 +477,17 @@ async def test_tui_plan_and_build_commands(tmp_path, monkeypatch):
         assert app.agent.mode == "build"
 
 
-async def _wait_for(pilot, condition, tries=60):
-    for _ in range(tries):
+async def _wait_for(pilot, condition, seconds=20.0):
+    # Up to `seconds` by the clock. It was 60 pauses of 0.05 s (3 s): on a slow runner (Windows,
+    # Python 3.10) a turn that writes a file and takes its checkpoint sometimes needed more, and
+    # test_tui_undo_restores_files failed at random. The condition is the same; only the wait grew.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    while loop.time() < deadline:
         await pilot.pause(0.05)
         if condition():
             return True
-    return False
+    return condition()
 
 
 @pytest.mark.asyncio
@@ -858,7 +864,7 @@ async def test_tui_refuses_an_unanswered_permission_after_the_set_time(tmp_path,
     async with app.run_test() as pilot:
         worker = threading.Thread(target=lambda: results.append(agent.tools.execute("run_shell", {"command": "echo x"})))
         worker.start()
-        assert await _wait_for(pilot, lambda: bool(results), tries=100)
+        assert await _wait_for(pilot, lambda: bool(results))
         worker.join(5)
     assert "Nobody answered" in results[0]
 
