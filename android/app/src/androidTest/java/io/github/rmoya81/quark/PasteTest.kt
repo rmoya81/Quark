@@ -87,6 +87,15 @@ class PasteTest {
         instrumentation.uiAutomation.injectInputEvent(event(MotionEvent.ACTION_UP, SystemClock.uptimeMillis()), true)
     }
 
+    /** A tap at a fraction of the page's width and height. */
+    private fun tapAt(scenario: ActivityScenario<MainActivity>, fx: Double, fy: Double) {
+        val at = IntArray(2)
+        var w = 0; var h = 0
+        scenario.onActivity { it.web.getLocationOnScreen(at); w = it.web.width; h = it.web.height }
+        touch((at[0] + w * fx).toFloat(), (at[1] + h * fy).toFloat(), 60)
+        Thread.sleep(800)
+    }
+
     private fun longPress(scenario: ActivityScenario<MainActivity>, selector: String) {
         val (x, y) = centre(scenario, selector)
         touch(x, y, 1200)
@@ -122,9 +131,8 @@ class PasteTest {
     private fun clearComposer(scenario: ActivityScenario<MainActivity>) {
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = '';
             t.dispatchEvent(new Event('input', { bubbles: true })); t.blur(); return true })()""")
-        // Close a menu left from before.
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        Thread.sleep(1000)
+        // Close a menu left from before: a tap on the empty top of the conversation.
+        tapAt(scenario, 0.5, 0.2)
     }
 
     /** A long press on the box, then Paste: true when the box then holds [expected]. */
@@ -164,6 +172,15 @@ class PasteTest {
         Thread.sleep(2000)
         val notes = mutableListOf<String>()
         val failed = mutableListOf<String>()
+        notes += "page: ${js(scenario, "location.origin + ' secure=' + isSecureContext + ' clipboard=' + !!(navigator.clipboard && navigator.clipboard.writeText)")}"
+        js(scenario, "window.__rejections = []; addEventListener('unhandledrejection', (e) => __rejections.push(String(e.reason))); true")
+
+        // 0. Nothing copied: what the menu offers then (Android shows no Paste).
+        instrumentation.runOnMainSync { clipboard.clearPrimaryClip() }
+        longPress(scenario, "document.querySelector('textarea')")
+        notes += "0-nada: menu ${menu()}"
+        shot("0-nada-menu")
+        clearComposer(scenario)
 
         // 1. Text copied in another app.
         instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "copied elsewhere")) }
@@ -183,7 +200,7 @@ class PasteTest {
             tap(scenario, "document.querySelector('.user-actions.labelled button')")
             var copied = ""
             instrumentation.runOnMainSync { copied = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString() ?: "" }
-            notes += "2: clipboard after Quark's Copy: '$copied'"
+            notes += "2: clipboard after Quark's Copy: '$copied'; page errors: ${js(scenario, "JSON.stringify(window.__rejections)")}"
         } else notes += "2: no Copy after a long press on the message"
         clearComposer(scenario)
         if (!pasteInto(scenario, "2-copiar-de-quark", "message to copy", notes)) failed += "2 (copied with Quark's Copy)"
@@ -193,8 +210,9 @@ class PasteTest {
         instrumentation.runOnMainSync { clipboard.setPrimaryClip(ClipData.newPlainText("other app", "after the drawer")) }
         js(scenario, "document.querySelector('button[aria-label=\"Open the sidebar\"]').click(); true")
         Thread.sleep(1500)
-        instrumentation.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
-        Thread.sleep(1500)
+        tapAt(scenario, 0.95, 0.5)
+        Thread.sleep(1000)
+        shot("3-columna-cerrada")
         if (!pasteInto(scenario, "3-tras-columna", "after the drawer", notes)) failed += "3 (after opening the left column)"
         clearComposer(scenario)
 
@@ -205,6 +223,7 @@ class PasteTest {
         if (!pasteInto(scenario, "4-con-texto", "more text", notes)) failed += "4 (box with text)"
 
         File(shots, "pegar-notas.txt").writeText(notes.joinToString("\n"))
+        android.util.Log.i("PasteTest", notes.joinToString("\n"))
         scenario.close()
         assertTrue("Paste failed in: $failed\n${notes.joinToString("\n")}", failed.isEmpty())
     }

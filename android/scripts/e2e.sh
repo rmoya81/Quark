@@ -22,7 +22,10 @@ adb reverse tcp:8790 tcp:8790
 relay=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | sed -n 2p)
 # The conversation test pairs on its own (a pairing code works once).
 link3=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
+# The paste test at 127.0.0.1 (through adb reverse): a secure origin, as https is on a real phone,
+# so the page's own Copy can use the clipboard.
 link4=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
+link4="http://127.0.0.1:8765/?${link4#*\?}"
 echo "Pairing links: ${link%%=*}=… ${link2%%=*}=… ${relay%%\?*}?…"
 adb logcat -c
 adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" -e pairLink4 "$link4" \
