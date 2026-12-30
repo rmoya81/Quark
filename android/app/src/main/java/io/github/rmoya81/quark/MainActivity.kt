@@ -330,7 +330,9 @@ class MainActivity : ComponentActivity() {
                 )
                 // The Download button on a file Quark wrote (Downloads.kt).
                 "download" -> servers.key(target)?.let { key ->
-                    Downloads.start(this, target, key, data.optString("url"), data.optString("name"))
+                    if (Downloads.start(this, target, key, data.optString("url"), data.optString("name"))) {
+                        reply.postMessage(JSONObject().put("type", "download-started").put("id", data.optInt("id")).toString())
+                    }
                 }
                 // The page's Copy buttons: the WebView refuses the page the async clipboard
                 // (desktop/src/lib/clipboard.js), so the app copies for it as a last resort.

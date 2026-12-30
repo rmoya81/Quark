@@ -3,7 +3,7 @@
   // itself, from the computer's folder, to this browser or phone (GET /api/file in quark/webui.py).
   import Icon from "./Icon.svelte";
   import { core } from "../lib/core.js";
-  import { android, tellAndroid } from "../lib/android.js";
+  import { android, downloadOnPhone } from "../lib/android.js";
   import { toast } from "../lib/store.svelte.js";
   import { t } from "../lib/i18n.svelte.js";
 
@@ -29,7 +29,7 @@
       if (android) {
         // The app's WebView saves nothing by itself: the app fetches it with this phone's key
         // and puts it in Downloads.
-        tellAndroid("download", { url: new URL(url, location.href).href, name: real });
+        if (!(await downloadOnPhone(new URL(url, location.href).href, real))) toast(t("files.updateApp"), "error");
         return;
       }
       const a = document.createElement("a");

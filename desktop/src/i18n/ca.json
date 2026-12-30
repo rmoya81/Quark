@@ -619,5 +619,6 @@
   "setup.testing": "Provant…",
   "files.download": "Baixa",
   "files.downloadNamed": "Baixa {name}",
-  "files.title": "Fitxers d'aquesta resposta"
+  "files.title": "Fitxers d'aquesta resposta",
+  "files.updateApp": "Per baixar fitxers, actualitza l'app de Quark."
 }

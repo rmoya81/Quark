@@ -41,6 +41,10 @@ if (android) {
       waiting.get(msg.id)(msg.ok === true);
       waiting.delete(msg.id);
     }
+    if (msg.type === "download-started" && downloads.has(msg.id)) {
+      downloads.get(msg.id)(true);
+      downloads.delete(msg.id);
+    }
   });
 }
 
@@ -50,5 +54,21 @@ export function confirmOnPhone() {
   return new Promise((resolve) => {
     waiting.set(id, resolve);
     tellAndroid("confirm", { id });
+  });
+}
+
+// The Download button on a file Quark wrote (Downloads.svelte): the app fetches it and saves it in
+// Downloads (Downloads.kt). Resolves false when the app didn't take it within a few seconds: an
+// app from before 0.17.7 doesn't know the message, so the page can say to update it.
+const downloads = new Map();
+export function downloadOnPhone(url, name) {
+  if (!android) return Promise.resolve(false);
+  const id = ++asked;
+  return new Promise((resolve) => {
+    downloads.set(id, resolve);
+    tellAndroid("download", { id, url, name });
+    setTimeout(() => {
+      if (downloads.delete(id)) resolve(false);
+    }, 3000);
   });
 }
