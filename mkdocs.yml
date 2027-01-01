@@ -44,6 +44,8 @@ theme:
 copyright: Quark is MIT-licensed.
 
 extra:
+  # Hide the "Made with Zensical" line in the footer.
+  generator: false
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/rmoya81/Quark
