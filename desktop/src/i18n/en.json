@@ -141,7 +141,7 @@
   "home.connected": "{name} · connected",
   "home.empty": "No conversations yet. Start one with New.",
   "home.evening": "Good evening",
-  "home.memory": "{pct} % memory",
+  "home.memory": "{pct}% memory",
   "home.morning": "Good morning",
   "home.question": "What shall we do today?",
   "home.recent": "Recent",
