@@ -45,6 +45,18 @@ async function post(url, body) {
 // nobody was listening (a phone tab asleep in the background). Nothing sent to it arrived.
 const coreGone = (err) => err?.status === 409;
 
+// Requests that answer at once: one whose answer doesn't come in this time is given up, with an
+// error the page shows (a message sent comes back to the box), instead of waiting for good. That
+// happens when the answer can't reach the page: over HTTP/1.1 a browser keeps at most 6
+// connections to a site for all its pages, and with them taken by event streams (other tabs,
+// other screens of the app) a new stream or request waits in line.
+const QUICK = new Set([
+  "send", "history", "info", "sessions", "open_session", "new_session", "approve", "cancel",
+  "restore_choice", "set_mode", "set_effort", "set_model", "delete_session", "rename_session", "mark_session",
+]);
+const REPLY_TIMEOUT = 30_000;
+export const NO_ANSWER = "Quark didn't answer in time: the connection to the computer may be busy. Try again.";
+
 // The link for "Open on your phone": it carries a pairing code that works once, for a few
 // minutes, and gives the phone a key of its own. Only `quark web` on this computer gives it.
 export async function phoneLink() {
@@ -157,6 +169,16 @@ async function bridgeTransport(onLine, onExit, onGone) {
       // screen is being remade, a slow phone) missed "ready", leaving "Starting Quark…" for good.
       listen(0);
       if (document.visibilityState !== "visible") report();
+    },
+    /** Closes the event stream for now (it keeps where it was): a browser has few connections
+     * to one site over HTTP/1.1 (6, for all its pages), and following another core opens one
+     * more. `resume` opens it again from the last event it got. */
+    pause() {
+      source?.close();
+      source = null;
+    },
+    resume() {
+      if (!source) listen(lastId ?? 0);
     },
     /** Follows another page's core (the one that has a conversation open). */
     async attach(coreId) {
@@ -299,7 +321,19 @@ export class Core {
   request(method, params = {}, link = this.link, retried = false) {
     const id = nextId++;
     return new Promise((resolve, reject) => {
-      link.pending.set(id, { resolve, reject });
+      let timer = 0;
+      const entry = {
+        resolve: (value) => (clearTimeout(timer), resolve(value)),
+        reject: (err) => (clearTimeout(timer), reject(err)),
+      };
+      link.pending.set(id, entry);
+      if (QUICK.has(method)) {
+        timer = setTimeout(() => {
+          if (link.pending.get(id) !== entry) return; // answered, or given up already
+          link.pending.delete(id);
+          reject(new Error(serverText(NO_ANSWER)));
+        }, REPLY_TIMEOUT);
+      }
       link.transport.send(JSON.stringify({ id, method, params })).catch((err) => {
         link.pending.delete(id);
         // The core is gone and the server took nothing: start it again and send it there, once.
