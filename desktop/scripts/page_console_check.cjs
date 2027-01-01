@@ -72,7 +72,7 @@ const SIZES = [
     // A phone opens on its first screen (Home.svelte), over the chat: tap through to the
     // conversation, as a person does.
     const toChat = async () => {
-      const card = page.locator(".home .computer");
+      const card = page.locator(".home .open-here");
       if (await card.count()) await card.click();
     };
     await page.goto(url);

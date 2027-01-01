@@ -147,7 +147,7 @@ class EndToEndTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
         // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
-        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        js(scenario, "(() => { const c = document.querySelector('.home .open-here'); if (c) c.click(); return true })()")
         Thread.sleep(800)
         waitFor(scenario, "app bridge", 30, "window.quarkAndroid")
         shot("1-pagina-del-pc")
@@ -236,7 +236,7 @@ class EndToEndTest {
         tapText(second.name)
         waitFor(scenario, "second computer", 180, "location.origin === '${second.origin}' && document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
         // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
-        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        js(scenario, "(() => { const c = document.querySelector('.home .open-here'); if (c) c.click(); return true })()")
         Thread.sleep(800)
         waitFor(scenario, "app bridge 2", 30, "window.quarkAndroid")
         assertEquals(second.id, Servers(context).currentId)
