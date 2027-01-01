@@ -329,8 +329,39 @@
   display: none;
 }
 [data-touch] .icon-btn {
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 44px;
+  min-height: 44px;
+}
+/* A finger's icons: 22px, not the mouse's 16px. */
+[data-touch] .icon-btn > svg {
+  width: 22px;
+  height: 22px;
+}
+/* The menu button: the one used most, so the biggest target on the screen (48px, Material). */
+[data-narrow] .chat .bar .open-drawer {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--r-full);
+  color: var(--text);
+}
+[data-narrow] .chat .bar .open-drawer > svg {
+  width: 24px;
+  height: 24px;
+}
+/* Mode and model in the message box, the steps line and the context meter: the words stay
+   their size, the place to tap grows to a finger. */
+:root[data-touch] .composer .strip .chip {
+  min-height: 44px;
+}
+[data-touch] .steps .line {
+  min-height: 44px;
+}
+[data-narrow] .chat .bar .meter {
+  padding-top: 12px;
+  padding-bottom: 12px;
+  margin-top: -12px;
+  margin-bottom: -12px;
 }
 [data-touch] .bar .modes button {
   min-height: 34px;
@@ -408,7 +439,7 @@
 
 /* The code blocks' Copy button: a thumb-sized target. */
 [data-touch] .code-copy {
-  min-height: 36px;
+  min-height: 44px;
   min-width: 56px;
   padding: 6px 12px;
   font-size: var(--fs-md);
@@ -473,4 +504,12 @@
 :root[data-narrow] .setup .bar {
   padding-top: env(safe-area-inset-top);
   height: calc(52px + env(safe-area-inset-top));
+}
+
+/* The sidebar's own little icons (search, new conversation, the folder's arrow) at finger size. */
+[data-touch] .sidebar .search > svg,
+[data-touch] .sidebar .new-chat > svg,
+[data-touch] .sidebar .workspace > svg {
+  width: 20px;
+  height: 20px;
 }
