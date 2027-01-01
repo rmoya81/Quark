@@ -308,7 +308,8 @@ def test_turn_files_lists_what_a_turn_added_or_changed_however_it_did_it(tmp_pat
     (ws / "old.txt").write_text("bye")
     (ws / "keep.txt").write_text("v1")
     script = "import pathlib; pathlib.Path('informe.pdf').write_bytes(b'%PDF-1.4'); pathlib.Path('old.txt').unlink(); pathlib.Path('keep.txt').write_text('v2')"
-    shell = ToolCall(id="s", name="run_shell", arguments={"command": f'{sys.executable} -c "{script}"'})
+    python = sys.executable.replace("\\", "/")  # Windows runs commands through bash
+    shell = ToolCall(id="s", name="run_shell", arguments={"command": f'"{python}" -c "{script}"'})
     agent = Agent(
         provider=FakeProvider(
             [
