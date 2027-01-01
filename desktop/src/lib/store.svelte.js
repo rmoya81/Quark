@@ -824,6 +824,7 @@ export async function openWorkspace(path) {
   setSearch("");
   app.crash = null;
   rememberWorkspace(path);
+  rememberFolder(path);
   document.title = `${baseName(path)} — Quark`;
   try {
     await core.start(path, startOptions(path));
@@ -831,6 +832,17 @@ export async function openWorkspace(path) {
     app.crash = err.message || String(err);
     app.screen = "crashed";
   }
+}
+
+// The folder this browser (or the phone app) chose in quark web, when it isn't the one quark web
+// serves: a page that starts afresh (a reload, Android remaking the app's screen) opens it again,
+// instead of the served one, whose list doesn't have this folder's conversations.
+const FOLDER_KEY = "quark.lastFolder";
+
+function rememberFolder(path) {
+  if (isTauri || !webBoot) return;
+  if (path === webBoot.workspace) localStorage.removeItem(FOLDER_KEY);
+  else localStorage.setItem(FOLDER_KEY, path);
 }
 
 export async function closeWorkspace() {
@@ -1651,7 +1663,16 @@ export async function startCore() {
     const initial = await invoke("initial_workspace").catch(() => null);
     if (initial) return openWorkspace(initial);
   } else {
-    const ws = new URLSearchParams(location.search).get("workspace") || webBoot?.workspace;
-    if (ws) return openWorkspace(ws);
+    const given = new URLSearchParams(location.search).get("workspace");
+    const chosen = !given && webBoot ? localStorage.getItem(FOLDER_KEY) : null;
+    const ws = given || chosen || webBoot?.workspace;
+    if (!ws) return;
+    await openWorkspace(ws);
+    if (chosen && app.screen === "crashed" && webBoot?.workspace) {
+      // That folder is gone (or no longer allowed): the one quark web serves, then.
+      localStorage.removeItem(FOLDER_KEY);
+      app.workspace = null;
+      return openWorkspace(webBoot.workspace);
+    }
   }
 }
