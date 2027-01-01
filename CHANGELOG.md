@@ -5,6 +5,22 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.9] - 2027-01-01
+
+### Changed
+- `quark web` on a phone: the first screen drops the greeting and shows the Quark mark inside the
+  project card.
+
+### Fixed
+- `quark web` with a duo profile: the model on the first screen's card and the one ticked in the
+  model picker are the same again.
+- `quark web`: a page (often the Android app when opening) no longer stays on "Starting Quark…"
+  when its event stream connects after the core said it was ready.
+- `quark web`: a message sent while following a conversation from another screen is no longer
+  lost when the browser runs out of connections (it allows 6 per computer, shared by every page):
+  the page pauses its own stream meanwhile, and if no answer starts in 30 s it says so and puts
+  the text back in the box. `GET /api/cores` also says how many event streams each core has open.
+
 ## [0.17.8] - 2027-01-01
 
 ### Added
