@@ -151,16 +151,19 @@ class ScrollFollowTest {
 
             // 3. Swipe up to read, then back down to the end with a fling: it follows again.
             send(scenario, "long three")
+            // The keyboard down first (sending leaves it up), so the swipes land on the conversation.
+            js(scenario, "document.activeElement && document.activeElement.blur(); true")
+            shell("input keyevent KEYCODE_ESCAPE")
             log.append("3. swipe up, then back down\n")
             val three = mutableListOf<Sample>()
-            three += watch(scenario, "3a", 16, atSecond = 14) { shell("input swipe 540 900 540 1700 400") }
+            three += watch(scenario, "3a", 16, atSecond = 14) { shell("input swipe 540 700 540 1500 400") }
             val up = sample(scenario)
             if (up == null || up.gap < 200 || !up.jump) problems += "3: a swipe up didn't leave the latest (gap ${up?.gap}, jump ${up?.jump})"
             Thread.sleep(2000)
             val still = sample(scenario)
             if (still != null && still.gap < 200) problems += "3: after a swipe up it went back down by itself (gap ${still.gap})"
             shot("3-arriba")
-            three += watch(scenario, "3b", 60, atSecond = 1) { shell("input swipe 540 1900 540 300 120"); Thread.sleep(600); shell("input swipe 540 1900 540 300 120") }
+            three += watch(scenario, "3b", 60, atSecond = 1) { shell("input swipe 540 1600 540 400 120"); Thread.sleep(600); shell("input swipe 540 1600 540 400 120") }
             shot("3-fin")
             val back = three.filter { it.busy }.takeLast(8)
             if (back.count { it.gap <= 120 } < back.size * 0.8) problems += "3: back at the end by swiping, it didn't follow again"
