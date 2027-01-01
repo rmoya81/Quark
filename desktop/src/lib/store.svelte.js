@@ -727,7 +727,9 @@ async function openBeside(method, name) {
       core.drop(link);
       link = null;
       app.opening = null;
-      return attachTo(err.core, name);
+      // Awaited here: `finally` below would otherwise clear `app.opening` while attachTo is
+      // still on its way, and it would give up without a word (the tap did nothing).
+      return await attachTo(err.core, name);
     }
     const info = await ask("info");
     await core.settled();
@@ -1186,8 +1188,19 @@ export async function setModel(model, profile = null) {
   }
 }
 
+/** Waits (a few seconds at most) for the conversation being opened to be on screen: a tap in the
+    list meanwhile (often the page is still following another screen's core as it starts) waits
+    for it instead of doing nothing. */
+async function openingDone() {
+  const until = Date.now() + 8000;
+  while (app.opening && Date.now() < until) await new Promise((resolve) => setTimeout(resolve, 100));
+  return !app.opening;
+}
+
 export async function openSession(name) {
-  if (name === app.sessionsCurrent || app.opening) return;
+  if (name === app.sessionsCurrent) return;
+  if (app.opening && !(await openingDone())) return;
+  if (name === app.sessionsCurrent) return;
   await core.settled();
   if (isParked(name)) comeBack(name);
   else if (app.busy && manyCores) {
