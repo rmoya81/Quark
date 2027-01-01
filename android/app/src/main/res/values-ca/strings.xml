@@ -162,4 +162,5 @@
     <string name="download_done">Desat a Baixades: %1$s</string>
     <string name="download_failed">No s\'ha pogut baixar %1$s: %2$s</string>
     <string name="now_on_computer">Ara a %1$s: es mostren les seves converses.</string>
+    <string name="open_no_app">Cap app del mòbil obre %1$s: tria on enviar-lo.</string>
 </resources>

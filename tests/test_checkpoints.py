@@ -293,3 +293,39 @@ def test_undo_keeps_files_changed_by_hand_after_the_turn(tmp_path, monkeypatch):
     assert not (ws / "a.txt").exists()
     assert (ws / "notes.txt").read_text() == "mine, edited after the turn"
     assert (ws / "other.txt").read_text() == "new by hand"
+
+
+def test_turn_files_lists_what_a_turn_added_or_changed_however_it_did_it(tmp_path, monkeypatch):
+    """The Download buttons under an answer: a file a command made counts, like one written
+    with write_file; a file it deleted doesn't."""
+    import sys
+
+    from quark.checkpoints import turn_files
+
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "old.txt").write_text("bye")
+    (ws / "keep.txt").write_text("v1")
+    script = "import pathlib; pathlib.Path('informe.pdf').write_bytes(b'%PDF-1.4'); pathlib.Path('old.txt').unlink(); pathlib.Path('keep.txt').write_text('v2')"
+    shell = ToolCall(id="s", name="run_shell", arguments={"command": f'{sys.executable} -c "{script}"'})
+    agent = Agent(
+        provider=FakeProvider(
+            [
+                CompletionResult(content="", tool_calls=[write_call("w", "docs/nuevo.md", "# hola"), shell]),
+                CompletionResult(content="done"),
+            ]
+        ),
+        tools=default_registry(workspace=ws, allow_shell=True, shell_auto=True),
+        session=Session("main", workspace=ws),
+        checkpoints=CheckpointStore(ws),
+    )
+    agent.step("make the report")
+    assert (ws / "informe.pdf").exists(), [m.content for m in agent.session.messages if m.role == "tool"]
+    assert sorted(turn_files(agent.checkpoints, agent.session.messages)) == ["docs/nuevo.md", "informe.pdf", "keep.txt"]
+    assert turn_files(None, agent.session.messages) == []
+    # A turn that changed nothing lists nothing.
+    agent.provider = FakeProvider([CompletionResult(content="just talking")])
+    agent.step("thanks")
+    last = agent.session.messages[-2:]
+    assert turn_files(agent.checkpoints, last) == []
