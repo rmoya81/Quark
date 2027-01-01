@@ -713,6 +713,7 @@ class Cores:
                 "approvals": len(core._approvals), "waiting": core.last_approval, "pages": len(core.clients),
                 "question": core.last_question if core._approvals else "",
                 "running": core.process.poll() is None,
+                "streams": core.listening,  # event streams open on it now
             }
             for core in cores
         ]

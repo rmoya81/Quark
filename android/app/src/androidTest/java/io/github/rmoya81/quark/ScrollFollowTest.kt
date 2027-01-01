@@ -71,7 +71,16 @@ class ScrollFollowTest {
             Thread.sleep(500)
         }
         shot("fallo-$what")
-        throw AssertionError("Timed out waiting for $what.\n$log")
+        throw AssertionError("Timed out waiting for $what.\n${describe(scenario)}\n$log")
+    }
+
+    /** What's on screen and what the computer's cores are doing, for a failure's message. */
+    private fun describe(scenario: ActivityScenario<MainActivity>): String {
+        val text = js(scenario, "document.body ? document.body.innerText.slice(0, 800) : ''")
+        val requests = js(scenario, "JSON.stringify(performance.getEntriesByType('resource').filter((e) => e.name.includes('/api/')).slice(-25).map((e) => [e.name.replace(location.origin, ''), Math.round(e.startTime), Math.round(e.duration), e.responseStatus]))")
+        val toasts = js(scenario, "JSON.stringify([...document.querySelectorAll('.toast')].map((t) => t.textContent))")
+        val cores = js(scenario, "(() => { try { const x = new XMLHttpRequest(); x.open('GET', '/api/cores', false); x.send(); return x.status + ' ' + x.responseText.slice(0, 2000) } catch (e) { return String(e) } })()")
+        return "URL: ${js(scenario, "location.href")}\nToasts: $toasts\nPage: $text\nAPI requests: $requests\nCores: $cores"
     }
 
     /** One look at the screen: how far the conversation is from its end, the same for the last
