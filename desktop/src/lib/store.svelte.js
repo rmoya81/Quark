@@ -3,7 +3,7 @@
 
 import { untrack } from "svelte";
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
-import { core, isTauri, manyCores, webBoot, listTasks, taskAction, taskDiff } from "./core.js";
+import { core, isTauri, manyCores, webBoot, listTasks, taskAction, taskDiff, NO_ANSWER } from "./core.js";
 import { i18n, t, serverText } from "./i18n.svelte.js";
 
 const RECENT_KEY = "quark.recentWorkspaces";
@@ -771,6 +771,8 @@ async function attachTo(coreId, name) {
   // This page's own core isn't answering: its stream closes first, so following the other one
   // takes no extra connection (see `pause` in core.js). It's dropped once the other is on screen,
   // or listened to again if that fails.
+  // Its answers on their way first: they come on that stream, and would be lost with it.
+  if (!app.busy) await core.settled();
   const paused = !app.busy ? core.link : null;
   paused?.transport.pause?.();
   try {
@@ -1082,6 +1084,13 @@ async function runSearch() {
 export async function send(text, images = [], files = []) {
   text = text.trim();
   if (!text && !images.length && !files.length) return false;
+  // The page may still be moving to another screen's core for this conversation (as it
+  // starts): sent now, the message would go to the core it is leaving, and its answer would
+  // never be seen. It waits for the move; if that takes too long the text goes back to the box.
+  if (app.opening && !(await openingDone())) {
+    toast(NO_ANSWER, "error");
+    return false;
+  }
   if (text.startsWith("/") && !images.length && !files.length) return runSlash(text);
   app.sent++;
   const result = await attempt(
