@@ -10,13 +10,12 @@
   import { android, tellAndroid } from "../lib/android.js";
   import Sidebar from "./Sidebar.svelte";
   import Icon from "./Icon.svelte";
-  import Logo from "./Logo.svelte";
+  import BrandMark from "./BrandMark.svelte";
   import { t, i18n } from "../lib/i18n.svelte.js";
 
   const STATE = { working: "side.answering", waiting: "side.needsPermission", done: "side.finished", error: "side.hitError" };
 
   const hour = new Date().getHours();
-  const greeting = hour < 6 || hour >= 21 ? "home.evening" : hour < 14 ? "home.morning" : "home.afternoon";
 
   const pendingIn = (item) => item.blocks?.some((b) => (b.type === "approval" ? b : b.approval)?.state === "pending");
   let hereWaiting = $derived(app.sessionsCurrent && app.timeline.some(pendingIn));
@@ -77,8 +76,6 @@
   const AVATAR = { waiting: "shield", working: "momentum", error: "alert", done: "check" };
 
   // First letter in capitals ("explícame…" -> "Explícame…"); the rest as written.
-  let scrolled = $state(false); // the greeting stays on top: a blurred bar with an edge once the page moves
-
   const sentence = (text) => (text ? text.charAt(0).toLocaleUpperCase(i18n.lang) + text.slice(1) : text);
 
   function open(name) {
@@ -91,23 +88,17 @@
   {#if app.tab === "chats"}
     <Sidebar />
   {:else}
-    <div class="scroll" onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 4)}>
-      <header class="hello" class:scrolled>
-        <div>
-          <div class="greet">{t(greeting)}</div>
-          <h1>{t("home.question")}</h1>
-        </div>
-        <span class="brand"><Logo size={48} tile /></span>
-      </header>
-
+    <div class="scroll">
       <!-- The card opens the conversation on screen; its model chip (the only one with ▾) opens the
-           model picker. Mode and memory are information. -->
+           model picker. Mode and memory are information. The mark in the corner does nothing yet
+           (give BrandMark an onpress to make it a button, e.g. to switch project). -->
       <div class="computer" style="--i: 0">
         <button class="open-here" onclick={() => app.sessionsCurrent && open(app.sessionsCurrent)}>
           <span class="where"><span class="dot"></span>{webBoot?.computer ? t("home.connected", { name: webBoot.computer }) : t("home.thisComputer")}</span>
           <span class="project">{sentence(projectName(app.workspace))}</span>
           <span class="path">{app.workspace}</span>
         </button>
+        <BrandMark />
         <span class="tags">
           {#if app.status.model}
             <button class="tag pick" onclick={() => (app.modelPicker = true)} aria-haspopup="dialog">
@@ -233,78 +224,9 @@
     transform: scale(0.98);
   }
 
-  /* ---- greeting: the logo as tall as the two lines beside it */
-  .hello {
-    display: flex;
-    align-items: stretch;
-    justify-content: space-between;
-    gap: 16px;
-  }
-  .hello > div {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
-  /* On top while the page scrolls: translucent, blurred, with an edge once something is under it. */
-  .hello {
-    position: sticky;
-    top: -16px;
-    z-index: 2;
-    margin: -16px -16px 0;
-    padding: 16px 16px 12px;
-    border-bottom: 1px solid transparent;
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
-    -webkit-backdrop-filter: blur(16px);
-    backdrop-filter: blur(16px);
-    transition: border-color 0.2s, box-shadow 0.2s;
-  }
-  .hello.scrolled {
-    border-bottom-color: var(--divider);
-  }
-  /* ...and what scrolls under it fades out instead of stopping at a hard line. */
-  .hello::after {
-    content: "";
-    position: absolute;
-    right: 0;
-    bottom: -17px;
-    left: 0;
-    height: 16px;
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 85%, transparent), transparent);
-    opacity: 0;
-    transition: opacity 0.2s;
-    pointer-events: none;
-  }
-  .hello.scrolled::after {
-    opacity: 1;
-  }
-  .greet {
-    font-size: var(--fs-md);
-    font-weight: var(--fw-medium);
-    color: var(--accent-fg);
-    line-height: 1.3;
-  }
-  h1 {
-    margin: 0;
-    font-size: var(--fs-2xl);
-    font-weight: var(--fw-strong);
-    line-height: 1.2;
-    letter-spacing: -0.01em;
-  }
-  .brand {
-    flex: none;
-    align-self: center;
-    height: 56px;
-    aspect-ratio: 1;
-  }
-  .brand :global(svg) {
-    width: 100%;
-    height: 100%;
-    display: block;
-  }
-
   /* ---- the computer and project */
   .computer {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -329,6 +251,8 @@
   .where {
     display: flex;
     align-items: center;
+    min-height: 24px;
+    padding-right: 48px; /* room for the mark in the corner */
     gap: 8px;
     font-size: var(--fs-md);
     font-weight: var(--fw-medium);
