@@ -513,3 +513,201 @@
   width: 20px;
   height: 20px;
 }
+
+/* ==== Material 3 on the phone (2027-01): the brand's violet as tonal surfaces, round shapes,
+   big targets. Only [data-narrow]; the desktop layout keeps app.css's colours. The --m-*
+   containers are for Home.svelte and the pieces below. */
+:root[data-narrow][data-theme="light"] {
+  --bg: #fdf7ff;
+  --bg-elev: #f3edf7;
+  --panel: #f3edf7;
+  --surface: #f3edf7;
+  --surface-2: #ece6f0;
+  --border: #e7e0ec;
+  --border-strong: #cac4d0;
+  --text: #1d1b20;
+  --text-2: #49454f;
+  --muted: #5d5966;
+  --user-bubble: #e9ddff;
+  --code-bg: #f3edf7;
+  --accent: #6a3df0;
+  --accent-strong: #5a2de0;
+  --accent-text: #ffffff;
+  --accent-fg: #6a3df0;
+  --m-primary-container: #e9ddff;
+  --m-on-primary-container: #22005d;
+  --m-secondary-container: #e8def8;
+  --m-tertiary-container: #ffdcc1;
+  --m-on-tertiary-container: #2e1500;
+}
+:root[data-narrow][data-theme="dark"] {
+  --bg: #141218;
+  --bg-elev: #211f26;
+  --panel: #1d1b20;
+  --surface: #211f26;
+  --surface-2: #2b2930;
+  --border: #36343b;
+  --border-strong: #49454f;
+  --text: #e6e0e9;
+  --text-2: #cac4d0;
+  --muted: #aea9b6;
+  --user-bubble-narrow: #4f378b;
+  --code-bg: #0f0d13;
+  --accent: #cfbcff;
+  --accent-strong: #b69df8;
+  --accent-text: #381e72;
+  --accent-fg: #cfbcff;
+  --m-primary-container: #4f378b;
+  --m-on-primary-container: #eaddff;
+  --m-secondary-container: #4a4458;
+  --m-tertiary-container: #653e1b;
+  --m-on-tertiary-container: #ffdcc1;
+}
+
+/* The header: no line under it, the back button a tonal circle. */
+[data-narrow] .chat .bar {
+  border-bottom: 0;
+  background: var(--bg);
+}
+[data-narrow] .chat .bar .open-drawer {
+  background: var(--surface-2);
+}
+
+/* Your messages: a tonal bubble with the tail's corner small. */
+:root[data-narrow] .chat .user {
+  padding: 10px 16px;
+  border-radius: 24px 24px 8px 24px;
+}
+:root[data-narrow][data-theme="light"] .chat .user {
+  background: var(--m-primary-container);
+  color: var(--m-on-primary-container);
+}
+
+/* Quark's steps: one outlined chip ("✓ 2 steps"), not a grey line. */
+[data-narrow] .steps .line {
+  display: inline-flex;
+  width: auto;
+  padding: 0 14px 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+/* A question: a tonal card, Deny outlined and Allow filled, both pills a thumb high. */
+:root[data-narrow] .approval:not(.inline, .approved, .denied) {
+  border: 0;
+  border-radius: 28px;
+  background: var(--surface-2);
+  box-shadow: none;
+  padding: 18px;
+}
+:root[data-narrow] .approval .buttons .deny,
+:root[data-narrow] .approval .buttons .allow {
+  min-height: 56px;
+  border-radius: var(--r-full);
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-strong);
+}
+:root[data-narrow] .approval .buttons .deny {
+  background: transparent;
+  border: 1.5px solid var(--border-strong);
+  color: var(--accent-fg);
+}
+:root[data-narrow] .approval .detail {
+  border-radius: 16px;
+}
+[data-narrow] .tool,
+[data-narrow] .md pre {
+  border-radius: 16px;
+}
+
+/* The message box: a tonal card; mode and model as tonal chips; send a big square FAB. */
+:root[data-narrow] .composer {
+  border: 0;
+  border-radius: 28px;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+:root[data-narrow] .composer .strip .chip {
+  min-height: 40px;
+  margin: 2px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--m-secondary-container);
+  color: var(--text);
+}
+:root[data-narrow] .composer .send {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+}
+:root[data-narrow] .composer .send > svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* The Conversations tab (the sidebar's list as a page): rows a thumb high, the open one tonal. */
+:root[data-narrow] .home .sidebar .row .open,
+:root[data-narrow] .home .sidebar .hit {
+  min-height: 56px;
+  border-radius: 28px;
+  font-size: var(--fs-lg);
+}
+:root[data-narrow] .home .sidebar .row.active .open {
+  background: var(--m-secondary-container);
+}
+:root[data-narrow] .home .sidebar .search {
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+}
+/* Mode and model on a line of their own above the text, so the model's whole name fits at big
+   text sizes; under them attach, the text, the microphone and send. */
+:root[data-narrow] .composer .strip {
+  order: 0;
+  flex: 1 1 100%;
+  padding: 0 2px;
+}
+:root[data-narrow] .composer > .row > .icon-btn:first-child {
+  order: 1;
+}
+:root[data-narrow] .composer textarea {
+  order: 2;
+  flex: 1 1 0;
+  width: auto;
+  padding: 10px 6px;
+}
+
+/* Second pass: where you are as a tonal pill under the title; the question's shield in a tile. */
+:root[data-narrow] .chat .bar .title .session {
+  font-weight: var(--fw-strong);
+}
+:root[data-narrow] .chat .bar .title .ws {
+  margin-top: 2px;
+  padding: 1px 10px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+}
+:root[data-narrow] .approval:not(.inline, .approved, .denied) .head {
+  gap: 12px;
+  font-size: var(--fs-lg);
+}
+:root[data-narrow] .approval:not(.inline, .approved, .denied) .shield {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--m-primary-container);
+  color: var(--m-on-primary-container);
+}
+:root[data-narrow] .approval:not(.inline, .approved, .denied) .shield > svg {
+  width: 20px;
+  height: 20px;
+}
+[data-narrow] .chat .user,
+[data-narrow] .approval,
+[data-narrow] .steps {
+  animation: fade-up 0.24s var(--ease) both;
+}

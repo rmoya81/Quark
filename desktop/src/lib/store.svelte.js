@@ -48,6 +48,7 @@ export const app = $state({
   narrow: false, // a phone: the sidebar is a drawer over the chat (see mobile.css)
   touch: false, // the main pointer is a finger
   drawer: false, // whether that drawer is open
+  tab: null, // a phone's first screen over the chat (Home.svelte): "home" | "chats", null = the chat
   theme: localStorage.getItem("quark.theme") || "system",
   recent: JSON.parse(localStorage.getItem(RECENT_KEY) || "[]"),
 });
@@ -291,6 +292,7 @@ let leaving = false; // our own history.back() is on its way
 let settle = 0;
 
 export const layerOpen = () =>
+  (app.narrow && app.screen === "chat" && !app.tab) || // a phone's chat: Back goes to the first screen
   (app.narrow && !!app.panel) ||
   app.phone || app.providerPicker || app.modelPicker || app.palette || (app.narrow && app.drawer) || (app.screen === "setup" && !!app.info?.ready);
 
@@ -301,7 +303,14 @@ function closeTopLayer() {
   else if (app.modelPicker) app.modelPicker = false;
   else if (app.palette) app.palette = false;
   else if (app.narrow && app.drawer) app.drawer = false;
-  else closeSetup();
+  else if (app.screen === "setup") closeSetup();
+  else if (app.narrow && !app.tab) app.tab = "home";
+}
+
+/** On a phone, from the first screen (Home.svelte) to the conversation. */
+export function openChat() {
+  app.tab = null;
+  app.drawer = false;
 }
 
 /** Call it when layerOpen() changes. */

@@ -12,7 +12,11 @@
   import { t, i18n } from "../lib/i18n.svelte.js";
 
   let menu = $state(false);
-  const closeDrawer = () => (app.drawer = false); // on a phone, what was chosen shows right away
+  // On a phone, what was chosen shows right away (also from the Conversations tab, Home.svelte).
+  const closeDrawer = () => {
+    app.drawer = false;
+    app.tab = null;
+  };
 
   // Session.tree() nodes -> a flat list in tree order with depth, newest roots first. A node whose
   // parent is in another group (or gone) is a root in its own.
