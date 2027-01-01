@@ -948,5 +948,10 @@
   "This file can't be shown in the browser: download it instead.",
   "Este archivo no se puede ver en el navegador: descárgalo.",
   "Aquest fitxer no es pot veure al navegador: baixa'l."
+ ],
+ [
+  "Quark didn't answer in time: the connection to the computer may be busy. Try again.",
+  "Quark no ha respondido a tiempo: puede que la conexión con el ordenador esté ocupada. Inténtalo de nuevo.",
+  "El Quark no ha respost a temps: potser la connexió amb l'ordinador està ocupada. Torna-ho a provar."
  ]
 ]
