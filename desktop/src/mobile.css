@@ -286,6 +286,36 @@
 [data-narrow] .overlay {
   padding-top: calc(12px + env(safe-area-inset-top));
 }
+/* Pop-ups (model and provider pickers, commands, tasks, open on phone) and the drawer: what is
+   behind goes blurred and darker, so the window stands out in light and dark alike. */
+:root[data-narrow] .overlay,
+:root[data-narrow] .shell > .scrim {
+  background: rgb(20 16 32 / 0.32);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: scrim-in 0.16s var(--ease);
+}
+:root[data-narrow]:not([data-theme="light"]) .overlay,
+:root[data-narrow]:not([data-theme="light"]) .shell > .scrim {
+  background: rgb(0 0 0 / 0.55);
+}
+:root[data-narrow] .overlay > [role="dialog"] {
+  border-color: rgb(0 0 0 / 0.06);
+  box-shadow: 0 24px 48px -12px rgb(30 20 60 / 0.35), 0 2px 8px rgb(30 20 60 / 0.12);
+}
+/* In dark the window is one step lighter than the page, with a fine light edge. */
+:root[data-narrow]:not([data-theme="light"]) .overlay > [role="dialog"] {
+  border-color: rgb(255 255 255 / 0.1);
+  background: #25222f;
+  box-shadow: 0 24px 48px -12px rgb(0 0 0 / 0.7);
+}
+@keyframes scrim-in {
+  from {
+    -webkit-backdrop-filter: blur(0);
+    backdrop-filter: blur(0);
+    background: transparent;
+  }
+}
 [data-narrow] .overlay .items {
   max-height: 60dvh;
 }
