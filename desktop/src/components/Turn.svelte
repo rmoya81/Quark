@@ -13,6 +13,25 @@
 
   let { item, last = false } = $props();
 
+  // The reasoning box scrolls on its own (it has a height limit): while the model thinks, keep
+  // its latest line in view, as the conversation does, until you scroll it up to read.
+  function followEnd(node) {
+    let stuck = true;
+    const onScroll = () => (stuck = node.scrollHeight - node.scrollTop - node.clientHeight <= 24);
+    const observer = new MutationObserver(() => {
+      if (stuck) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(node, { characterData: true, childList: true, subtree: true });
+    node.addEventListener("scroll", onScroll, { passive: true });
+    node.scrollTop = node.scrollHeight;
+    return {
+      destroy() {
+        observer.disconnect();
+        node.removeEventListener("scroll", onScroll);
+      },
+    };
+  }
+
   let lastText = $derived(item.blocks.findLast((b) => b.type === "text")?.text ?? "");
   let working = $derived(
     !item.done &&
@@ -109,7 +128,7 @@
       {:else if block.type === "reasoning" && block.text.trim()}
         <details class="reasoning" bind:open={block.open}>
           <summary><Icon name="brain" size={14} /> {t("turn.thinking")}{!item.done && i === item.blocks.length - 1 ? "…" : ""}</summary>
-          <div class="reasoning-text selectable">{block.text}</div>
+          <div class="reasoning-text selectable" use:followEnd>{block.text}</div>
         </details>
       {:else if block.type === "tool"}
         <ToolCard {block} />
