@@ -2756,7 +2756,7 @@ dependencies = [
 
 [[package]]
 name = "quark-desktop"
-version = "0.17.8"
+version = "0.17.9"
 dependencies = [
  "serde",
  "serde_json",
