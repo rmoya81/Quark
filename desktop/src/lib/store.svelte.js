@@ -156,6 +156,7 @@ export function historyToTimeline(messages) {
         items.push(turn);
       }
       if (m.content) turn.blocks.push({ type: "text", text: m.content });
+      if (Array.isArray(m.changed)) turn.changed = m.changed;
       for (const call of m.tool_calls || []) {
         const result = results.get(call.id);
         turn.blocks.push({
@@ -488,11 +489,12 @@ core.on("approval_done", ({ id, approved, note, rule }) => {
   }
 });
 
-core.on("turn_end", ({ turn, text, error, cancelled }) => {
+core.on("turn_end", ({ turn, text, error, cancelled, changed }) => {
   flushText();
   const item = turnItem(turn);
   if (!item) return;
   item.done = true;
+  if (Array.isArray(changed)) item.changed = changed; // files the turn added or changed (Downloads)
   item.cancelled = !!cancelled;
   for (const b of item.blocks) if (b.type === "reasoning") b.open = false;
   if (error) {

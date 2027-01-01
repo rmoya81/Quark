@@ -1115,13 +1115,49 @@ def download_target(workspace: str, path: str) -> Path:
     return resolved
 
 
-def attachment_header(name: str) -> str:
+MAX_OPEN_TEXT = 5 * 1024 * 1024  # a text file larger than this is only downloaded
+# Opened in the browser as themselves. Never HTML or SVG (they would run scripts with the page's
+# sign-in): those, like any other text, open as plain text.
+OPEN_AS = {
+    ".pdf": "application/pdf",
+    ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+    ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp",
+    ".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav", ".m4a": "audio/mp4",
+    ".mp4": "video/mp4", ".webm": "video/webm",
+}
+
+
+def open_type(target: Path) -> str | None:
+    """How the browser may show `target` when the page's Open button asks (GET /api/file with
+    open=1): a PDF, a picture, a sound or a video as itself, any text (Markdown, code, HTML,
+    SVG…) as plain text, and None for anything else (it can only be downloaded)."""
+    known = OPEN_AS.get(target.suffix.lower())
+    if known:
+        return known
+    try:
+        if target.stat().st_size > MAX_OPEN_TEXT:
+            return None
+        with target.open("rb") as handle:
+            sample = handle.read(64 * 1024)
+    except OSError:
+        return None
+    if b"\x00" in sample:
+        return None
+    try:
+        sample.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        if exc.start < len(sample) - 4:  # not just a character cut at the end of the sample
+            return None
+    return "text/plain; charset=utf-8"
+
+
+def attachment_header(name: str, inline: bool = False) -> str:
     """Content-Disposition for a download called `name`: an ASCII fallback, and the real name
     (accents, ñ) for every browser that reads `filename*`."""
     from urllib.parse import quote
 
     plain = "".join(c if 32 <= ord(c) < 127 and c not in '"\\;' else "_" for c in name) or "file"
-    return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
+    return f"{'inline' if inline else 'attachment'}; filename=\"{plain}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
 def _same_token(given: str, token: str) -> bool:
@@ -1459,8 +1495,11 @@ class Handler(BaseHTTPRequestHandler):
         except NotDownloadable as exc:
             return self._reply(exc.status, str(exc).encode("utf-8"))
         size = target.stat().st_size
+        shown = open_type(target) if query.get("open") == "1" or query.get("check") == "1" else None
         if query.get("check") == "1":
-            return self._json(200, {"name": target.name, "size": size})
+            return self._json(200, {"name": target.name, "size": size, "opens": shown is not None})
+        if query.get("open") == "1" and shown is None:
+            return self._reply(415, b"This file can't be shown in the browser: download it instead.")
         try:
             handle = target.open("rb")
         except OSError as exc:
@@ -1469,12 +1508,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             # Never shown as a page of this site (an .html or .svg Quark wrote could run scripts
             # with the page's sign-in): always a download, of no type the browser would open.
-            self.send_header("Content-Type", "application/octet-stream")
+            # Open: only the types open_type() allows, as themselves (a PDF keeps the browser's
+            # viewer, which a sandbox would turn off; it runs no script of the page's origin).
+            self.send_header("Content-Type", shown or "application/octet-stream")
             self.send_header("Content-Length", str(size))
-            self.send_header("Content-Disposition", attachment_header(target.name))
+            self.send_header("Content-Disposition", attachment_header(target.name, inline=shown is not None))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "sandbox; default-src 'none'")
+            if shown != "application/pdf":
+                self.send_header("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
             self.send_header("Referrer-Policy", "no-referrer")
             self._cors()
             self.end_headers()

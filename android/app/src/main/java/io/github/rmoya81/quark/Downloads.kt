@@ -40,9 +40,14 @@ object Downloads {
         return clean.take(120).ifEmpty { "quark-file" }
     }
 
-    fun mimeOf(name: String): String =
-        MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase())
-            ?: "application/octet-stream"
+    fun mimeOf(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: if (ext in TEXT) "text/plain" else "application/octet-stream"
+    }
+
+    /** Text files Android has no type for (Markdown, code): open as text. */
+    private val TEXT = setOf("md", "markdown", "log", "csv", "tsv", "yml", "yaml", "toml", "ini", "cfg", "conf", "py", "kt", "kts", "rs", "go", "ts", "tsx", "jsx", "sh", "sql", "rst", "adoc")
 
     /** Starts the download; false when [url] isn't the paired computer's download address. */
     fun start(activity: Activity, server: Server, key: String, url: String, name: String): Boolean {
@@ -61,6 +66,44 @@ object Downloads {
                 }
             }
         }, "quark-download").apply { isDaemon = true }.start()
+        return true
+    }
+
+    /**
+     * The Open button: fetches the file into this app's cache and hands it to the phone's app for
+     * that kind of file (a PDF viewer, Docs, the gallery…), which may only read it; with no such
+     * app, the share sheet. False when [url] isn't the paired computer's download address.
+     */
+    fun open(activity: Activity, server: Server, key: String, url: String, name: String): Boolean {
+        if (!allowed(url, server.origin)) return false
+        val file = safeName(name)
+        Thread({
+            val result = runCatching {
+                val folder = File(activity.cacheDir, "shared-out")
+                folder.deleteRecursively()
+                folder.mkdirs()
+                val local = File(folder, file)
+                local.outputStream().use { fetch(key, url, it) }
+                FileProvider.getUriForFile(activity, "${activity.packageName}.files", local)
+            }
+            activity.runOnUiThread {
+                result.onSuccess { uri ->
+                    val type = mimeOf(file)
+                    val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    try {
+                        activity.startActivity(view)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(activity, activity.getString(R.string.open_no_app, file), Toast.LENGTH_LONG).show()
+                        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        activity.startActivity(Intent.createChooser(send, file))
+                    }
+                }.onFailure { error ->
+                    Toast.makeText(activity, activity.getString(R.string.download_failed, file, error.message ?: ""), Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "quark-open").apply { isDaemon = true }.start()
         return true
     }
 

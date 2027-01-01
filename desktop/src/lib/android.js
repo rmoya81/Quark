@@ -57,16 +57,17 @@ export function confirmOnPhone() {
   });
 }
 
-// The Download button on a file Quark wrote (Downloads.svelte): the app fetches it and saves it in
-// Downloads (Downloads.kt). Resolves false when the app didn't take it within a few seconds: an
-// app from before 0.17.7 doesn't know the message, so the page can say to update it.
+// The Open and Download buttons on a file Quark wrote (Downloads.svelte): the app fetches it and
+// saves it in Downloads, or hands it to the phone's app for that kind of file (Downloads.kt).
+// Resolves false when the app didn't take it within a few seconds: an older app doesn't know
+// the message, so the page can say to update it.
 const downloads = new Map();
-export function downloadOnPhone(url, name) {
+export function fileToPhone(action, url, name) {
   if (!android) return Promise.resolve(false);
   const id = ++asked;
   return new Promise((resolve) => {
     downloads.set(id, resolve);
-    tellAndroid("download", { id, url, name });
+    tellAndroid(action === "open" ? "open-file" : "download", { id, url, name });
     setTimeout(() => {
       if (downloads.delete(id)) resolve(false);
     }, 3000);
