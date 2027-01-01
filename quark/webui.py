@@ -439,6 +439,7 @@ class Core:
         self.last_seen = time.monotonic()
         self.listening = 0
         self.streaming: dict[str, int] = {}  # client -> its open event streams
+        self.client_seen: dict[str, float] = {}  # client -> when it last had a stream open
         self.started = time.monotonic()
         self.on_event: Callable[[Core, str, dict], None] | None = None  # set by Cores
         self.session: str | None = None
@@ -729,6 +730,7 @@ class Cores:
             self.cores[core.id] = core
             self.attached[client] = core.id
             core.clients.add(client)
+            core.client_seen[client] = time.monotonic()
         return core
 
     def attach(self, client: str, core_id: str) -> dict:
@@ -741,6 +743,7 @@ class Cores:
                 self.detach(client)
                 self.attached[client] = core_id
                 core.clients.add(client)
+                core.client_seen[client] = time.monotonic()
             core.last_seen = time.monotonic()
             return {"core": core.id, "since": core.resume_from, "busy": core.busy, "session": core.session}
 
@@ -783,6 +786,7 @@ class Cores:
             if core is None:
                 return
             core.clients.discard(client)
+            core.client_seen.pop(client, None)
             core.last_seen = time.monotonic()
             if core.clients or (core.busy and not force):
                 return
@@ -808,12 +812,32 @@ class Cores:
         for core in cores:
             core.stop()
 
+    def _forget_gone_pages(self, now: float) -> None:
+        """Takes off a core the pages that left without saying so (a phone's browser or the
+        Android app closed by the system sends nothing) while another page still follows it.
+        Counted, they made the core look shared for good: every other conversation opened from
+        that page then needed a core of its own, and it said "also open on another screen"."""
+        with self.lock:
+            for core in self.cores.values():
+                if not core.streaming:
+                    continue  # nobody is there: the page may come back to it (see below)
+                for client in list(core.clients):
+                    if client in core.streaming:
+                        continue
+                    if now - core.client_seen.get(client, core.started) > ORPHAN_GRACE:
+                        core.clients.discard(client)
+                        core.client_seen.pop(client, None)
+                        if self.attached.get(client) == core.id:
+                            del self.attached[client]
+                        self.visible.pop(client, None)
+
     def _reap(self) -> None:
         """Stops the cores nobody has followed for a while, once they aren't working: a page
         that's closed, or a phone that went to sleep, doesn't stop a task halfway."""
         while True:
             time.sleep(5)
             now = time.monotonic()
+            self._forget_gone_pages(now)
             with self.lock:
                 gone = [
                     core for core in self.cores.values()
@@ -1813,7 +1837,7 @@ class Handler(BaseHTTPRequestHandler):
             core.streaming[client] = core.streaming.get(client, 1) - 1
             if core.streaming[client] <= 0:
                 core.streaming.pop(client, None)
-            core.last_seen = time.monotonic()
+            core.last_seen = core.client_seen[client] = time.monotonic()
             self.server.cores.left(core)
 
 
