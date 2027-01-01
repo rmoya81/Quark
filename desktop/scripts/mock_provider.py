@@ -5,7 +5,9 @@
 
 Each user message gets: some reasoning, a list_dir and a read_file call, then a streamed
 Markdown answer with a code block. Messages containing "shell" also run `git status` through
-run_shell, so approvals can be tried. Standard library only.
+run_shell, so approvals can be tried. Messages containing "long" think and answer slowly and at
+length (about 10 s of reasoning, then 30 s of answer), to watch the chat follow a live answer.
+Standard library only.
 """
 
 from __future__ import annotations
@@ -98,6 +100,11 @@ class Handler(BaseHTTPRequestHandler):
         elif "shell" in user_text and tools_done < 3 and "request_tools" in tool_names:
             write(tool_call(0, "request_tools", {"topics": ["shell"]}, "c4"))
             write(chunk({}, "tool_calls"))
+        elif slow:
+            text = "\n\n".join([ANSWER] * 5)
+            for i in range(0, len(text), 12):
+                write(chunk({"content": text[i : i + 12]}), 0.1)
+            write(chunk({}, "stop"))
         else:
             for i in range(0, len(ANSWER), 6):
                 write(chunk({"content": ANSWER[i : i + 6]}), 0.012)
