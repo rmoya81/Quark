@@ -539,30 +539,50 @@
   --m-secondary-container: #e8def8;
   --m-tertiary-container: #ffdcc1;
   --m-on-tertiary-container: #2e1500;
+  --brand: #6d4aff;
+  --card: #f3edf7;
+  --card-line: rgb(0 0 0 / 0.04);
+  --divider: rgb(0 0 0 / 0.08);
+  --chip-bg: rgb(255 255 255 / 0.72);
+  --chip-line: rgb(106 61 240 / 0.12);
+  --live: #17804f;
+  --live-glow: 0 0 0 2px rgb(23 128 79 / 0.18);
 }
 :root[data-narrow][data-theme="dark"] {
-  --bg: #141218;
-  --bg-elev: #211f26;
-  --panel: #1d1b20;
-  --surface: #211f26;
-  --surface-2: #2b2930;
-  --border: #36343b;
+  /* Three clear levels: the page, cards on it (with a faint edge), and what sits in a card. */
+  --bg: #0f0e13;
+  --bg-elev: #1a1822;
+  --panel: #1a1822;
+  --surface: #1a1822;
+  --surface-2: #232030;
+  --border: #2c2937;
   --border-strong: #49454f;
   --text: #e6e0e9;
   --text-2: #cac4d0;
   --muted: #aea9b6;
   --user-bubble-narrow: #4f378b;
-  --code-bg: #0f0d13;
-  --accent: #cfbcff;
-  --accent-strong: #b69df8;
-  --accent-text: #381e72;
+  --code-bg: #0b0a0f;
+  /* Buttons keep the brand's strong violet with white text, as in the light theme; violet as
+     text stays light enough to read on the dark page. */
+  --accent: #6d4aff;
+  --accent-strong: #5a36f0;
+  --accent-text: #ffffff;
   --accent-fg: #cfbcff;
   --m-primary-container: #4f378b;
   --m-on-primary-container: #eaddff;
   --m-secondary-container: #4a4458;
   --m-tertiary-container: #653e1b;
   --m-on-tertiary-container: #ffdcc1;
+  --brand: #6d4aff;
+  --card: #1a1822;
+  --card-line: rgb(255 255 255 / 0.08);
+  --divider: rgb(255 255 255 / 0.08);
+  --chip-bg: rgb(255 255 255 / 0.12);
+  --chip-line: rgb(255 255 255 / 0.15);
+  --live: #4ade80;
+  --live-glow: 0 0 0 2px rgb(74 222 128 / 0.25), 0 0 8px rgb(74 222 128 / 0.6);
 }
+
 
 /* The header: no line under it, the back button a tonal circle. */
 [data-narrow] .chat .bar {
