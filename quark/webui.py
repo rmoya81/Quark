@@ -351,13 +351,33 @@ def core_command() -> list[str]:
     return [sys.executable, "-c", CORE_BOOTSTRAP, str(Path(__file__).resolve().parent.parent)]
 
 
-def _forwarded_args(args: argparse.Namespace, workspace: str) -> str:
+def _forwarded_args(args: argparse.Namespace, workspace: str, session: str | None = None) -> str:
     options = {k: v for k, v in vars(args).items() if _jsonable(v)}
     for key in ("host", "port", "open", "web", "idle_exit", "new_token", "devices", "revoke", "notify", "pair", "max_answering"):
         options.pop(key, None)
     options["command"] = "serve"
     options["workspace"] = workspace
+    if session:
+        options["session"] = session
     return json.dumps(options)
+
+
+def start_session(workspace: str, session: object, fresh: object = False) -> str | None:
+    """The conversation a page asks its new core to start on (POST /api/start): the one it had
+    on screen before the core was lost, or the one it reopens. Only a valid name, and only one
+    that's saved in that folder, unless `fresh` (a new one nothing was written to yet); otherwise
+    None, and the core starts where it always does."""
+    if not isinstance(session, str) or not session:
+        return None
+    from .session import validate_name, workspace_dir
+
+    try:
+        name = validate_name(session)
+    except ValueError:
+        return None
+    if fresh is True or (workspace_dir(Path(workspace)) / f"{name}.json").is_file():
+        return name
+    return None
 
 
 def _jsonable(value) -> bool:
@@ -393,9 +413,9 @@ class Core:
     it has written, so a page that lost its connection picks up where it left off and several
     pages can follow the same core. Replies go only to the page that asked."""
 
-    def __init__(self, args: argparse.Namespace, workspace: str, core_id: str = ""):
+    def __init__(self, args: argparse.Namespace, workspace: str, core_id: str = "", session: str | None = None):
         env = dict(os.environ)
-        env[CHILD_ENV] = _forwarded_args(args, workspace)
+        env[CHILD_ENV] = _forwarded_args(args, workspace, session)
         env.setdefault("PYTHONIOENCODING", "utf-8")
         flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.id = core_id or secrets.token_hex(8)
@@ -695,11 +715,12 @@ class Cores:
             for core in cores
         ]
 
-    def start(self, client: str, workspace: str) -> Core:
+    def start(self, client: str, workspace: str, session: str | None = None, fresh: bool = False) -> Core:
         path = Path(workspace).expanduser()
         if not path.is_dir():
             raise ValueError(f"Not a folder: {workspace}")
-        core = Core(self.args, str(path.resolve()))
+        resolved = str(path.resolve())
+        core = Core(self.args, resolved, session=start_session(resolved, session, fresh))
         core.on_session = self._claimed
         core.on_event = self._event
         core.owner_of = lambda asking, session: self.owner(asking.workspace, session, besides=asking)
@@ -1545,7 +1566,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(options, dict) or not isinstance(options.get("workspace", ""), (str, type(None))):
                     raise ValueError("The request body must be an object with a text workspace.")
                 workspace = (options.get("workspace") or "").strip() or self.server.workspace
-                self.server.cores.start(client, workspace)
+                self.server.cores.start(client, workspace, options.get("session"), options.get("fresh") is True)
             elif path == "/api/attach":
                 options = json.loads(body or "{}")
                 core_id = options.get("core") if isinstance(options, dict) else None

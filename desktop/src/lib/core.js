@@ -73,7 +73,7 @@ async function tauriTransport(onLine, onExit, onGone) {
     await win.listen("core://exit", (e) => onExit(e.payload)),
   ];
   return {
-    start: (workspace) => invoke("core_start", { workspace }),
+    start: (workspace) => invoke("core_start", { workspace }), // a window's core starts on its own
     attach: () => Promise.reject(new Error("A window has a single core.")),
     send: (line) => invoke("core_send", { line }),
     stop: () => invoke("core_stop"),
@@ -146,9 +146,12 @@ async function bridgeTransport(onLine, onExit, onGone) {
     });
   };
   return {
-    async start(workspace) {
+    // `session`: the conversation the core starts on, if it's saved (or `fresh`: a new one that
+    // isn't yet), instead of "default". Starting right there, not opening it after, means the
+    // core never holds another conversation on the way (which another screen may have open).
+    async start(workspace, { session = null, fresh = false } = {}) {
       close();
-      await post(api("start", client), JSON.stringify({ workspace }));
+      await post(api("start", client), JSON.stringify({ workspace, ...(session ? { session, fresh } : {}) }));
       listen();
       if (document.visibilityState !== "visible") report();
     },
@@ -268,9 +271,9 @@ export class Core {
     for (const h of this.handlers.get("*") ?? []) h(event, data);
   }
 
-  start(workspace) {
+  start(workspace, options = {}) {
     this.link.failPending("The Quark core restarted.");
-    return this.link.transport.start(workspace);
+    return this.link.transport.start(workspace, options);
   }
 
   /** The link that downloads `path` (a file Quark wrote) from the folder of the conversation

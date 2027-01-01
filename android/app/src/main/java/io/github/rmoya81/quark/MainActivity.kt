@@ -20,6 +20,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -183,7 +184,17 @@ class MainActivity : ComponentActivity() {
             if (servers.current() == null) finish()
             return
         }
-        intent.getStringExtra(EXTRA_SERVER)?.let { id -> if (servers.get(id) != null) servers.currentId = id }
+        // A notice, the widget or a shortcut of another computer switches to it, and it stays the
+        // one the app opens on: say so, or its conversations look gone from the other one's list.
+        intent.getStringExtra(EXTRA_SERVER)?.let { id ->
+            val other = servers.get(id)
+            if (other != null && id != servers.currentId) {
+                servers.currentId = id
+                if (servers.all().size > 1) {
+                    Toast.makeText(this, getString(R.string.now_on_computer, other.name), Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         val target = servers.current()
         if (target == null) {
             val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { Links.parsePairing(it) != null }

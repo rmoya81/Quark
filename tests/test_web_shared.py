@@ -218,3 +218,49 @@ def test_rewriting_the_conversation_tells_the_other_pages(server, scripted):
 def test_attaching_to_a_core_that_is_gone(server, scripted):
     _, res = request(server, "POST", "/api/attach?client=b", body=json.dumps({"core": "nope"}))
     assert res.status == 410
+
+
+def test_a_new_core_starts_on_the_conversation_the_page_asks_for(tmp_path, monkeypatch):
+    """A page that lost its core (a phone asleep, quark web restarted) or starts again (a reload,
+    the Android app remade) asks for the conversation it had, instead of "default": opened later,
+    the core would hold "default" meanwhile, which another device may have open, and that
+    device's page would be taken to this one's conversation (or this one to "default")."""
+    from quark import session as session_module
+
+    monkeypatch.setattr(session_module, "SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    directory = session_module.workspace_dir(workspace)
+    directory.mkdir(parents=True)
+    (directory / "chat-1.json").write_text('{"messages": []}')
+    assert webui.start_session(str(workspace), "chat-1") == "chat-1"
+    # Not saved: only as a new one nothing was written to yet.
+    assert webui.start_session(str(workspace), "chat-2") is None
+    assert webui.start_session(str(workspace), "chat-2", True) == "chat-2"
+    # Nothing but a valid name, and only a real true for `fresh`.
+    for bad in ("../x", "", None, 3, "a/b", "x.corrupt"):
+        assert webui.start_session(str(workspace), bad, True) is None
+    assert webui.start_session(str(workspace), "chat-2", "yes") is None
+    options = json.loads(webui._forwarded_args(webui.argparse.Namespace(session="default"), str(workspace), "chat-1"))
+    assert options["session"] == "chat-1" and options["command"] == "serve"
+    options = json.loads(webui._forwarded_args(webui.argparse.Namespace(session="default"), str(workspace)))
+    assert options["session"] == "default"
+
+
+def test_start_passes_the_conversation_to_the_core(server, scripted, monkeypatch, tmp_path):
+    seen = []
+    real = webui.Core
+
+    def recording(args, workspace, core_id="", session=None):
+        seen.append(session)
+        return real(args, workspace, core_id, session)
+
+    monkeypatch.setattr(webui, "Core", recording)
+    body = json.dumps({"session": "chat-9", "fresh": True})
+    _, res = request(server, "POST", "/api/start?client=a", body=body)
+    assert res.status == 204
+    _, res = request(server, "POST", "/api/start?client=b", body=json.dumps({"session": "../etc", "fresh": True}))
+    assert res.status == 204
+    _, res = request(server, "POST", "/api/start?client=c", body="{}")
+    assert res.status == 204
+    assert seen == ["chat-9", None, None]
