@@ -168,7 +168,8 @@ jobs:
           echo "QUARK_HOME_DIR=$home" >> "$GITHUB_ENV"
           nohup python desktop/scripts/mock_provider.py > "$RUNNER_TEMP/mock.log" 2>&1 &
           nohup python -m quark relay serve --port 8790 > "$RUNNER_TEMP/relay.log" 2>&1 &
-          (cd "$ws" && HOME="$home" QUARK_PROVIDER=custom QUARK_BASE_URL=http://127.0.0.1:8766/v1 CUSTOM_API_KEY=x \
+          # No "a newer Quark is out" card: once a release is out it covers the swipes of older branches.
+          (cd "$ws" && HOME="$home" QUARK_UPDATE_CHECK=0 QUARK_PROVIDER=custom QUARK_BASE_URL=http://127.0.0.1:8766/v1 CUSTOM_API_KEY=x \
             nohup python -m quark web --port 8765 > "$RUNNER_TEMP/web.log" 2>&1 &)
           for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8765/api/state && break; sleep 1; done
           cat "$RUNNER_TEMP/web.log"
