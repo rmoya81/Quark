@@ -5,6 +5,22 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.9] - 2027-01-01
+
+### Changed
+- `quark web` on a phone: the first screen drops the greeting and shows the Quark mark inside the
+  project card.
+- `quark web` on a phone: behind a pop-up (model and provider pickers, commands, a task's detail,
+  the drawer) the page is blurred and dimmed, in light and dark; in dark the pop-up is a shade
+  lighter with a thin border, so it stands out.
+
+### Fixed
+- Scheduled tasks and webhooks on Windows: a run could go missing from the runs log when the log
+  was being read (by `quark schedule` or quark web) just as Quark saved it. Saving now waits a
+  moment and tries again.
+- `quark web` with a duo profile: the model on the first screen's card and the one ticked in the
+  model picker are the same again.
+
 ## [0.17.8] - 2027-01-01
 
 ### Added
