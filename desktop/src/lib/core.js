@@ -152,7 +152,10 @@ async function bridgeTransport(onLine, onExit, onGone) {
     async start(workspace, { session = null, fresh = false } = {}) {
       close();
       await post(api("start", client), JSON.stringify({ workspace, ...(session ? { session, fresh } : {}) }));
-      listen();
+      // From the core's first event: without `since` the stream starts at what the core has said
+      // by the time it connects, and a stream that connects late (Android's WebView while the
+      // screen is being remade, a slow phone) missed "ready", leaving "Starting Quark…" for good.
+      listen(0);
       if (document.visibilityState !== "visible") report();
     },
     /** Follows another page's core (the one that has a conversation open). */
