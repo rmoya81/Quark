@@ -84,9 +84,15 @@ class Handler(BaseHTTPRequestHandler):
             if pause:
                 time.sleep(pause)
 
+        slow = "long" in user_text
         if "file to download" in user_text and tools_done == 0:
             # The Android app's download test (DownloadTest.kt): one file written, then the answer.
             write(tool_call(0, "write_file", {"path": "docs/informe-descarga.md", "content": DOWNLOAD_TEXT}, "c5"))
+            write(chunk({}, "tool_calls"))
+        elif last["role"] == "user" and slow:
+            for n in range(1, 61):
+                write(chunk({"reasoning_content": f"Step {n}: looking at another part of the project before answering.\n"}), 0.18)
+            write(tool_call(0, "list_dir", {"path": "."}, "c1"))
             write(chunk({}, "tool_calls"))
         elif last["role"] == "user":
             for word in "The user wants an overview. I'll look at the layout first, then the core loop.".split(" "):
