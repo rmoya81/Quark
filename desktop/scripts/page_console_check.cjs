@@ -69,8 +69,16 @@ const SIZES = [
     const errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(`${e.message}`));
+    // A phone opens on its first screen (Home.svelte), over the chat: tap through to the
+    // conversation, as a person does.
+    const toChat = async () => {
+      const card = page.locator(".home .computer");
+      if (await card.count()) await card.click();
+    };
     await page.goto(url);
     await page.waitForSelector("textarea", { timeout: 20000 });
+    await page.waitForTimeout(1000);
+    await toChat();
     if (name === "phone") {
       // Conversations to load: a plain one, one that runs a command, and a new one.
       for (const text of ["Explain this project", "Use the shell to show the status", "And the cart?"]) {
@@ -83,6 +91,9 @@ const SIZES = [
       await page.reload();
       await page.waitForSelector("textarea", { timeout: 20000 });
       await page.waitForTimeout(2000);
+      // Reloaded on a conversation, a phone comes back to it, not to the first screen.
+      if (name === "phone" && (await page.locator(".home").count())) problems.push("phone: a reload went back to the first screen");
+      await toChat();
     }
     // A notice (on a phone it sits in the bottom bar).
     await page.evaluate(() => {
