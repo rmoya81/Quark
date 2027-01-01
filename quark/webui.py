@@ -440,6 +440,7 @@ class Core:
         self.listening = 0
         self.streaming: dict[str, int] = {}  # client -> its open event streams
         self.client_seen: dict[str, float] = {}  # client -> when it last had a stream open
+        self.starter: str | None = None  # the page that started it, until its first stream
         self.started = time.monotonic()
         self.on_event: Callable[[Core, str, dict], None] | None = None  # set by Cores
         self.session: str | None = None
@@ -729,6 +730,7 @@ class Cores:
             self.detach(client)
             self.cores[core.id] = core
             self.attached[client] = core.id
+            core.starter = client
             core.clients.add(client)
             core.client_seen[client] = time.monotonic()
         return core
@@ -1820,10 +1822,15 @@ class Handler(BaseHTTPRequestHandler):
         if core is None:
             return self._reply(404, b"No core for this page.")
         query = self._query()
+        # The page that started the core, on its first stream, gets it from its first event: one
+        # that connects late (Android's WebView while the screen is being remade) would otherwise
+        # miss "ready" and stay on "Starting Quark…" (pages before 0.17.8 don't ask for since=0).
+        start = 0 if core.starter == client else core.resume_from
+        core.starter = None
         try:
-            after = int(self.headers.get("Last-Event-ID") or query.get("since") or core.resume_from)
+            after = int(self.headers.get("Last-Event-ID") or query.get("since") or start)
         except ValueError:
-            after = core.resume_from
+            after = start
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")

@@ -284,3 +284,21 @@ def test_a_page_that_left_without_a_word_stops_counting(server, scripted, monkey
     server.cores._forget_gone_pages(time.monotonic() + webui.ORPHAN_GRACE + 1)
     assert alone.clients == {"b"} and server.cores.get("b") is alone
     conn.close()
+
+
+def test_a_late_first_stream_still_gets_ready(server, scripted):
+    """The page that started a core gets, on its first stream, everything since the core
+    started: a stream that connected after "ready" (Android's WebView while its screen was
+    being remade) left the page on "Starting Quark…" for good."""
+    core = start(server, "a")
+    emit(server, "a", ("ready", {"session": "s1"}), ("status", {"busy": False}))
+    wait_until(lambda: core.seq >= 2)
+    _, res = stream(server, "a")
+    seen = [data["event"] for _, _, data in read_with_ids(res, 2)]
+    assert seen == ["ready", "status"]
+    # Another page that follows it starts from now, as before.
+    attach(server, "b", core.id)
+    _, other = stream(server, "b")
+    emit(server, "a", ("notice", {"text": "x"}))
+    (_, _, data), = read_with_ids(other, 1)
+    assert data["event"] == "notice"
