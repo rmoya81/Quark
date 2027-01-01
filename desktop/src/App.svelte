@@ -41,6 +41,34 @@
 
   $effect(() => tellLanguage(i18n.lang));
 
+  // Whether the phone showed a conversation (not the first screen) when the page went away.
+  const ON_CHAT_KEY = "quark.onChat";
+  const ON_CHAT_FOR = 30 * 60 * 1000; // a fresh start after that long opens on the first screen
+  function backToChat() {
+    const at = Number(localStorage.getItem(ON_CHAT_KEY)) || 0;
+    if (!at) return false;
+    const reload = performance.getEntriesByType?.("navigation")?.[0]?.type === "reload";
+    return reload || Date.now() - at < ON_CHAT_FOR;
+  }
+  function noteScreen() {
+    if (!app.narrow || app.screen !== "chat") return;
+    if (app.tab) localStorage.removeItem(ON_CHAT_KEY);
+    else localStorage.setItem(ON_CHAT_KEY, String(Date.now()));
+  }
+  $effect(() => {
+    void [app.tab, app.narrow, app.screen];
+    noteScreen();
+  });
+  $effect(() => {
+    const hidden = () => document.visibilityState === "hidden" && noteScreen();
+    document.addEventListener("visibilitychange", hidden);
+    window.addEventListener("pagehide", noteScreen);
+    return () => {
+      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", noteScreen);
+    };
+  });
+
   let layer = $derived(layerOpen());
   $effect(() => syncBack(layer));
 
@@ -56,8 +84,9 @@
 
   onMount(() => {
     const unwatch = watchScreen();
-    // A phone opens on its first screen, unless the address names a conversation.
-    if (app.narrow && !new URLSearchParams(location.search).get("session")) app.tab = "home";
+    // A phone opens on its first screen, unless the address names a conversation or the page comes
+    // back to one it showed: reloaded, or remade by Android while the app was in the background.
+    if (app.narrow && !new URLSearchParams(location.search).get("session") && !backToChat()) app.tab = "home";
     document.documentElement.dataset.platform = isMac ? "mac" : navigator.userAgent.includes("Windows") ? "windows" : "linux";
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e) => (prefersDark = e.matches);
