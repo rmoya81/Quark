@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.8] - 2027-01-01
+
 ### Added
 - `quark web` (computer, phone and the Android app): the files under an answer now have an Open
   button next to Download. In a browser it opens in a new tab (a PDF, a picture, a sound or a
@@ -14,6 +16,34 @@ All notable changes to this project are documented here. Format loosely follows
   PDF made by a command, a file written by a helper agent, not only those written with
   `write_file` and `edit_file` (from the file checkpoints, so not with `--no-checkpoints`). It
   stays after reloading the page.
+
+### Changed
+- `quark web` on a phone (and the Android app) has a new look: a first screen with the computer
+  and the project, a New conversation button, ready-made first messages and the recent
+  conversations, in Material 3 colours, with tabs for the chat, the conversations and Settings.
+  The menu button is bigger (48 px) and every tap target is finger-sized. A reload, or Android
+  remaking the app's screen, comes back to the open conversation; opening it afresh later starts
+  on the first screen. Names and suggestions wrap instead of being cut.
+
+### Fixed
+- `quark web`: a conversation no longer vanishes when you switch devices. A page that lost its core
+  (a phone asleep, quark web restarted) or starts again (a reload, Android remaking the app's
+  screen) now starts right on the conversation it showed, in the folder it had chosen, instead of
+  briefly on another one that a second device could take it to. Every page, not only the Android
+  app, comes back to the conversation it showed last, and the list of conversations is looked at
+  again when the page comes back on screen and every 15 s, so one started on another device shows
+  up. A tap in the list while another conversation is opening is no longer dropped, and a page
+  closed without saying so (a phone's browser closed by the system) stops counting after a while,
+  so its conversation no longer says "also open on another screen". Android app: a notice, the
+  widget or a shortcut for another paired computer switches to it and says so.
+- `quark web`: a page (often the Android app when opening) no longer stays on "Starting Quark…"
+  when its event stream connects after the core said it was ready.
+- `quark web`: a message sent while following a conversation from another screen is no longer
+  lost when the browser runs out of connections (it allows 6 per computer, shared by every page):
+  the page pauses its own stream meanwhile, and if no answer starts in 30 s it says so and puts
+  the text back in the box. `GET /api/cores` also says how many event streams each core has open.
+- The Thinking box keeps its latest line in view while the model thinks (it stayed on its first
+  lines, out of sight on a phone), until you scroll it up to read.
 
 ## [0.17.7] - 2026-12-30
 
