@@ -120,6 +120,9 @@ class DownloadTest {
 
         val scenario = ActivityScenario.launch<MainActivity>(launcher())
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
+        // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
+        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        Thread.sleep(800)
         Thread.sleep(2000)
         // A conversation of its own, so earlier tests' answers don't get in the way.
         js(scenario, """(() => { const b = [...document.querySelectorAll('button')].find((b) => /New conversation|Conversación nueva/.test(b.textContent)); b && b.click(); return true })()""")
