@@ -426,7 +426,8 @@ def test_deliveries_at_once_to_one_conversation_all_run(server, home, tmp_path, 
     wait_until(lambda: len([r for r in server.scheduler.runs.list() if r["status"] != "running"]) == 3, timeout=20)
     assert [r["status"] for r in server.scheduler.runs.list()] == ["ok", "ok", "ok"]
     assert [r["method"] for r in requests_seen(slow)].count("send") == 3
-    wait_until(lambda: len(json.loads(server.scheduler.runs.path.read_text())["runs"]) == 3)
+    # read as Quark reads it: on Windows a read that meets os.replace midway gets PermissionError
+    wait_until(lambda: len(schedule._read_json(server.scheduler.runs.path).get("runs", [])) == 3)
     wait_until(lambda: not server.cores.cores)  # and the core goes once they're all done
 
 
