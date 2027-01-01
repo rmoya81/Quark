@@ -711,3 +711,24 @@
 [data-narrow] .steps {
   animation: fade-up 0.24s var(--ease) both;
 }
+/* The Conversations tab shows each whole name, on as many lines as it takes. */
+:root[data-narrow] .home .sidebar .sname {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+  line-height: 1.3;
+}
+:root[data-narrow] .home .sidebar .row .open {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+/* The steps' chip says all of it, on two lines if need be. */
+[data-narrow] .steps .line {
+  padding-top: 6px;
+  padding-bottom: 6px;
+  text-align: left;
+}
+[data-narrow] .steps .line .what {
+  white-space: normal;
+  text-overflow: clip;
+}

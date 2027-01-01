@@ -96,7 +96,6 @@
       </header>
 
       <button class="computer" style="--i: 0" onclick={() => app.sessionsCurrent && open(app.sessionsCurrent)}>
-        <span class="mark" aria-hidden="true"><Logo size={168} mono /></span>
         <span class="where"><span class="dot"></span>{webBoot?.computer ? t("home.connected", { name: webBoot.computer }) : t("home.thisComputer")}</span>
         <span class="project">{projectName(app.workspace)}</span>
         <span class="path">{app.workspace}</span>
@@ -118,9 +117,12 @@
         </button>
       {/if}
 
-      <div class="quick" style="--i: 2" role="group" aria-label={t("home.startWith")}>
+      <!-- How to start: a new conversation, or one of three ready-made first messages. In the
+           page's flow, not floating, so it never covers the list under it. -->
+      <div class="start" style="--i: 2" role="group" aria-label={t("home.startWith")}>
+        <button class="new" onclick={() => start()} disabled={!canLeave()}><Icon name="plus" size={24} stroke={2.2} />{t("side.newChat")}</button>
         {#each SUGGESTIONS as s (s.key)}
-          <button onclick={() => start(t(s.key))} disabled={!canLeave()}>
+          <button class="sug" onclick={() => start(t(s.key))} disabled={!canLeave()}>
             <span class="qicon"><Icon name={s.icon} size={20} /></span><span class="qtext">{t(s.key)}</span>
           </button>
         {/each}
@@ -160,7 +162,6 @@
         <p class="empty">{t("home.empty")}</p>
       {/if}
     </div>
-    <button class="fab" onclick={() => start()} disabled={!canLeave()}><Icon name="edit" size={24} />{t("home.new")}</button>
   {/if}
 
   <nav class="tabs" aria-label={t("home.tabs")}>
@@ -191,7 +192,7 @@
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 12px calc(16px + env(safe-area-inset-right)) 104px calc(16px + env(safe-area-inset-left));
+    padding: 12px calc(16px + env(safe-area-inset-right)) 24px calc(16px + env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -321,9 +322,7 @@
   }
   .wsub {
     font-size: var(--fs-md);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .wgo {
     flex: none;
@@ -382,9 +381,8 @@
   .name {
     font-size: var(--fs-lg);
     font-weight: var(--fw-medium);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.3;
+    overflow-wrap: anywhere; /* the whole name, on as many lines as it takes */
   }
   .sub {
     font-size: var(--fs-sm);
@@ -408,26 +406,6 @@
     font-size: var(--fs-body);
   }
 
-  .fab {
-    position: absolute;
-    right: calc(16px + env(safe-area-inset-right));
-    bottom: calc(96px + env(safe-area-inset-bottom));
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 60px;
-    padding: 0 24px 0 20px;
-    border: 0;
-    border-radius: 20px;
-    background: var(--accent);
-    color: var(--accent-text);
-    font-size: var(--fs-lg);
-    font-weight: var(--fw-strong);
-    box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
-  }
-  .fab:disabled {
-    opacity: 0.5;
-  }
 
   .tabs {
     flex: none;
@@ -494,8 +472,7 @@
   .computer,
   .waiting,
   .item,
-  .quick button,
-  .fab,
+  .start button,
   .tabs button {
     transition: transform 0.12s var(--ease), background 0.15s;
   }
@@ -523,13 +500,6 @@
       radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%),
       var(--m-primary-container);
     box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px -12px color-mix(in srgb, var(--accent) 55%, transparent);
-  }
-  .mark {
-    position: absolute;
-    right: -28px;
-    bottom: -40px;
-    opacity: 0.1;
-    pointer-events: none;
   }
   .where {
     font-weight: var(--fw-medium);
@@ -561,38 +531,6 @@
   }
   .waiting {
     box-shadow: 0 8px 24px -14px color-mix(in srgb, var(--m-on-tertiary-container) 60%, transparent);
-  }
-  .quick {
-    display: flex;
-    gap: 8px;
-    margin: 0 -16px;
-    padding: 2px 16px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .quick::-webkit-scrollbar {
-    display: none;
-  }
-  .quick button {
-    flex: none;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    width: 232px;
-    min-height: 72px;
-    padding: 12px 14px;
-    border: 1px solid var(--border);
-    border-radius: 22px;
-    background: var(--bg);
-    font-size: var(--fs-md);
-    line-height: 1.3;
-    white-space: normal;
-  }
-  .qtext {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
   }
   .qicon {
     flex: none;
@@ -627,9 +565,6 @@
     background: color-mix(in srgb, var(--danger) 18%, transparent);
     color: var(--danger);
   }
-  .fab {
-    box-shadow: 0 10px 24px -8px color-mix(in srgb, var(--accent) 70%, transparent), 0 2px 6px rgb(0 0 0 / 0.15);
-  }
   .tabs {
     box-shadow: 0 -1px 0 var(--border);
   }
@@ -639,5 +574,42 @@
     .item .avatar.a-working :global(svg) {
       animation: none;
     }
+  }
+  .start {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px;
+    border-radius: 28px;
+    background: var(--surface-2);
+  }
+  .new {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 60px;
+    padding: 0 20px;
+    border: 0;
+    border-radius: 22px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-strong);
+    box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .sug {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 60px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 22px;
+    background: none;
+    font-size: var(--fs-body);
+    line-height: 1.35;
+  }
+  .start button:disabled {
+    opacity: 0.5;
   }
 </style>
