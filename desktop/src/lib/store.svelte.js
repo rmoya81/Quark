@@ -768,6 +768,11 @@ async function attachTo(coreId, name) {
   if (!manyCores || app.opening) return false;
   app.opening = name;
   let link = null;
+  // This page's own core isn't answering: its stream closes first, so following the other one
+  // takes no extra connection (see `pause` in core.js). It's dropped once the other is on screen,
+  // or listened to again if that fails.
+  const paused = !app.busy ? core.link : null;
+  paused?.transport.pause?.();
   try {
     const { workspace } = app;
     const started = await core.attachAnother(coreId);
@@ -793,6 +798,7 @@ async function attachTo(coreId, name) {
     app.sharedWith = result.session;
     return true;
   } catch (err) {
+    if (paused && core.link === paused) paused.transport.resume?.();
     if (link) core.drop(link);
     if (err) toast(err.message || String(err), "error");
     return false;
