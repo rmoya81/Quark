@@ -196,7 +196,17 @@ def _write_private(path: Path, data: dict) -> None:
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(data, indent=2) + "\n")
-    os.replace(temp, path)
+    # On Windows, replacing a file that someone is reading at that moment (`quark schedule list`,
+    # quark web's panel) fails with "Access is denied"; the read is brief, so try again shortly.
+    for attempt in range(20):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == 19:
+                temp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
 
 
 def _read_json(path: Path) -> dict:

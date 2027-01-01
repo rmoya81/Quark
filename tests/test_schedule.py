@@ -441,3 +441,23 @@ def test_the_runs_log_is_saved_whole_by_runs_ending_together(home):
         thread.join()
     assert len(json.loads(schedule.state_path().read_text())["runs"]) == 8
     assert not list(home.glob("*.tmp"))
+
+
+def test_saving_waits_out_a_reader_holding_the_file(home, monkeypatch):
+    """Windows refuses to replace a file while it is being read: the save tries again shortly
+    instead of losing the runs log."""
+    real = os.replace
+    refusals = []
+
+    def busy_then_free(src, dst):
+        if len(refusals) < 3:
+            refusals.append(dst)
+            raise PermissionError(5, "Access is denied", str(dst))
+        return real(src, dst)
+
+    monkeypatch.setattr(schedule.os, "replace", busy_then_free)
+    runs = schedule.Runs()
+    runs.end(runs.begin("hook", "h1"), "ok")
+    assert len(refusals) == 3
+    assert len(json.loads(schedule.state_path().read_text())["runs"]) == 1
+    assert not list(home.rglob(".*.tmp"))
