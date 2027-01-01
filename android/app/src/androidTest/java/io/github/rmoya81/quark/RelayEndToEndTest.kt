@@ -100,6 +100,9 @@ class RelayEndToEndTest {
         // 3. The page through the tunnel, a message answered live, a command allowed.
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
+        // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
+        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        Thread.sleep(800)
         waitFor(scenario, "app bridge", 30, "window.quarkAndroid")
         shot("rele-1-pagina")
         js(scenario, """(() => { const t = document.querySelector('textarea'); t.value = 'please run the shell through the relay';

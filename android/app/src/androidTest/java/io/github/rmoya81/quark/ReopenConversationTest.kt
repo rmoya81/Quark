@@ -100,7 +100,7 @@ class ReopenConversationTest {
         js(scenario, "performance.clearResourceTimings(); true")
         val code = """(() => { const row = [...document.querySelectorAll('button.open')].find((b) => b.textContent.includes('$name'));
             if (row && !row.disabled) { row.click(); return true }
-            const open = document.querySelector('button[aria-label="Open the sidebar"]'); if (open) open.click(); return false })()"""
+            const tab = document.querySelector('.home .tabs button:nth-child(2)'); if (tab) { tab.click(); return false } const back = document.querySelector('.chat .bar .open-drawer'); if (back) back.click(); return false })()"""
         val until = System.currentTimeMillis() + 30_000L
         while (System.currentTimeMillis() < until) {
             if (js(scenario, code) == "true") break
@@ -127,11 +127,17 @@ class ReopenConversationTest {
 
         var scenario = ActivityScenario.launch<MainActivity>(launcher())
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
+        // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
+        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        Thread.sleep(800)
         send(scenario, "first conversation")
         val first = title(scenario)
         // A new conversation, as the person did, with a message in it.
         js(scenario, """(() => { const b = document.querySelector('button.new-chat'); if (b) { b.click(); return true }
-            document.querySelector('button[aria-label="Open the sidebar"]').click(); return false })()""")
+            const tab = document.querySelector('.home .tabs button:nth-child(2)'); if (tab) { tab.click(); return false }
+            document.querySelector('.chat .bar .open-drawer').click(); return false })()""")
+        Thread.sleep(1000)
+        js(scenario, "(() => { const tab = document.querySelector('.home .tabs button:nth-child(2)'); if (tab) tab.click(); return true })()")
         Thread.sleep(1000)
         js(scenario, "(() => { const b = document.querySelector('button.new-chat'); if (b) b.click(); return true })()")
         waitFor(scenario, "new conversation", 60, "!document.body.innerText.includes('Want me to go deeper') && document.querySelector('textarea')")

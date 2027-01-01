@@ -70,7 +70,7 @@ class EndToEndTest {
     /** Clicks a button of the page's left column, opening it first on a phone (it's a drawer there). */
     private fun clickInSidebar(scenario: ActivityScenario<MainActivity>, selector: String) {
         val code = """(() => { const b = document.querySelector('$selector'); if (b && !b.disabled) { b.click(); return true }
-            const open = document.querySelector('button[aria-label="Open the sidebar"]'); if (open) open.click(); return false })()"""
+            const tab = document.querySelector('.home .tabs button:nth-child(2)'); if (tab) { tab.click(); return false } const back = document.querySelector('.chat .bar .open-drawer'); if (back) back.click(); return false })()"""
         val until = System.currentTimeMillis() + 30_000L
         while (System.currentTimeMillis() < until) {
             if (js(scenario, code) == "true") return
@@ -146,6 +146,9 @@ class EndToEndTest {
         // 2. The computer's page inside the app, signed in with the phone's key.
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
+        // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
+        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        Thread.sleep(800)
         waitFor(scenario, "app bridge", 30, "window.quarkAndroid")
         shot("1-pagina-del-pc")
 
@@ -232,6 +235,9 @@ class EndToEndTest {
         shot("8-elegir-ordenador")
         tapText(second.name)
         waitFor(scenario, "second computer", 180, "location.origin === '${second.origin}' && document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
+        // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
+        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        Thread.sleep(800)
         waitFor(scenario, "app bridge 2", 30, "window.quarkAndroid")
         assertEquals(second.id, Servers(context).currentId)
         shot("9-segundo-ordenador")
