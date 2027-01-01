@@ -162,8 +162,8 @@
 <main class="chat">
   <header class="bar" data-tauri-drag-region>
     {#if app.narrow}
-      <!-- On a phone the usual three lines, at thumb size: the old sidebar square was too small. -->
-      <button class="icon-btn open-drawer" title={t("chat.sessionsAndSettings")} aria-label={t("chat.openSidebar")} onclick={() => (app.drawer = true)}><Icon name="menu" size={24} stroke={2} /></button>
+      <!-- On a phone, back to the first screen (Home.svelte), at thumb size. -->
+      <button class="icon-btn open-drawer" title={t("home.back")} aria-label={t("home.back")} onclick={() => (app.tab = "home")}><Icon name="back" size={24} stroke={2.2} /></button>
     {:else if !app.sidebar}
       <button class="icon-btn" title={t("chat.showSidebar")} onclick={() => (app.sidebar = true)}><Icon name="sidebar" /></button>
     {/if}

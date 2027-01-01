@@ -9,6 +9,7 @@
   import Setup from "./components/Setup.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import Chat from "./components/Chat.svelte";
+  import Home from "./components/Home.svelte";
   import Palette from "./components/Palette.svelte";
   import ModelPicker from "./components/ModelPicker.svelte";
   import ProviderPicker from "./components/ProviderPicker.svelte";
@@ -55,6 +56,8 @@
 
   onMount(() => {
     const unwatch = watchScreen();
+    // A phone opens on its first screen, unless the address names a conversation.
+    if (app.narrow && !new URLSearchParams(location.search).get("session")) app.tab = "home";
     document.documentElement.dataset.platform = isMac ? "mac" : navigator.userAgent.includes("Windows") ? "windows" : "linux";
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = (e) => (prefersDark = e.matches);
@@ -147,6 +150,9 @@
       <Sidebar />
     {/if}
     <Chat />
+    {#if app.narrow && app.tab}
+      <Home />
+    {/if}
     {#if app.panel}
       {#key `${app.panel.plugin}/${app.panel.id}`}
         <div class="panel-slot" class:over={app.narrow}><PluginPanel panel={app.panel} /></div>
