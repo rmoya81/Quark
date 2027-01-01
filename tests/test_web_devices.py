@@ -176,7 +176,7 @@ def test_cores_lists_what_is_running(server, scripted):
     assert found == {
         "core": core.id, "workspace": core.workspace, "session": "chat-1", "busy": True,
         "approvals": 1, "waiting": "x1", "pages": 1, "running": True,
-        "question": "Spawn a side agent? review it",
+        "question": "Spawn a side agent? review it", "streams": 0,
     }
 
 

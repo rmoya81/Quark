@@ -76,7 +76,7 @@ fine. It ties together that client's requests, its event stream and the replies 
 | Method and path | What it does |
 | --- | --- |
 | `GET /api/state` | `{"pages", "busy", "api": 2, "version"}`: how many cores are running and whether any is working. |
-| `GET /api/cores` | `{"cores": [{"core", "workspace", "session", "busy", "approvals", "waiting", "pages", "running"}]}`: what's running, to show a list or attach to one. `waiting` is the id of the newest permission waiting (or `null`), for `POST /api/answer`. |
+| `GET /api/cores` | `{"cores": [{"core", "workspace", "session", "busy", "approvals", "waiting", "pages", "running", "streams"}]}`: what's running, to show a list or attach to one. `streams` is how many event streams are open on it now. `waiting` is the id of the newest permission waiting (or `null`), for `POST /api/answer`. |
 | `GET /api/me` | `{"device": {...} or null, "computer": bool}`: who this credential is. |
 | `POST /api/start?client=C` | Starts a new core for `C`, with body `{"workspace": "/path"}` (optional; default: the one `quark web` serves). |
 | `POST /api/attach?client=C` | Body `{"core": "<id>"}`: `C` follows an existing core and sees what its other clients see. Reply: `{"core", "since", "busy", "session"}`. **410** if that core has stopped. |
