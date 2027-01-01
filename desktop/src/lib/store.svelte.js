@@ -1,6 +1,7 @@
 // App state and the actions that change it. Components read `app` and call the exported
 // functions; everything the core reports arrives through the event handlers below.
 
+import { untrack } from "svelte";
 import { android, confirmOnPhone, tellAndroid } from "./android.js";
 import { core, isTauri, manyCores, webBoot, listTasks, taskAction, taskDiff } from "./core.js";
 import { i18n, t, serverText } from "./i18n.svelte.js";
@@ -226,27 +227,52 @@ function flushText() {
 // address, so a reload comes back to it, until another session or folder is opened.
 let linked = isTauri ? null : new URLSearchParams(location.search).get("session");
 
-// In the phone app a page that starts afresh (Android remade the screen while it was in the
-// background, or the app was opened again after Back) comes back to the conversation it showed,
-// as an app does, instead of the one the new core starts on. Kept only once it has a message:
-// an empty one isn't saved anywhere yet.
+// A page that starts afresh (Android remade the app's screen while it was in the background, the
+// app was opened again after Back, the phone's browser reloaded a tab it had put to sleep, or
+// just a reload) comes back to the conversation it showed, as an app does, instead of "default"
+// (where every core starts, and so likely open on another device too). Kept per browser or app,
+// and only once it has a message: an empty one isn't saved anywhere yet.
 const LAST_KEY = "quark.lastConversation";
 let quietLink = false; // the remembered one may have been deleted since: no error for that
 
 function rememberLast() {
-  if (!android || !app.workspace || !app.sessionsCurrent || !app.timeline.length) return;
+  if (isTauri || !app.workspace || !app.sessionsCurrent || !app.timeline.length) return;
   localStorage.setItem(LAST_KEY, JSON.stringify({ workspace: app.workspace, session: app.sessionsCurrent }));
 }
 
-if (android) {
+if (!isTauri) {
   $effect.root(() => {
     $effect(rememberLast);
   });
 }
 
-function lastConversation() {
-  const last = android ? readJson(LAST_KEY) : null;
-  return last?.workspace === app.workspace && typeof last.session === "string" ? last.session : null;
+function lastConversation(workspace = app.workspace) {
+  const last = isTauri ? null : readJson(LAST_KEY);
+  return last?.workspace === workspace && typeof last.session === "string" ? last.session : null;
+}
+
+// The conversation this page asked its new core to start on (see Core.start): once the core is
+// ready on it, there's nothing left to open.
+let startedOn = null;
+
+/** What a core started for `workspace` now should start on: the conversation of the address, or
+    the one this page (this browser, the phone app) showed last. */
+function startOptions(workspace) {
+  const session = linked || lastConversation(workspace);
+  startedOn = session;
+  return session ? { session } : {};
+}
+
+// Opening a conversation on this page's own core (the ready handler's, a tap in the list): while
+// one is on its way, a `session_shared` about the one the core had before is old news.
+let openingHere = 0;
+async function openHere(method, params, link = core.link) {
+  openingHere++;
+  try {
+    return await core.request(method, params, link);
+  } finally {
+    openingHere--;
+  }
 }
 
 function forgetLink() {
@@ -352,7 +378,7 @@ async function openLinked() {
     }
   }
   try {
-    result = await core.request("open_session", { name });
+    result = await openHere("open_session", { name });
   } catch (err) {
     if (err?.code === "owned" && (await attachTo(err.core, name))) return;
     if (err?.code !== "owned" && !quiet) toast(err.message || String(err), "error");
@@ -378,7 +404,13 @@ core.on("ready", (info) => {
   app.status = info.status || {};
   app.screen = "chat";
   restoreChoice();
-  if (!linked) {
+  const asked = startedOn;
+  startedOn = null;
+  if (asked && asked === app.status.session) {
+    // It started right on the conversation it was asked for: nothing more to open.
+    if (linked === asked) linked = null;
+    quietLink = false;
+  } else if (!linked) {
     const last = lastConversation();
     if (last && last !== app.status.session) {
       linked = last;
@@ -517,7 +549,9 @@ core.on("abandoned_summary", () => refreshSessions());
 // This page's core opened a conversation another page's core already has (at start, say): follow
 // that one instead (see attachTo).
 core.on("session_shared", ({ core: coreId, session }) => {
-  if (!app.busy) attachTo(coreId, session);
+  // Not when this page is already opening another one on this core (the address's, the one it
+  // had on screen, a tap in the list): it's about the conversation the core is leaving.
+  if (!app.busy && !openingHere && !linked) attachTo(coreId, session);
 });
 
 // Back after a long time away: more happened than the server keeps. Read it all again.
@@ -537,8 +571,12 @@ core.revive = async () => {
       resolve(info);
     });
   });
-  if (session && app.timeline.length) linked = session; // an empty one: the new core starts on its own
-  await core.start(app.workspace);
+  // It starts right on the same conversation: a new one nothing was written to yet too (it isn't
+  // saved, so it's asked for as `fresh`), rather than on "default", which may be what another
+  // screen has open, and whose `session_shared` would take this page there.
+  if (session && app.timeline.length) linked = session; // if it was deleted meanwhile: opened, empty
+  startedOn = session || null;
+  await core.start(app.workspace, session ? { session, fresh: !app.timeline.length } : {});
   const info = await ready;
   if (!info.ready) throw new Error(info.error || t("store.notSetUp"));
   await afterReady;
@@ -788,7 +826,7 @@ export async function openWorkspace(path) {
   rememberWorkspace(path);
   document.title = `${baseName(path)} — Quark`;
   try {
-    await core.start(path);
+    await core.start(path, startOptions(path));
   } catch (err) {
     app.crash = err.message || String(err);
     app.screen = "crashed";
@@ -948,14 +986,32 @@ export async function runTaskAction(name, action, text = "") {
   }
 }
 
-export async function refreshSessions() {
+export async function refreshSessions(searchToo = true) {
   const { link } = core;
   const result = await core.request("sessions").catch(() => null);
   if (result && link === core.link) {
     app.sessions = result.nodes;
     app.sessionsCurrent = result.current;
-    if (app.search.query.trim()) runSearch(); // what matches may have changed
+    if (searchToo && app.search.query.trim()) runSearch(); // what matches may have changed
   }
+}
+
+// Conversations started or renamed on another screen (the phone, another tab, Telegram) show up
+// in the list here too: looked at again when the page comes back on screen, when the phone's
+// list is opened, and every little while while it's on screen. Its own core's events aren't
+// enough: nothing tells this page about another core's new conversation.
+const LIST_EVERY = 15_000;
+function listStale() {
+  return app.screen === "chat" && !!app.workspace && !app.opening && document.visibilityState === "visible";
+}
+if (typeof document !== "undefined") {
+  document.addEventListener("visibilitychange", () => listStale() && refreshSessions());
+  setInterval(() => listStale() && refreshSessions(false), LIST_EVERY);
+  $effect.root(() => {
+    $effect(() => {
+      if (app.narrow && app.drawer) untrack(() => listStale() && refreshSessions());
+    });
+  });
 }
 
 // Only the answer to the latest search counts: typing again makes the ones on their way stale
