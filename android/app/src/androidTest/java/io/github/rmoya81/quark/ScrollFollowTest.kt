@@ -153,7 +153,8 @@ class ScrollFollowTest {
             send(scenario, "long three")
             // The keyboard down first (sending leaves it up), so the swipes land on the conversation.
             js(scenario, "document.activeElement && document.activeElement.blur(); true")
-            shell("input keyevent KEYCODE_ESCAPE")
+            Thread.sleep(1500)
+            shot("3-sin-teclado")
             log.append("3. swipe up, then back down\n")
             val three = mutableListOf<Sample>()
             three += watch(scenario, "3a", 16, atSecond = 14) { shell("input swipe 540 700 540 1500 400") }
