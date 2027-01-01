@@ -220,7 +220,7 @@ class PasteTest {
         val scenario = ActivityScenario.launch<MainActivity>(launcher())
         waitFor(scenario, "page", 180, "document.querySelector('textarea') && !document.body.innerText.includes('Starting Quark')")
         // A phone opens on its first screen (Home.svelte): go to the conversation, as a person taps.
-        js(scenario, "(() => { const c = document.querySelector('.home .computer'); if (c) c.click(); return true })()")
+        js(scenario, "(() => { const c = document.querySelector('.home .open-here'); if (c) c.click(); return true })()")
         Thread.sleep(800)
         Thread.sleep(2000)
         val notes = mutableListOf<String>()
@@ -283,7 +283,7 @@ class PasteTest {
         // Off to the first screen and back (it clears a selection on the way).
         js(scenario, "document.querySelector('.chat .bar .open-drawer').click(); true")
         Thread.sleep(1500)
-        js(scenario, "document.querySelector('.home .computer').click(); true")
+        js(scenario, "document.querySelector('.home .open-here').click(); true")
         Thread.sleep(1000)
         shot("3-columna-cerrada")
         if (!pasteInto(scenario, "3-tras-columna", "after the drawer", notes)) failed += "3 (after opening the left column)"

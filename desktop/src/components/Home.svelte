@@ -77,6 +77,8 @@
   const AVATAR = { waiting: "shield", working: "momentum", error: "alert", done: "check" };
 
   // First letter in capitals ("explícame…" -> "Explícame…"); the rest as written.
+  let scrolled = $state(false); // the greeting stays on top: a blurred bar with an edge once the page moves
+
   const sentence = (text) => (text ? text.charAt(0).toLocaleUpperCase(i18n.lang) + text.slice(1) : text);
 
   function open(name) {
@@ -89,8 +91,8 @@
   {#if app.tab === "chats"}
     <Sidebar />
   {:else}
-    <div class="scroll">
-      <header class="hello">
+    <div class="scroll" onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 4)}>
+      <header class="hello" class:scrolled>
         <div>
           <div class="greet">{t(greeting)}</div>
           <h1>{t("home.question")}</h1>
@@ -98,16 +100,24 @@
         <span class="brand"><Logo size={48} tile /></span>
       </header>
 
-      <button class="computer" style="--i: 0" onclick={() => app.sessionsCurrent && open(app.sessionsCurrent)}>
-        <span class="where"><span class="dot"></span>{webBoot?.computer ? t("home.connected", { name: webBoot.computer }) : t("home.thisComputer")}</span>
-        <span class="project">{sentence(projectName(app.workspace))}</span>
-        <span class="path">{app.workspace}</span>
+      <!-- The card opens the conversation on screen; its model chip (the only one with ▾) opens the
+           model picker. Mode and memory are information. -->
+      <div class="computer" style="--i: 0">
+        <button class="open-here" onclick={() => app.sessionsCurrent && open(app.sessionsCurrent)}>
+          <span class="where"><span class="dot"></span>{webBoot?.computer ? t("home.connected", { name: webBoot.computer }) : t("home.thisComputer")}</span>
+          <span class="project">{sentence(projectName(app.workspace))}</span>
+          <span class="path">{app.workspace}</span>
+        </button>
         <span class="tags">
-          {#if app.status.model}<span class="tag"><Icon name="bot" size={16} />{modelName(app.status.model)}</span>{/if}
+          {#if app.status.model}
+            <button class="tag pick" onclick={() => (app.modelPicker = true)} aria-haspopup="dialog">
+              <Icon name="bot" size={16} />{modelName(app.status.model)}<span class="caret"><Icon name="down" size={14} /></span>
+            </button>
+          {/if}
           {#if app.status.mode}<span class="tag"><Icon name={modeIcon(app.status.mode)} size={16} />{modeName(app.status.mode)}</span>{/if}
           {#if pct != null}<span class="tag"><Icon name="gauge" size={16} />{t("home.memory", { pct })}</span>{/if}
         </span>
-      </button>
+      </div>
 
       {#if waiting.length}
         <button class="waiting" style="--i: 1" onclick={() => open(waiting[0])}>
@@ -122,8 +132,8 @@
 
       <!-- How to start: a new conversation, or one of three ready-made first messages. In the
            page's flow, not floating, so it never covers the list under it. -->
-      <div class="start" style="--i: 2" role="group" aria-label={t("home.startWith")}>
-        <button class="new" onclick={() => start()} disabled={!canLeave()}><Icon name="plus" size={24} stroke={2.2} />{t("side.newChat")}</button>
+      <button class="new" style="--i: 2" onclick={() => start()} disabled={!canLeave()}><Icon name="plus" size={24} stroke={2.2} />{t("side.newChat")}</button>
+      <div class="start" style="--i: 3" role="group" aria-label={t("home.startWith")}>
         {#each SUGGESTIONS as s (s.key)}
           <button class="sug" onclick={() => start(t(s.key))} disabled={!canLeave()}>
             <span class="qicon"><Icon name={s.icon} size={20} /></span><span class="qtext">{t(s.key)}</span>
@@ -144,11 +154,11 @@
         </div>
       {/if}
 
-      <div class="head" style="--i: 3"><h2>{t("home.recent")}</h2>
+      <div class="head" style="--i: 4"><h2>{t("home.recent")}</h2>
         {#if listed.length > recent.length}<button class="all" onclick={() => (app.tab = "chats")}>{t("home.seeAll")}</button>{/if}
       </div>
       {#if recent.length}
-        <div class="list" style="--i: 4">
+        <div class="list" style="--i: 5">
           {#each recent as row (row.name)}
             {@const state = stateOf(row.name)}
             <button class="item" class:current={row.name === app.sessionsCurrent} onclick={() => open(row.name)}
@@ -236,6 +246,38 @@
     flex-direction: column;
     justify-content: center;
   }
+  /* On top while the page scrolls: translucent, blurred, with an edge once something is under it. */
+  .hello {
+    position: sticky;
+    top: -16px;
+    z-index: 2;
+    margin: -16px -16px 0;
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid transparent;
+    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .hello.scrolled {
+    border-bottom-color: var(--divider);
+  }
+  /* ...and what scrolls under it fades out instead of stopping at a hard line. */
+  .hello::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    bottom: -17px;
+    left: 0;
+    height: 16px;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 85%, transparent), transparent);
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+  }
+  .hello.scrolled::after {
+    opacity: 1;
+  }
   .greet {
     font-size: var(--fs-md);
     font-weight: var(--fw-medium);
@@ -274,6 +316,15 @@
       var(--m-primary-container);
     color: var(--m-on-primary-container);
     box-shadow: 0 8px 24px -14px color-mix(in srgb, var(--brand) 60%, transparent);
+  }
+  .open-here {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
   }
   .where {
     display: flex;
@@ -327,6 +378,22 @@
     font-size: var(--fs-sm);
     font-weight: var(--fw-medium);
     line-height: 1.3;
+  }
+
+  .tag.pick {
+    position: relative;
+    min-height: 32px;
+    cursor: pointer;
+  }
+  .tag.pick::after {
+    content: ""; /* a finger-sized target around a small chip */
+    position: absolute;
+    inset: -6px -4px;
+  }
+  .caret {
+    display: grid;
+    margin-left: -2px;
+    opacity: 0.6;
   }
 
   /* ---- waiting for your OK */
@@ -393,7 +460,6 @@
     align-items: center;
     gap: 12px;
     min-height: 56px;
-    margin-bottom: 4px;
     padding: 0 16px;
     border: 0;
     border-radius: 16px;
@@ -427,7 +493,7 @@
     border-top: 1px solid var(--divider);
   }
   .qicon {
-    flex: none;
+    flex: 0 0 36px;
     width: 36px;
     height: 36px;
     border-radius: 12px;
@@ -449,6 +515,10 @@
     display: grid;
     color: var(--muted);
   }
+  :global([data-theme="dark"]) .chev {
+    color: var(--text-2);
+  }
+  .new:disabled,
   .start button:disabled {
     opacity: 0.5;
   }
