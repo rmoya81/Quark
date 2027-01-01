@@ -162,4 +162,5 @@
     <string name="download_started">Downloading %1$s…</string>
     <string name="download_done">Saved in Downloads: %1$s</string>
     <string name="download_failed">Couldn\'t download %1$s: %2$s</string>
+    <string name="open_no_app">No app on this phone opens %1$s: choose where to send it.</string>
 </resources>

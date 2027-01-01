@@ -114,6 +114,49 @@ def message_to_wire(message) -> dict:
     return data
 
 
+HISTORY_FILE_TURNS = 40  # turns of a reopened conversation that get their files listed
+
+
+def _last_turn_files(agent) -> list[str]:
+    """The files the turn that just ended added or changed (checkpoints.turn_files)."""
+    from .checkpoints import turn_files
+
+    messages = agent.session.messages
+    start = len(messages)
+    while start > 0 and not said_by_user(messages[start - 1]):
+        start -= 1
+    try:
+        return turn_files(getattr(agent, "checkpoints", None), messages[start:])
+    except Exception:  # noqa: BLE001 - a list of files is never worth failing a turn for
+        return []
+
+
+def _add_changed_files(wire: list[dict], shown: list, store) -> None:
+    """Puts on the last message of each turn that changed files the files it added or changed
+    ("changed"), so the page shows their Download buttons after a reload too."""
+    if store is None or not getattr(store, "enabled", False):
+        return
+    from .checkpoints import turn_files
+
+    # One git call per turn that changed files: only the latest turns, for a long conversation.
+    starts = [i for i, m in enumerate(shown) if said_by_user(m)]
+    start = starts[-HISTORY_FILE_TURNS] if len(starts) > HISTORY_FILE_TURNS else 0
+    for end in range(start + 1, len(shown) + 1):
+        if end < len(shown) and not said_by_user(shown[end]):
+            continue
+        turn = shown[start:end]
+        if turn and any(getattr(m, "checkpoint", None) for m in turn):
+            try:
+                changed = turn_files(store, turn)
+            except Exception:  # noqa: BLE001
+                changed = []
+            if changed:
+                last = max((i for i in range(start, end) if shown[i].role == "assistant"), default=None)
+                if last is not None:
+                    wire[last]["changed"] = changed
+        start = end
+
+
 def describe_call(name: str, arguments: dict) -> str:
     """A one-line label for a tool call, e.g. `read_file quark/agent.py`."""
     for key in ("path", "command", "query", "pattern", "url", "task", "name", "topics"):
@@ -732,14 +775,10 @@ class Server:
 
     def m_history(self) -> dict:
         agent = self._require_agent()
-        return {
-            "session": agent.session.name,
-            "messages": [
-                message_to_wire(m)
-                for m in as_people_see_it(agent.session.messages)
-                if m.role != "system"
-            ],
-        }
+        shown = [m for m in as_people_see_it(agent.session.messages) if m.role != "system"]
+        wire = [message_to_wire(m) for m in shown]
+        _add_changed_files(wire, shown, getattr(agent, "checkpoints", None))
+        return {"session": agent.session.name, "messages": wire}
 
     def m_send(
         self,
@@ -1682,6 +1721,9 @@ class Server:
             )
             end.update(text=answer, cancelled=cancel.is_set())
             notices = agent.pop_notices()
+            changed = _last_turn_files(agent)
+            if changed:
+                end["changed"] = changed  # for the Download buttons under the answer
         except Exception as exc:  # noqa: BLE001 - the client shows it on the turn
             traceback.print_exc(file=sys.stderr)
             end["error"] = _describe_error(exc)

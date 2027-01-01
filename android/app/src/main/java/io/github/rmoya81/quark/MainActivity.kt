@@ -334,6 +334,11 @@ class MainActivity : ComponentActivity() {
                         reply.postMessage(JSONObject().put("type", "download-started").put("id", data.optInt("id")).toString())
                     }
                 }
+                "open-file" -> servers.key(target)?.let { key ->
+                    if (Downloads.open(this, target, key, data.optString("url"), data.optString("name"))) {
+                        reply.postMessage(JSONObject().put("type", "download-started").put("id", data.optInt("id")).toString())
+                    }
+                }
                 // The page's Copy buttons: the WebView refuses the page the async clipboard
                 // (desktop/src/lib/clipboard.js), so the app copies for it as a last resort.
                 "copy" -> data.optString("text").takeIf { it.isNotEmpty() }?.let { text ->

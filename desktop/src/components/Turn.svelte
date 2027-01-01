@@ -42,18 +42,27 @@
     last && item.done && !app.busy && !item.error && steps > 0 && !item.blocks.some((b) => b.type === "text" && FOOTER.test(b.text)),
   );
 
-  // The files this task wrote or edited (each once, in the order it first touched them), to
-  // download under the answer once it's done. Not in the desktop app's window: it has no server
-  // to download from, and the files are on that same computer.
+  // The files this task added or changed (each once, in the order it first touched them), to open
+  // or download under the answer once it's done: the ones its file tools wrote, and the ones the
+  // computer saw change during it (item.changed: a file a command made, a helper agent's). Not in
+  // the desktop app's window: it has no server to download from, and the files are on that same
+  // computer.
   const WRITES = new Set(["write_file", "edit_file"]);
+  const relative = (path) => {
+    let p = String(path).trim().replace(/\\/g, "/").replace(/^\.\//, "");
+    const root = (app.workspace || "").replace(/\\/g, "/").replace(/\/+$/, "");
+    if (root && p.startsWith(root + "/")) p = p.slice(root.length + 1);
+    return p;
+  };
   let written = $derived.by(() => {
     if (!item.done || !core.fileUrl(".")) return [];
-    const seen = new Set();
+    const seen = new Map();
     for (const b of item.blocks) {
       const path = b.type === "tool" && WRITES.has(b.name) && !b.error && b.output != null && b.approval?.state !== "denied" ? b.arguments?.path : null;
-      if (typeof path === "string" && path.trim()) seen.add(path.trim());
+      if (typeof path === "string" && path.trim() && !seen.has(relative(path))) seen.set(relative(path), path.trim());
     }
-    return [...seen];
+    for (const path of item.changed || []) if (!seen.has(relative(path))) seen.set(relative(path), path);
+    return [...seen.values()];
   });
 
   // Momentum's last line ("— Momentum: 2 steps, 1s"): a quiet footer instead of text.

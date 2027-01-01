@@ -943,5 +943,10 @@
   "Can't read that file: {1}",
   "No se puede leer ese archivo: {1}",
   "No es pot llegir aquest fitxer: {1}"
+ ],
+ [
+  "This file can't be shown in the browser: download it instead.",
+  "Este archivo no se puede ver en el navegador: descárgalo.",
+  "Aquest fitxer no es pot veure al navegador: baixa'l."
  ]
 ]
