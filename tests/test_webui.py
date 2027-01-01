@@ -529,7 +529,7 @@ def test_a_file_of_the_folder_downloads_as_an_attachment(server, tmp_path):
     _started(server, tmp_path)
     _, res = request(server, "GET", "/api/file?client=a&path=docs%2Fcomparativa%20a%C3%B1o.md&check=1")
     assert res.status == 200
-    assert json.loads(res.read()) == {"name": "comparativa año.md", "size": 7}
+    assert json.loads(res.read()) == {"name": "comparativa año.md", "size": 7, "opens": True}
     absolute = str(tmp_path / "docs" / "comparativa año.md")
     from urllib.parse import quote
 
@@ -586,3 +586,35 @@ def test_a_file_too_large_is_refused(server, tmp_path, monkeypatch):
     _started(server, tmp_path)
     _, res = request(server, "GET", "/api/file?client=a&path=big.bin")
     assert res.status == 413
+
+
+def test_open_shows_safe_types_and_text_as_text(server, tmp_path):
+    (tmp_path / "informe.pdf").write_bytes(b"%PDF-1.4 fake")
+    (tmp_path / "foto.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (tmp_path / "notas.md").write_text("# hola ñ\n", encoding="utf-8")
+    (tmp_path / "x.html").write_text("<script>alert(1)</script>")
+    (tmp_path / "datos.bin").write_bytes(b"\x00\x01\x02binary")
+    _started(server, tmp_path)
+    expect = {
+        "informe.pdf": "application/pdf",
+        "foto.png": "image/png",
+        "notas.md": "text/plain; charset=utf-8",
+        "x.html": "text/plain; charset=utf-8",  # never as a page of the site
+    }
+    for name, kind in expect.items():
+        _, res = request(server, "GET", f"/api/file?client=a&path={name}&open=1")
+        assert res.status == 200, name
+        assert res.getheader("Content-Type") == kind, name
+        assert res.getheader("Content-Disposition").startswith("inline;"), name
+        csp = res.getheader("Content-Security-Policy") or ""
+        assert ("sandbox" in csp) == (kind != "application/pdf"), name
+        res.read()
+        _, res = request(server, "GET", f"/api/file?client=a&path={name}&check=1")
+        assert json.loads(res.read())["opens"] is True
+    _, res = request(server, "GET", "/api/file?client=a&path=datos.bin&open=1")
+    assert res.status == 415
+    _, res = request(server, "GET", "/api/file?client=a&path=datos.bin&check=1")
+    assert json.loads(res.read())["opens"] is False
+    # Open keeps the download's limits.
+    _, res = request(server, "GET", "/api/file?client=a&path=../secret&open=1")
+    assert res.status in (403, 404)

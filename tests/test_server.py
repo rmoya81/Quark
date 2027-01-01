@@ -650,3 +650,33 @@ def test_setup_lists_a_local_server_once_and_keeps_openais_address(tmp_path, mon
     save_setup({"provider": "openai", "model": "glm-5.3-flash:cloud", "base_url": "http://localhost:11434/v1"})
     save_setup({"provider": "openai", "model": "other", "base_url": "http://localhost:11434/v1"})
     assert setup_state()["base_url"] == "http://localhost:11434/v1"
+
+
+def test_a_turn_says_which_files_it_changed_and_history_keeps_them(tmp_path, monkeypatch):
+    """For the Download buttons under an answer: at the end of the turn and after a reload."""
+    from quark.checkpoints import CheckpointStore
+    from quark.tools import default_registry
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    write = ToolCall(id="w", name="write_file", arguments={"path": "docs/informe.md", "content": "# hola"})
+    server, out, agent = make_server(
+        tmp_path,
+        monkeypatch,
+        [CompletionResult(content="", tool_calls=[write]), CompletionResult(content="hecho"), CompletionResult(content="de nada")],
+        tools=default_registry(workspace=ws),
+    )
+    agent.checkpoints = CheckpointStore(ws)
+    call(server, out, "send", text="escribe el informe")
+    end = out.wait_for("turn_end")[0]
+    assert end["changed"] == ["docs/informe.md"]
+    while server.busy:
+        time.sleep(0.01)
+    call(server, out, "send", request_id=2, text="gracias")
+    second = out.wait_for("turn_end", count=2)[1]
+    assert "changed" not in second
+    while server.busy:
+        time.sleep(0.01)
+    history = call(server, out, "history", request_id=3)["result"]["messages"]
+    marked = [(m["role"], m.get("content"), m["changed"]) for m in history if "changed" in m]
+    assert marked == [("assistant", "hecho", ["docs/informe.md"])]

@@ -162,4 +162,5 @@
     <string name="download_done">Guardado en Descargas: %1$s</string>
     <string name="download_failed">No se pudo descargar %1$s: %2$s</string>
     <string name="now_on_computer">Ahora en %1$s: se muestran sus conversaciones.</string>
+    <string name="open_no_app">Ninguna app del móvil abre %1$s: elige adónde enviarlo.</string>
 </resources>

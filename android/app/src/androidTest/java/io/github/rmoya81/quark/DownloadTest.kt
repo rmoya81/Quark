@@ -1,5 +1,6 @@
 package io.github.rmoya81.quark
 
+import android.app.Instrumentation
 import android.content.ContentUris
 import android.content.Intent
 import android.graphics.Bitmap
@@ -22,9 +23,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The Download button under an answer, in the app: Quark writes a file on the computer (the
- * scripted model of desktop/scripts/mock_provider.py), a real tap on Download, and the file must
- * end up in the phone's Downloads with the same bytes. Needs `-e pairLink5` (android/scripts/e2e.sh).
+ * The Download and Open buttons under an answer, in the app: Quark writes a file on the computer
+ * (the scripted model of desktop/scripts/mock_provider.py), a real tap on Download, and the file
+ * must end up in the phone's Downloads with the same bytes; a real tap on Open, and the app must
+ * hand the same bytes to the phone's app for that kind of file. Needs `-e pairLink5` (android/scripts/e2e.sh).
  * Screenshots in the app's files/e2e/descargar-*.
  */
 @RunWith(AndroidJUnit4::class)
@@ -163,6 +165,34 @@ class DownloadTest {
         File(shots, "descargar-notas.txt").writeText("name: $shownName\nbytes: ${bytes.size}\ncontent:\n$text")
         assertEquals(name, shownName)
         assertEquals(expected, text)
+
+        // Open: the app fetches it and asks Android for an app that shows it (caught here).
+        var viewed: Intent? = null
+        val monitor = object : Instrumentation.ActivityMonitor() {
+            override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                if (intent.action == Intent.ACTION_VIEW && intent.data?.scheme == "content") {
+                    viewed = intent
+                    return Instrumentation.ActivityResult(0, null)
+                }
+                return null
+            }
+        }
+        instrumentation.addMonitor(monitor)
+        try {
+            waitFor(scenario, "Open button", 10, "document.querySelector('.files button.open')")
+            tap(scenario, "[...document.querySelectorAll('.files button.open')].at(-1)")
+            val openBy = System.currentTimeMillis() + 30_000
+            while (viewed == null && System.currentTimeMillis() < openBy) Thread.sleep(500)
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+        shot("4-abrir")
+        val intent = viewed ?: throw AssertionError("Open started no app. Page: ${js(scenario, "document.body.innerText.slice(-400)")}")
+        val opened = context.contentResolver.openInputStream(intent.data!!)!!.use { it.readBytes() }.toString(Charsets.UTF_8)
+        File(shots, "descargar-notas.txt").appendText("\nopen: ${intent.type} ${intent.data}\ngrant read: ${intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0}\n")
+        assertEquals(expected, opened)
+        assertTrue("type ${intent.type}", intent.type?.startsWith("text/") == true)
+        assertTrue(intent.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         scenario.close()
     }
 }

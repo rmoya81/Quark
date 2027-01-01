@@ -620,5 +620,7 @@
   "files.download": "Download",
   "files.downloadNamed": "Download {name}",
   "files.title": "Files from this answer",
-  "files.updateApp": "To download files, update the Quark app."
+  "files.updateApp": "To download files, update the Quark app.",
+  "files.open": "Open",
+  "files.openNamed": "Open {name}"
 }

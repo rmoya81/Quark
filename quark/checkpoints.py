@@ -414,6 +414,28 @@ def describe_rewind(result: RewindResult, undo: bool = False) -> str:
 MAX_DIFF_CHARS = 30_000
 
 
+MAX_TURN_FILES = 30  # files listed under one answer for download; more is a bulk change
+
+
+def turn_files(store: "CheckpointStore | None", messages: list) -> list[str]:
+    """The files one turn (its messages after the user's) added or changed in the workspace,
+    however it did it: its file tools, a command (a PDF a script made), a helper agent. From
+    the snapshot taken before its first change to the one taken when it ended; [] when the
+    turn changed nothing, didn't finish, or checkpoints are off. Paths relative to the
+    workspace, at most MAX_TURN_FILES, deleted files left out."""
+    if store is None or not store.enabled:
+        return []
+    before = next((m.checkpoint for m in messages if getattr(m, "checkpoint", None)), None)
+    after = next((m.checkpoint_after for m in reversed(messages) if getattr(m, "checkpoint_after", None)), None)
+    if before is None or after is None:
+        return []
+    try:
+        changed = store.changed_files(before, after)  # a snapshot that's gone: CheckpointError
+    except (CheckpointError, OSError, subprocess.SubprocessError):
+        return []
+    return [path for status, path in changed if status in ("A", "M")][:MAX_TURN_FILES]
+
+
 def last_turn_diff(agent) -> str:
     """/diff: what the most recent turn that changed files did to them, as a unified diff, from
     the checkpoint taken before its first change to the one taken when it ended."""

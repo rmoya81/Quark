@@ -5,6 +5,16 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+- `quark web` (computer, phone and the Android app): the files under an answer now have an Open
+  button next to Download. In a browser it opens in a new tab (a PDF, a picture, a sound or a
+  video as itself; any text, HTML and SVG included, as plain text, never as a page of the site);
+  in the Android app, in the phone's own app for that kind of file. Same limits as Download.
+- The list under an answer now has every file the task added or changed, however it did it: a
+  PDF made by a command, a file written by a helper agent, not only those written with
+  `write_file` and `edit_file` (from the file checkpoints, so not with `--no-checkpoints`). It
+  stays after reloading the page.
+
 ## [0.17.7] - 2026-12-30
 
 ### Added
