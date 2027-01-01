@@ -322,6 +322,7 @@
   onMount(() => {
     if (!android) return;
     const off = onShared(async (text, files) => {
+      app.tab = null; // on the phone's first screen: show the box it went into
       if (text) app.composer.text = app.composer.text ? `${app.composer.text}\n${text}` : text;
       if (files.length) await addFiles(files);
       app.composerFocus++;
