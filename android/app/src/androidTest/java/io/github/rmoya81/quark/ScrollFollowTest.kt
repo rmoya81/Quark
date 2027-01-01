@@ -1,6 +1,7 @@
 package io.github.rmoya81.quark
 
 import android.graphics.Bitmap
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -30,6 +31,16 @@ class ScrollFollowTest {
 
     private fun shell(command: String) {
         instrumentation.uiAutomation.executeShellCommand(command).close()
+    }
+
+    /** The emulator's launcher sometimes stops answering and its dialog covers the app: Wait. */
+    private fun dismissSystemAnr() {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.findAccessibilityNodeInfosByText("isn't responding").isNullOrEmpty()) return
+        var wait: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+        while (wait != null && !wait.isClickable) wait = wait.parent
+        wait?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        Thread.sleep(1000)
     }
 
     private fun shot(name: String) {
@@ -92,6 +103,7 @@ class ScrollFollowTest {
         while (System.currentTimeMillis() - start < seconds * 1000L) {
             if (!done && during != null && System.currentTimeMillis() - start >= atSecond * 1000L) {
                 log.append("  [$name] ${(System.currentTimeMillis() - start) / 1000}s: action\n")
+                dismissSystemAnr()
                 during()
                 done = true
             }
