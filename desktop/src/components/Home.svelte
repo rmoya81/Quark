@@ -79,6 +79,13 @@
   // First letter in capitals ("explícame…" -> "Explícame…"); the rest as written.
   let scrolled = $state(false); // the greeting stays on top: a blurred bar with an edge once the page moves
 
+  // The model chip(s): the duo's two models, else the one in use (status.model is only one of them).
+  let models = $derived(
+    app.status.duo
+      ? [{ role: "Worker", id: app.status.duo.worker_model }, { role: "Expert", id: app.status.duo.expert_model }]
+      : app.status.model ? [{ role: null, id: app.status.model }] : []
+  );
+
   const sentence = (text) => (text ? text.charAt(0).toLocaleUpperCase(i18n.lang) + text.slice(1) : text);
 
   function open(name) {
@@ -109,11 +116,13 @@
           <span class="path">{app.workspace}</span>
         </button>
         <span class="tags">
-          {#if app.status.model}
-            <button class="tag pick" onclick={() => (app.modelPicker = true)} aria-haspopup="dialog">
-              <Icon name="bot" size={16} />{modelName(app.status.model)}<span class="caret"><Icon name="down" size={14} /></span>
+          <!-- With the duo on, both models, as the picker lists them: the worker, then the expert. -->
+          {#each models as m (m.role)}
+            <button class="tag pick" onclick={() => (app.modelPicker = true)} aria-haspopup="dialog"
+              aria-label={m.role ? `${t(`mp.role.${m.role}`)}: ${modelName(m.id)}` : undefined} title={m.id}>
+              <Icon name={m.role === "Expert" ? "brain" : "bot"} size={16} /><span class="mname">{modelName(m.id)}</span><span class="caret"><Icon name="down" size={14} /></span>
             </button>
-          {/if}
+          {/each}
           {#if app.status.mode}<span class="tag"><Icon name={modeIcon(app.status.mode)} size={16} />{modeName(app.status.mode)}</span>{/if}
           {#if pct != null}<span class="tag"><Icon name="gauge" size={16} />{t("home.memory", { pct })}</span>{/if}
         </span>
@@ -382,6 +391,8 @@
 
   .tag.pick {
     position: relative;
+    max-width: 100%;
+    min-width: 0;
     min-height: 32px;
     cursor: pointer;
   }
@@ -389,6 +400,12 @@
     content: ""; /* a finger-sized target around a small chip */
     position: absolute;
     inset: -6px -4px;
+  }
+  .mname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .caret {
     display: grid;

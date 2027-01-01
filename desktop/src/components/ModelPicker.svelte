@@ -53,8 +53,12 @@
       // Models that only turn text into numbers (embeddings, rerankers) can't hold a conversation:
       // left out, unless it's the one in use or you search for it by name.
       const talks = list.models.filter((m) => q || m.id === list.current || !NOT_CHAT.test(m.id));
+      // The model in use comes first when its server doesn't list it (renamed, removed, or a name
+      // the server takes without listing): the picker must still show, and tick, what is in use.
+      if (list.current && !list.loading && !list.models.some((m) => m.id === list.current))
+        talks.unshift({ id: list.current, unlisted: !list.error }); // can't say it isn't listed if the list didn't come
       const rows = (q ? talks.filter((m) => m.id.toLowerCase().includes(q)) : talks).slice(0, 200);
-      const custom = typed && !list.loading && !list.closed && !list.models.some((m) => m.id === typed) ? typed : null;
+      const custom = typed && !list.loading && !list.closed && !list.models.some((m) => m.id === typed) && typed !== list.current ? typed : null;
       return { ...list, rows, custom };
     });
   });
@@ -145,7 +149,11 @@
         {#each list.rows as m (m.id)}
           {@const key = `${list.role}/${m.id}`}
           <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(m.id, list)}>
-            <span class="id" title={m.id}>{modelName(m.id)}</span>
+            {#if m.unlisted}
+              <span class="two"><span class="id" title={m.id}>{modelName(m.id)}</span><span class="why">{t("mp.unlisted")}</span></span>
+            {:else}
+              <span class="id" title={m.id}>{modelName(m.id)}</span>
+            {/if}
             {#if m.context_window}<span class="ctx">{fmt(m.context_window)}</span>{/if}
             {#if m.images}<span class="cap" title={t("mp.images")}><Icon name="image" size={13} /></span>{/if}
             {#if m.id === list.current}<span class="cur"><Icon name="check" size={14} stroke={2.4} /></span>{/if}
@@ -274,6 +282,18 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .two {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .why {
+    font-size: var(--fs-xs);
+    color: var(--muted);
+  }
+  .two + .cur {
+    margin-left: auto;
   }
   .ctx {
     margin-left: auto;

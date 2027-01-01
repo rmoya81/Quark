@@ -195,6 +195,7 @@
   "mp.role.Expert": "Expert",
   "mp.role.Worker": "Worker",
   "mp.search": "Find or type a model",
+  "mp.unlisted": "not listed by the server",
   "mp.use": "Use",
   "pal.build": "Build mode",
   "pal.clone": "Clone this chat",
