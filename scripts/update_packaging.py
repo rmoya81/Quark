@@ -117,6 +117,7 @@ def locale(identifier: str, version: str, name: str, short: str, description: st
         "Publisher: rmoya81",
         "PublisherUrl: https://github.com/rmoya81",
         f"PublisherSupportUrl: https://github.com/{REPO}/issues",
+        "PrivacyUrl: https://rmoya81.github.io/Quark/privacy/",
         "Author: Rubén Moya Morata",
         f"PackageName: {name}",
         f"PackageUrl: https://github.com/{REPO}",

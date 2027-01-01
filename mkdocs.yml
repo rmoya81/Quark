@@ -78,6 +78,7 @@ nav:
       - Architecture & development: architecture.md
       - Recording the demo GIF: demo.md
       - Changelog: changelog.md
+      - Privacy policy: privacy.md
 
 markdown_extensions:
   - attr_list
