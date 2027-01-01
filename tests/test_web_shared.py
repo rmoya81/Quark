@@ -264,3 +264,23 @@ def test_start_passes_the_conversation_to_the_core(server, scripted, monkeypatch
     _, res = request(server, "POST", "/api/start?client=c", body="{}")
     assert res.status == 204
     assert seen == ["chat-9", None, None]
+
+
+def test_a_page_that_left_without_a_word_stops_counting(server, scripted, monkeypatch):
+    """A phone's browser closed by the system sends no beacon: its page stayed on the core for
+    good, which then looked shared (so it refused to move to another conversation)."""
+    core = start(server, "a")
+    attach(server, "gone", core.id)
+    conn, _ = stream(server, "a")
+    wait_until(lambda: "a" in core.streaming)
+    ask(server, "a", 1, "open_session", name="x")  # shared: refused
+    assert len(core.clients) == 2
+    server.cores._forget_gone_pages(time.monotonic())
+    assert core.clients == {"a", "gone"}  # not yet: it may be a reload
+    server.cores._forget_gone_pages(time.monotonic() + webui.ORPHAN_GRACE + 1)
+    assert core.clients == {"a"} and server.cores.get("gone") is None
+    # A page that's away from a core nobody else follows keeps it: it comes back to it.
+    alone = start(server, "b")
+    server.cores._forget_gone_pages(time.monotonic() + webui.ORPHAN_GRACE + 1)
+    assert alone.clients == {"b"} and server.cores.get("b") is alone
+    conn.close()
