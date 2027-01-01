@@ -29,10 +29,12 @@ link4="http://127.0.0.1:8765/?${link4#*\?}"
 # The download test at 127.0.0.1 too (a pairing code works once; used only if the paste test left no computer paired).
 link5=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 link5="http://127.0.0.1:8765/?${link5#*\?}"
+# The scroll test at 10.0.2.2 as the others (a pairing code works once).
+link6=$(HOME="$QUARK_HOME_DIR" python -m quark web --pair --port 8765 | head -1)
 echo "Pairing links: ${link%%=*}=… ${link2%%=*}=… ${relay%%\?*}?…"
 adb logcat -c
-adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" -e pairLink4 "$link4" -e pairLink5 "$link5" \
-    -e class "${E2E_CLASSES:-io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest,io.github.rmoya81.quark.PasteTest,io.github.rmoya81.quark.DownloadTest}" \
+adb shell am instrument -w -e pairLink "$link" -e pairLink2 "$link2" -e relayLink "'$relay'" -e pairLink3 "$link3" -e pairLink4 "$link4" -e pairLink5 "$link5" -e pairLink6 "$link6" \
+    -e class "${E2E_CLASSES:-io.github.rmoya81.quark.EndToEndTest,io.github.rmoya81.quark.RelayEndToEndTest,io.github.rmoya81.quark.UpdateBlockedTest,io.github.rmoya81.quark.MicTest,io.github.rmoya81.quark.ReopenConversationTest,io.github.rmoya81.quark.PasteTest,io.github.rmoya81.quark.DownloadTest,io.github.rmoya81.quark.ScrollFollowTest}" \
     io.github.rmoya81.quark.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$out/instrument.txt"
 adb pull /sdcard/Android/data/io.github.rmoya81.quark.debug/files/e2e "$out/" || true
 adb logcat -d > "$out/logcat.txt" || true

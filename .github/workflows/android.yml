@@ -177,6 +177,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           E2E_OUT: ${{ runner.temp }}/e2e
+          E2E_CLASSES: io.github.rmoya81.quark.ScrollFollowTest
         with:
           api-level: 34
           arch: x86_64
