@@ -30,6 +30,7 @@ import threading
 from typing import TYPE_CHECKING, Callable
 
 from . import config
+from .i18n import tr
 from .message import Message, from_a_person
 from .tools.approval import approve_all
 from .tools.cancel import is_cancelled
@@ -203,6 +204,13 @@ def describe_step(step: dict, agent: "Agent") -> str:
     return model
 
 
+def _shown(output: str) -> str:
+    """A step's answer as the person sees it: Quark's own notes in it (an error, "[No files
+    changed.]") in their language; what the model wrote stays as it is."""
+    parts = output.strip().split("\n\n")
+    return "\n\n".join(tr(p) if p.startswith(("[", "Error:")) else p for p in parts)
+
+
 def run_flow(
     agent: "Agent",
     text: str,
@@ -228,8 +236,10 @@ def run_flow(
     steps = flow["steps"]
     if (agent.running_mode or agent.mode) == "plan" and any(s.get("edits", True) for s in steps):
         return agent._finish(
-            f"The flow \"{name}\" changes files, so it doesn't run in Plan mode. Switch to Build mode, "
-            "or choose \"One model\" in Settings › Models."
+            tr(
+                f"The flow \"{name}\" changes files, so it doesn't run in Plan mode. Switch to Build mode, "
+                "or choose \"One model\" in Settings › Models."
+            )
         )
     workspace = _workspace(agent)
     definitions = [_definition(step, n) for n, step in enumerate(steps, start=1)]
@@ -245,13 +255,16 @@ def run_flow(
     agent.session.save()
 
     reports: list[tuple[str, str]] = []
+    headings: list[str] = []
     stopped = None
     for number, (step, definition) in enumerate(zip(steps, definitions), start=1):
         if (cancel is not None and cancel.is_set()) or is_cancelled():
-            stopped = "Stopped by the user."
+            stopped = tr("Stopped by the user.")
             break
         last = number == len(steps)
-        say(f"{'' if number == 1 else chr(10) * 2}### {number}/{len(steps)} · {step['name']} · {describe_step(step, agent)}\n\n")
+        heading = f"### {number}/{len(steps)} · {step['name']} · {describe_step(step, agent)}"
+        headings.append(heading)
+        say(f"{'' if number == 1 else chr(10) * 2}{heading}\n\n")
         tail.clear()
         brief = _brief(text, reports, last)
         arguments = {"agent": step["name"], "task": text[:200]}
@@ -264,15 +277,14 @@ def run_flow(
         if on_tool:
             on_tool("spawn_agent", arguments, _cut(output, 2000))
         reports.append((step["name"], output))
-        say(output.strip())
+        say(_shown(output))
         if output.lstrip().startswith("Error:"):
-            stopped = f"Stopped: \"{step['name']}\" failed, so the next steps have nothing to work on."
+            stopped = tr(f"Stopped: \"{step['name']}\" failed, so the next steps have nothing to work on.")
             break
     if stopped:
         say(f"\n\n---\n{stopped}")
-    kept = [f"Flow \"{name}\": {text}"]
-    for step_name, report in reports:
-        kept.append(f"## {step_name}\n{_cut(report, MAX_KEPT_CHARS)}")
+    # Kept as it was shown (the person's message is already in the session, just before).
+    kept = [f"{heading}\n\n{_shown(_cut(report, MAX_KEPT_CHARS))}" for heading, (_, report) in zip(headings, reports)]
     if stopped:
         kept.append(stopped)
     agent.session.append(Message(role="assistant", content="\n\n".join(kept)))
