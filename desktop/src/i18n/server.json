@@ -1023,5 +1023,150 @@
   "There is already a flow called '{1}'.",
   "Ya hay un flujo que se llama «{1}».",
   "Ja hi ha un flux que es diu «{1}»."
+ ],
+ [
+  "Model changed: {1} -> {2} - {3}",
+  "Modelo cambiado: de {1} a {2}; {3}",
+  "Model canviat: de {1} a {2}; {3}"
+ ],
+ [
+  "{1}: Model changed: {2} -> {3} - {4}",
+  "{1}: modelo cambiado de {2} a {3}; {4}",
+  "{1}: model canviat de {2} a {3}; {4}"
+ ],
+ [
+  "Model changed: {1} -> {2}",
+  "Modelo cambiado: de {1} a {2}",
+  "Model canviat: de {1} a {2}"
+ ],
+ [
+  "{1}: Model changed: {2} -> {3}",
+  "{1}: modelo cambiado de {2} a {3}",
+  "{1}: model canviat de {2} a {3}"
+ ],
+ [
+  "the catalog doesn't say its context window or image support, so the configured ones stay",
+  "el catálogo no dice su ventana de contexto ni si acepta imágenes, así que se mantienen las configuradas",
+  "el catàleg no diu la seva finestra de context ni si accepta imatges, així que es mantenen les configurades"
+ ],
+ [
+  "not in the provider's catalog, so the configured context window and image settings stay",
+  "no está en el catálogo del proveedor, así que se mantienen la ventana de contexto y las imágenes configuradas",
+  "no és al catàleg del proveïdor, així que es mantenen la finestra de context i les imatges configurades"
+ ],
+ [
+  "context window {1} tokens (compaction adjusted), {2}",
+  "ventana de contexto de {1} tokens (compactación ajustada), {2}",
+  "finestra de context de {1} tokens (compactació ajustada), {2}"
+ ],
+ [
+  "context window {1} tokens (compaction adjusted)",
+  "ventana de contexto de {1} tokens (compactación ajustada)",
+  "finestra de context de {1} tokens (compactació ajustada)"
+ ],
+ [
+  "accepts images",
+  "acepta imágenes",
+  "accepta imatges"
+ ],
+ [
+  "doesn't accept images",
+  "no acepta imágenes",
+  "no accepta imatges"
+ ],
+ [
+  "{1} doesn't accept images and this conversation has some; start one with /new first.",
+  "{1} no acepta imágenes y esta conversación tiene alguna; empieza otra con /new antes.",
+  "{1} no accepta imatges i aquesta conversa en té alguna; comença'n una altra amb /new abans."
+ ],
+ [
+  "Duo on.",
+  "Dúo encendido.",
+  "Duo encès."
+ ],
+ [
+  "- worker: {1} ({2})",
+  "- trabajador: {1} ({2})",
+  "- treballador: {1} ({2})"
+ ],
+ [
+  "- expert: {1} ({2})",
+  "- experto: {1} ({2})",
+  "- expert: {1} ({2})"
+ ],
+ [
+  "- review of the worker's edits: on, {1} fix round(s)",
+  "- revisión de los cambios del trabajador: sí, {1} ronda(s) de arreglos",
+  "- revisió dels canvis del treballador: sí, {1} ronda(es) d'arranjaments"
+ ],
+ [
+  "- review of the worker's edits: off",
+  "- revisión de los cambios del trabajador: no",
+  "- revisió dels canvis del treballador: no"
+ ],
+ [
+  "- Plan mode turns: expert",
+  "- turnos en modo Plan: el experto",
+  "- torns en mode Plan: l'expert"
+ ],
+ [
+  "- Plan mode turns: worker",
+  "- turnos en modo Plan: el trabajador",
+  "- torns en mode Plan: el treballador"
+ ],
+ [
+  "- expert takes over when the worker fails: yes",
+  "- el experto sigue cuando falla el trabajador: sí",
+  "- l'expert continua quan falla el treballador: sí"
+ ],
+ [
+  "- expert takes over when the worker fails: no",
+  "- el experto sigue cuando falla el trabajador: no",
+  "- l'expert continua quan falla el treballador: no"
+ ],
+ [
+  "- expert takes over when the worker fails: yes (the worker is resting after a failure)",
+  "- el experto sigue cuando falla el trabajador: sí (el trabajador descansa tras un fallo)",
+  "- l'expert continua quan falla el treballador: sí (el treballador descansa després d'una fallada)"
+ ],
+ [
+  "This run: {1} worker turn(s), {2} expert turn(s), {3} escalation(s), {4} review(s), {5} fix round(s)",
+  "En esta sesión: {1} turno(s) del trabajador, {2} del experto, {3} relevo(s) al experto, {4} revisión(es), {5} ronda(s) de arreglos",
+  "En aquesta sessió: {1} torn(s) del treballador, {2} de l'expert, {3} relleu(s) a l'expert, {4} revisió(ns), {5} ronda(es) d'arranjaments"
+ ],
+ [
+  "Stopped by the user.",
+  "Parado por ti.",
+  "Aturat per tu."
+ ],
+ [
+  "Stopped: \"{1}\" failed, so the next steps have nothing to work on.",
+  "Parado: «{1}» ha fallado, así que los pasos siguientes no tienen con qué trabajar.",
+  "Aturat: «{1}» ha fallat, així que els passos següents no tenen amb què treballar."
+ ],
+ [
+  "The flow \"{1}\" changes files, so it doesn't run in Plan mode. Switch to Build mode, or choose \"One model\" in Settings › Models.",
+  "El flujo «{1}» cambia archivos, así que no funciona en modo Planificar. Pasa a modo Construir, o elige «Un modelo» en Ajustes › Modelos.",
+  "El flux «{1}» canvia fitxers, així que no funciona en mode Planificar. Passa a mode Construir, o tria «Un model» a Configuració › Models."
+ ],
+ [
+  "side agent failed: {1}",
+  "el agente auxiliar falló: {1}",
+  "l'agent auxiliar ha fallat: {1}"
+ ],
+ [
+  "[No files changed.]",
+  "[No se cambió ningún archivo.]",
+  "[No s'ha canviat cap fitxer.]"
+ ],
+ [
+  "[Side agent finished; its changes were merged into the workspace. Changed: {1}]",
+  "[Cambios aplicados al proyecto: {1}]",
+  "[Canvis aplicats al projecte: {1}]"
+ ],
+ [
+  "[Side agent finished; its changes were merged into the workspace. Merged cleanly: {1}. Left with conflict markers to resolve, same as a merge conflict: {2}.]",
+  "[Cambios aplicados al proyecto: {1}. Con conflictos por resolver: {2}.]",
+  "[Canvis aplicats al projecte: {1}. Amb conflictes per resoldre: {2}.]"
  ]
 ]
