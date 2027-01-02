@@ -4,7 +4,7 @@
   // which stays mounted under it (nothing it was doing stops). See app.tab in store.svelte.js.
   import {
     app, newSession, openSession, loadSetup, canLeave, sessionLabel, answeringElsewhere, tasks, openTask,
-    projectName, modeName, modelName, modeIcon, openChat, focusComposer,
+    projectName, modeName, modelName, modeIcon, openChat, focusComposer, openProfiles,
   } from "../lib/store.svelte.js";
   import { webBoot } from "../lib/core.js";
   import { android, tellAndroid } from "../lib/android.js";
@@ -108,12 +108,18 @@
         <BrandMark />
         <span class="tags">
           <!-- With the duo on, both models, as the picker lists them: the worker, then the expert. -->
+          {#if app.status.flow}
+            <button class="tag pick" onclick={openProfiles} aria-label={t("composer.flowChip", { name: app.status.flow })}>
+              <Icon name="flow" size={16} /><span class="mname">{app.status.flow}</span><span class="caret"><Icon name="down" size={14} /></span>
+            </button>
+          {:else}
           {#each models as m (m.role)}
             <button class="tag pick" onclick={() => (app.modelPicker = m.role || true)} aria-haspopup="dialog"
               aria-label={m.role ? `${t(`mp.role.${m.role}`)}: ${modelName(m.id)}` : undefined} title={m.id}>
               <Icon name={m.role === "Expert" ? "brain" : "bot"} size={16} /><span class="mname">{modelName(m.id)}</span><span class="caret"><Icon name="down" size={14} /></span>
             </button>
           {/each}
+          {/if}
           {#if app.status.mode}<span class="tag"><Icon name={modeIcon(app.status.mode)} size={16} />{modeName(app.status.mode)}</span>{/if}
           {#if pct != null}<span class="tag"><Icon name="gauge" size={16} />{t("home.memory", { pct })}</span>{/if}
         </span>

@@ -1,6 +1,6 @@
 <script>
   import { tick } from "svelte";
-  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel, tasks, leaveTask, toast } from "../lib/store.svelte.js";
+  import { app, setMode, toggleMode, modeList, modeName, modeHint, modeIcon, isMomentum, editFrom, forkFrom, currentSessionLabel, projectName, whereLabel, modelName, providerShown, profileLabel, tasks, leaveTask, toast, openProfiles } from "../lib/store.svelte.js";
   import Composer from "./Composer.svelte";
   import Turn from "./Turn.svelte";
   import ContextMeter from "./ContextMeter.svelte";
@@ -199,6 +199,12 @@
       <span class="pname">{app.status.duo ? t("mp.duo") : !app.status.profile || app.status.profile === "main" ? providerShown(app.status.provider, app.status.base_url) || "main" : profileLabel(app.status.profile)}</span>
       <Icon name="down" size={13} />
     </button>
+    {#if app.status.flow}
+    <button class="model" onclick={openProfiles} title={t("composer.flowChip", { name: app.status.flow })}>
+      <Icon name="flow" size={13} /><span class="mname">{app.status.flow}</span>
+      <Icon name="down" size={13} />
+    </button>
+    {:else}
     <button class="model" onclick={() => (app.modelPicker = true)}
       title={app.status.duo ? t("chat.duoTitle", { worker: app.status.duo.worker_model, expert: app.status.duo.expert_model }) : t("chat.switchModel")}>
       {#if app.status.duo}
@@ -208,6 +214,7 @@
       {/if}
       <Icon name="down" size={13} />
     </button>
+    {/if}
     {/if}
     <!-- On a phone the mode and the model sit above the message box (Composer.svelte). -->
     {#if !app.narrow}<ContextMeter />{/if}

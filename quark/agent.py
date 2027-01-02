@@ -1171,6 +1171,25 @@ class Agent:
         from .team import run_team, team_task
 
         task = team_task(user_input)
+        flow = None
+        if task is None and self.hooks is not None and not user_input.lstrip().startswith("/"):
+            from .flows import active_flow
+
+            flow = active_flow()
+        if flow is not None:
+            # A flow chosen in Settings › Models: its steps run the turn (see flows.py).
+            from .flows import run_flow
+
+            token = current_cancel.set(cancel)
+            self.running_mode = mode or self.mode
+            self._turn_checkpointed = False
+            try:
+                result = run_flow(self, user_input.strip(), flow[0], flow[1], on_delta, on_tool, cancel)
+                self._checkpoint_after()
+                return result
+            finally:
+                current_cancel.reset(token)
+                self.running_mode = None
         if task is not None:
             # /equipo TASK: the team of named subagents runs the turn (see team.py).
             token = current_cancel.set(cancel)
