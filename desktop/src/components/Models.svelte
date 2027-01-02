@@ -6,7 +6,7 @@
   import { app, confirmAction, toast, modelName, providerName, serverName } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
-  import { PROVIDER_LOGOS } from "../lib/providerLogos.js";
+  import { providerLogo } from "../lib/providerLogos.js";
   import { t, serverText } from "../lib/i18n.svelte.js";
   import {
     models, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
@@ -263,10 +263,10 @@
 {#snippet mark(provider, letter, tintColor, size = "")}
   <!-- The provider's own logo where its brand terms allow it, a server for a local server, else
        its initial on its colour. -->
-  {@const logo = PROVIDER_LOGOS[provider]}
+  {@const logo = providerLogo(provider)}
   <span class="mark {size}" class:logo={!!logo} style="--tint: {tintColor}" aria-hidden="true">
     {#if logo}
-      <svg viewBox={logo.viewBox} class:mono={logo.mono}>{@html logo.body}</svg>
+      <img src={logo} alt="" />
     {:else if provider === "custom"}
       <Icon name="server" size={size === "small" ? 16 : 22} stroke={2} />
     {:else}
@@ -727,18 +727,15 @@
     line-height: 1.45;
   }
   /* A logo sits on white, as the brands' kits show it (none allows putting it on a colour); a
-     one-colour mark is drawn black. The same in the light and the dark theme. */
+     one-colour mark stays black. The same in the light and the dark theme. */
   .mark.logo {
     background: #fff;
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
     color: #0d0d0d;
   }
-  .mark svg {
+  .mark img {
     width: 62%;
     height: 62%;
-  }
-  .mark svg.mono {
-    fill: currentColor;
   }
   .mark.small {
     width: 28px;
