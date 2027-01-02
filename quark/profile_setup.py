@@ -475,7 +475,9 @@ def set_main_model(source: str, model: str) -> dict:
 
 
 def add_connection(spec: dict, api_key: str | None = None) -> str:
-    """A provider added in Settings › Providers: saved as a profile named after it."""
+    """A provider added in Settings › Providers: saved as a profile named as asked (a local
+    server: «strata»), else after its provider."""
+    wanted_name = str(spec.get("name") or "").strip()
     spec = {k: v for k, v in spec.items() if k in ("provider", "base_url", "model", "context_window") and v}
     provider = spec.get("provider") or ""
     if not spec.get("model"):
@@ -495,7 +497,7 @@ def add_connection(spec: dict, api_key: str | None = None) -> str:
                     save_profile(name, {k: v for k, v in profiles[name].items() if k not in ("api_key", "api_key_env")}, api_key)
             return name
     existing = set(profiles) | {MAIN_PROFILE}
-    base = re.sub(r"[^A-Za-z0-9_.-]", "-", (spec.pop("name", None) or provider or "provider"))[:30] or "provider"
+    base = re.sub(r"[^A-Za-z0-9_.-]", "-", (wanted_name or provider or "provider"))[:30] or "provider"
     name, n = base, 2
     while name in existing:
         name, n = f"{base}-{n}", n + 1

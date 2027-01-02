@@ -99,6 +99,21 @@
     if (name === "templates" || name === "flow") return "models";
     return "home";
   }
+  // The back button shows its word only when the whole word fits; a cut word («Prove…») reads
+  // worse than the arrow alone, which keeps its name for screen readers.
+  function wholeLabel(node) {
+    const check = () => {
+      const label = node.querySelector(".blabel");
+      if (!label) return;
+      node.classList.remove("arrow-only");
+      if (label.scrollWidth > label.clientWidth + 1) node.classList.add("arrow-only");
+    };
+    const watch = new ResizeObserver(check);
+    watch.observe(node.parentElement);
+    queueMicrotask(check);
+    return { update: () => queueMicrotask(check), destroy: () => watch.disconnect() };
+  }
+
   function back() {
     if (!MODEL_PAGES.includes(page)) return cancel();
     const to = parentOf(page);
@@ -209,11 +224,11 @@
 <div class="setup" data-tauri-drag-region>
   <div class="bar" data-tauri-drag-region>
     {#if MODEL_PAGES.includes(page) && parentOf(page) !== "home"}
-      <span class="left"><button type="button" class="back" onclick={back} aria-label={t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</span></button></span>
+      <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={back} aria-label={t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</span></button></span>
     {:else if page !== "home" && !firstRun}
-      <span class="left"><button type="button" class="back" onclick={back} aria-label={t("side.settings")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("side.settings")}</span></button></span>
+      <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={back} aria-label={t("side.settings")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("side.settings")}</span></button></span>
     {:else if app.info?.ready}
-      <span class="left"><button type="button" class="back" onclick={closeSetup} aria-label={t("setup.chat")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("setup.chat")}</span></button></span>
+      <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={closeSetup} aria-label={t("setup.chat")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("setup.chat")}</span></button></span>
     {:else}
       <span></span>
     {/if}
@@ -437,6 +452,9 @@
     .blabel {
       display: none;
     }
+  }
+  .back:global(.arrow-only) .blabel {
+    display: none;
   }
   .back {
     justify-self: start;
