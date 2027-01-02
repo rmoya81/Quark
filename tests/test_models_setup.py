@@ -140,6 +140,9 @@ def test_an_active_flow_runs_every_message_through_its_steps(tmp_path, monkeypat
     write_config({})
     provider = StepProvider()
     agent, workspace = make_agent(tmp_path, monkeypatch, provider)
+    # Steps run on this fake provider, never on one built from the saved config: with an
+    # OPENAI_API_KEY left in the environment by another test, "main" was a real OpenAI client.
+    monkeypatch.setattr("quark.team._profiles", lambda agent: None)
     flows.save_flow("Check", [{"name": "Maker", "does": "write it"}, {"name": "Checker", "edits": False, "model": "check-model"}])
     flows.set_active("Check")
     streamed = []
