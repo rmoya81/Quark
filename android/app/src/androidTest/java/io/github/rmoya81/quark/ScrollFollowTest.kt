@@ -188,7 +188,17 @@ class ScrollFollowTest {
             val still = sample(scenario)
             if (still != null && still.gap < 200) problems += "3: after a swipe up it went back down by itself (gap ${still.gap})"
             shot("3-arriba")
-            three += watch(scenario, "3b", 60, atSecond = 1) { shell("input swipe 540 1600 540 400 120"); Thread.sleep(600); shell("input swipe 540 1600 540 400 120") }
+            // A slow emulator sometimes drops part of a fling: swipe again until the end is really
+            // reached (a person keeps swiping too), at most six times.
+            three += watch(scenario, "3b", 60, atSecond = 1) {
+                for (swipe in 1..6) {
+                    shell("input swipe 540 1600 540 400 120")
+                    Thread.sleep(600)
+                    val now = sample(scenario)
+                    log.append("  [3b] swipe $swipe: gap ${now?.gap}\n")
+                    if (now != null && now.gap <= 120) break
+                }
+            }
             shot("3-fin")
             val back = three.filter { it.busy }.takeLast(8)
             if (back.count { it.gap <= 120 } < back.size * 0.8) problems += "3: back at the end by swiping, it didn't follow again"
