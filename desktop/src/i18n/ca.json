@@ -660,7 +660,7 @@
   "mdl.duoFoot": "Escriu /expert davant d'un missatge per enviar-lo directament a l'expert.",
   "mdl.saved": "Desat: {model}",
   "mdl.savedWay": "Desat. Es nota des del missatge següent.",
-  "mdl.search": "Cerca un model o escriu-ne el nom",
+  "mdl.search": "Cerca o escriu un model",
   "mdl.nModels_one": "{n} model",
   "mdl.nModels_other": "{n} models",
   "mdl.noAnswer": "no respon",
@@ -673,7 +673,7 @@
   "mdl.removeNamed": "Treure {name}",
   "mdl.confirmRemove": "Vols treure {name}? Els seus models deixen d'estar disponibles. La clau es queda a ~/.quark/.env.",
   "mdl.removed": "{name} tret",
-  "mdl.providersFoot": "D'aquí surten els models. El que està en ús no es pot treure fins que triïs un model d'un altre proveïdor.",
+  "mdl.providersFoot": "D'aquí surten els models. Si en treus un que es fa servir, tries abans quin model el substitueix.",
   "mdl.keyFound": "clau trobada",
   "mdl.needsKeyShort": "necessita clau",
   "mdl.noKey": "sense clau",
@@ -720,5 +720,14 @@
   "flow.tpl.researcherDoes": "Cerca i llegeix el que cal (projecte i web) i reuneix les dades amb les seves fonts.",
   "flow.tpl.writer": "Redactor",
   "flow.tpl.writerDoes": "Escriu a la persona una resposta clara i breu amb el que va trobar l'investigador.",
-  "composer.flowChip": "Flux {name}: canviar-lo a Ajustes › Models"
+  "composer.flowChip": "Flux {name}: canviar-lo a Ajustes › Models",
+  "mdl.use.main": "el model principal",
+  "mdl.use.worker": "el treballador",
+  "mdl.use.expert": "l'expert",
+  "mdl.use.step": "el pas «{step}» de «{flow}»",
+  "mdl.replaceLead": "{name} es fa servir per a {uses}. Tria quin model el substitueix i es treu.",
+  "mdl.onlyOne": "{name} és l'únic proveïdor i Quark en necessita un. Afegeix-ne un altre abans de treure'l.",
+  "mdl.replaced": "{name} tret. Ara es fa servir {model}.",
+  "mdl.inUseNow": "En ús",
+  "mdl.and": "i"
 }
