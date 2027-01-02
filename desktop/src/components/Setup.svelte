@@ -110,6 +110,7 @@
     if (page === "choose") {
       const c = models.choosing;
       if (c?.kind === "step") return models.draft?.steps[c.index]?.name || t("flow.step", { n: c.index + 1 });
+      if (c?.kind === "replace") return t("mdl.removeNamed", { name: connectionName(c.conn) });
       return c ? t(`mdl.role.${c.role}`) : t("setup.model");
     }
     if (page === "flow") return models.draft?.isNew ? t("flow.new") : t("flow.title");

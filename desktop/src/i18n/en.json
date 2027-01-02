@@ -660,7 +660,7 @@
   "mdl.duoFoot": "Start a message with /expert to send it straight to the expert.",
   "mdl.saved": "Saved: {model}",
   "mdl.savedWay": "Saved. It applies from the next message.",
-  "mdl.search": "Search for a model or type its name",
+  "mdl.search": "Search or type a model",
   "mdl.nModels_one": "{n} model",
   "mdl.nModels_other": "{n} models",
   "mdl.noAnswer": "not answering",
@@ -673,7 +673,7 @@
   "mdl.removeNamed": "Remove {name}",
   "mdl.confirmRemove": "Remove {name}? Its models stop being available. The key stays in ~/.quark/.env.",
   "mdl.removed": "{name} removed",
-  "mdl.providersFoot": "This is where the models come from. One in use can't be removed until you choose a model from another provider.",
+  "mdl.providersFoot": "The models come from here. Removing one in use asks first which model takes its place.",
   "mdl.keyFound": "key found",
   "mdl.needsKeyShort": "needs a key",
   "mdl.noKey": "no key",
@@ -720,5 +720,14 @@
   "flow.tpl.researcherDoes": "Finds and reads what's needed (project and web) and gathers the facts with their sources.",
   "flow.tpl.writer": "Writer",
   "flow.tpl.writerDoes": "Writes the person a clear, short answer from what the researcher found.",
-  "composer.flowChip": "Flow {name}: change it in Settings › Models"
+  "composer.flowChip": "Flow {name}: change it in Settings › Models",
+  "mdl.use.main": "the main model",
+  "mdl.use.worker": "the worker",
+  "mdl.use.expert": "the expert",
+  "mdl.use.step": "the step “{step}” of “{flow}”",
+  "mdl.replaceLead": "{name} is used for {uses}. Choose the model that takes its place, and it goes.",
+  "mdl.onlyOne": "{name} is your only provider and Quark needs one. Add another before removing it.",
+  "mdl.replaced": "{name} removed. {model} is used now.",
+  "mdl.inUseNow": "In use",
+  "mdl.and": "and"
 }

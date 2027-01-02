@@ -660,7 +660,7 @@
   "mdl.duoFoot": "Escribe /expert delante de un mensaje para mandárselo directamente al experto.",
   "mdl.saved": "Guardado: {model}",
   "mdl.savedWay": "Guardado. Se nota desde el próximo mensaje.",
-  "mdl.search": "Busca un modelo o escribe su nombre",
+  "mdl.search": "Busca o escribe un modelo",
   "mdl.nModels_one": "{n} modelo",
   "mdl.nModels_other": "{n} modelos",
   "mdl.noAnswer": "no responde",
@@ -673,7 +673,7 @@
   "mdl.removeNamed": "Quitar {name}",
   "mdl.confirmRemove": "¿Quitar {name}? Sus modelos dejan de estar disponibles. La clave se queda en ~/.quark/.env.",
   "mdl.removed": "{name} quitado",
-  "mdl.providersFoot": "De aquí salen los modelos. El marcado como en uso no se puede quitar hasta que elijas un modelo de otro proveedor.",
+  "mdl.providersFoot": "De aquí salen los modelos. Si quitas uno que está en uso, eliges antes qué modelo lo sustituye.",
   "mdl.keyFound": "clave encontrada",
   "mdl.needsKeyShort": "necesita clave",
   "mdl.noKey": "sin clave",
@@ -720,5 +720,14 @@
   "flow.tpl.researcherDoes": "Busca y lee lo necesario (proyecto y web) y reúne los datos con sus fuentes.",
   "flow.tpl.writer": "Redactor",
   "flow.tpl.writerDoes": "Escribe a la persona una respuesta clara y breve con lo que encontró el investigador.",
-  "composer.flowChip": "Flujo {name}: cambiar en Ajustes › Modelos"
+  "composer.flowChip": "Flujo {name}: cambiar en Ajustes › Modelos",
+  "mdl.use.main": "el modelo principal",
+  "mdl.use.worker": "el trabajador",
+  "mdl.use.expert": "el experto",
+  "mdl.use.step": "el paso «{step}» de «{flow}»",
+  "mdl.replaceLead": "{name} se usa para {uses}. Elige qué modelo lo sustituye y se quita.",
+  "mdl.onlyOne": "{name} es tu único proveedor y Quark necesita uno. Añade otro antes de quitarlo.",
+  "mdl.replaced": "{name} quitado. Ahora se usa {model}.",
+  "mdl.inUseNow": "En uso",
+  "mdl.and": "y"
 }

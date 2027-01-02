@@ -414,6 +414,8 @@ def list_connections(saved: dict | None = None, main: dict | None = None) -> lis
                 "label": name if name != MAIN_PROFILE and key[0] == "custom" else None,
             }
         group["profiles"].append(name)
+        if group["label"] is None and name != MAIN_PROFILE and key[0] == "custom":
+            group["label"] = name
         model = spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")
         if model and model not in group["models"]:
             group["models"].append(model)
@@ -499,6 +501,85 @@ def add_connection(spec: dict, api_key: str | None = None) -> str:
         name, n = f"{base}-{n}", n + 1
     save_profile(name, spec, api_key)
     return name
+
+
+def connection_uses(names: list[str], saved: dict | None = None) -> list[dict]:
+    """What runs on the profiles `names` (one provider): main, the duo's roles, flow steps."""
+    from .flows import load_flows
+
+    saved = config.load_saved_config() if saved is None else saved
+    uses: list[dict] = []
+    if MAIN_PROFILE in names:
+        uses.append({"kind": "main"})
+    duo = load_duo_settings(saved)
+    if duo.get("worker"):
+        if duo["worker"] in names:
+            uses.append({"kind": "worker"})
+        if (duo.get("expert") or MAIN_PROFILE) in names:
+            uses.append({"kind": "expert"})
+    for flow, spec in load_flows(saved).items():
+        for step in spec["steps"]:
+            if (step.get("profile") or MAIN_PROFILE) in names:
+                uses.append({"kind": "step", "flow": flow, "step": step.get("name") or ""})
+    return uses
+
+
+def replace_connection(profile: str, source: str, model: str) -> list[str]:
+    """Removes the provider of profile `profile` after moving everything that runs on it (main,
+    the duo's roles, flow steps) to `model` of the provider of profile `source`."""
+    from .flows import load_flows
+
+    saved = config.load_saved_config()
+    groups = list_connections(saved)
+    group = next((g for g in groups if profile in g["profiles"]), None)
+    if group is None:
+        raise ProfileError(f"No provider profile named '{profile}'")
+    names = list(group["profiles"])
+    if source in names:
+        raise ProfileError("Choose a model from another provider")
+    model = (model or "").strip()
+    if not model:
+        raise ProfileError("Choose the model that takes its place")
+    if MAIN_PROFILE in names:
+        set_main_model(source, model)
+    saved = config.load_saved_config()
+    duo = load_duo_settings(saved)
+    if duo.get("worker"):
+        worker, expert = duo["worker"], duo.get("expert") or MAIN_PROFILE
+        if worker in names:
+            worker = profile_for(source, model, main_ok=False)
+        if expert in names and expert != MAIN_PROFILE:
+            expert = profile_for(source, model, main_ok=False)
+        if worker == expert:
+            # One model can't be both: the expert stays, or main takes that place.
+            expert = MAIN_PROFILE if worker != MAIN_PROFILE else None
+        if expert is None:
+            save_duo(None)
+        else:
+            save_duo(worker, expert, duo.get("enabled", True) is not False)
+    saved = config.load_saved_config()
+    flows = load_flows(saved)
+    changed = False
+    for spec in flows.values():
+        for step in spec["steps"]:
+            name = step.get("profile") or MAIN_PROFILE
+            # A step that follows main ("main", no model of its own) goes where main went.
+            if name in names and not (name == MAIN_PROFILE and not step.get("model")):
+                step["profile"] = profile_for(source, model, main_ok=False)
+                step["model"] = model
+                changed = True
+    if changed:
+        saved = config.load_saved_config()
+        saved["flows"] = flows
+        config.save_config(saved)
+    saved = config.load_saved_config()
+    profiles = dict(saved.get("profiles") or {})
+    removed = [n for n in names if n != MAIN_PROFILE and n in profiles]
+    for name in removed:
+        profiles.pop(name, None)
+    saved["profiles"] = profiles
+    mark_saved_from_settings(saved)
+    return removed
 
 
 def remove_connection(profile: str) -> list[str]:

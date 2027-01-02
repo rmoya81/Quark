@@ -248,3 +248,35 @@ def test_a_flow_step_with_a_model_of_mains_provider_keeps_it_when_main_changes()
     pinned = steps[0]["profile"]
     assert pinned != "main" and steps[1]["profile"] == "main"
     assert saved()["profiles"][pinned] == {"provider": "ollama", "base_url": BASE["base_url"], "model": "kimi-k3:cloud"}
+
+
+def test_any_provider_can_be_removed_once_another_takes_its_place(monkeypatch):
+    """Rubén's case: Ollama runs main and the worker, Strata the expert. Removing Ollama asks
+    for the model that takes its place; everything on it moves there and Ollama goes."""
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    write_config({
+        "provider": "openai", "model": "glm-5.3-flash:cloud", "base_url": "http://localhost:11434/v1",
+        "profiles": {
+            "strata": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen-a"},
+            "kimi": {"provider": "ollama", "base_url": "http://localhost:11434/v1", "model": "kimi-k3:cloud"},
+        },
+        "duo": {"worker": "kimi", "expert": "strata", "enabled": True},
+        "flows": {"F": {"steps": [{"name": "A", "profile": "kimi", "model": "kimi-k3:cloud"}, {"name": "B", "profile": "main"}]}},
+    })
+    ollama = profile_setup.list_connections()[0]
+    uses = profile_setup.connection_uses(ollama["profiles"])
+    assert {u["kind"] for u in uses} == {"main", "worker", "step"}
+    with pytest.raises(ProfileError):
+        profile_setup.replace_connection("main", "kimi", "glm-5.4:cloud")  # same provider
+    removed = profile_setup.replace_connection("main", "strata", "qwen-b")
+    data = saved()
+    assert removed == ["kimi"] and "kimi" not in data["profiles"]
+    assert (data["provider"], data["model"], data["base_url"]) == ("custom", "qwen-b", "http://127.0.0.1:8080/v1")
+    assert data["models_from_settings"] is True  # `--provider openai --base-url …` no longer brings it back
+    # The worker moved to the new model; it can't be the expert's profile too.
+    worker = data["duo"]["worker"]
+    assert data["duo"]["expert"] == "strata" and worker != "strata"
+    assert data["profiles"][worker]["model"] == "qwen-b"
+    steps = data["flows"]["F"]["steps"]
+    assert steps[0]["model"] == "qwen-b" and steps[0]["profile"] != "kimi" and steps[1] == {"name": "B", "profile": "main"}
+    assert [c["provider"] for c in profile_setup.list_connections()] == ["custom"]
