@@ -173,3 +173,17 @@ def test_settings_win_over_the_flags_quark_web_was_started_with(tmp_path):
     server._try_build()
     assert seen[-1] == (None, None)
     assert server.m_setup_get()["flags"] == {}
+
+
+def test_until_settings_win_the_menu_shows_what_the_flags_run_and_saving_keeps_it(tmp_path):
+    write_config({**BASE, "model": "glm-5.4:cloud", "context_window": 65536})
+    args = argparse.Namespace(provider="ollama", model="glm-5.3-flash:cloud", base_url=None, profile=None, duo=None, session=None)
+    server = Server(args, io.StringIO(), build=lambda a: (_ for _ in ()).throw(RuntimeError("no")))
+    main = server._flag_main()
+    assert main["model"] == "glm-5.3-flash:cloud" and main["base_url"] == BASE["base_url"] and "context_window" not in main
+    # The first save from Settings writes what runs as the saved main, then Settings win.
+    server._adopt_flags()
+    profile_setup.mark_saved_from_settings()
+    data = saved()
+    assert data["model"] == "glm-5.3-flash:cloud" and data["base_url"] == BASE["base_url"] and "context_window" not in data
+    assert server._flag_main() is None
