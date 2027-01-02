@@ -1,6 +1,6 @@
 <script>
   import { onMount, tick } from "svelte";
-  import { app, send, cancel, setMode, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList, modeHint, modeIcon, modelName, tasks, startTask } from "../lib/store.svelte.js";
+  import { app, send, cancel, setMode, toggleMode, cycleEffort, mentions, BUILTIN_COMMANDS, toast, isMomentum, modeName, modeList, modeHint, modeIcon, modelName, tasks, startTask, openProfiles } from "../lib/store.svelte.js";
   import { isTauri, webBoot } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import Mic from "./Mic.svelte";
@@ -444,12 +444,19 @@
           <Icon name={modeIcon(app.status.mode)} size={13} /><span class="what">{t("composer.modeWord")}</span>{modeName(app.status.mode)}
           <Icon name="down" size={12} />
         </button>
+        {#if app.status.flow}
+        <button class="chip model" onclick={openProfiles} aria-label={t("composer.flowChip", { name: app.status.flow })}>
+          <Icon name="flow" size={13} /><span class="mname">{app.status.flow}</span>
+          <Icon name="down" size={12} />
+        </button>
+        {:else}
         <button class="chip model" onclick={() => (app.modelPicker = true)}
           title={app.status.duo ? `${app.status.duo.worker_model} + ${app.status.duo.expert_model}` : app.status.model}
           aria-label={t("composer.modelChip", { model })}>
           <span class="mname">{model}</span>
           <Icon name="down" size={12} />
         </button>
+        {/if}
         {#if app.status.effort_supported !== undefined && (app.status.effort_supported || app.status.effort)}
           <button class="chip effort" class:set={app.status.effort} onclick={cycleEffort}
             aria-label={t("composer.effortChip", { effort: effortLabel(app.status.effort) })}>

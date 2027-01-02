@@ -465,9 +465,15 @@ class Server:
 
             build = build_agent
         args = self.args
-        if session:
+        if session or self._settings_win():
             args = argparse.Namespace(**vars(self.args))
-            args.session = session
+            if session:
+                args.session = session
+            if self._settings_win():
+                # Models chosen in Settings win over the ones the computer starts Quark with.
+                for key in ("provider", "model", "base_url", "profile", "duo"):
+                    if hasattr(args, key):
+                        setattr(args, key, None)
         try:
             agent = build(args)
         except Exception as exc:  # noqa: BLE001 - e.g. no API key yet: the client shows setup
@@ -651,7 +657,15 @@ class Server:
                 else None
             ),
             "choice": self._choice(),
+            "flow": self._flow_name(),
         }
+
+    @staticmethod
+    def _flow_name() -> str | None:
+        from .flows import active_flow
+
+        flow = active_flow()
+        return flow[0] if flow else None
 
     # -- which models are in use ------------------------------------------------------------
 
@@ -759,13 +773,23 @@ class Server:
     def m_ping(self) -> str:
         return "pong"
 
+    @staticmethod
+    def _settings_win() -> bool:
+        from .profile_setup import SETTINGS_SAVED
+
+        return config.load_saved_config().get(SETTINGS_SAVED) is True
+
     def m_setup_get(self) -> dict:
-        flags = {k: getattr(self.args, k, None) for k in ("provider", "model", "base_url")}
+        flags = {} if self._settings_win() else {k: getattr(self.args, k, None) for k in ("provider", "model", "base_url")}
         return {**setup_state(), "flags": {k: v for k, v in flags.items() if v}}
 
     def m_setup_save(self, **params) -> dict:
         self._require_idle()
         save_setup(params)
+        if self.agent is not None:
+            from .profile_setup import mark_saved_from_settings
+
+            mark_saved_from_settings()
         self._try_build()
         info = self.info()
         self.emit("ready", **info)
@@ -978,8 +1002,44 @@ class Server:
             self._picked[name] = {k: v for k, v in (info or {"id": model}).items() if k in ("id", "context_window", "images")}
             if agent.duo_active():
                 message = f"{name}: {message}"
+        self._keep_model(provider, name, model, info)
         self._emit_status()
         return {"message": message, "status": self.status()}
+
+    def _keep_model(self, provider, name: str | None, model: str, info: dict | None) -> None:
+        """A model picked in the chat stays picked: saved for its profile (or main), so the next
+        start of Quark, and the other pages, use it too."""
+        from .profile_setup import main_spec, mark_saved_from_settings
+
+        try:
+            saved = config.load_saved_config()
+            window = (info or {}).get("context_window")
+            if name in (None, "main"):
+                spec = main_spec(saved)
+                running = "ollama" if getattr(provider, "is_ollama", False) else getattr(provider, "name", "")
+                same_place = spec["provider"] != "custom" or (spec.get("base_url") or "").rstrip("/") == (
+                    getattr(provider, "base_url", None) or ""
+                ).rstrip("/")
+                if spec["provider"] != running or not same_place:
+                    return  # Quark runs something else than what is saved: this run only
+                saved["provider"], saved["model"] = spec["provider"], model
+                if window:
+                    saved["context_window"] = window
+                else:
+                    saved.pop("context_window", None)
+            else:
+                profiles = dict(saved.get("profiles") or {})
+                if name not in profiles:
+                    return
+                profiles[name] = {**profiles[name], "model": model}
+                if window:
+                    profiles[name]["context_window"] = window
+                else:
+                    profiles[name].pop("context_window", None)
+                saved["profiles"] = profiles
+            mark_saved_from_settings(saved)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"quark: couldn't save the model picked: {exc}", file=sys.stderr)
 
     def _effort_providers(self, agent: Agent) -> list:
         providers = [agent.provider]
@@ -1095,7 +1155,11 @@ class Server:
     def _main_locked(self) -> list[str]:
         """The settings of "main" that a command-line flag or an environment variable fixes for
         this run: saving them in Settings would change nothing until Quark starts without it."""
-        locked = [k for k in ("provider", "model", "base_url", "context_window") if getattr(self.args, k, None)]
+        win = self._settings_win()
+        locked = [
+            k for k in ("provider", "model", "base_url", "context_window")
+            if getattr(self.args, k, None) and not (win and k != "context_window")
+        ]
         for key, var in (("provider", "QUARK_PROVIDER"), ("base_url", "QUARK_BASE_URL"), ("context_window", "QUARK_CONTEXT_WINDOW")):
             if os.environ.get(var, "").strip() and key not in locked:
                 locked.append(key)
@@ -1135,6 +1199,9 @@ class Server:
             self._require_idle()
         try:
             save_main(spec, api_key or None)
+            from .profile_setup import mark_saved_from_settings
+
+            mark_saved_from_settings()
         except (ProfileError, ValueError) as exc:
             raise RequestError(str(exc)) from exc
         if only_window:
@@ -1248,6 +1315,178 @@ class Server:
         message = apply_saved_duo(self._require_agent())
         self._emit_status()
         return message
+
+    # -- Settings › Models: way of working, who runs each role, providers, flows ----------------
+
+    def m_models_setup(self) -> dict:
+        """Everything Settings › Models and › Providers show, in one answer."""
+        from .flows import active_flow, load_flows
+        from .profile_setup import PRESETS, list_connections, main_spec
+        from .routing import MAIN_PROFILE, load_duo_settings, load_profiles
+
+        agent = self._require_agent()
+        saved = config.load_saved_config()
+        specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+        duo = load_duo_settings(saved)
+        flow = active_flow(saved)
+        duo_on = bool(duo.get("worker")) and duo.get("enabled", True) is not False
+
+        def role(name: str | None) -> dict | None:
+            if not name or name not in specs:
+                return None
+            spec = specs[name]
+            return {"profile": name, "provider": spec.get("provider"), "base_url": spec.get("base_url"),
+                    "model": spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")}
+
+        return {
+            "way": "flow" if flow else "duo" if duo_on else "single",
+            "flow": flow[0] if flow else None,
+            "roles": {
+                "main": role(MAIN_PROFILE),
+                "worker": role(duo.get("worker")),
+                "expert": role(duo.get("expert") or (MAIN_PROFILE if duo.get("worker") else None)),
+            },
+            "connections": list_connections(saved),
+            "flows": [{"name": name, **value} for name, value in load_flows(saved).items()],
+            "presets": PRESETS,
+            "busy": self.busy,
+            "running": {"provider": getattr(agent.provider, "name", ""), "model": agent.provider.model},
+        }
+
+    def _rebuild_keeping_session(self) -> None:
+        agent = self._require_agent()
+        self._try_build(agent.session.name)
+        info = self.info()
+        self.emit("ready", **info)
+        if self.agent is None:
+            raise RequestError(self.build_error or "Quark couldn't start with these settings.")
+
+    def m_models_role(self, role: str, source: str, model: str | None = None) -> dict:
+        """Who runs `role` ("main": the one model; "worker", "expert"): `model` of the provider
+        of profile `source`. Saved, and in effect from the next message."""
+        from .profile_setup import load_duo_settings, mark_saved_from_settings, profile_for, save_duo, set_main_model
+        from .routing import ProfileError
+
+        self._require_idle()
+        self._require_agent()
+        try:
+            if role == "main":
+                set_main_model(source, model or "")
+                self._rebuild_keeping_session()
+            elif role in ("worker", "expert"):
+                name = profile_for(source, model or "")
+                duo = load_duo_settings()
+                worker = name if role == "worker" else duo.get("worker")
+                expert = name if role == "expert" else duo.get("expert") or "main"
+                if not worker:
+                    raise ProfileError("Choose the worker first")
+                if worker == expert:
+                    raise ProfileError("The worker and the expert must be different models")
+                save_duo(worker, expert, duo.get("enabled", True) is not False)
+                mark_saved_from_settings()
+                from .commands import _profiles
+
+                _profiles(self.agent).reload()
+                self._apply_duo()
+            else:
+                raise RequestError(f"Unknown role: {role}")
+        except (ProfileError, ValueError, RuntimeError) as exc:
+            raise RequestError(str(exc)) from exc
+        self._models.clear()
+        self._picked.clear()
+        self._emit_status()
+        return self.m_models_setup()
+
+    def m_models_way(self, way: str, flow: str | None = None) -> dict:
+        """How Quark works from the next message: "single" (one model), "duo" (worker + expert,
+        needs a worker) or "flow" (the steps of flow `flow`)."""
+        from .commands import provider_command
+        from .flows import FlowError, set_active
+        from .profile_setup import load_duo_settings, mark_saved_from_settings, save_duo
+        from .routing import ProfileError
+
+        self._require_idle()
+        agent = self._require_agent()
+        duo = load_duo_settings()
+        try:
+            if way == "duo":
+                if not duo.get("worker"):
+                    raise RequestError("Choose the worker's model first.")
+                set_active(None)
+                save_duo(duo["worker"], duo.get("expert") or "main", True)
+            elif way in ("single", "flow"):
+                set_active(flow if way == "flow" else None)
+                if duo.get("worker"):
+                    save_duo(duo["worker"], duo.get("expert") or "main", False)
+            else:
+                raise RequestError(f"Unknown way of working: {way}")
+            mark_saved_from_settings()
+            self._apply_duo()
+            if way != "duo" and getattr(agent.provider, "profile", None) not in (None, "main"):
+                # The duo leaves the worker's provider in place: back to the one model.
+                provider_command(agent, "main")
+        except (FlowError, ProfileError, ValueError, RuntimeError) as exc:
+            raise RequestError(str(exc)) from exc
+        self._emit_status()
+        return self.m_models_setup()
+
+    def m_models_connection_add(self, spec: dict, api_key: str | None = None) -> dict:
+        from .commands import _profiles
+        from .profile_setup import add_connection
+        from .routing import ProfileError
+
+        agent = self._require_agent()
+        try:
+            name = add_connection(spec or {}, api_key or None)
+        except (ProfileError, ValueError) as exc:
+            raise RequestError(str(exc)) from exc
+        _profiles(agent).reload()
+        return {**self.m_models_setup(), "added": name}
+
+    def m_models_connection_remove(self, profile: str) -> dict:
+        from .commands import _profiles
+        from .profile_setup import remove_connection
+        from .routing import ProfileError
+
+        agent = self._require_agent()
+        if getattr(agent.provider, "profile", None) not in (None, "main") and not agent.duo_active():
+            from .profile_setup import list_connections
+
+            group = next((g for g in list_connections() if profile in g["profiles"]), None)
+            if group and agent.provider.profile in group["profiles"]:
+                raise RequestError("This conversation is using that provider now: choose another model first.")
+        try:
+            removed = remove_connection(profile)
+        except ProfileError as exc:
+            raise RequestError(str(exc)) from exc
+        _profiles(agent).reload()
+        for name in removed:
+            self._models.pop(name, None)
+            self._picked.pop(name, None)
+        return self.m_models_setup()
+
+    def m_models_flow_save(self, name: str, steps: list, previous: str | None = None, activate: bool = False) -> dict:
+        from .flows import FlowError, save_flow, set_active
+
+        self._require_agent()
+        try:
+            save_flow(name, steps, previous or None)
+            if activate:
+                self.m_models_way("flow", name.strip())
+        except FlowError as exc:
+            raise RequestError(str(exc)) from exc
+        return self.m_models_setup()
+
+    def m_models_flow_remove(self, name: str) -> dict:
+        from .flows import FlowError, remove_flow
+
+        self._require_agent()
+        try:
+            remove_flow(name)
+        except FlowError as exc:
+            raise RequestError(str(exc)) from exc
+        self._emit_status()
+        return self.m_models_setup()
 
     def m_sessions(self) -> dict:
         agent = self._require_agent()
@@ -1626,6 +1865,13 @@ class Server:
         "profile.remove": m_profile_remove,
         "profile.use": m_profile_use,
         "duo.set": m_duo_set,
+        "models.setup": m_models_setup,
+        "models.role": m_models_role,
+        "models.way": m_models_way,
+        "models.connection.add": m_models_connection_add,
+        "models.connection.remove": m_models_connection_remove,
+        "models.flow.save": m_models_flow_save,
+        "models.flow.remove": m_models_flow_remove,
         "sessions": m_sessions,
         "search": m_search,
         "open_session": m_open_session,

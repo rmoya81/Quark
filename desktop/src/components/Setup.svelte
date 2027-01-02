@@ -2,7 +2,8 @@
   import { app, saveSetup, closeSetup, closeWorkspace, baseName, providerName, providerShown, serverName, modelName, setTheme } from "../lib/store.svelte.js";
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
-  import Profiles from "./Profiles.svelte";
+  import Models from "./Models.svelte";
+  import { models, loadModels, connectionName } from "../lib/models.svelte.js";
   import Permissions from "./Permissions.svelte";
   import { core } from "../lib/core.js";
   import { t, i18n, LANGUAGES, setLanguage, serverText } from "../lib/i18n.svelte.js";
@@ -26,9 +27,6 @@
         : t("setup.fixedModelOnly", { model: modelName(started.model) })
       : startedWith ? t("setup.fixedServer", { provider: startedWith }) : "",
   );
-  // Model and Provider are separate pages: each note only names its own thing.
-  const fixedModel = $derived(started.model ? t("setup.fixedModelOnly", { model: modelName(started.model) }) : "");
-  const fixedProvider = $derived(startedWith ? t("setup.fixedServer", { provider: startedWith }) : "");
   let provider = $state(started.provider || setup.provider || "anthropic");
   let model = $state(started.model || setup.model || "");
   const savedProvider = started.provider || setup.provider || "anthropic";
@@ -87,9 +85,44 @@
 
   // Calm Settings: one short page of grouped rows; each row opens its own page. The first run
   // goes straight to the model, which is the one thing Quark can't start without.
-  let page = $state(firstRun ? "model" : "home");
+  let page = $state(firstRun ? "model" : app.setupPage || "home");
+  app.setupPage = null;
+  if (!firstRun) loadModels();
   const TITLES = { model: "setup.model", provider: "setup.provider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
-    theme: "setup.theme", profiles: "prof.title", perms: "perm.title", about: "setup.about" };
+    theme: "setup.theme", perms: "perm.title", about: "setup.about", models: "mdl.title", providers: "mdl.providers",
+    addProvider: "mdl.addProvider", templates: "flow.new", flow: "flow.title" };
+  // Settings › Models has pages of its own; Back goes to the one it came from.
+  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "templates", "flow"];
+  function parentOf(name) {
+    if (name === "choose") return models.choosing?.kind === "step" ? "flow" : models.choosing?.from || "models";
+    if (name === "addProvider") return models.choosing ? "choose" : "providers";
+    if (name === "templates" || name === "flow") return "models";
+    return "home";
+  }
+  function back() {
+    if (!MODEL_PAGES.includes(page)) return cancel();
+    const to = parentOf(page);
+    if (page === "choose") models.choosing = null;
+    if (page === "flow") models.draft = null;
+    open(to);
+  }
+  function pageTitle() {
+    if (page === "choose") {
+      const c = models.choosing;
+      if (c?.kind === "step") return models.draft?.steps[c.index]?.name || t("flow.step", { n: c.index + 1 });
+      return c ? t(`mdl.role.${c.role}`) : t("setup.model");
+    }
+    if (page === "flow") return models.draft?.isNew ? t("flow.new") : t("flow.title");
+    return t(TITLES[page]);
+  }
+  // What the Models row says: the one model, "Worker + expert", or the flow in use.
+  let modelsValue = $derived.by(() => {
+    const d = models.data;
+    if (!d) return modelName(started.model || model || current?.default_model || "");
+    if (d.way === "flow") return d.flow;
+    if (d.way === "duo") return t("mdl.way.duo");
+    return modelName(d.roles.main?.model ?? "");
+  });
   const THEMES = ["system", "light", "dark"];
   let languageName = $derived(LANGUAGES.find(([code]) => code === i18n.lang)?.[1] ?? i18n.lang);
   function cancel() {
@@ -174,14 +207,16 @@
 
 <div class="setup" data-tauri-drag-region>
   <div class="bar" data-tauri-drag-region>
-    {#if page !== "home" && !firstRun}
-      <button type="button" class="back" onclick={cancel}><span class="flip"><Icon name="chevron" size={18} /></span>{t("side.settings")}</button>
+    {#if MODEL_PAGES.includes(page) && parentOf(page) !== "home"}
+      <button type="button" class="back" onclick={back}><span class="flip"><Icon name="chevron" size={18} /></span>{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</button>
+    {:else if page !== "home" && !firstRun}
+      <button type="button" class="back" onclick={back}><span class="flip"><Icon name="chevron" size={18} /></span>{t("side.settings")}</button>
     {:else if app.info?.ready}
       <button type="button" class="back" onclick={closeSetup}><span class="flip"><Icon name="chevron" size={18} /></span>{t("setup.chat")}</button>
     {:else}
       <span></span>
     {/if}
-    <b class="title">{page === "home" ? t("side.settings") : firstRun ? t("setup.welcome") : t(TITLES[page])}</b>
+    <b class="title">{page === "home" ? t("side.settings") : firstRun ? t("setup.welcome") : pageTitle()}</b>
     <span></span>
   </div>
 
@@ -198,11 +233,9 @@
 
       <h2>{t("setup.groupModel")}</h2>
       <div class="group">
-        {@render row("bot", "#7c55f5", t("setup.model"), modelName(started.model || model || current?.default_model || ""), "model")}
-        {@render row("globe", "#2f80ed", t("setup.provider"), startedShort || providerShown(provider, baseUrl), "provider")}
-        {@render row("list", "#14a37f", t("prof.title"), "", "profiles")}
+        {@render row(models.data?.way === "flow" ? "flow" : models.data?.way === "duo" ? "brain" : "bot", "#7c55f5", t("mdl.title"), modelsValue, "models")}
+        {@render row("globe", "#2f80ed", t("mdl.providers"), models.data ? models.data.connections.map(connectionName).join(", ") : startedShort || providerShown(provider, baseUrl), "providers")}
       </div>
-      {#if fixed}<p class="foot">{t("setup.fixedShort")}</p>{/if}
 
       <h2>{t("setup.groupSafety")}</h2>
       <div class="group">
@@ -236,8 +269,8 @@
             {/each}
           </div>
         {/if}
-        {#if firstRun ? fixed : showModel ? fixedModel : fixedProvider}
-          <p class="note"><Icon name="info" size={15} /><span>{firstRun ? fixed : showModel ? fixedModel : fixedProvider}</span></p>
+        {#if firstRun && fixed}
+          <p class="note"><Icon name="info" size={15} /><span>{fixed}</span></p>
         {/if}
         {#if showProvider}
         {#if firstRun}<h2>{t("setup.provider")}</h2>{/if}
@@ -327,8 +360,8 @@
     {:else if page === "theme"}
       {@render choices(THEMES.map((id) => ({ id, label: t(`setup.themes.${id}`) })), app.theme, (id) => setTheme(id))}
 
-    {:else if page === "profiles"}
-      <div class="embedded"><Profiles /></div>
+    {:else if MODEL_PAGES.includes(page)}
+      <Models {page} go={open} />
 
     {:else if page === "perms"}
       <div class="embedded"><Permissions /></div>

@@ -68,3 +68,27 @@ and a cheap local one for the junior.
 
 The files use the same format as Claude Code's subagents, so `.claude/agents/*.md` load as they
 are (see [named subagents](reference.md#named-subagents)).
+
+## Your own flows
+
+For a chain of your own, open **Settings › Models** in `quark web` or the desktop app and choose
+**Agent flow**. Start from a template (plan, do and review; do and review; research and
+summarise) or from scratch, and for each step set its name, its model (from any of your
+providers), what it does in your own words, and whether it may change files. **Save and use**
+makes every message go through the flow's steps, one after another; each step works in its own
+copy of the project, like the roles above, and the last one answers. Messages that start with `/`
+never go through a flow. **One model** or **Worker + expert** in the same page turns it off.
+
+Flows are kept in `~/.quark/config.json`:
+
+```json
+"flows": {
+  "Do and review": {
+    "steps": [
+      {"name": "Developer", "profile": "strata", "model": "qwen3-coder-30b", "does": "Do the task and check it works.", "edits": true},
+      {"name": "Reviewer", "profile": "main", "does": "Review it and answer the person.", "edits": false}
+    ]
+  }
+},
+"active_flow": "Do and review"
+```

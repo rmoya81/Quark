@@ -14,6 +14,7 @@ export const EFFORT_LEVELS = [null, "low", "medium", "high"];
 
 export const app = $state({
   focusProfiles: false,
+  setupPage: null, // the page Settings opens on ("models"), once
   sent: 0, // counts messages sent from this screen (the chat follows the answer to each)
   screen: "welcome", // welcome | starting | setup | chat | crashed
   workspace: null,
@@ -1202,7 +1203,7 @@ export async function setProvider(name) {
 
 export async function openProfiles() {
   app.providerPicker = false;
-  app.focusProfiles = true;
+  app.setupPage = "models";
   await loadSetup();
 }
 
