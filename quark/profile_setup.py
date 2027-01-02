@@ -315,3 +315,177 @@ def describe_profiles(current: str | None = None, duo: dict | None = None) -> li
             }
         )
     return rows
+
+
+# -- Settings › Models: providers (connections) and who runs each role ------------------------
+#
+# The screens speak of providers ("Ollama", "Strata at 192.168.1.10") and of the model each role
+# uses; profiles stay underneath. A connection is what several profiles may share: the provider,
+# its address and its key. Choosing a model for a role picks, or makes, the profile for it.
+
+SETTINGS_SAVED = "models_from_settings"
+
+
+def mark_saved_from_settings(saved: dict | None = None) -> dict:
+    """Once models are chosen in Settings, those win over --provider/--model/--base-url given to
+    `quark web`/`quark serve` when the computer starts it (server.Server._try_build)."""
+    saved = config.load_saved_config() if saved is None else saved
+    saved[SETTINGS_SAVED] = True
+    config.save_config(saved)
+    return saved
+
+
+def main_spec(saved: dict | None = None) -> dict:
+    saved = config.load_saved_config() if saved is None else saved
+    provider = saved.get("provider") or config.resolve_provider(None)
+    spec = {"provider": provider, "model": saved.get("model") or config.DEFAULT_MODELS.get(provider, "")}
+    for key in ("base_url", "api_key_env", "context_window"):
+        if saved.get(key):
+            spec[key] = saved[key]
+    return spec
+
+
+def connection_key(spec: dict) -> tuple:
+    return (spec.get("provider") or "", (spec.get("base_url") or "").rstrip("/"), spec.get("api_key_env") or "")
+
+
+def _has_key(spec: dict) -> bool:
+    if spec.get("api_key") or (spec.get("api_key_env") and os.environ.get(spec["api_key_env"], "").strip()):
+        return True
+    var = config.API_KEY_ENV_VARS.get(spec.get("provider") or "")
+    return bool(var and os.environ.get(var, "").strip())
+
+
+def list_connections(saved: dict | None = None) -> list[dict]:
+    """main and every profile, grouped by connection, main's first."""
+    saved = config.load_saved_config() if saved is None else saved
+    specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+    groups: dict[tuple, dict] = {}
+    for name, spec in specs.items():
+        key = connection_key(spec)
+        group = groups.get(key)
+        if group is None:
+            preset = PRESET_BY_PROVIDER.get(spec.get("provider") or "")
+            group = groups[key] = {
+                "id": name,
+                "provider": spec.get("provider"),
+                "base_url": spec.get("base_url"),
+                "has_key": _has_key(spec),
+                "needs_key": bool(preset and preset["key"]) or (
+                    not preset and spec.get("provider") not in config.PROVIDERS_WITHOUT_REQUIRED_KEY
+                ),
+                "profiles": [],
+                "models": [],
+                # A local server is best known by the name it was saved under ("strata").
+                "label": name if name != MAIN_PROFILE and spec.get("provider") == "custom" else None,
+            }
+        group["profiles"].append(name)
+        model = spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")
+        if model and model not in group["models"]:
+            group["models"].append(model)
+    return list(groups.values())
+
+
+def profile_for(source: str, model: str, saved: dict | None = None) -> str:
+    """The profile that runs `model` on the connection of profile `source`: that one when it
+    already has the model, another of the same connection that has it, or a new one."""
+    saved = config.load_saved_config() if saved is None else saved
+    specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+    if source not in specs:
+        raise ProfileError(f"No provider profile named '{source}'")
+    src = specs[source]
+    model = (model or "").strip() or src.get("model") or ""
+    if (src.get("model") or "") == model:
+        return source
+    key = connection_key(src)
+    for name, spec in specs.items():
+        if connection_key(spec) == key and (spec.get("model") or "") == model:
+            return name
+    spec = {k: src[k] for k in ("provider", "base_url", "api_key_env") if src.get(k)}
+    spec["model"] = model
+    name = suggest_name(spec)
+    save_profile(name, spec)
+    return name
+
+
+def set_main_model(source: str, model: str) -> dict:
+    """The one model (and the duo's "main"): `model` of the connection of profile `source`,
+    written as the top-level provider settings."""
+    saved = config.load_saved_config()
+    specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+    if source not in specs:
+        raise ProfileError(f"No provider profile named '{source}'")
+    src = specs[source]
+    model = (model or "").strip() or src.get("model") or ""
+    clean = save_main(
+        {
+            "provider": src["provider"],
+            "base_url": src.get("base_url"),
+            "model": model,
+            # The window belongs to the model it was set for.
+            "context_window": src.get("context_window") if (src.get("model") or "") == model else None,
+        }
+    )
+    saved = config.load_saved_config()
+    if src.get("api_key_env"):
+        saved["api_key_env"] = src["api_key_env"]
+    elif source != MAIN_PROFILE:
+        saved.pop("api_key_env", None)
+    mark_saved_from_settings(saved)
+    return clean
+
+
+def add_connection(spec: dict, api_key: str | None = None) -> str:
+    """A provider added in Settings › Providers: saved as a profile named after it."""
+    spec = {k: v for k, v in spec.items() if k in ("provider", "base_url", "model", "context_window") and v}
+    provider = spec.get("provider") or ""
+    if not spec.get("model"):
+        spec["model"] = config.DEFAULT_MODELS.get(provider, "") or None
+    saved = config.load_saved_config()
+    profiles = load_profiles(saved)
+    # Already there (same provider at the same address): a new key replaces its key, no copy.
+    wanted = (provider, (spec.get("base_url") or "").rstrip("/"))
+    for name, have in {MAIN_PROFILE: main_spec(saved), **profiles}.items():
+        if (have.get("provider"), (have.get("base_url") or "").rstrip("/")) == wanted:
+            if api_key and api_key.strip():
+                if name == MAIN_PROFILE:
+                    var = have.get("api_key_env") or config.API_KEY_ENV_VARS.get(provider)
+                    if var:
+                        set_global_env(var, api_key.strip())
+                else:
+                    save_profile(name, {k: v for k, v in profiles[name].items() if k not in ("api_key", "api_key_env")}, api_key)
+            return name
+    existing = set(profiles) | {MAIN_PROFILE}
+    base = re.sub(r"[^A-Za-z0-9_.-]", "-", (spec.pop("name", None) or provider or "provider"))[:30] or "provider"
+    name, n = base, 2
+    while name in existing:
+        name, n = f"{base}-{n}", n + 1
+    save_profile(name, spec, api_key)
+    return name
+
+
+def remove_connection(profile: str) -> list[str]:
+    """Removes every profile of the connection `profile` belongs to. Refused while main, the
+    duo or a flow uses it. Returns the removed names."""
+    from .flows import profiles_in_use
+
+    saved = config.load_saved_config()
+    group = next((g for g in list_connections(saved) if profile in g["profiles"]), None)
+    if group is None:
+        raise ProfileError(f"No provider profile named '{profile}'")
+    if MAIN_PROFILE in group["profiles"]:
+        raise ProfileError("This provider runs the main model: choose a model from another provider first")
+    duo = load_duo_settings(saved)
+    flows = profiles_in_use(saved)
+    for name in group["profiles"]:
+        if name in (duo.get("worker"), duo.get("expert")):
+            role = "worker" if duo.get("worker") == name else "expert"
+            raise ProfileError(f"This provider runs the {role}: choose another model for it first")
+        if name in flows:
+            raise ProfileError(f"This provider runs a step of the flow '{flows[name][0]}': change that step first")
+    profiles = dict(saved.get("profiles") or {})
+    for name in group["profiles"]:
+        profiles.pop(name, None)
+    saved["profiles"] = profiles
+    config.save_config(saved)
+    return group["profiles"]

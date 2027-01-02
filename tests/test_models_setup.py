@@ -1,0 +1,175 @@
+"""Settings › Models: flows of agents, providers (connections), who runs each role, and models
+chosen in Settings winning over the ones `quark web` was started with."""
+
+import argparse
+import io
+import json
+
+import pytest
+
+from quark import config, flows, profile_setup
+from quark.agent import Agent
+from quark.hooks import Hooks
+from quark.message import ToolCall
+from quark.providers.base import CompletionResult, Provider
+from quark.routing import ProfileError
+from quark.server import Server
+from quark.session import Session
+from quark.tools import default_registry
+
+from test_team import init_git_repo
+
+
+def write_config(data):
+    config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    config.SAVED_CONFIG_PATH.write_text(json.dumps(data))
+
+
+def saved():
+    return json.loads(config.SAVED_CONFIG_PATH.read_text())
+
+
+BASE = {
+    "provider": "ollama",
+    "model": "glm-5.3-flash:cloud",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "profiles": {"strata": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen-a"}},
+    "duo": {"worker": "strata", "expert": "main", "enabled": True},
+}
+
+
+def test_connections_group_profiles_of_the_same_server():
+    write_config({**BASE, "profiles": {**BASE["profiles"], "strata-b": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1/", "model": "qwen-b"}}})
+    groups = profile_setup.list_connections()
+    assert [g["id"] for g in groups] == ["main", "strata"]
+    assert groups[1]["profiles"] == ["strata", "strata-b"] and groups[1]["label"] == "strata"
+    assert groups[1]["models"] == ["qwen-a", "qwen-b"]
+
+
+def test_profile_for_reuses_or_makes_a_profile_for_the_model():
+    write_config(BASE)
+    assert profile_setup.profile_for("strata", "qwen-a") == "strata"
+    made = profile_setup.profile_for("strata", "qwen-b")
+    assert made != "strata"
+    assert saved()["profiles"][made] == {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen-b"}
+    # Asked again: the same one, no copy.
+    assert profile_setup.profile_for("strata", "qwen-b") == made
+    assert profile_setup.profile_for("main", "glm-5.3-flash:cloud") == "main"
+
+
+def test_set_main_model_from_another_provider_carries_its_key(monkeypatch):
+    write_config({**BASE, "context_window": 32768, "profiles": {"router": {"provider": "openrouter", "model": "a/b", "api_key_env": "QUARK_PROFILE_ROUTER_API_KEY"}}})
+    monkeypatch.setenv("QUARK_PROFILE_ROUTER_API_KEY", "sk-router")
+    profile_setup.set_main_model("router", "x/y")
+    data = saved()
+    assert (data["provider"], data["model"], data.get("base_url")) == ("openrouter", "x/y", None)
+    assert data["api_key_env"] == "QUARK_PROFILE_ROUTER_API_KEY" and "context_window" not in data
+    assert data[profile_setup.SETTINGS_SAVED] is True
+    assert config.resolve_api_key("openrouter") == "sk-router"
+
+
+def test_adding_a_provider_twice_updates_it_and_removing_checks_its_use(monkeypatch):
+    write_config(BASE)
+    monkeypatch.setattr(profile_setup, "set_global_env", lambda var, value: monkeypatch.setenv(var, value))
+    name = profile_setup.add_connection({"provider": "openrouter"}, "sk-1")
+    assert name == "openrouter" and saved()["profiles"]["openrouter"]["api_key_env"]
+    assert profile_setup.add_connection({"provider": "openrouter"}, "sk-2") == "openrouter"
+    assert list(saved()["profiles"]) == ["strata", "openrouter"]
+    with pytest.raises(ProfileError, match="worker"):
+        profile_setup.remove_connection("strata")
+    with pytest.raises(ProfileError, match="main model"):
+        profile_setup.remove_connection("main")
+    flows.save_flow("Two", [{"name": "A", "profile": "openrouter"}])
+    with pytest.raises(ProfileError, match="flow 'Two'"):
+        profile_setup.remove_connection("openrouter")
+    flows.remove_flow("Two")
+    assert profile_setup.remove_connection("openrouter") == ["openrouter"]
+
+
+def test_flows_save_rename_activate_and_remove():
+    write_config(BASE)
+    with pytest.raises(flows.FlowError):
+        flows.save_flow("Empty", [])
+    with pytest.raises(flows.FlowError, match="no provider profile"):
+        flows.save_flow("Bad", [{"name": "A", "profile": "nope"}])
+    flows.save_flow("Plan", [{"name": "Planner", "edits": False}, {"name": "Maker", "profile": "strata", "model": "qwen-b"}])
+    flows.set_active("Plan")
+    assert flows.active_flow()[0] == "Plan"
+    flows.save_flow("Plan 2", flows.load_flows()["Plan"]["steps"], previous="Plan")
+    assert flows.active_flow()[0] == "Plan 2" and list(flows.load_flows()) == ["Plan 2"]
+    steps = flows.load_flows()["Plan 2"]["steps"]
+    assert steps[0] == {"name": "Planner", "profile": "main", "does": "", "edits": False}
+    assert steps[1]["model"] == "qwen-b"
+    flows.remove_flow("Plan 2")
+    assert flows.active_flow() is None and "active_flow" not in saved()
+
+
+class StepProvider(Provider):
+    """Answers as the step its system prompt names; the first step writes a file."""
+
+    name = "fake"
+
+    def __init__(self):
+        super().__init__(api_key="fake", model="main-model")
+        self.calls = []
+
+    def complete(self, messages, tools, system, on_delta=None):
+        step = "Maker" if '"Maker"' in system else "Checker" if '"Checker"' in system else "main"
+        self.calls.append((step, self.model, sorted(t.name for t in tools)))
+        if step == "Maker" and messages[-1].role != "tool":
+            return CompletionResult(content="", tool_calls=[ToolCall(id="w", name="write_file", arguments={"path": "a.txt", "content": "hi\n"})])
+        if step == "Maker":
+            return CompletionResult(content="Wrote a.txt.")
+        if step == "Checker":
+            return CompletionResult(content=f"All good. Seen: {'Wrote a.txt' in messages[0].content}")
+        return CompletionResult(content="main answer")
+
+
+def make_agent(tmp_path, monkeypatch, provider):
+    monkeypatch.setattr("quark.session.SESSIONS_DIR", tmp_path / "sessions")
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    init_git_repo(workspace)
+    agent = Agent(provider=provider, tools=default_registry(workspace=workspace), session=Session("f", workspace=workspace))
+    agent.profiles = None
+    agent.hooks = Hooks(workspace)
+    return agent, workspace
+
+
+def test_an_active_flow_runs_every_message_through_its_steps(tmp_path, monkeypatch):
+    write_config({})
+    provider = StepProvider()
+    agent, workspace = make_agent(tmp_path, monkeypatch, provider)
+    flows.save_flow("Check", [{"name": "Maker", "does": "write it"}, {"name": "Checker", "edits": False, "model": "check-model"}])
+    flows.set_active("Check")
+    streamed = []
+    reply = agent.step("make a.txt", on_delta=streamed.append)
+    assert (workspace / "a.txt").read_text() == "hi\n"
+    assert [c[0] for c in provider.calls if c[0] != "main"][0] == "Maker"
+    checker = [c for c in provider.calls if c[0] == "Checker"]
+    assert checker and checker[0][1] == "check-model" and "write_file" not in checker[0][2]
+    assert "### 1/2 · Maker" in "".join(streamed) and "### 2/2 · Checker" in "".join(streamed)
+    assert reply.startswith("All good. Seen: True")
+    assert [m.role for m in agent.session.messages] == ["user", "assistant"]
+    # Commands are never sent through the flow, and without an active flow it's one model.
+    flows.set_active(None)
+    assert agent.step("hello") == "main answer"
+
+
+def test_settings_win_over_the_flags_quark_web_was_started_with(tmp_path):
+    write_config({"provider": "ollama", "model": "saved-model"})
+    seen = []
+
+    def build(args):
+        seen.append((args.provider, args.model))
+        raise RuntimeError("stop")
+
+    args = argparse.Namespace(provider="ollama", model="flag-model", base_url=None, profile=None, duo=None, session=None)
+    server = Server(args, io.StringIO(), build=build)
+    server._try_build()
+    assert seen[-1] == ("ollama", "flag-model")
+    assert server.m_setup_get()["flags"] == {"provider": "ollama", "model": "flag-model"}
+    profile_setup.mark_saved_from_settings()
+    server._try_build()
+    assert seen[-1] == (None, None)
+    assert server.m_setup_get()["flags"] == {}

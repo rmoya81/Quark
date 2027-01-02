@@ -1,0 +1,1042 @@
+<script>
+  // Settings › Models, › Providers and their pages: how Quark works (one model, worker + expert,
+  // or a flow of agents), which model each role uses (chosen from the providers' own lists), the
+  // providers, and the flow editor. Everything is saved as soon as it's chosen.
+  import { onMount } from "svelte";
+  import { app, confirmAction, toast, modelName, providerName, serverName } from "../lib/store.svelte.js";
+  import { core } from "../lib/core.js";
+  import Icon from "./Icon.svelte";
+  import { t, serverText } from "../lib/i18n.svelte.js";
+  import {
+    models, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
+  } from "../lib/models.svelte.js";
+
+  let { page, go } = $props();
+
+  onMount(() => {
+    if (!models.data) loadModels();
+  });
+
+  let data = $derived(models.data);
+  let way = $derived(data?.way ?? "single");
+
+  const WAYS = [
+    { id: "single", icon: "bot", tint: "#7c55f5" },
+    { id: "duo", icon: "brain", tint: "#2f80ed" },
+    { id: "flow", icon: "flow", tint: "#14a37f" },
+  ];
+  // Provider marks: the same colour for the same provider everywhere.
+  const TINTS = { anthropic: "#c46a3c", openai: "#10a37f", ollama: "#5b6472", custom: "#7c55f5", gemini: "#2f80ed",
+    openrouter: "#6b5bd6", deepseek: "#3b6cf6", mistral: "#f2994a", groq: "#eb5757", xai: "#333", moonshot: "#444" };
+  const tint = (c) => TINTS[c?.label ? "custom" : c?.provider] ?? "#5b6472";
+  const initial = (c) => connectionName(c).slice(0, 1).toUpperCase();
+
+  // -- way of working
+
+  async function chooseWay(id) {
+    if (id === way && id !== "flow") return;
+    if (id === "duo" && !data.roles.worker) {
+      // The duo needs a worker first: choose it, and the duo starts when it's chosen.
+      models.choosing = { kind: "role", role: "worker", thenWay: "duo" };
+      return go("choose");
+    }
+    if (id === "flow") {
+      if (!data.flows.length) return go("templates");
+      if (way !== "flow") await change("models.way", { way: "flow", flow: data.flow ?? data.flows[0].name }, t("mdl.savedWay"));
+      return;
+    }
+    await change("models.way", { way: id }, t("mdl.savedWay"));
+  }
+
+  async function useFlow(name) {
+    if (data.flow === name && way === "flow") return;
+    await change("models.way", { way: "flow", flow: name }, t("flow.using", { name }));
+  }
+
+  function chooseFor(role) {
+    models.choosing = { kind: "role", role };
+    go("choose");
+  }
+
+  // -- the model chooser
+
+  let query = $state("");
+  $effect(() => {
+    if (page === "choose" && data) {
+      query = "";
+      for (const c of data.connections) loadList(c);
+    }
+  });
+  const NOT_CHAT = /(^|[\/_:.-])(embed(ding)?s?|text-embedding|nomic-embed|bge|e5|gte|minilm|mxbai-embed|rerank(er)?|snowflake-arctic-embed)([\/_:.-]|\d|$)/i;
+
+  // What the chooser marks as chosen: the role's model, or the step's.
+  let chosen = $derived.by(() => {
+    const c = models.choosing;
+    if (!c || !data) return null;
+    if (c.kind === "role") {
+      const r = data.roles[c.role];
+      return r ? { conn: connectionOf(r.profile)?.id, model: r.model } : null;
+    }
+    const step = models.draft?.steps[c.index];
+    return step ? { conn: connectionOf(step.profile || "main")?.id, model: stepModel(step) } : null;
+  });
+
+  let sections = $derived.by(() => {
+    if (!data) return [];
+    const q = query.trim().toLowerCase();
+    return data.connections.map((c) => {
+      const list = models.lists[c.id] ?? { loading: true, models: [] };
+      let rows = list.models.map((m) => m.id).filter((id) => q || !NOT_CHAT.test(id));
+      // Models saved for this provider (a server that doesn't list them) are offered too.
+      for (const id of c.models) if (id && !rows.includes(id)) rows.unshift(id);
+      if (q) rows = rows.filter((id) => id.toLowerCase().includes(q) || modelName(id).toLowerCase().includes(q));
+      const typed = query.trim();
+      const custom = typed && !list.loading && !list.closed && !rows.includes(typed) ? typed : null;
+      return { c, list, rows: rows.slice(0, 300), custom };
+    });
+  });
+
+  async function pick(c, id) {
+    const what = models.choosing;
+    if (!what) return;
+    if (what.kind === "step") {
+      const step = models.draft.steps[what.index];
+      step.profile = c.id;
+      step.model = id;
+      models.choosing = null;
+      return go("flow");
+    }
+    const done = await change("models.role", { role: what.role, source: c.id, model: id }, t("mdl.saved", { model: modelName(id) }));
+    if (!done) return;
+    if (what.thenWay) await change("models.way", { way: what.thenWay });
+    // The duo needs its two models: after the worker, the expert if it isn't chosen yet.
+    models.choosing = null;
+    go("models");
+  }
+
+
+  // -- providers
+
+  $effect(() => {
+    if (page === "providers" && data) for (const c of data.connections) loadList(c);
+  });
+
+  async function removeConnection(c) {
+    if (!(await confirmAction(t("mdl.confirmRemove", { name: connectionName(c) }), t("mdl.remove")))) return;
+    await change("models.connection.remove", { profile: c.id }, t("mdl.removed", { name: connectionName(c) }));
+  }
+
+  function usedBy(c) {
+    const uses = [];
+    if (!data) return uses;
+    const r = data.roles;
+    if (way === "single" && c.profiles.includes(r.main?.profile)) uses.push(t("mdl.role.main"));
+    if (way === "duo") {
+      if (r.worker && c.profiles.includes(r.worker.profile)) uses.push(t("mdl.role.worker"));
+      if (r.expert && c.profiles.includes(r.expert.profile)) uses.push(t("mdl.role.expert"));
+    }
+    if (way === "flow") {
+      const flow = data.flows.find((f) => f.name === data.flow);
+      if (flow?.steps.some((s) => c.profiles.includes(s.profile || "main"))) uses.push(data.flow);
+    }
+    return uses;
+  }
+
+  // -- adding a provider
+
+  let add = $state({ provider: null, key: "", url: "", name: "", probe: null, probing: false });
+  let addable = $derived((app.setup?.providers ?? []).filter((p) => !["chatgpt", "bedrock", "vertex"].includes(p.name)));
+  const URL_PROVIDERS = ["ollama", "custom", "azure", "cloudflare"];
+  const DEFAULT_URL = { ollama: "http://localhost:11434/v1", custom: "http://127.0.0.1:8080/v1" };
+  function startAdd(p) {
+    add = { provider: p, key: "", url: DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false };
+  }
+  function spec() {
+    return { provider: add.provider.name, base_url: URL_PROVIDERS.includes(add.provider.name) ? add.url.trim() || null : null };
+  }
+  async function testAdd() {
+    add.probing = true;
+    try {
+      add.probe = await core.request("profile.test", { spec: spec(), api_key: add.key.trim() || null });
+      if (add.probe.base_url) add.url = add.probe.base_url;
+    } catch (err) {
+      add.probe = { ok: false, models: [], error: err.message };
+    } finally {
+      add.probing = false;
+    }
+  }
+  async function saveAdd() {
+    const p = add.provider;
+    if (p.needs_key && !add.key.trim() && !p.has_key) return toast(t("mdl.needsKey"), "error");
+    if (URL_PROVIDERS.includes(p.name) && !add.url.trim()) return toast(t("setup.needsUrl"), "error");
+    const result = await change(
+      "models.connection.add",
+      { spec: { ...spec(), name: add.name.trim() || (p.name === "custom" ? serverName(add.url, true).toLowerCase().replace(/[^a-z0-9_.-]/g, "-") : p.name) }, api_key: add.key.trim() || null },
+      t("mdl.added", { name: providerName(p.name) }),
+    );
+    if (!result) return;
+    models.lists = {};
+    add = { provider: null, key: "", url: "", name: "", probe: null, probing: false };
+    go(models.choosing ? "choose" : "providers");
+  }
+
+  // -- flows
+
+  function startTemplate(tpl) {
+    newDraft(tpl);
+    go("flow");
+  }
+  function moveStep(i, by) {
+    const steps = models.draft.steps;
+    const [step] = steps.splice(i, 1);
+    steps.splice(i + by, 0, step);
+  }
+  function addStep() {
+    models.draft.steps.push({ name: t("flow.step", { n: models.draft.steps.length + 1 }), does: "", edits: false, profile: "main" });
+  }
+  function chooseStepModel(i) {
+    models.choosing = { kind: "step", index: i };
+    go("choose");
+  }
+  async function saveDraft(activate) {
+    const d = models.draft;
+    const steps = d.steps.map((s) => ({ name: s.name, does: s.does, edits: s.edits, profile: s.profile || "main", model: s.model || null }));
+    const result = await change("models.flow.save", { name: d.name, steps, previous: d.previous, activate }, activate ? t("flow.using", { name: d.name }) : t("flow.saved", { name: d.name }));
+    if (!result) return;
+    models.draft = null;
+    go("models");
+  }
+  async function removeDraft() {
+    const d = models.draft;
+    if (!(await confirmAction(t("flow.confirmDelete", { name: d.previous })))) return;
+    const result = await change("models.flow.remove", { name: d.previous }, t("flow.deleted", { name: d.previous }));
+    if (!result) return;
+    models.draft = null;
+    go("models");
+  }
+  const chain = (flow) => flow.steps.map((s) => s.name).join(" → ");
+</script>
+
+{#snippet roleRow(role, icon, tintColor)}
+  {@const r = data.roles[role]}
+  <button type="button" class="row" onclick={() => chooseFor(role)} disabled={models.saving}>
+    <span class="tile" style="--tint: {tintColor}"><Icon name={icon} size={16} stroke={2} /></span>
+    <span class="text">
+      <span class="label muted">{t(`mdl.role.${role}`)} · {t(`mdl.roleText.${role}`)}</span>
+      {#if r}
+        <b class="mname">{modelName(r.model)}</b><small>{connectionName(connectionOf(r.profile))}</small>
+      {:else}
+        <b class="mname missing">{t("mdl.choose")}</b>
+      {/if}
+    </span>
+    <span class="chev"><Icon name="chevron" size={15} /></span>
+  </button>
+{/snippet}
+
+{#if !data}
+  <p class="hint">{models.error ? serverText(models.error) : t("common.loading")}</p>
+{:else if page === "models"}
+  <h2>{t("mdl.howWorks")}</h2>
+  <div class="ways" role="radiogroup" aria-label={t("mdl.howWorks")}>
+    {#each WAYS as w (w.id)}
+      <button type="button" class="way" class:on={way === w.id} role="radio" aria-checked={way === w.id}
+        onclick={() => chooseWay(w.id)} disabled={models.saving}>
+        <span class="tile big" style="--tint: {w.tint}"><Icon name={w.icon} size={20} stroke={2} /></span>
+        <span class="wtitle">{t(`mdl.way.${w.id}`)}</span>
+        <span class="wtext">{t(`mdl.wayText.${w.id}`)}</span>
+        <span class="radio" aria-hidden="true">{#if way === w.id}<Icon name="check" size={14} stroke={3} />{/if}</span>
+      </button>
+    {/each}
+  </div>
+
+  {#if way === "single"}
+    <h2>{t("mdl.inUse")}</h2>
+    <div class="group">{@render roleRow("main", "bot", "#7c55f5")}</div>
+  {:else if way === "duo"}
+    <h2>{t("mdl.inUse")}</h2>
+    <div class="group">
+      {@render roleRow("worker", "bot", "#14a37f")}
+      {@render roleRow("expert", "brain", "#2f80ed")}
+    </div>
+    <p class="foot">{t("mdl.duoFoot")}</p>
+  {:else}
+    <h2>{t("flow.yours")}</h2>
+    <div class="group">
+      {#each data.flows as f (f.name)}
+        <div class="row flowrow">
+          <button type="button" class="use" role="radio" aria-checked={data.flow === f.name} onclick={() => useFlow(f.name)} disabled={models.saving}>
+            <span class="radio small" class:on={data.flow === f.name}>{#if data.flow === f.name}<Icon name="check" size={12} stroke={3} />{/if}</span>
+            <span class="text">
+              <span class="label">{f.name}</span>
+              <small>{chain(f)}</small>
+            </span>
+          </button>
+          <button type="button" class="icon-btn" aria-label={t("flow.edit", { name: f.name })} title={t("common.edit")} onclick={() => { editDraft(f); go("flow"); }}>
+            <Icon name="edit" size={16} />
+          </button>
+        </div>
+      {/each}
+      <button type="button" class="row add" onclick={() => go("templates")}>
+        <span class="tile" style="--tint: var(--accent)"><Icon name="plus" size={16} stroke={2.2} /></span>
+        <span class="label">{t("flow.new")}</span>
+      </button>
+    </div>
+    <p class="foot">{t("flow.foot")}</p>
+  {/if}
+
+  <h2>{t("mdl.providers")}</h2>
+  <div class="group">
+    <button type="button" class="row" onclick={() => go("providers")}>
+      <span class="stack">
+        {#each data.connections.slice(0, 4) as c (c.id)}<span class="mark" style="--tint: {tint(c)}">{initial(c)}</span>{/each}
+      </span>
+      <span class="label">{data.connections.map(connectionName).join(", ")}</span>
+      <span class="chev"><Icon name="chevron" size={15} /></span>
+    </button>
+  </div>
+
+{:else if page === "choose"}
+  <div class="search">
+    <Icon name="search" size={16} />
+    <input bind:value={query} placeholder={t("mdl.search")} spellcheck="false" autocomplete="off" />
+  </div>
+  {#each sections as s (s.c.id)}
+    <h2 class="sect">
+      <span class="mark small" style="--tint: {tint(s.c)}">{initial(s.c)}</span>
+      <span>{connectionName(s.c)}</span>
+      <span class="count">
+        {#if s.list.loading}{t("common.loading")}{:else if s.list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: s.list.models.length })}{/if}
+      </span>
+    </h2>
+    <div class="group">
+      {#each s.rows as id (id)}
+        {@const on = chosen?.conn === s.c.id && chosen?.model === id}
+        <button type="button" class="row choice" class:on onclick={() => pick(s.c, id)} disabled={models.saving}>
+          <span class="text"><span class="label">{modelName(id)}</span>{#if modelName(id) !== id}<small class="mono">{id}</small>{/if}</span>
+          <span class="tick">{#if on}<Icon name="check" size={18} stroke={2.4} />{/if}</span>
+        </button>
+      {/each}
+      {#if s.custom}
+        <button type="button" class="row choice" onclick={() => pick(s.c, s.custom)}>
+          <span class="text"><span class="label">{t("mdl.useTyped", { model: s.custom })}</span><small>{t("mdl.useTypedText")}</small></span>
+        </button>
+      {/if}
+      {#if !s.rows.length && !s.custom && !s.list.loading}
+        <p class="empty">{s.list.error ? serverText(s.list.error) : query.trim() ? t("mdl.noMatch") : t("mdl.noList")}</p>
+      {/if}
+    </div>
+  {/each}
+  <button type="button" class="btn ghost wide" onclick={() => go("addProvider")}><Icon name="plus" size={16} /> {t("mdl.addProvider")}</button>
+
+{:else if page === "providers"}
+  <div class="group">
+    {#each data.connections as c (c.id)}
+      {@const list = models.lists[c.id]}
+      {@const uses = usedBy(c)}
+      <div class="row prov">
+        <span class="mark" style="--tint: {tint(c)}">{initial(c)}</span>
+        <span class="text">
+          <span class="label">{connectionName(c)}
+            {#each uses as u}<span class="tag">{u}</span>{/each}
+          </span>
+          <small>
+            <span class="state" class:ok={list && !list.loading && !list.error} class:bad={list?.error}></span>
+            {#if !list || list.loading}{t("mdl.checking")}{:else if list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: list.models.length })}{/if}
+            {#if c.base_url && c.provider !== "ollama"} · {serverName(c.base_url)}{/if}
+          </small>
+        </span>
+        {#if !c.profiles.includes("main")}
+          <button type="button" class="icon-btn" title={t("mdl.remove")} aria-label={t("mdl.removeNamed", { name: connectionName(c) })}
+            onclick={() => removeConnection(c)} disabled={models.saving}><Icon name="trash" size={16} /></button>
+        {/if}
+      </div>
+    {/each}
+  </div>
+  <p class="foot">{t("mdl.providersFoot")}</p>
+  <button type="button" class="btn primary wide" onclick={() => go("addProvider")}><Icon name="plus" size={16} stroke={2.2} /> {t("mdl.addProvider")}</button>
+
+{:else if page === "addProvider"}
+  {#if !add.provider}
+    <div class="grid">
+      {#each addable as p (p.name)}
+        <button type="button" class="pcard" onclick={() => startAdd(p)}>
+          <span class="mark" style="--tint: {TINTS[p.name] ?? '#5b6472'}">{providerName(p.name).slice(0, 1)}</span>
+          <span class="pname">{providerName(p.name)}</span>
+          <small>{p.needs_key ? (p.has_key ? t("mdl.keyFound") : t("mdl.needsKeyShort")) : t("mdl.noKey")}</small>
+        </button>
+      {/each}
+    </div>
+  {:else}
+    {@const p = add.provider}
+    <div class="chosen">
+      <span class="mark" style="--tint: {TINTS[p.name] ?? '#5b6472'}">{providerName(p.name).slice(0, 1)}</span>
+      <span class="text"><b>{providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
+      <button type="button" class="linkish" onclick={() => (add.provider = null)}>{t("mdl.other")}</button>
+    </div>
+    <div class="fields">
+      {#if URL_PROVIDERS.includes(p.name)}
+        <label>
+          <span class="flabel">{p.name === "custom" ? t("setup.serverUrl") : p.name === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
+          <input bind:value={add.url} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
+        </label>
+      {/if}
+      {#if p.name === "custom"}
+        <label>
+          <span class="flabel">{t("mdl.serverName")}</span>
+          <input bind:value={add.name} spellcheck="false" autocomplete="off" placeholder="strata" />
+        </label>
+      {/if}
+      {#if p.needs_key}
+        <label>
+          <span class="flabel">{t("setup.apiKey")}</span>
+          <input type="password" bind:value={add.key} autocomplete="off" spellcheck="false"
+            placeholder={p.has_key ? t("setup.keySet", { name: p.key_env_var }) : p.key_env_var} />
+        </label>
+      {/if}
+      <button type="button" class="btn-test" onclick={testAdd} disabled={add.probing}><Icon name="refresh" size={14} /> {add.probing ? t("setup.testing") : t("prof.test")}</button>
+      {#if add.probe}
+        <p class="probe" class:bad={!add.probe.ok}>
+          <Icon name={add.probe.ok ? "check" : "alert"} size={15} />
+          <span>{add.probe.ok ? (add.probe.models.length ? t("prof.working", { n: add.probe.models.length }) : t("prof.workingNoList")) : serverText(add.probe.error)}</span>
+        </p>
+        {#if add.probe.note}<p class="hint">{serverText(add.probe.note)}</p>{/if}
+      {/if}
+    </div>
+    <button type="button" class="btn primary wide" onclick={saveAdd} disabled={models.saving}>{t("mdl.addIt")}</button>
+  {/if}
+
+{:else if page === "templates"}
+  <p class="lead">{t("flow.intro")}</p>
+  <div class="group">
+    {#each templates() as tpl (tpl.id)}
+      <button type="button" class="row" onclick={() => startTemplate(tpl)}>
+        <span class="tile" style="--tint: #14a37f"><Icon name={tpl.id === "empty" ? "plus" : "flow"} size={16} stroke={2} /></span>
+        <span class="text"><span class="label">{tpl.name}</span><small>{tpl.steps.map((s) => s.name).join(" → ")}</small></span>
+        <span class="chev"><Icon name="chevron" size={15} /></span>
+      </button>
+    {/each}
+  </div>
+
+{:else if page === "flow" && models.draft}
+  {@const d = models.draft}
+  <div class="fields">
+    <label>
+      <span class="flabel">{t("flow.name")}</span>
+      <input bind:value={d.name} maxlength="40" spellcheck="false" />
+    </label>
+  </div>
+  <ol class="steps">
+    {#each d.steps as step, i (i)}
+      <li class="step">
+        <span class="num">{i + 1}</span>
+        <div class="card">
+          <div class="head">
+            <input class="sname" bind:value={step.name} maxlength="40" aria-label={t("flow.stepName")} />
+            <span class="moves">
+              <button type="button" class="icon-btn" disabled={i === 0} aria-label={t("flow.up")} title={t("flow.up")} onclick={() => moveStep(i, -1)}><Icon name="up" size={16} /></button>
+              <button type="button" class="icon-btn" disabled={i === d.steps.length - 1} aria-label={t("flow.down")} title={t("flow.down")} onclick={() => moveStep(i, 1)}><Icon name="down" size={16} /></button>
+              <button type="button" class="icon-btn" disabled={d.steps.length === 1} aria-label={t("flow.removeStep")} title={t("flow.removeStep")} onclick={() => d.steps.splice(i, 1)}><Icon name="trash" size={16} /></button>
+            </span>
+          </div>
+          <button type="button" class="modelchip" onclick={() => chooseStepModel(i)}>
+            <Icon name="bot" size={15} /><span>{modelName(stepModel(step))}</span><small>{connectionName(connectionOf(step.profile || "main"))}</small><Icon name="down" size={14} />
+          </button>
+          <textarea bind:value={step.does} rows="3" placeholder={t("flow.doesPlaceholder")} aria-label={t("flow.does")}></textarea>
+          <label class="switch">
+            <input type="checkbox" bind:checked={step.edits} />
+            <span class="track"><span class="knob"></span></span>
+            <span>{t("flow.edits")}</span>
+          </label>
+        </div>
+      </li>
+    {/each}
+  </ol>
+  {#if d.steps.length < 8}
+    <button type="button" class="btn ghost wide" onclick={addStep}><Icon name="plus" size={16} /> {t("flow.addStep")}</button>
+  {/if}
+  <div class="actions">
+    <button type="button" class="btn" onclick={() => saveDraft(false)} disabled={models.saving || !d.name.trim()}>{t("common.save")}</button>
+    <button type="button" class="btn primary" onclick={() => saveDraft(true)} disabled={models.saving || !d.name.trim()}>{t("flow.saveUse")}</button>
+  </div>
+  {#if !d.isNew}
+    <button type="button" class="btn danger wide" onclick={removeDraft} disabled={models.saving}><Icon name="trash" size={16} /> {t("flow.delete")}</button>
+  {/if}
+{/if}
+
+<style>
+  h2 {
+    margin: 22px 14px 6px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--muted);
+  }
+  h2.sect {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  h2 .count {
+    margin-left: auto;
+    font-weight: normal;
+  }
+  .lead,
+  .hint {
+    margin: 4px 4px 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .foot {
+    margin: 8px 14px 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+  }
+  /* The three ways of working: big tappable cards, the chosen one lit. */
+  .ways {
+    display: grid;
+    gap: 8px;
+  }
+  .way {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-rows: auto auto;
+    column-gap: 12px;
+    align-items: center;
+    width: 100%;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    color: var(--text);
+    text-align: left;
+    transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+  }
+  .way .tile {
+    grid-row: 1 / 3;
+  }
+  .wtitle {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-strong);
+  }
+  .wtext {
+    grid-column: 2;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+  }
+  .way .radio {
+    grid-column: 3;
+    grid-row: 1 / 3;
+  }
+  .way.on {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 10%, var(--bg-elev));
+  }
+  .radio {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    color: #fff;
+  }
+  .way.on .radio,
+  .radio.on {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .radio.small {
+    flex: none;
+    width: 20px;
+    height: 20px;
+  }
+  .group {
+    background: var(--bg-elev);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    padding: 8px 14px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: none;
+    color: var(--text);
+    font-size: var(--fs-md);
+    text-align: left;
+  }
+  .row:first-child {
+    border-top: 0;
+  }
+  button.row:hover,
+  .row .use:hover {
+    background: var(--surface);
+  }
+  .row .text {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+  .row small {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .row .label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .row.add .label {
+    color: var(--accent-fg);
+    font-weight: var(--fw-medium);
+  }
+  .tile,
+  .mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: var(--r-sm);
+    background: var(--tint);
+    color: #fff;
+    font-weight: var(--fw-strong);
+    font-size: var(--fs-sm);
+  }
+  .tile.big {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius);
+  }
+  .mark.small {
+    width: 20px;
+    height: 20px;
+    font-size: var(--fs-xs);
+    border-radius: 6px;
+  }
+  .stack {
+    display: flex;
+  }
+  .stack .mark {
+    width: 26px;
+    height: 26px;
+    margin-left: -6px;
+    border: 2px solid var(--bg-elev);
+    border-radius: 50%;
+    font-size: var(--fs-xs);
+  }
+  .stack .mark:first-child {
+    margin-left: 0;
+  }
+  .row > .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+  }
+  .row .label.muted {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .mname {
+    font-weight: var(--fw-medium);
+    font-size: var(--fs-md);
+    overflow-wrap: anywhere;
+  }
+  .mname.missing {
+    color: var(--accent-fg);
+  }
+  .search input:not([type="checkbox"]) {
+    border: 0;
+    box-shadow: none;
+    padding: 0;
+    background: none;
+  }
+  .pick {
+    display: grid;
+    justify-items: end;
+    min-width: 0;
+    max-width: 50%;
+    text-align: right;
+  }
+  .pick b {
+    font-weight: var(--fw-medium);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .pick .missing {
+    color: var(--accent-fg);
+  }
+  .chev {
+    display: inline-flex;
+    color: var(--muted);
+  }
+  .tick {
+    width: 20px;
+    color: var(--accent-fg);
+  }
+  .choice.on {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .mono {
+    font-family: var(--mono, monospace);
+    font-size: var(--fs-xs) !important;
+  }
+  .flowrow {
+    padding: 0 6px 0 0;
+  }
+  .flowrow .use {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 8px 8px 8px 14px;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    font-size: var(--fs-md);
+  }
+  .tag {
+    font-size: var(--fs-xs);
+    padding: 1px 8px;
+    border-radius: var(--r-full);
+    border: 1px solid var(--accent);
+    color: var(--accent-fg);
+  }
+  .state {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 4px;
+    border-radius: 50%;
+    background: var(--muted);
+    vertical-align: middle;
+  }
+  .state.ok {
+    background: var(--ok);
+  }
+  .state.bad {
+    background: var(--danger);
+  }
+  .empty {
+    margin: 0;
+    padding: 12px 14px;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .search {
+    position: sticky;
+    top: 52px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 46px;
+    margin-top: 4px;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    color: var(--muted);
+  }
+  .search input {
+    flex: 1;
+    height: 100%;
+    border: 0;
+    background: none;
+    outline: none;
+    color: var(--text);
+    font-size: var(--fs-md);
+  }
+  .wide {
+    width: 100%;
+    height: 46px;
+    margin-top: 16px;
+    justify-content: center;
+    gap: 6px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+    gap: 8px;
+    margin-top: 4px;
+  }
+  .pcard {
+    display: grid;
+    justify-items: start;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+    color: var(--text);
+    text-align: left;
+  }
+  .pcard:hover {
+    border-color: var(--accent);
+  }
+  .pname {
+    font-weight: var(--fw-medium);
+  }
+  .pcard small {
+    color: var(--muted);
+    font-size: var(--fs-xs);
+  }
+  .chosen {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+  }
+  .chosen .text {
+    flex: 1;
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .chosen small {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .linkish {
+    border: 0;
+    background: none;
+    color: var(--accent-fg);
+    font-weight: var(--fw-medium);
+    padding: 8px;
+  }
+  .fields {
+    display: grid;
+    gap: 14px;
+    margin-top: 16px;
+  }
+  .fields label {
+    display: grid;
+    gap: 6px;
+  }
+  .flabel {
+    margin-left: 4px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--text-2);
+  }
+  input:not([type="checkbox"]),
+  textarea {
+    width: 100%;
+    padding: 0 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    outline: none;
+    font-size: var(--fs-md);
+  }
+  .fields input {
+    height: 44px;
+  }
+  textarea {
+    padding: 10px 12px;
+    resize: vertical;
+    font: inherit;
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+    background: var(--surface);
+  }
+  input:focus,
+  textarea:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .btn-test {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 14px;
+    border-radius: var(--radius);
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+    color: var(--text);
+    font-weight: var(--fw-medium);
+  }
+  .probe {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 0 4px;
+    color: var(--ok);
+    font-size: var(--fs-sm);
+  }
+  .probe.bad {
+    color: var(--danger);
+  }
+  /* The flow editor: numbered steps on a line, one card each. */
+  .steps {
+    list-style: none;
+    margin: 18px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 12px;
+  }
+  .step {
+    position: relative;
+    display: grid;
+    grid-template-columns: 30px 1fr;
+    gap: 10px;
+  }
+  .step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    left: 14px;
+    top: 34px;
+    bottom: -12px;
+    width: 2px;
+    background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .num {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin-top: 10px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-weight: var(--fw-strong);
+    font-size: var(--fs-sm);
+  }
+  .card {
+    display: grid;
+    gap: 10px;
+    padding: 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .sname {
+    flex: 1;
+    min-width: 0;
+    height: 40px;
+    padding: 0 8px !important;
+    border-color: transparent !important;
+    background: none !important;
+    font-weight: var(--fw-strong);
+  }
+  .sname:focus {
+    border-color: var(--accent) !important;
+  }
+  .moves {
+    display: flex;
+  }
+  .modelchip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+  }
+  .modelchip span {
+    font-weight: var(--fw-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .modelchip small {
+    flex: 1;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+    cursor: pointer;
+  }
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .track {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 24px;
+    border-radius: 12px;
+    background: var(--surface-2, var(--border));
+    transition: background 0.15s var(--ease);
+  }
+  .knob {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    transition: transform 0.15s var(--ease);
+  }
+  .switch input:checked + .track {
+    background: var(--accent);
+  }
+  .switch input:checked + .track .knob {
+    transform: translateX(16px);
+  }
+  .switch input:focus-visible + .track {
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+  .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  .actions .btn {
+    height: 46px;
+    justify-content: center;
+  }
+  .btn.danger {
+    color: var(--danger);
+    background: none;
+    border: 0;
+  }
+</style>

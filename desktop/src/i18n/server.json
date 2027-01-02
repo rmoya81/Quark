@@ -953,5 +953,65 @@
   "Quark didn't answer in time: the connection to the computer may be busy. Try again.",
   "Quark no ha respondido a tiempo: puede que la conexión con el ordenador esté ocupada. Inténtalo de nuevo.",
   "El Quark no ha respost a temps: potser la connexió amb l'ordinador està ocupada. Torna-ho a provar."
+ ],
+ [
+  "This conversation is using that provider now: choose another model first.",
+  "Esta conversación usa ese proveedor ahora: elige antes otro modelo.",
+  "Aquesta conversa fa servir aquest proveïdor ara: tria abans un altre model."
+ ],
+ [
+  "Unknown role: {1}",
+  "Papel desconocido: {1}",
+  "Paper desconegut: {1}"
+ ],
+ [
+  "Choose the worker's model first.",
+  "Elige antes el modelo del trabajador.",
+  "Tria abans el model del treballador."
+ ],
+ [
+  "Unknown way of working: {1}",
+  "Forma de trabajar desconocida: {1}",
+  "Manera de treballar desconeguda: {1}"
+ ],
+ [
+  "Choose the worker first",
+  "Elige antes el trabajador",
+  "Tria abans el treballador"
+ ],
+ [
+  "The worker and the expert must be different models",
+  "El trabajador y el experto tienen que ser modelos distintos",
+  "El treballador i l'expert han de ser models diferents"
+ ],
+ [
+  "This provider runs the main model: choose a model from another provider first",
+  "Este proveedor lleva el modelo principal: elige antes un modelo de otro proveedor",
+  "Aquest proveïdor porta el model principal: tria abans un model d'un altre proveïdor"
+ ],
+ [
+  "This provider runs the {1}: choose another model for it first",
+  "Este proveedor lleva al {1}: elige antes otro modelo para ese papel",
+  "Aquest proveïdor porta el {1}: tria abans un altre model per a aquest paper"
+ ],
+ [
+  "This provider runs a step of the flow '{1}': change that step first",
+  "Este proveedor lleva un paso del flujo «{1}»: cambia antes ese paso",
+  "Aquest proveïdor porta un pas del flux «{1}»: canvia abans aquest pas"
+ ],
+ [
+  "A flow needs at least one step.",
+  "Un flujo necesita al menos un paso.",
+  "Un flux necessita almenys un pas."
+ ],
+ [
+  "A flow's name is 1 to 40 characters, without / or \\.",
+  "El nombre de un flujo tiene de 1 a 40 caracteres, sin / ni \\.",
+  "El nom d'un flux té d'1 a 40 caràcters, sense / ni \\."
+ ],
+ [
+  "There is already a flow called '{1}'.",
+  "Ya hay un flujo que se llama «{1}».",
+  "Ja hi ha un flux que es diu «{1}»."
  ]
 ]

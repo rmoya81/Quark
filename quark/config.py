@@ -203,6 +203,13 @@ def resolve_provider(override: str | None = None) -> str:
 def resolve_api_key(provider: str, override: str | None = None) -> str:
     if override:
         return override
+    # Settings › Models may point "main" at a provider added there, whose key is kept under the
+    # variable that provider's profile names (QUARK_PROFILE_<NAME>_API_KEY in ~/.quark/.env).
+    saved = load_saved_config()
+    if saved.get("provider") == provider and saved.get("api_key_env"):
+        key = os.environ.get(str(saved["api_key_env"]), "").strip()
+        if key:
+            return key
     env_var = API_KEY_ENV_VARS.get(provider)
     key = os.environ.get(env_var) if env_var else None
     if key:
