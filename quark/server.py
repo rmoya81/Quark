@@ -1399,39 +1399,59 @@ class Server:
     def m_models_role(self, role: str, source: str, model: str | None = None) -> dict:
         """Who runs `role` ("main": the one model; "worker", "expert"): `model` of the provider
         of profile `source`. Saved, and in effect from the next message."""
-        from .profile_setup import load_duo_settings, mark_saved_from_settings, profile_for, save_duo, set_main_model
         from .routing import ProfileError
 
         self._require_idle()
-        self._require_agent()
+        agent = self._require_agent()
         self._adopt_flags()
+        before = config.load_saved_config()
         try:
-            if role == "main":
-                set_main_model(source, model or "")
-                self._rebuild_keeping_session()
-            elif role in ("worker", "expert"):
-                name = profile_for(source, model or "")
-                duo = load_duo_settings()
-                worker = name if role == "worker" else duo.get("worker")
-                expert = name if role == "expert" else duo.get("expert") or "main"
-                if not worker:
-                    raise ProfileError("Choose the worker first")
-                if worker == expert:
-                    raise ProfileError("The worker and the expert must be different models")
-                save_duo(worker, expert, duo.get("enabled", True) is not False)
-                mark_saved_from_settings()
-                from .commands import _profiles
+            self._set_role(role, source, model)
+        except (ProfileError, ValueError, RuntimeError, RequestError) as exc:
+            # A model that can't start leaves nothing behind: the settings go back to what they
+            # were, and so does what runs.
+            config.save_config(before)
+            try:
+                if role == "main" or self.agent is None:
+                    self._try_build(agent.session.name)
+                    self.emit("ready", **self.info())
+                else:
+                    from .commands import _profiles
 
-                _profiles(self.agent).reload()
-                self._apply_duo()
-            else:
-                raise RequestError(f"Unknown role: {role}")
-        except (ProfileError, ValueError, RuntimeError) as exc:
+                    _profiles(self.agent).reload()
+                    self._apply_duo()
+            except Exception:  # noqa: BLE001 - the first error is the one to show
+                pass
             raise RequestError(str(exc)) from exc
         self._models.clear()
         self._picked.clear()
         self._emit_status()
         return self.m_models_setup()
+
+    def _set_role(self, role: str, source: str, model: str | None) -> None:
+        from .profile_setup import load_duo_settings, mark_saved_from_settings, profile_for, save_duo, set_main_model
+        from .routing import ProfileError
+
+        if role == "main":
+            set_main_model(source, model or "")
+            self._rebuild_keeping_session()
+        elif role in ("worker", "expert"):
+            name = profile_for(source, model or "")
+            duo = load_duo_settings()
+            worker = name if role == "worker" else duo.get("worker")
+            expert = name if role == "expert" else duo.get("expert") or "main"
+            if not worker:
+                raise ProfileError("Choose the worker first")
+            if worker == expert:
+                raise ProfileError("The worker and the expert must be different models")
+            save_duo(worker, expert, duo.get("enabled", True) is not False)
+            mark_saved_from_settings()
+            from .commands import _profiles
+
+            _profiles(self.agent).reload()
+            self._apply_duo()
+        else:
+            raise RequestError(f"Unknown role: {role}")
 
     def m_models_way(self, way: str, flow: str | None = None) -> dict:
         """How Quark works from the next message: "single" (one model), "duo" (worker + expert,
@@ -1474,12 +1494,16 @@ class Server:
 
         agent = self._require_agent()
         self._adopt_flags()
+        from .routing import MAIN_PROFILE, load_profiles
+
+        had = {MAIN_PROFILE, *load_profiles()}
         try:
             name = add_connection(spec or {}, api_key or None)
         except (ProfileError, ValueError) as exc:
             raise RequestError(str(exc)) from exc
         _profiles(agent).reload()
-        return {**self.m_models_setup(), "added": name}
+        # Already there (Ollama added again): the one there is, no copy.
+        return {**self.m_models_setup(), "added": name, "existed": name in had}
 
     def m_models_connection_remove(self, profile: str) -> dict:
         from .commands import _profiles

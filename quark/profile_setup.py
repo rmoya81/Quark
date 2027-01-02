@@ -345,8 +345,41 @@ def main_spec(saved: dict | None = None) -> dict:
     return spec
 
 
+_LOCAL_HOSTS = ("127.0.0.1", "0.0.0.0", "[::1]", "::1")
+
+
+def _server_url(url: str | None) -> str:
+    """An address as the server it points at: no trailing "/", any spelling of this computer
+    ("127.0.0.1", "0.0.0.0") as localhost, lower case."""
+    url = (url or "").strip().rstrip("/").lower()
+    for host in _LOCAL_HOSTS:
+        url = url.replace(f"//{host}:", "//localhost:").replace(f"//{host}/", "//localhost/")
+        if url.endswith(f"//{host}"):
+            url = url[: -len(host)] + "localhost"
+    return url
+
+
+def _is_ollama_url(url: str | None) -> bool:
+    return ":11434" in _server_url(url)
+
+
+def server_of(spec: dict) -> tuple[str, str]:
+    """(provider, address) of the server a spec talks to. "openai" pointed at an address that
+    isn't OpenAI's is really Ollama (port 11434) or a local server: `quark web --provider openai
+    --base-url http://localhost:11434/v1` and Ollama added in Settings are the same place."""
+    from .providers import OLLAMA_DEFAULT_BASE_URL
+
+    provider = spec.get("provider") or ""
+    url = _server_url(spec.get("base_url"))
+    if provider == "ollama":
+        return "ollama", url or _server_url(OLLAMA_DEFAULT_BASE_URL)
+    if provider in ("openai", "custom") and url and "api.openai.com" not in url:
+        return ("ollama" if _is_ollama_url(url) else "custom"), url
+    return provider, url
+
+
 def connection_key(spec: dict) -> tuple:
-    return (spec.get("provider") or "", (spec.get("base_url") or "").rstrip("/"), spec.get("api_key_env") or "")
+    return (*server_of(spec), spec.get("api_key_env") or "")
 
 
 def _has_key(spec: dict) -> bool:
@@ -366,19 +399,19 @@ def list_connections(saved: dict | None = None, main: dict | None = None) -> lis
         key = connection_key(spec)
         group = groups.get(key)
         if group is None:
-            preset = PRESET_BY_PROVIDER.get(spec.get("provider") or "")
+            preset = PRESET_BY_PROVIDER.get(key[0] or spec.get("provider") or "")
             group = groups[key] = {
                 "id": name,
-                "provider": spec.get("provider"),
+                "provider": key[0] or spec.get("provider"),
                 "base_url": spec.get("base_url"),
                 "has_key": _has_key(spec),
                 "needs_key": bool(preset and preset["key"]) or (
-                    not preset and spec.get("provider") not in config.PROVIDERS_WITHOUT_REQUIRED_KEY
+                    not preset and key[0] not in config.PROVIDERS_WITHOUT_REQUIRED_KEY
                 ),
                 "profiles": [],
                 "models": [],
                 # A local server is best known by the name it was saved under ("strata").
-                "label": name if name != MAIN_PROFILE and spec.get("provider") == "custom" else None,
+                "label": name if name != MAIN_PROFILE and key[0] == "custom" else None,
             }
         group["profiles"].append(name)
         model = spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")
@@ -387,22 +420,25 @@ def list_connections(saved: dict | None = None, main: dict | None = None) -> lis
     return list(groups.values())
 
 
-def profile_for(source: str, model: str, saved: dict | None = None) -> str:
+def profile_for(source: str, model: str, saved: dict | None = None, main_ok: bool = True) -> str:
     """The profile that runs `model` on the connection of profile `source`: that one when it
-    already has the model, another of the same connection that has it, or a new one."""
+    already has the model, another of the same connection that has it, or a new one. With
+    `main_ok` False never "main" (a flow step keeps its model when main changes)."""
     saved = config.load_saved_config() if saved is None else saved
     specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
     if source not in specs:
         raise ProfileError(f"No provider profile named '{source}'")
     src = specs[source]
     model = (model or "").strip() or src.get("model") or ""
-    if (src.get("model") or "") == model:
+    if (src.get("model") or "") == model and (main_ok or source != MAIN_PROFILE):
         return source
     key = connection_key(src)
     for name, spec in specs.items():
-        if connection_key(spec) == key and (spec.get("model") or "") == model:
+        if connection_key(spec) == key and (spec.get("model") or "") == model and (main_ok or name != MAIN_PROFILE):
             return name
     spec = {k: src[k] for k in ("provider", "base_url", "api_key_env") if src.get(k)}
+    # "openai" started with Ollama's address has no OpenAI key to give a new profile.
+    spec["provider"] = server_of(src)[0] or spec["provider"]
     spec["model"] = model
     name = suggest_name(spec)
     save_profile(name, spec)
@@ -445,9 +481,9 @@ def add_connection(spec: dict, api_key: str | None = None) -> str:
     saved = config.load_saved_config()
     profiles = load_profiles(saved)
     # Already there (same provider at the same address): a new key replaces its key, no copy.
-    wanted = (provider, (spec.get("base_url") or "").rstrip("/"))
+    wanted = server_of(spec)
     for name, have in {MAIN_PROFILE: main_spec(saved), **profiles}.items():
-        if (have.get("provider"), (have.get("base_url") or "").rstrip("/")) == wanted:
+        if server_of(have) == wanted:
             if api_key and api_key.strip():
                 if name == MAIN_PROFILE:
                     var = have.get("api_key_env") or config.API_KEY_ENV_VARS.get(provider)
