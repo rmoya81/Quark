@@ -5,6 +5,14 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.17.10] - 2027-01-02
+
+### Changed
+- `quark web` with a duo profile: tapping a model on the first screen's card opens the model
+  picker at that model, under Worker or Expert. The two are separate blocks, each with its own
+  title and icon (a robot for the worker, a brain for the expert), and the models in use are
+  marked the same way in both.
+
 ## [0.17.9] - 2027-01-01
 
 ### Changed
