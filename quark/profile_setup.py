@@ -356,10 +356,11 @@ def _has_key(spec: dict) -> bool:
     return bool(var and os.environ.get(var, "").strip())
 
 
-def list_connections(saved: dict | None = None) -> list[dict]:
-    """main and every profile, grouped by connection, main's first."""
+def list_connections(saved: dict | None = None, main: dict | None = None) -> list[dict]:
+    """main (`main`: what runs now, when it isn't what is saved) and every profile, grouped by
+    connection, main's first."""
     saved = config.load_saved_config() if saved is None else saved
-    specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+    specs = {MAIN_PROFILE: main or main_spec(saved), **load_profiles(saved)}
     groups: dict[tuple, dict] = {}
     for name, spec in specs.items():
         key = connection_key(spec)
