@@ -147,7 +147,7 @@
   // -- providers
 
   $effect(() => {
-    if (page === "providers" && data) for (const c of data.connections) loadList(c);
+    if ((page === "providers" || page === "addProvider") && data) for (const c of data.connections) loadList(c);
   });
 
   async function removeConnection(c) {
@@ -186,11 +186,17 @@
   // -- adding a provider
 
   let add = $state({ provider: null, key: "", url: "", name: "", probe: null, probing: false });
+  // Leaving the page drops a half-filled form: coming back shows every provider again.
+  $effect(() => {
+    if (page !== "addProvider" && add.provider) add = { provider: null, key: "", url: "", name: "", probe: null, probing: false };
+  });
   let addable = $derived((app.setup?.providers ?? []).filter((p) => !["chatgpt", "bedrock", "vertex"].includes(p.name)));
   const URL_PROVIDERS = ["ollama", "custom", "azure", "cloudflare"];
   const DEFAULT_URL = { ollama: "http://localhost:11434/v1", custom: "http://127.0.0.1:8080/v1" };
-  function startAdd(p) {
-    add = { provider: p, key: "", url: DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false };
+  // With a connection (a tap on one already in use) the form shows that one: its address fixed,
+  // to test it or give it a new key (the same address updates it instead of adding a copy).
+  function startAdd(p, c = null) {
+    add = { provider: p, key: "", url: c?.base_url ?? DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false, editing: c };
   }
   function spec() {
     return { provider: add.provider.name, base_url: URL_PROVIDERS.includes(add.provider.name) ? add.url.trim() || null : null };
@@ -213,7 +219,8 @@
     const result = await change(
       "models.connection.add",
       { spec: { ...spec(), name: add.name.trim() || (p.name === "custom" ? serverName(add.url, true).toLowerCase().replace(/[^a-z0-9_.-]/g, "-") : p.name) }, api_key: add.key.trim() || null },
-      (r) => t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
+      (r) => add.editing ? t("mdl.updated", { name: connectionName(add.editing) })
+        : t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
     );
     if (!result) return;
     models.lists = {};
@@ -442,12 +449,40 @@
 
 {:else if page === "addProvider"}
   {#if !add.provider}
-    <div class="grid">
+    <!-- The providers in use, big, on top (tap one to see or change its connection); then every
+         provider as a logo, to add one more (another Ollama or local server too). -->
+    {@const conns = data.connections ?? []}
+    {@const shown = conns.length > 4 ? conns.slice(0, 3) : conns}
+    {#if conns.length}
+      <h3 class="addsect">{t("mdl.connectedNow")}</h3>
+      <div class="linked">
+        {#each shown as c (c.id)}
+          {@const list = models.lists[c.id]}
+          {@const p = addable.find((x) => x.name === c.provider)}
+          <button type="button" class="linked-card" disabled={!p} onclick={() => p && startAdd(p, c)}>
+            {@render mark(c.provider, initial(c), tint(c))}
+            <span class="pname">{connectionName(c)}</span>
+            <small><span class="state" class:ok={list && !list.loading && !list.error} class:bad={list?.error}></span>
+              {#if !list || list.loading}{t("mdl.checking")}{:else if list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: list.models.length })}{/if}</small>
+            <span class="in-use"><Icon name="check" size={13} stroke={2.6} /></span>
+          </button>
+        {/each}
+        {#if conns.length > 4}
+          <button type="button" class="linked-card more" onclick={() => go("providers")}>
+            <span class="pname">{t("mdl.nMore", { n: conns.length - 3 })}</span>
+            <small>{t("mdl.seeAll")}</small>
+          </button>
+        {/if}
+      </div>
+      <h3 class="addsect">{t("mdl.addAnother")}</h3>
+    {/if}
+    <div class="logos">
       {#each addable as p (p.name)}
-        <button type="button" class="pcard" onclick={() => startAdd(p)}>
-          {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
-          <span class="pname">{providerName(p.name)}</span>
-          <small>{p.needs_key ? (p.has_key ? t("mdl.keyFound") : t("mdl.needsKeyShort")) : t("mdl.noKey")}</small>
+        {@const on = conns.some((c) => c.provider === p.name)}
+        <button type="button" class="logo-tile" onclick={() => startAdd(p)} aria-label={on ? t("mdl.addAnotherNamed", { name: providerName(p.name) }) : providerName(p.name)}>
+          <span class="logo-wrap">{@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
+            {#if on}<span class="in-use small"><Icon name="check" size={11} stroke={2.8} /></span>{/if}</span>
+          <span class="tname">{providerName(p.name)}</span>
         </button>
       {/each}
     </div>
@@ -455,17 +490,17 @@
     {@const p = add.provider}
     <div class="chosen">
       {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
-      <span class="text"><b>{providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
+      <span class="text"><b>{add.editing ? connectionName(add.editing) : providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
       <button type="button" class="linkish" onclick={() => (add.provider = null)}>{t("mdl.other")}</button>
     </div>
     <div class="fields">
       {#if URL_PROVIDERS.includes(p.name)}
         <label>
           <span class="flabel">{p.name === "custom" ? t("setup.serverUrl") : p.name === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
-          <input bind:value={add.url} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
+          <input bind:value={add.url} readonly={!!add.editing} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
         </label>
       {/if}
-      {#if p.name === "custom"}
+      {#if p.name === "custom" && !add.editing}
         <label>
           <span class="flabel">{t("mdl.serverName")}</span>
           <input bind:value={add.name} spellcheck="false" autocomplete="off" placeholder="strata" />
@@ -487,7 +522,10 @@
         {#if add.probe.note}<p class="hint">{serverText(add.probe.note)}</p>{/if}
       {/if}
     </div>
-    <button type="button" class="btn primary wide" onclick={saveAdd} disabled={models.saving}>{t("mdl.addIt")}</button>
+    <!-- One already in use and with no key: there is nothing to save, only its test. -->
+    {#if !add.editing || p.needs_key}
+      <button type="button" class="btn primary wide" onclick={saveAdd} disabled={models.saving}>{t(add.editing ? "common.save" : "mdl.addIt")}</button>
+    {/if}
   {/if}
 
 {:else if page === "templates"}
@@ -899,32 +937,115 @@
     justify-content: center;
     gap: 6px;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 8px;
+  .addsect {
+    margin: 18px 4px 8px;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--muted);
+  }
+  .addsect:first-child {
     margin-top: 4px;
   }
-  .pcard {
+  .linked {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .linked-card {
+    position: relative;
     display: grid;
     justify-items: start;
-    gap: 6px;
+    align-content: start;
+    gap: 4px;
+    min-width: 0;
     padding: 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    background: var(--bg-elev);
-    color: var(--text);
+    border: 0;
+    border-radius: 24px;
+    background: var(--m-primary-container, var(--accent-soft));
+    color: var(--m-on-primary-container, var(--text));
     text-align: left;
   }
-  .pcard:hover {
-    border-color: var(--accent);
+  .linked-card .mark {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    margin-bottom: 6px;
   }
-  .pname {
+  .linked-card .pname {
+    max-width: 100%;
+    font-size: var(--fs-lg);
     font-weight: var(--fw-medium);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  .pcard small {
-    color: var(--muted);
+  .linked-card small {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-sm);
+    opacity: 0.85;
+  }
+  .linked-card .in-use {
+    top: 12px;
+    right: 12px;
+    bottom: auto;
+  }
+  .linked-card.more {
+    align-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+  .logos {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px 4px;
+  }
+  .logo-tile {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--text);
+  }
+  .logo-tile .mark {
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    font-size: var(--fs-2xl);
+  }
+  .tname {
+    max-width: 100%;
     font-size: var(--fs-xs);
+    text-align: center;
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+  }
+  .logo-wrap {
+    position: relative;
+    display: inline-grid;
+  }
+  .in-use {
+    position: absolute;
+    right: -5px;
+    bottom: -5px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--accent);
+    color: #fff;
+    border: 2px solid var(--bg);
+  }
+  .in-use.small {
+    width: 20px;
+    height: 20px;
   }
   .chosen {
     display: flex;
