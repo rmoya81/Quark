@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+### Added
+
+- Settings › Providers: each provider has an Edit button next to the bin (a tap on a connected
+  one in Add provider opens it too), to change its name, address or key in place. The models
+  and roles that use it keep running on it, with the new details.
+
 ## [0.18.0] - 2027-01-02
 
 ### Added

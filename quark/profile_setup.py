@@ -342,6 +342,8 @@ def main_spec(saved: dict | None = None) -> dict:
     for key in ("base_url", "api_key_env", "context_window"):
         if saved.get(key):
             spec[key] = saved[key]
+    if saved.get("main_label"):
+        spec["label"] = saved["main_label"]
     return spec
 
 
@@ -410,15 +412,20 @@ def list_connections(saved: dict | None = None, main: dict | None = None) -> lis
                 ),
                 "profiles": [],
                 "models": [],
-                # A local server is best known by the name it was saved under ("strata").
-                "label": name if name != MAIN_PROFILE and key[0] == "custom" else None,
+                # The name given to it in Settings; else a local server is best known by the
+                # name it was saved under ("strata").
+                "label": spec.get("label") or (name if name != MAIN_PROFILE and key[0] == "custom" else None),
             }
         group["profiles"].append(name)
-        if group["label"] is None and name != MAIN_PROFILE and key[0] == "custom":
+        if spec.get("label") and not group.get("named"):
+            group["label"], group["named"] = spec["label"], True
+        elif group["label"] is None and name != MAIN_PROFILE and key[0] == "custom":
             group["label"] = name
         model = spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")
         if model and model not in group["models"]:
             group["models"].append(model)
+    for group in groups.values():
+        group.pop("named", None)
     return list(groups.values())
 
 
@@ -503,6 +510,62 @@ def add_connection(spec: dict, api_key: str | None = None) -> str:
         name, n = f"{base}-{n}", n + 1
     save_profile(name, spec, api_key)
     return name
+
+
+def edit_connection(profile: str, base_url: str | None = None, api_key: str | None = None,
+                    label: str | None = None) -> list[str]:
+    """Changes a provider in place: every profile of its connection (main's too) gets the new
+    address, key or name, so the models and roles that run on it keep running on it. `None`
+    leaves a setting as it is; an empty label drops the name. Returns the profiles changed."""
+    saved = config.load_saved_config()
+    group = next((g for g in list_connections(saved) if profile in g["profiles"]), None)
+    if group is None:
+        raise ProfileError(f"No provider profile named '{profile}'")
+    provider = group["provider"] or ""
+    url = None
+    if base_url is not None:
+        url = base_url.strip()
+        if not url:
+            raise ProfileError("Write the server's address")
+        moved = server_of({"provider": provider, "base_url": url})
+        for other in list_connections(saved):
+            if other["id"] != group["id"] and server_of({"provider": other["provider"], "base_url": other["base_url"]}) == moved:
+                raise ProfileError("Another provider already uses that address")
+    key = (api_key or "").strip() or None
+    name = None if label is None else (label.strip()[:40] or "")
+    profiles = dict(saved.get("profiles") or {})
+    for member in group["profiles"]:
+        if member == MAIN_PROFILE:
+            if url is not None:
+                saved["base_url"] = url
+            if name is not None:
+                if name:
+                    saved["main_label"] = name
+                else:
+                    saved.pop("main_label", None)
+            if key:
+                var = saved.get("api_key_env") or config.API_KEY_ENV_VARS.get(saved.get("provider") or provider)
+                if var:
+                    set_global_env(var, key)
+            continue
+        spec = dict(profiles[member])
+        if url is not None:
+            spec["base_url"] = url
+        if name is not None:
+            if name:
+                spec["label"] = name
+            else:
+                spec.pop("label", None)
+        if key:
+            var = key_env_name(member)
+            set_global_env(var, key)
+            spec.pop("api_key", None)
+            spec["api_key_env"] = var
+        profiles[member] = clean_spec(spec)
+    saved["profiles"] = profiles
+    config.save_config(saved)
+    mark_saved_from_settings()
+    return list(group["profiles"])
 
 
 def connection_uses(names: list[str], saved: dict | None = None) -> list[dict]:

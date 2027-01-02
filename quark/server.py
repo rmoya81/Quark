@@ -1254,9 +1254,17 @@ class Server:
             raise RequestError(self.build_error or "Quark couldn't start with these settings.")
         return self.m_profiles()
 
-    def m_profile_test(self, spec: dict, api_key: str | None = None) -> dict:
-        from .profile_setup import probe
+    def m_profile_test(self, spec: dict, api_key: str | None = None, profile: str | None = None) -> dict:
+        """Tries a provider. With `profile` and no key: the key that profile has saved."""
+        from .profile_setup import main_spec, probe
+        from .routing import MAIN_PROFILE, load_profiles
 
+        spec = dict(spec or {})
+        if profile and not api_key:
+            saved = main_spec() if profile == MAIN_PROFILE else load_profiles().get(profile, {})
+            for key in ("api_key", "api_key_env"):
+                if saved.get(key) and not spec.get(key):
+                    spec[key] = saved[key]
         return probe(spec, api_key or None)
 
     def m_profile_save(self, name: str, spec: dict, api_key: str | None = None, previous: str | None = None) -> dict:
@@ -1536,6 +1544,46 @@ class Server:
         for name in removed:
             self._models.pop(name, None)
             self._picked.pop(name, None)
+        return self.m_models_setup()
+
+    def m_models_connection_edit(self, profile: str, base_url: str | None = None, api_key: str | None = None,
+                                 label: str | None = None) -> dict:
+        """Changes a provider in place (address, key, name): what runs on it keeps running on it,
+        now at the new address or with the new key."""
+        from .commands import _profiles
+        from .profile_setup import edit_connection, list_connections
+        from .routing import MAIN_PROFILE, ProfileError
+
+        agent = self._require_agent()
+        self._adopt_flags()
+        group = next((g for g in list_connections() if profile in g["profiles"]), None)
+        # Only the name changes: nothing to restart. Otherwise what runs on it is rebuilt.
+        rebuild_main = bool(group and MAIN_PROFILE in group["profiles"]) and (base_url is not None or bool(api_key))
+        if rebuild_main:
+            self._require_idle()
+        before = config.load_saved_config()
+        try:
+            changed = edit_connection(profile, base_url, api_key, label)
+            if rebuild_main:
+                self._rebuild_keeping_session()
+            else:
+                _profiles(self.agent).reload()
+                self._apply_duo()
+        except (ProfileError, ValueError, RuntimeError, RequestError) as exc:
+            config.save_config(before)
+            try:
+                if rebuild_main or self.agent is None:
+                    self._try_build(agent.session.name)
+                    self.emit("ready", **self.info())
+                else:
+                    _profiles(self.agent).reload()
+                    self._apply_duo()
+            except Exception:  # noqa: BLE001 - the first error is the one to show
+                pass
+            raise RequestError(str(exc)) from exc
+        for name in changed:
+            self._models.pop(name, None)
+        self._emit_status()
         return self.m_models_setup()
 
     def _replace_connection(self, agent, profile: str, source: str, model: str) -> dict:
@@ -1993,6 +2041,7 @@ class Server:
         "models.way": m_models_way,
         "models.connection.add": m_models_connection_add,
         "models.connection.remove": m_models_connection_remove,
+        "models.connection.edit": m_models_connection_edit,
         "models.flow.save": m_models_flow_save,
         "models.flow.remove": m_models_flow_remove,
         "sessions": m_sessions,

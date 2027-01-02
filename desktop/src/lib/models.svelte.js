@@ -16,6 +16,8 @@ export const models = $state({
   choosing: null,
   // The flow being edited: { previous, name, steps: [...], isNew }
   draft: null,
+  // The provider being edited: { c, url, key, label, probe, probing }
+  editing: null,
 });
 
 export async function loadModels() {

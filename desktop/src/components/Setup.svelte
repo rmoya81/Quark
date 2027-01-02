@@ -90,12 +90,13 @@
   if (!firstRun) loadModels();
   const TITLES = { model: "setup.model", provider: "setup.provider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
     theme: "setup.theme", perms: "perm.title", about: "setup.about", models: "mdl.title", providers: "mdl.providers",
-    addProvider: "mdl.addProvider", templates: "flow.new", flow: "flow.title" };
+    addProvider: "mdl.addProvider", editProvider: "mdl.editProvider", templates: "flow.new", flow: "flow.title" };
   // Settings › Models has pages of its own; Back goes to the one it came from.
-  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "templates", "flow"];
+  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "editProvider", "templates", "flow"];
   function parentOf(name) {
     if (name === "choose") return models.choosing?.kind === "step" ? "flow" : models.choosing?.from || "models";
     if (name === "addProvider") return models.choosing ? "choose" : "providers";
+    if (name === "editProvider") return models.editing?.from || "providers";
     if (name === "templates" || name === "flow") return "models";
     return "home";
   }

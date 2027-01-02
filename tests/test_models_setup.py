@@ -304,3 +304,38 @@ def test_a_local_server_added_in_settings_keeps_the_name_given_to_it():
     assert saved()["profiles"]["casa"]["base_url"] == "http://127.0.0.1:8081/v1"
     # Without a name it is named after its provider.
     assert profile_setup.add_connection({"provider": "custom", "base_url": "http://127.0.0.1:8082/v1"}) == "custom"
+
+
+def test_a_provider_is_edited_in_place_and_what_runs_on_it_keeps_running_on_it(monkeypatch):
+    monkeypatch.setattr(profile_setup, "set_global_env", lambda var, value: monkeypatch.setenv(var, value))
+    write_config({
+        "provider": "ollama", "model": "glm", "base_url": "http://localhost:11434/v1",
+        "profiles": {
+            "strata": {"provider": "custom", "base_url": "http://127.0.0.1:8080/v1", "model": "qwen"},
+            "strata-2": {"provider": "custom", "base_url": "http://localhost:8080/v1", "model": "swift"},
+            "or": {"provider": "openrouter", "model": "x"},
+        },
+        "duo": {"worker": "strata", "expert": "strata-2", "enabled": True},
+    })
+    # New address and name: both profiles of that server move, the roles stay on them.
+    changed = profile_setup.edit_connection("strata-2", base_url="http://192.168.1.5:8080/v1", label="Torre")
+    assert sorted(changed) == ["strata", "strata-2"]
+    data = saved()
+    assert {data["profiles"][n]["base_url"] for n in changed} == {"http://192.168.1.5:8080/v1"}
+    assert data["profiles"]["strata"]["model"] == "qwen" and data["duo"]["worker"] == "strata"
+    conn = next(c for c in profile_setup.list_connections() if "strata" in c["profiles"])
+    assert conn["label"] == "Torre"
+    # A new key goes to every profile of the provider; an empty name drops it.
+    profile_setup.edit_connection("or", api_key="sk-new", label="")
+    var = saved()["profiles"]["or"]["api_key_env"]
+    assert __import__("os").environ[var] == "sk-new"
+    # main's provider: the address is main's own; the name is kept apart.
+    profile_setup.edit_connection("main", base_url="http://10.0.0.2:11434/v1", label="PC")
+    data = saved()
+    assert data["base_url"] == "http://10.0.0.2:11434/v1" and data["main_label"] == "PC"
+    assert profile_setup.list_connections()[0]["label"] == "PC"
+    # Two providers can't end up at the same address.
+    with pytest.raises(ProfileError, match="already uses"):
+        profile_setup.edit_connection("strata", base_url="http://10.0.0.2:11434/v1")
+    with pytest.raises(ProfileError, match="address"):
+        profile_setup.edit_connection("strata", base_url=" ")

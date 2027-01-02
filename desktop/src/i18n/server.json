@@ -1168,5 +1168,15 @@
   "[Side agent finished; its changes were merged into the workspace. Merged cleanly: {1}. Left with conflict markers to resolve, same as a merge conflict: {2}.]",
   "[Cambios aplicados al proyecto: {1}. Con conflictos por resolver: {2}.]",
   "[Canvis aplicats al projecte: {1}. Amb conflictes per resoldre: {2}.]"
+ ],
+ [
+  "Write the server's address",
+  "Escribe la dirección del servidor",
+  "Escriu l'adreça del servidor"
+ ],
+ [
+  "Another provider already uses that address",
+  "Ya hay otro proveedor con esa dirección",
+  "Ja hi ha un altre proveïdor amb aquesta adreça"
  ]
 ]

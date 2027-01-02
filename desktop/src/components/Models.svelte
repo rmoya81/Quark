@@ -3,7 +3,7 @@
   // or a flow of agents), which model each role uses (chosen from the providers' own lists), the
   // providers, and the flow editor. Everything is saved as soon as it's chosen.
   import { onMount } from "svelte";
-  import { app, confirmAction, toast, modelName, providerName, serverName } from "../lib/store.svelte.js";
+  import { app, confirmAction, toast, modelName, providerName, providerShown, serverName } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
   import { providerLogo } from "../lib/providerLogos.js";
@@ -160,6 +160,43 @@
     await change("models.connection.remove", { profile: c.id }, t("mdl.removed", { name: connectionName(c) }));
   }
 
+  // Edit a provider in place: its name, address and key. What runs on it keeps running on it.
+  function editConnection(c, from = "providers") {
+    models.editing = { c, from, url: c.base_url ?? "", key: "", label: connectionName(c), probe: null, probing: false };
+    go("editProvider");
+  }
+  async function testEdit() {
+    const e = models.editing;
+    e.probing = true;
+    try {
+      const spec = { provider: e.c.provider, base_url: URL_PROVIDERS.includes(e.c.provider) ? e.url.trim() || null : null };
+      e.probe = await core.request("profile.test", e.key.trim() ? { spec, api_key: e.key.trim() } : { spec, profile: e.c.id });
+      if (e.probe.base_url && URL_PROVIDERS.includes(e.c.provider)) e.url = e.probe.base_url;
+    } catch (err) {
+      e.probe = { ok: false, models: [], error: err.message };
+    } finally {
+      e.probing = false;
+    }
+  }
+  async function saveEdit() {
+    const e = models.editing;
+    const params = { profile: e.c.id };
+    if (URL_PROVIDERS.includes(e.c.provider)) {
+      if (!e.url.trim()) return toast(t("setup.needsUrl"), "error");
+      if (e.url.trim() !== (e.c.base_url ?? "")) params.base_url = e.url.trim();
+    }
+    if (e.key.trim()) params.api_key = e.key.trim();
+    const label = e.label.trim();
+    if (label !== connectionName(e.c)) params.label = label;
+    if (Object.keys(params).length === 1) return go(e.from);
+    const done = await change("models.connection.edit", params, t("mdl.updated", { name: label || providerName(e.c.provider) }));
+    if (!done) return;
+    models.lists = {};
+    const from = e.from;
+    models.editing = null;
+    go(from);
+  }
+
   function joinAnd(items) {
     return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${t("mdl.and")} ${items.at(-1)}`;
   }
@@ -193,10 +230,8 @@
   let addable = $derived((app.setup?.providers ?? []).filter((p) => !["chatgpt", "bedrock", "vertex"].includes(p.name)));
   const URL_PROVIDERS = ["ollama", "custom", "azure", "cloudflare"];
   const DEFAULT_URL = { ollama: "http://localhost:11434/v1", custom: "http://127.0.0.1:8080/v1" };
-  // With a connection (a tap on one already in use) the form shows that one: its address fixed,
-  // to test it or give it a new key (the same address updates it instead of adding a copy).
-  function startAdd(p, c = null) {
-    add = { provider: p, key: "", url: c?.base_url ?? DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false, editing: c };
+  function startAdd(p) {
+    add = { provider: p, key: "", url: DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false };
   }
   function spec() {
     return { provider: add.provider.name, base_url: URL_PROVIDERS.includes(add.provider.name) ? add.url.trim() || null : null };
@@ -219,8 +254,7 @@
     const result = await change(
       "models.connection.add",
       { spec: { ...spec(), name: add.name.trim() || (p.name === "custom" ? serverName(add.url, true).toLowerCase().replace(/[^a-z0-9_.-]/g, "-") : p.name) }, api_key: add.key.trim() || null },
-      (r) => add.editing ? t("mdl.updated", { name: connectionName(add.editing) })
-        : t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
+      (r) => t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
     );
     if (!result) return;
     models.lists = {};
@@ -439,6 +473,8 @@
             {#if c.base_url && c.provider !== "ollama"} · {serverName(c.base_url)}{/if}
           </small>
         </span>
+        <button type="button" class="icon-btn" title={t("mdl.edit")} aria-label={t("mdl.editNamed", { name: connectionName(c) })}
+          onclick={() => editConnection(c)} disabled={models.saving}><Icon name="edit" size={16} /></button>
         <button type="button" class="icon-btn" title={t("mdl.remove")} aria-label={t("mdl.removeNamed", { name: connectionName(c) })}
           onclick={() => removeConnection(c)} disabled={models.saving}><Icon name="trash" size={16} /></button>
       </div>
@@ -458,8 +494,7 @@
       <div class="linked">
         {#each shown as c (c.id)}
           {@const list = models.lists[c.id]}
-          {@const p = addable.find((x) => x.name === c.provider)}
-          <button type="button" class="linked-card" disabled={!p} onclick={() => p && startAdd(p, c)}>
+          <button type="button" class="linked-card" onclick={() => editConnection(c, "addProvider")}>
             {@render mark(c.provider, initial(c), tint(c))}
             <span class="pname">{connectionName(c)}</span>
             <small><span class="state" class:ok={list && !list.loading && !list.error} class:bad={list?.error}></span>
@@ -490,17 +525,17 @@
     {@const p = add.provider}
     <div class="chosen">
       {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
-      <span class="text"><b>{add.editing ? connectionName(add.editing) : providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
+      <span class="text"><b>{providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
       <button type="button" class="linkish" onclick={() => (add.provider = null)}>{t("mdl.other")}</button>
     </div>
     <div class="fields">
       {#if URL_PROVIDERS.includes(p.name)}
         <label>
           <span class="flabel">{p.name === "custom" ? t("setup.serverUrl") : p.name === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
-          <input bind:value={add.url} readonly={!!add.editing} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
+          <input bind:value={add.url} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
         </label>
       {/if}
-      {#if p.name === "custom" && !add.editing}
+      {#if p.name === "custom"}
         <label>
           <span class="flabel">{t("mdl.serverName")}</span>
           <input bind:value={add.name} spellcheck="false" autocomplete="off" placeholder="strata" />
@@ -522,11 +557,44 @@
         {#if add.probe.note}<p class="hint">{serverText(add.probe.note)}</p>{/if}
       {/if}
     </div>
-    <!-- One already in use and with no key: there is nothing to save, only its test. -->
-    {#if !add.editing || p.needs_key}
-      <button type="button" class="btn primary wide" onclick={saveAdd} disabled={models.saving}>{t(add.editing ? "common.save" : "mdl.addIt")}</button>
-    {/if}
+    <button type="button" class="btn primary wide" onclick={saveAdd} disabled={models.saving}>{t("mdl.addIt")}</button>
   {/if}
+
+{:else if page === "editProvider" && models.editing}
+  {@const e = models.editing}
+  {@const c = e.c}
+  <div class="chosen">
+    {@render mark(c.provider, initial(c), tint(c))}
+    <span class="text"><b>{connectionName(c)}</b><small>{[providerShown(c.provider, null), ...usedBy(c)].join(" · ")}</small></span>
+  </div>
+  <div class="fields">
+    <label>
+      <span class="flabel">{t("mdl.providerName")}</span>
+      <input bind:value={e.label} spellcheck="false" autocomplete="off" maxlength="40" placeholder={providerShown(c.provider, c.base_url)} />
+    </label>
+    {#if URL_PROVIDERS.includes(c.provider)}
+      <label>
+        <span class="flabel">{c.provider === "custom" ? t("setup.serverUrl") : c.provider === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
+        <input bind:value={e.url} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[c.provider] ?? "https://"} />
+      </label>
+    {/if}
+    {#if c.needs_key || c.has_key}
+      <label>
+        <span class="flabel">{t("setup.apiKey")}</span>
+        <input type="password" bind:value={e.key} autocomplete="off" spellcheck="false"
+          placeholder={c.has_key ? t("mdl.keyKept") : t("mdl.keyMissing")} />
+      </label>
+    {/if}
+    <button type="button" class="btn-test" onclick={testEdit} disabled={e.probing}><Icon name="refresh" size={14} /> {e.probing ? t("setup.testing") : t("prof.test")}</button>
+    {#if e.probe}
+      <p class="probe" class:bad={!e.probe.ok}>
+        <Icon name={e.probe.ok ? "check" : "alert"} size={15} />
+        <span>{e.probe.ok ? (e.probe.models.length ? t("prof.working", { n: e.probe.models.length }) : t("prof.workingNoList")) : serverText(e.probe.error)}</span>
+      </p>
+    {/if}
+  </div>
+  <p class="foot">{t("mdl.editFoot")}</p>
+  <button type="button" class="btn primary wide" onclick={saveEdit} disabled={models.saving}>{t("common.save")}</button>
 
 {:else if page === "templates"}
   <p class="lead">{t("flow.intro")}</p>
