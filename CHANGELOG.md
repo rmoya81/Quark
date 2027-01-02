@@ -5,6 +5,8 @@ All notable changes to this project are documented here. Format loosely follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2027-01-02
+
 ### Added
 - Flows of agents: in Settings › Models (quark web, desktop app) you can make your own chains of
   agents, each step with its own name, model, job and whether it may change files, starting from
@@ -42,9 +44,11 @@ All notable changes to this project are documented here. Format loosely follows
   pick each role's model from the real lists of all your providers, with a search box. Settings ›
   Providers lists the providers in use with their state, and adds or removes them. "Model
   profiles" is gone as a separate page.
-- Models chosen in Settings, or in the chat's model picker, are saved, and they now win over the
-  `--provider`/`--model`/`--base-url` that `quark web` or `quark serve` was started with (the note
-  saying the opposite is gone).
+- **Behaviour change:** models chosen in Settings, or in the chat's model picker, are saved, and
+  they now win over the `--provider`/`--model`/`--base-url` that `quark web` or `quark serve` was
+  started with. Until now the start options won and Settings only said so. If you start Quark
+  with those options (a service, a script) and want them to apply, change the model in Settings
+  to match, or don't save one there. Settings › Models shows the model that actually runs.
 
 ## [0.17.10] - 2027-01-02
 
