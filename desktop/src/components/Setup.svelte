@@ -90,14 +90,14 @@
   if (!firstRun) loadModels();
   const TITLES = { model: "setup.model", provider: "setup.provider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
     theme: "setup.theme", perms: "perm.title", about: "setup.about", models: "mdl.title", providers: "mdl.providers",
-    addProvider: "mdl.addProvider", editProvider: "mdl.editProvider", templates: "flow.new", flow: "flow.title", ollama: "ol.more", catalog: "cat.title" };
+    addProvider: "mdl.addProvider", editProvider: "mdl.editProvider", templates: "flow.new", flow: "flow.title", ollama: "ol.more", catalog: "cat.title", context: "ctx.title" };
   // Settings › Models has pages of its own; Back goes to the one it came from.
-  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "editProvider", "templates", "flow", "ollama", "ollamaModel", "catalog"];
+  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "editProvider", "templates", "flow", "ollama", "ollamaModel", "catalog", "context"];
   function parentOf(name) {
     if (name === "choose") return models.choosing?.kind === "step" ? "flow" : models.choosing?.from || "models";
     if (name === "addProvider") return models.choosing ? "choose" : "providers";
     if (name === "editProvider") return models.editing?.from || "providers";
-    if (name === "templates" || name === "flow") return "models";
+    if (name === "templates" || name === "flow" || name === "context") return "models";
     if (name === "ollama") return models.choosing ? "choose" : "providers";
     if (name === "ollamaModel") return "ollama";
     if (name === "catalog") return "addProvider";

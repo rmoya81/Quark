@@ -339,3 +339,71 @@ def test_a_provider_is_edited_in_place_and_what_runs_on_it_keeps_running_on_it(m
         profile_setup.edit_connection("strata", base_url="http://10.0.0.2:11434/v1")
     with pytest.raises(ProfileError, match="address"):
         profile_setup.edit_connection("strata", base_url=" ")
+
+
+class _Answer:
+    def __init__(self, data, status=200):
+        self._data, self.status_code = data, status
+
+    def json(self):
+        return self._data
+
+
+def test_the_context_of_a_role_can_be_the_models_maximum_or_any_size(tmp_path, monkeypatch):
+    """Rubén: besides the fixed sizes, a typed one and «the model's maximum». The maximum comes
+    from Ollama's own data on the model; what Ollama has it loaded with is shown too."""
+    import httpx
+
+    from test_server import call, make_server
+
+    monkeypatch.delenv("QUARK_CONTEXT_WINDOW", raising=False)
+    write_config({**BASE, "profiles": {"strata": {**BASE["profiles"]["strata"], "api_key_env": "QUARK_PROFILE_STRATA_API_KEY"}}})
+    asked = []
+
+    def post(url, json=None, **_):
+        asked.append(url)
+        return _Answer({"model_info": {"general.architecture": "glm", "glm.context_length": 1048576}})
+
+    monkeypatch.setattr(httpx, "post", post)
+    monkeypatch.setattr(httpx, "get", lambda url, **_: _Answer({"models": [{"name": BASE["model"], "context_length": 32768}]}))
+    server, out, agent = make_server(tmp_path, monkeypatch, [])
+    info = call(server, out, "models.context", 1, role="main")["result"]
+    assert asked == ["http://127.0.0.1:11434/api/show"]
+    assert (info["max"], info["source"], info["loaded"], info["ollama"]) == (1048576, "ollama", 32768, False)
+    assert info["current"] is None and info["locked"] is False
+
+    # Typed, with a unit: saved and applied at once.
+    reply = call(server, out, "models.context.set", 2, role="main", tokens="300k")["result"]
+    assert saved()["context_window"] == 300000 and agent.context_window == 300000
+    assert reply["roles"]["main"]["context_window"] == 300000
+    # The model's maximum, then back to automatic.
+    call(server, out, "models.context.set", 3, role="main", tokens=1048576)
+    assert saved()["context_window"] == 1048576
+    call(server, out, "models.context.set", 4, role="main", tokens=None)
+    assert "context_window" not in saved() and saved()["model"] == BASE["model"]
+
+    # The worker's own profile keeps its key; nonsense and silly sizes are refused.
+    call(server, out, "models.context.set", 5, role="worker", tokens="64k")
+    assert saved()["profiles"]["strata"] == {**BASE["profiles"]["strata"], "api_key_env": "QUARK_PROFILE_STRATA_API_KEY", "context_window": 64000}
+    assert "number of tokens" in call(server, out, "models.context.set", 6, role="worker", tokens="lots")["error"]["message"]
+    assert "between 2,000" in call(server, out, "models.context.set", 7, role="worker", tokens="1k")["error"]["message"]
+    assert "Unknown role" in call(server, out, "models.context", 8, role="nobody")["error"]["message"]
+
+
+def test_without_ollama_the_maximum_comes_from_the_servers_list_or_models_dev(tmp_path, monkeypatch):
+    from quark import provider_catalog
+    from test_server import call, make_server
+
+    write_config({"provider": "custom", "model": "fake-model", "base_url": "http://127.0.0.1:8080/v1"})
+    server, out, agent = make_server(tmp_path, monkeypatch, [])
+    agent.provider.list_models = lambda: [{"id": "fake-model", "context_window": 131072}]
+    info = call(server, out, "models.context", 1, role="main")["result"]
+    assert (info["max"], info["source"], info["ollama"]) == (131072, "server", False)
+    agent.provider.list_models = lambda: []
+    monkeypatch.setattr(provider_catalog, "model_facts", lambda cid, model: {"context_window": 400000})
+    server._models.clear()
+    info = call(server, out, "models.context", 2, role="main")["result"]
+    assert (info["max"], info["source"]) == (400000, "models.dev")
+    monkeypatch.setattr(provider_catalog, "model_facts", lambda cid, model: {})
+    info = call(server, out, "models.context", 3, role="main")["result"]
+    assert info["max"] is None and info["source"] is None

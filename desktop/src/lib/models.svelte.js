@@ -26,6 +26,8 @@ export const ol = $state({ conn: null, tab: "cloud", cloud: null, lib: null, que
 
 // Logos of providers from models.dev's list, by its id (data: URLs, or null when it has none).
 export const catalogLogos = $state({});
+// Settings › Models › Context: the role being set, and what its model takes.
+export const ctx = $state({ role: null, info: null, error: null, text: "" });
 const askedLogos = new Set();
 let logoQueue = [];
 let logoTimer = null;

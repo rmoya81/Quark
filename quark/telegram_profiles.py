@@ -36,7 +36,7 @@ PROFILE_STRINGS: dict[str, dict[str, str]] = {
         "pf_change_url": "✏️ Change URL",
         "pf_pick_model": "✅ Connected. Which model?",
         "pf_type_model": "✅ Connected. Send me the model's name.",
-        "pf_context": "Context window for {model}?",
+        "pf_context": "Context window for {model}? Pick one or send a number (like 300k).",
         "pf_skip": "Skip",
         "pf_name": "Name for this profile? Send one or use the suggestion.",
         "pf_use_name": "Use \"{name}\"",
@@ -70,7 +70,7 @@ PROFILE_STRINGS: dict[str, dict[str, str]] = {
         "pf_change_url": "✏️ Cambiar URL",
         "pf_pick_model": "✅ Conectado. ¿Qué modelo?",
         "pf_type_model": "✅ Conectado. Mándame el nombre del modelo.",
-        "pf_context": "¿Ventana de contexto para {model}?",
+        "pf_context": "¿Ventana de contexto para {model}? Elige una o mándame un número (como 300k).",
         "pf_skip": "Saltar",
         "pf_name": "¿Nombre para este perfil? Mándame uno o usa la sugerencia.",
         "pf_use_name": "Usar «{name}»",
@@ -306,7 +306,8 @@ class ProfilesFlow:
     def _ask_context(self, chat: int) -> None:
         self._wizard["step"] = "context"
         row = [{"text": f"{c // 1000 if c % 1000 == 0 else round(c / 1024)}k", "callback_data": f"pf:c:{c}"} for c in profile_setup.CONTEXT_CHOICES]
-        keyboard = [row, [{"text": self.t("pf_skip"), "callback_data": "pf:c:0"}]]
+        big = [{"text": "256k", "callback_data": "pf:c:262144"}, {"text": "1M", "callback_data": "pf:c:1048576"}]
+        keyboard = [row, big, [{"text": self.t("pf_skip"), "callback_data": "pf:c:0"}]]
         self.send(chat, self.t("pf_context", model=self._wizard["spec"].get("model") or "?"), keyboard=keyboard)
 
     def _ask_name(self, chat: int) -> None:

@@ -1421,7 +1421,8 @@ class Server:
                 return None
             spec = specs[name]
             return {"profile": name, "provider": spec.get("provider"), "base_url": spec.get("base_url"),
-                    "model": spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", "")}
+                    "model": spec.get("model") or config.DEFAULT_MODELS.get(spec.get("provider") or "", ""),
+                    "context_window": spec.get("context_window")}
 
         return {
             "way": "flow" if flow else "duo" if duo_on else "single",
@@ -1502,6 +1503,117 @@ class Server:
             self._apply_duo()
         else:
             raise RequestError(f"Unknown role: {role}")
+
+    # -- the context window of each role's model (Settings › Models)
+
+    def _role_profile(self, role: str) -> str:
+        from .routing import MAIN_PROFILE, load_duo_settings
+
+        if role == "main":
+            return MAIN_PROFILE
+        duo = load_duo_settings()
+        name = duo.get(role) or (MAIN_PROFILE if role == "expert" and duo.get("worker") else None)
+        if role not in ("worker", "expert") or not name:
+            raise RequestError(f"Unknown role: {role}")
+        return name
+
+    def m_models_context(self, role: str = "main") -> Callable[[], dict]:
+        """What the context of `role`'s model is set to, and how much the model takes at most:
+        what its server says (Ollama's own data on the model; a server's list of models), else
+        models.dev. No "recommended" size: nothing reliable says how much fits a computer."""
+        from .profile_setup import main_spec, server_of
+        from .routing import MAIN_PROFILE, load_profiles
+
+        name = self._role_profile(role)
+        spec = (self._flag_main() or main_spec()) if name == MAIN_PROFILE else load_profiles().get(name, {})
+        provider = self._provider_of(None if name == MAIN_PROFILE else name)
+        model = spec.get("model") or provider.model
+        kind, url = server_of({"provider": spec.get("provider") or "", "base_url": getattr(provider, "base_url", "") or spec.get("base_url")})
+        locked = name == MAIN_PROFILE and "context_window" in self._main_locked()
+
+        def ask() -> dict:
+            most, source, loaded = self._model_max_context(provider, spec, kind, model)
+            return {
+                "role": role, "model": model, "current": spec.get("context_window"),
+                "max": most, "source": source, "ollama": kind == "ollama" and not model.endswith("cloud"),
+                "loaded": loaded, "locked": locked, "choices": [8192, 32768, 65536, 131072, 200000, 262144, 1048576],
+            }
+
+        return ask
+
+    def _model_max_context(self, provider, spec: dict, kind: str, model: str) -> tuple[int | None, str | None, int | None]:
+        """(most tokens the model takes, where that comes from, what Ollama has it loaded with)."""
+        import httpx
+
+        from .ollama_catalog import api_root
+        from .provider_catalog import catalog_id_of, model_facts
+
+        loaded = None
+        if kind == "ollama":
+            root = api_root(getattr(provider, "base_url", "") or spec.get("base_url") or "")
+            try:
+                shown = httpx.post(f"{root}/api/show", json={"model": model}, timeout=httpx.Timeout(10))
+                info = shown.json().get("model_info") or {} if shown.status_code == 200 else {}
+                most = next((v for k, v in info.items() if k.endswith(".context_length") and isinstance(v, int)), None)
+                for m in httpx.get(f"{root}/api/ps", timeout=httpx.Timeout(5)).json().get("models", []):
+                    if model in (m.get("name"), m.get("model")) and isinstance(m.get("context_length"), int):
+                        loaded = m["context_length"]
+                if most:
+                    return most, "ollama", loaded
+            except (httpx.HTTPError, ValueError, AttributeError):
+                pass
+        listed = self._models.get(getattr(provider, "profile", None)) or []
+        if not listed:
+            try:
+                listed = provider.list_models()
+            except Exception:  # noqa: BLE001 - a server without a list
+                listed = []
+        entry = next((m for m in listed if m.get("id") == model), None)
+        if entry and entry.get("context_window"):
+            return int(entry["context_window"]), "server", loaded
+        facts = model_facts(catalog_id_of(getattr(provider, "name", "") or "", spec.get("catalog")), model)
+        if facts.get("context_window"):
+            return int(facts["context_window"]), "models.dev", loaded
+        return None, None, loaded
+
+    def m_models_context_set(self, role: str = "main", tokens: int | None = None) -> dict:
+        """Sets the context window of `role`'s model (None: back to what Quark finds by itself,
+        from the next start). Applied at once, even mid-answer, like /context."""
+        from .commands import _profiles, apply_context_window
+        from .profile_setup import mark_saved_from_settings, save_main, save_profile
+        from .routing import MAIN_PROFILE, load_profiles
+
+        agent = self._require_agent()
+        name = self._role_profile(role)
+        from .commands import parse_tokens
+
+        try:
+            window = (parse_tokens(tokens) if isinstance(tokens, str) else int(tokens)) if tokens else None
+        except (TypeError, ValueError):
+            raise RequestError("That isn't a number of tokens (like 64000, 64k or 1m).") from None
+        if window is not None and not 2000 <= window <= 10_000_000:
+            raise RequestError("The context window must be between 2,000 and 10,000,000 tokens.")
+        if name == MAIN_PROFILE:
+            if "context_window" in self._main_locked():
+                raise RequestError("Quark was started with --context-window (or QUARK_CONTEXT_WINDOW): that one counts until it starts without it.")
+            self._adopt_flags()
+            saved = config.load_saved_config()
+            save_main({k: saved.get(k) for k in ("provider", "model", "base_url")} | {"context_window": window})
+        else:
+            spec = dict(load_profiles().get(name) or {})
+            if not spec:
+                raise RequestError(f"No provider profile named '{name}'")
+            spec["context_window"] = window
+            save_profile(name, spec)
+        mark_saved_from_settings()
+        if window:
+            _profiles(agent).set_window(name, window)
+            if agent.duo_active():
+                self._apply_duo()
+            elif (getattr(agent.provider, "profile", None) or MAIN_PROFILE) == name:
+                apply_context_window(agent, window)
+        self._emit_status()
+        return self.m_models_setup()
 
     def m_models_way(self, way: str, flow: str | None = None) -> dict:
         """How Quark works from the next message: "single" (one model), "duo" (worker + expert,
@@ -2212,6 +2324,8 @@ class Server:
         "models.connection.edit": m_models_connection_edit,
         "models.flow.save": m_models_flow_save,
         "models.flow.remove": m_models_flow_remove,
+        "models.context": m_models_context,
+        "models.context.set": m_models_context_set,
         "models.catalog": m_models_catalog,
         "models.catalog.logos": m_models_catalog_logos,
         "models.ollama.cloud": m_models_ollama_cloud,

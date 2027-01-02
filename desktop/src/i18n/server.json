@@ -1238,5 +1238,25 @@
   "models.dev didn't answer ({1}) and there's no saved copy of its list.",
   "models.dev no ha respondido ({1}) y no hay ninguna copia guardada de su lista.",
   "models.dev no ha respost ({1}) i no hi ha cap còpia desada de la seva llista."
+ ],
+ [
+  "The context window must be between 2,000 and 10,000,000 tokens.",
+  "El contexto tiene que estar entre 2.000 y 10.000.000 de tokens.",
+  "El context ha d'estar entre 2.000 i 10.000.000 de tokens."
+ ],
+ [
+  "Quark was started with --context-window (or QUARK_CONTEXT_WINDOW): that one counts until it starts without it.",
+  "Quark se arrancó con --context-window (o QUARK_CONTEXT_WINDOW): manda ese hasta que arranque sin él.",
+  "Quark es va engegar amb --context-window (o QUARK_CONTEXT_WINDOW): mana aquest fins que engegui sense."
+ ],
+ [
+  "That isn't a number of tokens (like 64000, 64k or 1m).",
+  "Eso no es un número de tokens (por ejemplo 64000, 64k o 1m).",
+  "Això no és un nombre de tokens (per exemple 64000, 64k o 1m)."
+ ],
+ [
+  "No provider profile named '{1}'",
+  "No hay ningún perfil de proveedor llamado «{1}».",
+  "No hi ha cap perfil de proveïdor anomenat «{1}»."
  ]
 ]

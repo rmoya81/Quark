@@ -9,7 +9,7 @@
   import { providerLogo } from "../lib/providerLogos.js";
   import { t, serverText } from "../lib/i18n.svelte.js";
   import {
-    models, ol, catalogLogos, loadLogos, loadLogosFor, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
+    models, ol, ctx, catalogLogos, loadLogos, loadLogosFor, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
   } from "../lib/models.svelte.js";
 
   let { page, go } = $props();
@@ -358,7 +358,42 @@
     };
     go("addProvider");
   }
-  const tokens = (n) => (n >= 1e6 ? `${+(n / 1048576).toFixed(1)}M` : `${Math.round(n / 1024)}K`);
+  // 131072 → 128K, 200000 → 200K, 1048576 → 1M: whichever unit the number was made in.
+  function tokens(n) {
+    if (n >= 1e6) return `${+(n / (n % 1048576 === 0 || n % 1e6 ? 1048576 : 1e6)).toFixed(1)}M`;
+    return `${Math.round(n / (n % 1024 === 0 ? 1024 : 1000))}K`;
+  }
+
+  // -- context of a role's model
+
+  function openContext(role) {
+    ctx.role = role;
+    ctx.info = null;
+    ctx.error = null;
+    ctx.text = "";
+    go("context");
+    core.request("models.context", { role })
+      .then((r) => { if (ctx.role === role) ctx.info = r; })
+      .catch((err) => { if (ctx.role === role) ctx.error = err.message; });
+  }
+  let ctxChoices = $derived.by(() => {
+    const i = ctx.info;
+    if (!i) return [];
+    const list = i.choices.filter((n) => !i.max || n < i.max);
+    if (i.current && !list.includes(i.current) && i.current !== i.max) list.push(i.current);
+    return list.sort((a, b) => a - b);
+  });
+  async function setContext(value) {
+    const role = ctx.role;
+    const done = await change("models.context.set", { role, tokens: value }, (r) => {
+      const n = r?.roles?.[role]?.context_window;
+      return n ? t("ctx.saved", { n: tokens(n) }) : t("ctx.savedAuto");
+    });
+    if (done && ctx.info) {
+      ctx.info.current = done.roles?.[ctx.role]?.context_window ?? null;
+      ctx.text = "";
+    }
+  }
   function catalogLine(c) {
     if (c.local) return t("cat.local");
     const parts = [t("mdl.nModels", { n: c.models })];
@@ -561,6 +596,18 @@
   </button>
 {/snippet}
 
+{#snippet ctxRow(role)}
+  {@const r = data.roles[role]}
+  {#if r}
+    <button type="button" class="row sub" onclick={() => openContext(role)} disabled={models.saving}>
+      <span class="tile" style="--tint: #8a8f98"><Icon name="gauge" size={15} stroke={2} /></span>
+      <span class="label">{t("ctx.row")}</span>
+      <span class="value">{r.context_window ? tokens(r.context_window) : t("ctx.auto")}</span>
+      <span class="chev"><Icon name="chevron" size={15} /></span>
+    </button>
+  {/if}
+{/snippet}
+
 {#if !data}
   <p class="hint">{models.error ? serverText(models.error) : t("common.loading")}</p>
 {:else if page === "models"}
@@ -579,12 +626,14 @@
 
   {#if way === "single"}
     <h2>{t("mdl.inUse")}</h2>
-    <div class="group">{@render roleRow("main", "bot", "#7c55f5")}</div>
+    <div class="group">{@render roleRow("main", "bot", "#7c55f5")}{@render ctxRow("main")}</div>
   {:else if way === "duo"}
     <h2>{t("mdl.inUse")}</h2>
     <div class="group">
       {@render roleRow("worker", "bot", "#14a37f")}
+      {@render ctxRow("worker")}
       {@render roleRow("expert", "brain", "#2f80ed")}
+      {@render ctxRow("expert")}
     </div>
     <p class="foot">{t("mdl.duoFoot")}</p>
   {:else}
@@ -622,6 +671,54 @@
       <span class="chev"><Icon name="chevron" size={15} /></span>
     </button>
   </div>
+
+{:else if page === "context"}
+  {@const i = ctx.info}
+  {#if ctx.error}
+    <p class="hint">{serverText(ctx.error)}</p>
+  {:else if !i}
+    <p class="hint">{t("common.loading")}</p>
+  {:else}
+    <div class="ctxhead">
+      <b class="mname">{modelName(i.model)}</b>
+      {#if i.max}
+        <span>{t("ctx.max", { n: tokens(i.max), exact: i.max.toLocaleString() })} <small>{t(`ctx.from.${i.source === "models.dev" ? "catalog" : i.source}`)}</small></span>
+      {:else}
+        <span class="note">{t("ctx.noMax")}</span>
+      {/if}
+    </div>
+    {#if i.locked}<p class="foot warn">{t("ctx.locked")}</p>{/if}
+    <h2>{t("ctx.size")}</h2>
+    <div class="group" role="radiogroup" aria-label={t("ctx.size")}>
+      <button type="button" class="row" role="radio" aria-checked={!i.current} onclick={() => i.current && setContext(null)} disabled={models.saving || i.locked}>
+        <span class="radio small" class:on={!i.current}>{#if !i.current}<Icon name="check" size={12} stroke={3} />{/if}</span>
+        <span class="text"><span class="label">{t("ctx.auto")}</span><small>{t("ctx.autoText")}</small></span>
+      </button>
+      {#if i.max}
+        <button type="button" class="row" role="radio" aria-checked={i.current === i.max} onclick={() => i.current !== i.max && setContext(i.max)} disabled={models.saving || i.locked}>
+          <span class="radio small" class:on={i.current === i.max}>{#if i.current === i.max}<Icon name="check" size={12} stroke={3} />{/if}</span>
+          <span class="text"><span class="label">{t("ctx.useMax")}</span><small>{t("ctx.tokens", { n: i.max.toLocaleString() })}</small></span>
+        </button>
+      {/if}
+      {#each ctxChoices as n (n)}
+        <button type="button" class="row" role="radio" aria-checked={i.current === n} onclick={() => i.current !== n && setContext(n)} disabled={models.saving || i.locked}>
+          <span class="radio small" class:on={i.current === n}>{#if i.current === n}<Icon name="check" size={12} stroke={3} />{/if}</span>
+          <span class="text"><span class="label">{tokens(n)}</span><small>{t("ctx.tokens", { n: n.toLocaleString() })}</small></span>
+        </button>
+      {/each}
+    </div>
+    <h2>{t("ctx.own")}</h2>
+    <form class="ctxown" onsubmit={(e) => { e.preventDefault(); if (ctx.text.trim()) setContext(ctx.text.trim()); }}>
+      <input type="text" inputmode="text" autocomplete="off" spellcheck="false" bind:value={ctx.text}
+        placeholder={i.max ? t("ctx.ownHintMax", { n: tokens(i.max) }) : t("ctx.ownHint")} aria-label={t("ctx.own")} disabled={i.locked} />
+      <button type="submit" class="btn primary" disabled={models.saving || i.locked || !ctx.text.trim()}>{t("common.save")}</button>
+    </form>
+    {#if i.ollama}
+      <p class="foot">{i.loaded ? t("ctx.ollamaLoaded", { n: tokens(i.loaded) }) : t("ctx.ollama")}</p>
+    {:else}
+      <p class="foot">{t("ctx.foot")}</p>
+    {/if}
+  {/if}
 
 {:else if page === "choose"}
   {#if models.choosing?.kind === "replace"}
@@ -1543,6 +1640,39 @@
     color: var(--accent-fg);
     font-weight: var(--fw-medium);
     padding: 8px;
+  }
+  /* Context of a role's model */
+  .row .value {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+    font-variant-numeric: tabular-nums;
+  }
+  .row.sub {
+    min-height: 44px;
+  }
+  .ctxhead {
+    display: grid;
+    gap: 4px;
+    margin: 4px 4px 0;
+    font-size: var(--fs-sm);
+    color: var(--text-2);
+  }
+  .ctxhead small {
+    color: var(--muted);
+  }
+  .ctxown {
+    display: flex;
+    gap: 8px;
+  }
+  .ctxown input {
+    flex: 1;
+    height: 44px;
+  }
+  .ctxown .btn {
+    flex: none;
+  }
+  .foot.warn {
+    color: var(--warn, #b7791f);
   }
   .fields {
     display: grid;
