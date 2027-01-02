@@ -109,7 +109,7 @@
         <span class="tags">
           <!-- With the duo on, both models, as the picker lists them: the worker, then the expert. -->
           {#each models as m (m.role)}
-            <button class="tag pick" onclick={() => (app.modelPicker = true)} aria-haspopup="dialog"
+            <button class="tag pick" onclick={() => (app.modelPicker = m.role || true)} aria-haspopup="dialog"
               aria-label={m.role ? `${t(`mp.role.${m.role}`)}: ${modelName(m.id)}` : undefined} title={m.id}>
               <Icon name={m.role === "Expert" ? "brain" : "bot"} size={16} /><span class="mname">{modelName(m.id)}</span><span class="caret"><Icon name="down" size={14} /></span>
             </button>
