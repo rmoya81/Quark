@@ -34,6 +34,7 @@ All notable changes to this project are documented here. Format loosely follows
   the arrow is left) instead of running into the title; provider icons are bigger.
 
 ### Changed
+-  Settings › Models and › Providers show each provider's own logo (OpenAI, Ollama, Mistral, Hugging Face, OpenRouter, Together), bundled with Quark, and a server icon for a local server. Providers whose terms ask for permission keep their initial. Sources and licenses: `THIRD-PARTY-NOTICES.md`.
 - Settings › Models redone: choose how Quark works (one model, worker + expert, or a flow) and
   pick each role's model from the real lists of all your providers, with a search box. Settings ›
   Providers lists the providers in use with their state, and adds or removes them. "Model
