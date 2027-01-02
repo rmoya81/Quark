@@ -6,6 +6,7 @@
   import { app, confirmAction, toast, modelName, providerName, serverName } from "../lib/store.svelte.js";
   import { core } from "../lib/core.js";
   import Icon from "./Icon.svelte";
+  import { PROVIDER_LOGOS } from "../lib/providerLogos.js";
   import { t, serverText } from "../lib/i18n.svelte.js";
   import {
     models, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
@@ -259,6 +260,21 @@
   const chain = (flow) => flow.steps.map((s) => s.name).join(" → ");
 </script>
 
+{#snippet mark(provider, letter, tintColor, size = "")}
+  <!-- The provider's own logo where its brand terms allow it, a server for a local server, else
+       its initial on its colour. -->
+  {@const logo = PROVIDER_LOGOS[provider]}
+  <span class="mark {size}" class:logo={!!logo} style="--tint: {tintColor}" aria-hidden="true">
+    {#if logo}
+      <svg viewBox={logo.viewBox} class:mono={logo.mono}>{@html logo.body}</svg>
+    {:else if provider === "custom"}
+      <Icon name="server" size={size === "small" ? 16 : 22} stroke={2} />
+    {:else}
+      {letter}
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet roleRow(role, icon, tintColor)}
   {@const r = data.roles[role]}
   <button type="button" class="row" onclick={() => chooseFor(role)} disabled={models.saving}>
@@ -330,7 +346,7 @@
   <div class="group">
     <button type="button" class="row" onclick={() => go("providers")}>
       <span class="stack">
-        {#each data.connections.slice(0, 4) as c (c.id)}<span class="mark" style="--tint: {tint(c)}">{initial(c)}</span>{/each}
+        {#each data.connections.slice(0, 4) as c (c.id)}{@render mark(c.provider, initial(c), tint(c))}{/each}
       </span>
       <span class="label">{data.connections.map(connectionName).join(", ")}</span>
       <span class="chev"><Icon name="chevron" size={15} /></span>
@@ -341,7 +357,7 @@
   {#if models.choosing?.kind === "replace"}
     {@const gone = models.choosing.conn}
     <div class="replace">
-      <span class="mark" style="--tint: {tint(gone)}">{initial(gone)}</span>
+      {@render mark(gone.provider, initial(gone), tint(gone))}
       <p>
         {#if sections.length}
           {t("mdl.replaceLead", { name: connectionName(gone), uses: joinAnd(gone.uses.map(useText)) })}
@@ -365,7 +381,7 @@
     <h2 class="sect"><span>{t("mdl.inUseNow")}</span></h2>
     <div class="group">
       <button type="button" class="row choice on" onclick={() => cc && pick(cc, chosen.model)} disabled={models.saving || !cc}>
-        {#if cc}<span class="mark small" style="--tint: {tint(cc)}">{initial(cc)}</span>{/if}
+        {#if cc}{@render mark(cc.provider, initial(cc), tint(cc), "small")}{/if}
         <span class="text"><span class="label">{modelName(chosen.model)}</span><small>{cc ? connectionName(cc) : ""}{#if modelName(chosen.model) !== chosen.model}{" · "}<span class="mono">{chosen.model}</span>{/if}</small></span>
         <span class="tick"><Icon name="check" size={18} stroke={2.4} /></span>
       </button>
@@ -373,7 +389,7 @@
   {/if}
   {#each sections as s (s.c.id)}
     <h2 class="sect">
-      <span class="mark small" style="--tint: {tint(s.c)}">{initial(s.c)}</span>
+      {@render mark(s.c.provider, initial(s.c), tint(s.c), "small")}
       <span>{connectionName(s.c)}</span>
       <span class="count">
         {#if s.list.loading}{t("common.loading")}{:else if s.list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: s.list.models.length })}{/if}
@@ -405,7 +421,7 @@
       {@const list = models.lists[c.id]}
       {@const uses = usedBy(c)}
       <div class="row prov">
-        <span class="mark" style="--tint: {tint(c)}">{initial(c)}</span>
+        {@render mark(c.provider, initial(c), tint(c))}
         <span class="text">
           <span class="label">{connectionName(c)}
             {#each uses as u}<span class="tag">{u}</span>{/each}
@@ -429,7 +445,7 @@
     <div class="grid">
       {#each addable as p (p.name)}
         <button type="button" class="pcard" onclick={() => startAdd(p)}>
-          <span class="mark" style="--tint: {TINTS[p.name] ?? '#5b6472'}">{providerName(p.name).slice(0, 1)}</span>
+          {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
           <span class="pname">{providerName(p.name)}</span>
           <small>{p.needs_key ? (p.has_key ? t("mdl.keyFound") : t("mdl.needsKeyShort")) : t("mdl.noKey")}</small>
         </button>
@@ -438,7 +454,7 @@
   {:else}
     {@const p = add.provider}
     <div class="chosen">
-      <span class="mark" style="--tint: {TINTS[p.name] ?? '#5b6472'}">{providerName(p.name).slice(0, 1)}</span>
+      {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
       <span class="text"><b>{providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
       <button type="button" class="linkish" onclick={() => (add.provider = null)}>{t("mdl.other")}</button>
     </div>
@@ -709,6 +725,20 @@
     margin: 0;
     font-size: var(--fs-md);
     line-height: 1.45;
+  }
+  /* A logo sits on white, as the brands' kits show it (none allows putting it on a colour); a
+     one-colour mark is drawn black. The same in the light and the dark theme. */
+  .mark.logo {
+    background: #fff;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+    color: #0d0d0d;
+  }
+  .mark svg {
+    width: 62%;
+    height: 62%;
+  }
+  .mark svg.mono {
+    fill: currentColor;
   }
   .mark.small {
     width: 28px;
