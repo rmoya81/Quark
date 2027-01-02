@@ -779,6 +779,38 @@ class Server:
 
         return config.load_saved_config().get(SETTINGS_SAVED) is True
 
+    def _flag_main(self) -> dict | None:
+        """What "main" runs while the flags `quark web` was started with still win (nothing chosen
+        in Settings yet): the saved settings with the flags on top. None when they don't apply."""
+        from .profile_setup import main_spec
+
+        flags = {k: getattr(self.args, k, None) for k in ("provider", "model", "base_url")}
+        if self._settings_win() or not any(flags.values()):
+            return None
+        spec = main_spec()
+        if flags["provider"] and flags["provider"] != spec["provider"]:
+            spec = {"provider": flags["provider"], "model": config.DEFAULT_MODELS.get(flags["provider"], "")}
+        if flags["model"] and flags["model"] != spec.get("model"):
+            spec["model"] = flags["model"]
+            spec.pop("context_window", None)
+        if flags["base_url"]:
+            spec["base_url"] = flags["base_url"]
+        return spec
+
+    def _adopt_flags(self) -> None:
+        """Before the first thing saved from Settings: what the flags made main run is written as
+        the saved main, so that once Settings win nothing changes by itself."""
+        spec = self._flag_main()
+        if spec is None:
+            return
+        saved = config.load_saved_config()
+        for key in ("provider", "model", "base_url", "api_key_env", "context_window"):
+            if spec.get(key):
+                saved[key] = spec[key]
+            else:
+                saved.pop(key, None)
+        config.save_config(saved)
+
     def m_setup_get(self) -> dict:
         flags = {} if self._settings_win() else {k: getattr(self.args, k, None) for k in ("provider", "model", "base_url")}
         return {**setup_state(), "flags": {k: v for k, v in flags.items() if v}}
@@ -1012,6 +1044,7 @@ class Server:
         from .profile_setup import main_spec, mark_saved_from_settings
 
         try:
+            self._adopt_flags()
             saved = config.load_saved_config()
             window = (info or {}).get("context_window")
             if name in (None, "main"):
@@ -1231,6 +1264,7 @@ class Server:
         from .profile_setup import remove_profile, save_profile, save_duo
         from .routing import MAIN_PROFILE, ProfileError, load_duo_settings
 
+        self._adopt_flags()
         if name == MAIN_PROFILE or previous == MAIN_PROFILE:
             if name != previous:
                 raise RequestError("'main' can't be renamed: it is the provider Quark starts with.")
@@ -1326,7 +1360,8 @@ class Server:
 
         agent = self._require_agent()
         saved = config.load_saved_config()
-        specs = {MAIN_PROFILE: main_spec(saved), **load_profiles(saved)}
+        main = self._flag_main() or main_spec(saved)
+        specs = {MAIN_PROFILE: main, **load_profiles(saved)}
         duo = load_duo_settings(saved)
         flow = active_flow(saved)
         duo_on = bool(duo.get("worker")) and duo.get("enabled", True) is not False
@@ -1346,7 +1381,7 @@ class Server:
                 "worker": role(duo.get("worker")),
                 "expert": role(duo.get("expert") or (MAIN_PROFILE if duo.get("worker") else None)),
             },
-            "connections": list_connections(saved),
+            "connections": list_connections(saved, main),
             "flows": [{"name": name, **value} for name, value in load_flows(saved).items()],
             "presets": PRESETS,
             "busy": self.busy,
@@ -1369,6 +1404,7 @@ class Server:
 
         self._require_idle()
         self._require_agent()
+        self._adopt_flags()
         try:
             if role == "main":
                 set_main_model(source, model or "")
@@ -1407,6 +1443,7 @@ class Server:
 
         self._require_idle()
         agent = self._require_agent()
+        self._adopt_flags()
         duo = load_duo_settings()
         try:
             if way == "duo":
@@ -1436,6 +1473,7 @@ class Server:
         from .routing import ProfileError
 
         agent = self._require_agent()
+        self._adopt_flags()
         try:
             name = add_connection(spec or {}, api_key or None)
         except (ProfileError, ValueError) as exc:
@@ -1449,6 +1487,7 @@ class Server:
         from .routing import ProfileError
 
         agent = self._require_agent()
+        self._adopt_flags()
         if getattr(agent.provider, "profile", None) not in (None, "main") and not agent.duo_active():
             from .profile_setup import list_connections
 
@@ -1469,6 +1508,7 @@ class Server:
         from .flows import FlowError, save_flow, set_active
 
         self._require_agent()
+        self._adopt_flags()
         try:
             save_flow(name, steps, previous or None)
             if activate:
