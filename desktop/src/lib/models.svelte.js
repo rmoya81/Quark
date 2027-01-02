@@ -24,9 +24,37 @@ export const models = $state({
 // what ollama.com listed, the model whose variants are shown, and the downloads being followed.
 export const ol = $state({ conn: null, tab: "cloud", cloud: null, lib: null, query: "", family: null, tags: null, all: false, signin: null, pulls: {} });
 
+// Logos of providers from models.dev's list, by its id (data: URLs, or null when it has none).
+export const catalogLogos = $state({});
+const askedLogos = new Set();
+let logoQueue = [];
+let logoTimer = null;
+
+export function loadLogos(ids) {
+  const wanted = ids.filter((id) => id && !askedLogos.has(id));
+  if (!wanted.length) return;
+  for (const id of wanted) askedLogos.add(id);
+  core
+    .request("models.catalog.logos", { ids: wanted })
+    .then((r) => Object.assign(catalogLogos, r.logos || {}))
+    .catch(() => wanted.forEach((id) => askedLogos.delete(id)));
+}
+
+/** One more logo, asked for together with the others that come into sight at the same time. */
+export function loadLogosFor(id) {
+  logoQueue.push(id);
+  clearTimeout(logoTimer);
+  logoTimer = setTimeout(() => {
+    const ids = logoQueue;
+    logoQueue = [];
+    loadLogos(ids);
+  }, 60);
+}
+
 export async function loadModels() {
   try {
     models.data = await core.request("models.setup");
+    loadLogos(models.data.connections.map((c) => c.catalog).filter(Boolean));
     models.error = null;
   } catch (err) {
     models.error = err.message;
@@ -44,6 +72,7 @@ export async function change(method, params, done) {
       localStorage.removeItem(CHOICE_KEY);
     } catch {}
     models.data = result;
+    if (result?.connections) loadLogos(result.connections.map((c) => c.catalog).filter(Boolean));
     if (typeof done === "function") done = done(result);
     if (done) toast(done);
     return result;

@@ -344,6 +344,8 @@ def main_spec(saved: dict | None = None) -> dict:
             spec[key] = saved[key]
     if saved.get("main_label"):
         spec["label"] = saved["main_label"]
+    if saved.get("main_catalog"):
+        spec["catalog"] = saved["main_catalog"]
     return spec
 
 
@@ -415,6 +417,9 @@ def list_connections(saved: dict | None = None, main: dict | None = None) -> lis
                 # The name given to it in Settings; else a local server is best known by the
                 # name it was saved under ("strata").
                 "label": spec.get("label") or (name if name != MAIN_PROFILE and key[0] == "custom" else None),
+                # Added from the list of every provider (models.dev): its id there, for its logo
+                # and its models' prices.
+                "catalog": spec.get("catalog"),
             }
         group["profiles"].append(name)
         if spec.get("label") and not group.get("named"):
@@ -477,6 +482,13 @@ def set_main_model(source: str, model: str) -> dict:
         saved["api_key_env"] = src["api_key_env"]
     elif source != MAIN_PROFILE:
         saved.pop("api_key_env", None)
+    if source != MAIN_PROFILE:
+        # The provider's name and its place in the list of every provider go along with it.
+        for key, value in (("main_label", src.get("label")), ("main_catalog", src.get("catalog"))):
+            if value:
+                saved[key] = value
+            else:
+                saved.pop(key, None)
     mark_saved_from_settings(saved)
     return clean
 
@@ -485,7 +497,7 @@ def add_connection(spec: dict, api_key: str | None = None) -> str:
     """A provider added in Settings › Providers: saved as a profile named as asked (a local
     server: «strata»), else after its provider."""
     wanted_name = str(spec.get("name") or "").strip()
-    spec = {k: v for k, v in spec.items() if k in ("provider", "base_url", "model", "context_window") and v}
+    spec = {k: v for k, v in spec.items() if k in ("provider", "base_url", "model", "context_window", "label", "catalog") and v}
     provider = spec.get("provider") or ""
     if not spec.get("model"):
         spec["model"] = config.DEFAULT_MODELS.get(provider, "") or None

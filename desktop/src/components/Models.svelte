@@ -9,7 +9,7 @@
   import { providerLogo } from "../lib/providerLogos.js";
   import { t, serverText } from "../lib/i18n.svelte.js";
   import {
-    models, ol, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
+    models, ol, catalogLogos, loadLogos, loadLogosFor, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
   } from "../lib/models.svelte.js";
 
   let { page, go } = $props();
@@ -109,7 +109,8 @@
       if (q) rows = rows.filter((id) => id.toLowerCase().includes(q) || modelName(id).toLowerCase().includes(q));
       const typed = query.trim();
       const custom = typed && !list.loading && !list.closed && !rows.includes(typed) ? typed : null;
-      return { c, list, rows: rows.slice(0, 300), custom, unlisted };
+      const facts = Object.fromEntries(list.models.map((m) => [m.id, m]));
+      return { c, list, rows: rows.slice(0, 300), custom, unlisted, facts };
     });
   });
 
@@ -292,6 +293,83 @@
   }
 
 
+  // -- every provider (models.dev's list): search, then the same form as the others
+
+  const cat = $state({ list: null, query: "", loading: false, error: null });
+  let catTimer = null;
+  function loadCatalog() {
+    const query = cat.query.trim();
+    cat.loading = true;
+    core.request("models.catalog", { query })
+      .then((r) => {
+        if (cat.query.trim() !== query) return;
+        cat.list = r.providers || [];
+        cat.error = r.error || null;
+        loadLogos(cat.list.slice(0, 40).map((p) => p.id));
+      })
+      .catch((e) => (cat.error = e.message))
+      .finally(() => (cat.loading = false));
+  }
+  // A logo is asked for when its row comes into sight.
+  function seen(node, id) {
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((x) => x.isIntersecting)) {
+        loadLogosFor(id);
+        watch.disconnect();
+      }
+    });
+    watch.observe(node);
+    return { destroy: () => watch.disconnect() };
+  }
+  function openCatalog() {
+    go("catalog");
+    if (!cat.list) loadCatalog();
+  }
+  function typedCatalog() {
+    clearTimeout(catTimer);
+    catTimer = setTimeout(loadCatalog, 250);
+  }
+  // Asked for by name (Rubén, 2027-01-02): shown with the providers Quark has of its own.
+  const PINNED = ["ollama-cloud", "lmstudio"];
+  let pinned = $state([]);
+  $effect(() => {
+    if (page === "addProvider" && !pinned.length) {
+      core.request("models.catalog", { query: "" })
+        .then((r) => {
+          const all = r.providers || [];
+          pinned = PINNED.map((id) => all.find((p) => p.id === id)).filter(Boolean);
+          cat.total = all.length;
+          loadLogos(PINNED);
+        })
+        .catch(() => {});
+    }
+  });
+  function fromCatalog(entry) {
+    if (entry.how === "built-in") {
+      const p = addable.find((x) => x.name === entry.provider);
+      if (p) {
+        startAdd(p);
+        return go("addProvider");
+      }
+    }
+    add = {
+      provider: { name: "custom", catalog: entry, needs_key: entry.needs_key, has_key: false, key_env_var: entry.key_env, description: "" },
+      key: "", url: entry.base_url || "", name: entry.name, probe: null, probing: false,
+    };
+    go("addProvider");
+  }
+  const tokens = (n) => (n >= 1e6 ? `${+(n / 1048576).toFixed(1)}M` : `${Math.round(n / 1024)}K`);
+  function catalogLine(c) {
+    if (c.local) return t("cat.local");
+    const parts = [t("mdl.nModels", { n: c.models })];
+    if (c.free) parts.push(t("cat.free"));
+    else if (c.cheapest != null) parts.push(t("cat.from", { price: money(c.cheapest) }));
+    return parts.join(" · ");
+  }
+  const money = (n) => (n == null ? "" : n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2)}`).replace(".", app.lang === "en" ? "." : ",");
+  let catalogIn = $derived(new Set((data?.connections ?? []).map((c) => c.catalog).filter(Boolean)));
+
+
   // -- providers
 
   $effect(() => {
@@ -382,6 +460,8 @@
     add = { provider: p, key: "", url: DEFAULT_URL[p.name] ?? "", name: "", probe: null, probing: false };
   }
   function spec() {
+    const c = add.provider.catalog;
+    if (c) return { provider: "custom", base_url: add.url.trim() || c.base_url, label: c.name, catalog: c.id };
     return { provider: add.provider.name, base_url: URL_PROVIDERS.includes(add.provider.name) ? add.url.trim() || null : null };
   }
   async function testAdd() {
@@ -398,11 +478,11 @@
   async function saveAdd() {
     const p = add.provider;
     if (p.needs_key && !add.key.trim() && !p.has_key) return toast(t("mdl.needsKey"), "error");
-    if (URL_PROVIDERS.includes(p.name) && !add.url.trim()) return toast(t("setup.needsUrl"), "error");
+    if (URL_PROVIDERS.includes(p.name) && !add.url.trim() && !p.catalog) return toast(t("setup.needsUrl"), "error");
     const result = await change(
       "models.connection.add",
       { spec: { ...spec(), name: add.name.trim() || (p.name === "custom" ? serverName(add.url, true).toLowerCase().replace(/[^a-z0-9_.-]/g, "-") : p.name) }, api_key: add.key.trim() || null },
-      (r) => t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
+      (r) => t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: p.catalog?.name ?? providerName(p.name) }),
     );
     if (!result) return;
     models.lists = {};
@@ -449,14 +529,15 @@
   const chain = (flow) => flow.steps.map((s) => s.name).join(" → ");
 </script>
 
-{#snippet mark(provider, letter, tintColor, size = "")}
-  <!-- The provider's own logo where its brand terms allow it, a server for a local server, else
-       its initial on its colour. -->
-  {@const logo = providerLogo(provider)}
+{#snippet mark(provider, letter, tintColor, size = "", cat = null)}
+  <!-- The provider's own logo where its brand terms allow it (a provider added from the list of
+       every provider: the logo models.dev shows), a server for a local server, else its initial
+       on its colour. -->
+  {@const logo = (cat && catalogLogos[cat]) || providerLogo(provider)}
   <span class="mark {size}" class:logo={!!logo} style="--tint: {tintColor}" aria-hidden="true">
     {#if logo}
       <img src={logo} alt="" />
-    {:else if provider === "custom"}
+    {:else if provider === "custom" && !cat}
       <Icon name="server" size={size === "small" ? 16 : 22} stroke={2} />
     {:else}
       {letter}
@@ -535,7 +616,7 @@
   <div class="group">
     <button type="button" class="row" onclick={() => go("providers")}>
       <span class="stack">
-        {#each data.connections.slice(0, 4) as c (c.id)}{@render mark(c.provider, initial(c), tint(c))}{/each}
+        {#each data.connections.slice(0, 4) as c (c.id)}{@render mark(c.provider, initial(c), tint(c), "", c.catalog)}{/each}
       </span>
       <span class="label">{data.connections.map(connectionName).join(", ")}</span>
       <span class="chev"><Icon name="chevron" size={15} /></span>
@@ -546,7 +627,7 @@
   {#if models.choosing?.kind === "replace"}
     {@const gone = models.choosing.conn}
     <div class="replace">
-      {@render mark(gone.provider, initial(gone), tint(gone))}
+      {@render mark(gone.provider, initial(gone), tint(gone), "", gone.catalog)}
       <p>
         {#if sections.length}
           {t("mdl.replaceLead", { name: connectionName(gone), uses: joinAnd(gone.uses.map(useText)) })}
@@ -570,7 +651,7 @@
     <h2 class="sect"><span>{t("mdl.inUseNow")}</span></h2>
     <div class="group">
       <button type="button" class="row choice on" onclick={() => cc && pick(cc, chosen.model)} disabled={models.saving || !cc}>
-        {#if cc}{@render mark(cc.provider, initial(cc), tint(cc), "small")}{/if}
+        {#if cc}{@render mark(cc.provider, initial(cc), tint(cc), "small", cc.catalog)}{/if}
         <span class="text"><span class="label">{modelName(chosen.model)}</span><small>{cc ? connectionName(cc) : ""}{#if modelName(chosen.model) !== chosen.model}{" · "}<span class="mono">{chosen.model}</span>{/if}</small></span>
         <span class="tick"><Icon name="check" size={18} stroke={2.4} /></span>
       </button>
@@ -578,7 +659,7 @@
   {/if}
   {#each sections as s (s.c.id)}
     <h2 class="sect">
-      {@render mark(s.c.provider, initial(s.c), tint(s.c), "small")}
+      {@render mark(s.c.provider, initial(s.c), tint(s.c), "small", s.c.catalog)}
       <span>{connectionName(s.c)}</span>
       <span class="count">
         {#if s.list.loading}{t("common.loading")}{:else if s.list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: s.list.models.length })}{/if}
@@ -587,8 +668,9 @@
     <div class="group">
       {#each s.rows as id (id)}
         {@const on = chosen?.conn === s.c.id && chosen?.model === id}
+        {@const f = s.facts[id]}
         <button type="button" class="row choice" class:on onclick={() => pick(s.c, id)} disabled={models.saving}>
-          <span class="text"><span class="label">{modelName(id)}</span>{#if modelName(id) !== id}<small class="mono">{id}</small>{/if}{#if s.unlisted.has(id)}<small class="note">{t("mp.unlisted")}</small>{/if}</span>
+          <span class="text"><span class="label">{modelName(id)}</span>{#if modelName(id) !== id}<small class="mono">{id}</small>{/if}{#if f && (f.price_in != null || f.context_window)}<small class="facts">{#if f.price_in != null}<span>{f.price_in === 0 && !f.price_out ? t("cat.free") : t("mdl.price", { in: money(f.price_in), out: money(f.price_out ?? 0) })}</span>{/if}{#if f.context_window}<span>{t("ol.context", { n: tokens(f.context_window) })}</span>{/if}{#if f.tools === false}<span class="note">{t("ol.noTools")}</span>{/if}</small>{/if}{#if s.unlisted.has(id)}<small class="note">{t("mp.unlisted")}</small>{/if}</span>
           <span class="tick">{#if on}<Icon name="check" size={18} stroke={2.4} />{/if}</span>
         </button>
       {/each}
@@ -734,13 +816,42 @@
   {/if}
   <p class="foot">{t("ol.downloadWhere")} <a href={`https://ollama.com/library/${f.family}`} target="_blank" rel="noopener noreferrer">ollama.com/library/{f.family}</a></p>
 
+{:else if page === "catalog"}
+  <div class="searchbar">
+    <div class="search">
+      <Icon name="search" size={16} />
+      <input bind:value={cat.query} oninput={typedCatalog} placeholder={t("cat.search")} aria-label={t("cat.search")} spellcheck="false" autocomplete="off" />
+    </div>
+  </div>
+  <p class="foot top">{t("cat.lead")}</p>
+  <div class="group">
+    {#each cat.list ?? [] as e (e.id)}
+      <button type="button" class="row" onclick={() => fromCatalog(e)} use:seen={e.id}>
+        {@render mark(e.provider, e.name.slice(0, 1), TINTS[e.provider] ?? "#5b6472", "small", e.id)}
+        <span class="text">
+          <span class="label">{e.name}{#if catalogIn.has(e.id) || (e.how === "built-in" && data.connections.some((x) => x.provider === e.provider))}<span class="tag">{t("cat.added")}</span>{/if}</span>
+          <small>{catalogLine(e)}</small>
+        </span>
+        <span class="chev"><Icon name="chevron" size={18} /></span>
+      </button>
+    {/each}
+    {#if cat.loading && !cat.list}
+      <p class="empty">{t("common.loading")}</p>
+    {:else if cat.error}
+      <p class="empty">{serverText(cat.error)}</p>
+    {:else if cat.list && !cat.list.length}
+      <p class="empty">{t("mdl.noMatch")}</p>
+    {/if}
+  </div>
+  <p class="foot">{t("cat.source")} <a href="https://models.dev" target="_blank" rel="noopener noreferrer">models.dev</a></p>
+
 {:else if page === "providers"}
   <div class="group">
     {#each data.connections as c (c.id)}
       {@const list = models.lists[c.id]}
       {@const uses = usedBy(c)}
       <div class="row prov">
-        {@render mark(c.provider, initial(c), tint(c))}
+        {@render mark(c.provider, initial(c), tint(c), "", c.catalog)}
         <span class="text">
           <span class="label">{connectionName(c)}
             {#each uses as u}<span class="tag">{u}</span>{/each}
@@ -773,7 +884,7 @@
         {#each shown as c (c.id)}
           {@const list = models.lists[c.id]}
           <button type="button" class="linked-card" onclick={() => editConnection(c, "addProvider")}>
-            {@render mark(c.provider, initial(c), tint(c))}
+            {@render mark(c.provider, initial(c), tint(c), "", c.catalog)}
             <span class="pname">{connectionName(c)}</span>
             <small><span class="state" class:ok={list && !list.loading && !list.error} class:bad={list?.error}></span>
               {#if !list || list.loading}{t("mdl.checking")}{:else if list.error}{t("mdl.noAnswer")}{:else}{t("mdl.nModels", { n: list.models.length })}{/if}</small>
@@ -798,22 +909,35 @@
           <span class="tname">{providerName(p.name)}</span>
         </button>
       {/each}
+      {#each pinned as e (e.id)}
+        <button type="button" class="logo-tile" onclick={() => fromCatalog(e)} aria-label={e.name}>
+          <span class="logo-wrap">{@render mark("custom", e.name.slice(0, 1), "#5b6472", "", e.id)}
+            {#if catalogIn.has(e.id)}<span class="in-use small"><Icon name="check" size={11} stroke={2.8} /></span>{/if}</span>
+          <span class="tname">{e.name}</span>
+        </button>
+      {/each}
     </div>
+    <button type="button" class="row add allprov" onclick={openCatalog}>
+      <span class="mark"><Icon name="search" size={20} /></span>
+      <span class="text"><span class="label">{t("cat.all", { n: cat.total ?? "" })}</span><small>{t("cat.allText")}</small></span>
+      <span class="chev"><Icon name="chevron" size={18} /></span>
+    </button>
   {:else}
     {@const p = add.provider}
+    {@const c = p.catalog}
     <div class="chosen">
-      {@render mark(p.name, providerName(p.name).slice(0, 1), TINTS[p.name] ?? "#5b6472")}
-      <span class="text"><b>{providerName(p.name)}</b><small>{serverText(p.description)}</small></span>
+      {@render mark(p.name, (c?.name ?? providerName(p.name)).slice(0, 1), TINTS[p.name] ?? "#5b6472", "", c?.id)}
+      <span class="text"><b>{c?.name ?? providerName(p.name)}</b><small>{c ? catalogLine(c) : serverText(p.description)}</small></span>
       <button type="button" class="linkish" onclick={() => (add.provider = null)}>{t("mdl.other")}</button>
     </div>
     <div class="fields">
-      {#if URL_PROVIDERS.includes(p.name)}
+      {#if URL_PROVIDERS.includes(p.name) && (!c || c.local)}
         <label>
           <span class="flabel">{p.name === "custom" ? t("setup.serverUrl") : p.name === "ollama" ? t("setup.ollamaUrl") : t("setup.endpointUrl")}</span>
           <input bind:value={add.url} inputmode="url" spellcheck="false" autocomplete="off" placeholder={DEFAULT_URL[p.name] ?? "https://"} />
         </label>
       {/if}
-      {#if p.name === "custom"}
+      {#if p.name === "custom" && !c}
         <label>
           <span class="flabel">{t("mdl.serverName")}</span>
           <input bind:value={add.name} spellcheck="false" autocomplete="off" placeholder="strata" />
@@ -825,6 +949,7 @@
           <input type="password" bind:value={add.key} autocomplete="off" spellcheck="false"
             placeholder={p.has_key ? t("setup.keySet", { name: p.key_env_var }) : p.key_env_var} />
         </label>
+        {#if c?.doc}<a class="keylink" href={c.doc} target="_blank" rel="noopener noreferrer"><Icon name="external" size={14} /> {t("cat.docs", { name: c.name })}</a>{/if}
       {/if}
       <button type="button" class="btn-test" onclick={testAdd} disabled={add.probing}><Icon name="refresh" size={14} /> {add.probing ? t("setup.testing") : t("prof.test")}</button>
       {#if add.probe}
@@ -842,7 +967,7 @@
   {@const e = models.editing}
   {@const c = e.c}
   <div class="chosen">
-    {@render mark(c.provider, initial(c), tint(c))}
+    {@render mark(c.provider, initial(c), tint(c), "", c.catalog)}
     <span class="text"><b>{connectionName(c)}</b><small>{[providerShown(c.provider, null), ...usedBy(c)].join(" · ")}</small></span>
   </div>
   <div class="fields">
@@ -1723,5 +1848,22 @@
   .signin .btn {
     text-align: center;
     text-decoration: none;
+  }
+  .allprov {
+    margin-top: 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+  }
+  .allprov .mark {
+    background: var(--surface);
+    color: var(--accent-fg);
+  }
+  .keylink {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: var(--fs-sm);
+    color: var(--accent-fg);
   }
 </style>

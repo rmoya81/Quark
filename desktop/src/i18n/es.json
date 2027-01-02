@@ -778,5 +778,17 @@
   "ol.usage.medium": "Coste de uso medio",
   "ol.usage.high": "Coste de uso alto",
   "ol.usage.very high": "Coste de uso muy alto",
-  "ol.usage.extra high": "Coste de uso muy alto"
+  "ol.usage.extra high": "Coste de uso muy alto",
+  "cat.all": "Todos los proveedores ({n})",
+  "cat.allText": "Busca en la lista abierta de proveedores de IA, con precios",
+  "cat.search": "Buscar proveedores",
+  "cat.lead": "Todos los proveedores que funcionan con Quark: los que tienen una API compatible con OpenAI y los que Quark trae de serie. Los precios son por millón de tokens leídos, en dólares.",
+  "cat.source": "Lista de",
+  "cat.added": "añadido",
+  "cat.local": "En este ordenador, sin clave",
+  "cat.free": "gratis",
+  "cat.from": "desde {price}/M",
+  "mdl.price": "{in} entrada · {out} salida por M",
+  "cat.title": "Todos los proveedores",
+  "cat.docs": "Documentación de {name} (claves, precios)"
 }

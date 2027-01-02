@@ -71,7 +71,7 @@ DEFAULT_EXPERT_KEYWORDS = (
 
 PROFILE_KEYS = (
     "provider", "model", "base_url", "api_key", "api_key_env", "context_window", "max_tokens",
-    "images", "request_timeout", "description", "label",
+    "images", "request_timeout", "description", "label", "catalog",
 )
 LOCAL_URL_RE = re.compile(r"//(localhost|127\.|0\.0\.0\.0|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)")
 _ANY_URL_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+")

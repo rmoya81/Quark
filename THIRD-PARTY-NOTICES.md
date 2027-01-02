@@ -36,3 +36,13 @@ any of them. The licenses above cover the drawings, not the trademarks. If an ow
 logo to be removed, delete its file and the provider's initial is shown instead.
 
 A local OpenAI-compatible server is not a brand and gets a server icon.
+
+## The list of every provider (models.dev)
+
+Settings › Providers › Every provider reads [models.dev](https://models.dev)'s public list of AI
+providers and models (MIT, github.com/sst/models.dev) when it is opened, and keeps a copy in
+`~/.quark/cache/models-dev.json`. The logos in that list are downloaded from models.dev when a
+provider's row is shown and kept in `~/.quark/cache/logos/`; nothing of them ships with Quark. They
+are the providers' trademarks, shown only to say which provider is which; no permission has been
+asked for or given. Ollama's catalog (Settings › Models › More Ollama models) reads ollama.com's
+own lists of its models the same way, when it is opened.

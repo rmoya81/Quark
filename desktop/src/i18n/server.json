@@ -1233,5 +1233,10 @@
   "That isn't a model name.",
   "Eso no es un nombre de modelo.",
   "Això no és un nom de model."
+ ],
+ [
+  "models.dev didn't answer ({1}) and there's no saved copy of its list.",
+  "models.dev no ha respondido ({1}) y no hay ninguna copia guardada de su lista.",
+  "models.dev no ha respost ({1}) i no hi ha cap còpia desada de la seva llista."
  ]
 ]

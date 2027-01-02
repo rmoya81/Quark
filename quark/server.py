@@ -1009,9 +1009,51 @@ class Server:
             except Exception as exc:  # noqa: BLE001 - offline, or no /models endpoint
                 return {"current": provider.model, "models": [], "error": str(exc)}
             self._models[name] = models
+            self._add_facts(provider, models)
             return {"current": provider.model, "models": models, "closed": self._closed_catalog(provider, models)}
 
         return ask if profile else ask()
+
+    @staticmethod
+    def _add_facts(provider, models: list[dict]) -> None:
+        """Price and context of each model, from models.dev, where its list knows the provider."""
+        from .profile_setup import main_spec
+        from .provider_catalog import catalog_id_of, model_facts
+        from .routing import MAIN_PROFILE, load_profiles
+
+        profile = getattr(provider, "profile", None) or MAIN_PROFILE
+        spec = main_spec() if profile == MAIN_PROFILE else load_profiles().get(profile, {})
+        cid = catalog_id_of(getattr(provider, "name", "") or "", spec.get("catalog"))
+        if not cid:
+            return
+        for m in models:
+            for key, value in model_facts(cid, m.get("id", "")).items():
+                m.setdefault(key, value)
+
+    def m_models_catalog(self, query: str = "") -> Callable[[], dict]:
+        """Every provider Quark can add (models.dev's list), the asked-for ones first."""
+        from .provider_catalog import CatalogError, providers
+
+        def ask() -> dict:
+            try:
+                return {"providers": providers(str(query or ""))}
+            except CatalogError as exc:
+                return {"providers": [], "error": str(exc)}
+
+        return ask
+
+    def m_models_catalog_logos(self, ids: list | None = None) -> Callable[[], dict]:
+        from .provider_catalog import logo
+
+        wanted = [str(i) for i in (ids or [])][:60]
+
+        def ask() -> dict:
+            from concurrent.futures import ThreadPoolExecutor
+
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                return {"logos": dict(zip(wanted, pool.map(logo, wanted)))}
+
+        return ask
 
     @staticmethod
     def _closed_catalog(provider, models: list[dict]) -> bool:
@@ -2170,6 +2212,8 @@ class Server:
         "models.connection.edit": m_models_connection_edit,
         "models.flow.save": m_models_flow_save,
         "models.flow.remove": m_models_flow_remove,
+        "models.catalog": m_models_catalog,
+        "models.catalog.logos": m_models_catalog_logos,
         "models.ollama.cloud": m_models_ollama_cloud,
         "models.ollama.library": m_models_ollama_library,
         "models.ollama.tags": m_models_ollama_tags,
