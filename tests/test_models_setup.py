@@ -280,3 +280,15 @@ def test_any_provider_can_be_removed_once_another_takes_its_place(monkeypatch):
     steps = data["flows"]["F"]["steps"]
     assert steps[0]["model"] == "qwen-b" and steps[0]["profile"] != "kimi" and steps[1] == {"name": "B", "profile": "main"}
     assert [c["provider"] for c in profile_setup.list_connections()] == ["custom"]
+
+
+def test_deleting_the_flow_in_use_goes_back_to_the_way_before_it(tmp_path, monkeypatch):
+    from test_server import call, make_server
+
+    write_config({**BASE, "flows": {"F": {"steps": [{"name": "A", "profile": "main"}]}}})
+    server, out, _ = make_server(tmp_path, monkeypatch, [])
+    call(server, out, "models.way", 1, way="flow", flow="F")
+    assert saved()["way_before_flow"] == "duo" and saved()["duo"]["enabled"] is False
+    reply = call(server, out, "models.flow.remove", 2, name="F")
+    assert reply["result"]["back_to"] == "duo" and reply["result"]["way"] == "duo"
+    assert saved()["duo"]["enabled"] is True and "way_before_flow" not in saved()

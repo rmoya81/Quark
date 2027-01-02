@@ -1457,7 +1457,7 @@ class Server:
         """How Quark works from the next message: "single" (one model), "duo" (worker + expert,
         needs a worker) or "flow" (the steps of flow `flow`)."""
         from .commands import provider_command
-        from .flows import FlowError, set_active
+        from .flows import FlowError, active_flow, set_active
         from .profile_setup import load_duo_settings, mark_saved_from_settings, save_duo
         from .routing import ProfileError
 
@@ -1472,6 +1472,12 @@ class Server:
                 set_active(None)
                 save_duo(duo["worker"], duo.get("expert") or "main", True)
             elif way in ("single", "flow"):
+                if way == "flow" and not active_flow():
+                    # Deleting the flow later goes back to how Quark worked before it.
+                    saved = config.load_saved_config()
+                    on = bool(duo.get("worker")) and duo.get("enabled", True) is not False
+                    saved["way_before_flow"] = "duo" if on else "single"
+                    config.save_config(saved)
                 set_active(flow if way == "flow" else None)
                 if duo.get("worker"):
                     save_duo(duo["worker"], duo.get("expert") or "main", False)
@@ -1582,15 +1588,28 @@ class Server:
         return self.m_models_setup()
 
     def m_models_flow_remove(self, name: str) -> dict:
-        from .flows import FlowError, remove_flow
+        """Deletes a flow. The one in use: Quark goes back to how it worked before it was chosen
+        (one model, or worker + expert), and the answer says which ("back_to")."""
+        from .flows import FlowError, active_flow, remove_flow
+        from .profile_setup import load_duo_settings
 
         self._require_agent()
+        was_active = (active_flow() or (None,))[0] == name
         try:
             remove_flow(name)
         except FlowError as exc:
             raise RequestError(str(exc)) from exc
+        back_to = None
+        if was_active:
+            saved = config.load_saved_config()
+            # Not recorded (a flow chosen before this was kept): the duo if it's set up.
+            back_to = saved.pop("way_before_flow", None) or ("duo" if load_duo_settings(saved).get("worker") else "single")
+            config.save_config(saved)
+            if back_to == "duo" and not load_duo_settings().get("worker"):
+                back_to = "single"
+            self.m_models_way(back_to)
         self._emit_status()
-        return self.m_models_setup()
+        return {**self.m_models_setup(), "back_to": back_to}
 
     def m_sessions(self) -> dict:
         agent = self._require_agent()

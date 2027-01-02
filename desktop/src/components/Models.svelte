@@ -249,7 +249,9 @@
   async function removeDraft() {
     const d = models.draft;
     if (!(await confirmAction(t("flow.confirmDelete", { name: d.previous })))) return;
-    const result = await change("models.flow.remove", { name: d.previous }, t("flow.deleted", { name: d.previous }));
+    const result = await change("models.flow.remove", { name: d.previous }, (r) =>
+      r.back_to ? t("flow.deletedBack", { name: d.previous, way: t(`mdl.way.${r.back_to}`) }) : t("flow.deleted", { name: d.previous }),
+    );
     if (!result) return;
     models.draft = null;
     go("models");
@@ -348,6 +350,7 @@
         {/if}
       </p>
     </div>
+    <button type="button" class="btn wide cancel" onclick={() => ((models.choosing = null), go("providers"))}>{t("mdl.keepIt", { name: connectionName(gone) })}</button>
   {/if}
   {#if !(models.choosing?.kind === "replace" && !sections.length)}
   <div class="searchbar">
@@ -698,6 +701,9 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-lg, 14px);
     background: var(--bg-elev);
+  }
+  .cancel {
+    margin: -4px 0 12px;
   }
   .replace p {
     margin: 0;

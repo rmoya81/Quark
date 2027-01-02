@@ -729,5 +729,7 @@
   "mdl.onlyOne": "{name} és l'únic proveïdor i Quark en necessita un. Afegeix-ne un altre abans de treure'l.",
   "mdl.replaced": "{name} tret. Ara es fa servir {model}.",
   "mdl.inUseNow": "En ús",
-  "mdl.and": "i"
+  "mdl.and": "i",
+  "flow.deletedBack": "Flux «{name}» esborrat. Quark torna a treballar com abans: {way}.",
+  "mdl.keepIt": "Cancel·la: no treure {name}"
 }
