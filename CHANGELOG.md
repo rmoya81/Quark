@@ -18,6 +18,11 @@ All notable changes to this project are documented here. Format loosely follows
   one (a copy made before is shown as one), and a model of it chosen for the worker, the expert
   or a flow step no longer fails with "Missing API key for provider 'openai'".
 - Choosing a model that can't start leaves the settings as they were, instead of half saved.
+- Settings › Providers: every provider can be removed, the main one too. One in use asks first
+  which model of another provider takes its place (main, worker, expert, flow steps move there);
+  the only one left says to add another first.
+- The model chooser shows the model in use at the top, keeps the search box clear of the rows
+  scrolling under it, and marks a saved model the server doesn't list.
 - quark web in Spanish or Catalan: "Model changed…" and its notes (context window, images), the
   duo summary, and a flow's own notes (a step failed, stopped, no files changed) were in English.
   A flow's reply no longer repeats the message as "Flow \"name\": …".

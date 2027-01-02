@@ -92,23 +92,41 @@
   let sections = $derived.by(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
-    return data.connections.map((c) => {
+    const skip = models.choosing?.kind === "replace" ? models.choosing.conn.id : null;
+    return data.connections.filter((c) => c.id !== skip).map((c) => {
       const list = models.lists[c.id] ?? { loading: true, models: [] };
       let rows = list.models.map((m) => m.id).filter((id) => q || !NOT_CHAT.test(id));
       // Models saved for this provider are offered too when the server doesn't list them, but
       // only the ones in use when it does (no leftovers of a provider added twice).
       const listed = !list.loading && !list.error && list.models.length > 0;
-      for (const id of c.models) if (id && !rows.includes(id) && (!listed || inUse.has(id))) rows.unshift(id);
+      const unlisted = new Set();
+      for (const id of c.models)
+        if (id && !rows.includes(id) && (!listed || inUse.has(id))) {
+          rows.unshift(id);
+          if (listed) unlisted.add(id);
+        }
       if (q) rows = rows.filter((id) => id.toLowerCase().includes(q) || modelName(id).toLowerCase().includes(q));
       const typed = query.trim();
       const custom = typed && !list.loading && !list.closed && !rows.includes(typed) ? typed : null;
-      return { c, list, rows: rows.slice(0, 300), custom };
+      return { c, list, rows: rows.slice(0, 300), custom, unlisted };
     });
   });
 
   async function pick(c, id) {
     const what = models.choosing;
     if (!what) return;
+    if (what.kind === "replace") {
+      const gone = what.conn;
+      const done = await change(
+        "models.connection.remove",
+        { profile: gone.id, source: c.id, model: id },
+        t("mdl.replaced", { name: connectionName(gone), model: modelName(id) }),
+      );
+      if (!done) return;
+      models.choosing = null;
+      models.lists = {};
+      return go("providers");
+    }
     if (what.kind === "step") {
       const step = models.draft.steps[what.index];
       step.profile = c.id;
@@ -132,8 +150,20 @@
   });
 
   async function removeConnection(c) {
+    if (c.uses?.length) {
+      // In use: first choose what takes its place, then it goes.
+      models.choosing = { kind: "replace", conn: c, from: "providers" };
+      return go("choose");
+    }
     if (!(await confirmAction(t("mdl.confirmRemove", { name: connectionName(c) }), t("mdl.remove")))) return;
     await change("models.connection.remove", { profile: c.id }, t("mdl.removed", { name: connectionName(c) }));
+  }
+
+  function joinAnd(items) {
+    return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} ${t("mdl.and")} ${items.at(-1)}`;
+  }
+  function useText(u) {
+    return u.kind === "step" ? t("mdl.use.step", { step: u.step, flow: u.flow }) : t(`mdl.use.${u.kind}`);
   }
 
   function usedBy(c) {
@@ -306,10 +336,38 @@
   </div>
 
 {:else if page === "choose"}
-  <div class="search">
-    <Icon name="search" size={16} />
-    <input bind:value={query} placeholder={t("mdl.search")} spellcheck="false" autocomplete="off" />
+  {#if models.choosing?.kind === "replace"}
+    {@const gone = models.choosing.conn}
+    <div class="replace">
+      <span class="mark" style="--tint: {tint(gone)}">{initial(gone)}</span>
+      <p>
+        {#if sections.length}
+          {t("mdl.replaceLead", { name: connectionName(gone), uses: joinAnd(gone.uses.map(useText)) })}
+        {:else}
+          {t("mdl.onlyOne", { name: connectionName(gone) })}
+        {/if}
+      </p>
+    </div>
+  {/if}
+  {#if !(models.choosing?.kind === "replace" && !sections.length)}
+  <div class="searchbar">
+    <div class="search">
+      <Icon name="search" size={16} />
+      <input bind:value={query} placeholder={t("mdl.search")} aria-label={t("mdl.search")} spellcheck="false" autocomplete="off" />
+    </div>
   </div>
+  {/if}
+  {#if chosen?.model && !query.trim()}
+    {@const cc = data.connections.find((x) => x.id === chosen.conn)}
+    <h2 class="sect"><span>{t("mdl.inUseNow")}</span></h2>
+    <div class="group">
+      <button type="button" class="row choice on" onclick={() => cc && pick(cc, chosen.model)} disabled={models.saving || !cc}>
+        {#if cc}<span class="mark small" style="--tint: {tint(cc)}">{initial(cc)}</span>{/if}
+        <span class="text"><span class="label">{modelName(chosen.model)}</span><small>{cc ? connectionName(cc) : ""}{#if modelName(chosen.model) !== chosen.model}{" · "}<span class="mono">{chosen.model}</span>{/if}</small></span>
+        <span class="tick"><Icon name="check" size={18} stroke={2.4} /></span>
+      </button>
+    </div>
+  {/if}
   {#each sections as s (s.c.id)}
     <h2 class="sect">
       <span class="mark small" style="--tint: {tint(s.c)}">{initial(s.c)}</span>
@@ -322,7 +380,7 @@
       {#each s.rows as id (id)}
         {@const on = chosen?.conn === s.c.id && chosen?.model === id}
         <button type="button" class="row choice" class:on onclick={() => pick(s.c, id)} disabled={models.saving}>
-          <span class="text"><span class="label">{modelName(id)}</span>{#if modelName(id) !== id}<small class="mono">{id}</small>{/if}</span>
+          <span class="text"><span class="label">{modelName(id)}</span>{#if modelName(id) !== id}<small class="mono">{id}</small>{/if}{#if s.unlisted.has(id)}<small class="note">{t("mp.unlisted")}</small>{/if}</span>
           <span class="tick">{#if on}<Icon name="check" size={18} stroke={2.4} />{/if}</span>
         </button>
       {/each}
@@ -355,10 +413,8 @@
             {#if c.base_url && c.provider !== "ollama"} · {serverName(c.base_url)}{/if}
           </small>
         </span>
-        {#if !c.profiles.includes("main")}
-          <button type="button" class="icon-btn" title={t("mdl.remove")} aria-label={t("mdl.removeNamed", { name: connectionName(c) })}
-            onclick={() => removeConnection(c)} disabled={models.saving}><Icon name="trash" size={16} /></button>
-        {/if}
+        <button type="button" class="icon-btn" title={t("mdl.remove")} aria-label={t("mdl.removeNamed", { name: connectionName(c) })}
+          onclick={() => removeConnection(c)} disabled={models.saving}><Icon name="trash" size={16} /></button>
       </div>
     {/each}
   </div>
@@ -629,6 +685,25 @@
     height: 40px;
     border-radius: var(--radius);
   }
+  .row .note {
+    color: var(--warn, var(--muted));
+    font-size: var(--fs-xs);
+  }
+  .replace {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    margin: 4px 0 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg, 14px);
+    background: var(--bg-elev);
+  }
+  .replace p {
+    margin: 0;
+    font-size: var(--fs-md);
+    line-height: 1.45;
+  }
   .mark.small {
     width: 28px;
     height: 28px;
@@ -752,10 +827,16 @@
     color: var(--muted);
     font-size: var(--fs-sm);
   }
-  .search {
+  /* The search box stays in sight; its strip hides the rows passing under it. */
+  .searchbar {
     position: sticky;
-    top: 52px;
+    top: calc(52px + env(safe-area-inset-top, 0px));
     z-index: 2;
+    margin: 0 -16px;
+    padding: 4px 16px 8px;
+    background: var(--surface);
+  }
+  .search {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -769,6 +850,8 @@
   }
   .search input {
     flex: 1;
+    min-width: 0;
+    text-overflow: ellipsis;
     height: 100%;
     border: 0;
     background: none;

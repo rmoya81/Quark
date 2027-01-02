@@ -1355,7 +1355,7 @@ class Server:
     def m_models_setup(self) -> dict:
         """Everything Settings › Models and › Providers show, in one answer."""
         from .flows import active_flow, load_flows
-        from .profile_setup import PRESETS, list_connections, main_spec
+        from .profile_setup import PRESETS, connection_uses, list_connections, main_spec
         from .routing import MAIN_PROFILE, load_duo_settings, load_profiles
 
         agent = self._require_agent()
@@ -1381,7 +1381,7 @@ class Server:
                 "worker": role(duo.get("worker")),
                 "expert": role(duo.get("expert") or (MAIN_PROFILE if duo.get("worker") else None)),
             },
-            "connections": list_connections(saved, main),
+            "connections": [{**c, "uses": connection_uses(c["profiles"], saved)} for c in list_connections(saved, main)],
             "flows": [{"name": name, **value} for name, value in load_flows(saved).items()],
             "presets": PRESETS,
             "busy": self.busy,
@@ -1505,13 +1505,17 @@ class Server:
         # Already there (Ollama added again): the one there is, no copy.
         return {**self.m_models_setup(), "added": name, "existed": name in had}
 
-    def m_models_connection_remove(self, profile: str) -> dict:
+    def m_models_connection_remove(self, profile: str, source: str | None = None, model: str | None = None) -> dict:
+        """Removes a provider. With `source`/`model`: what runs on it moves to that model first
+        (main, the duo's roles, flow steps), so any provider can be removed, main's too."""
         from .commands import _profiles
         from .profile_setup import remove_connection
         from .routing import ProfileError
 
         agent = self._require_agent()
         self._adopt_flags()
+        if source:
+            return self._replace_connection(agent, profile, source, model or "")
         if getattr(agent.provider, "profile", None) not in (None, "main") and not agent.duo_active():
             from .profile_setup import list_connections
 
@@ -1526,6 +1530,42 @@ class Server:
         for name in removed:
             self._models.pop(name, None)
             self._picked.pop(name, None)
+        return self.m_models_setup()
+
+    def _replace_connection(self, agent, profile: str, source: str, model: str) -> dict:
+        from .commands import _profiles
+        from .profile_setup import list_connections, replace_connection
+        from .routing import MAIN_PROFILE, ProfileError
+
+        self._require_idle()
+        group = next((g for g in list_connections() if profile in g["profiles"]), None)
+        moves_main = bool(group and MAIN_PROFILE in group["profiles"])
+        before = config.load_saved_config()
+        try:
+            removed = replace_connection(profile, source, model)
+            if moves_main:
+                self._rebuild_keeping_session()
+            else:
+                _profiles(self.agent).reload()
+                self._apply_duo()
+        except (ProfileError, ValueError, RuntimeError, RequestError) as exc:
+            config.save_config(before)
+            try:
+                if moves_main or self.agent is None:
+                    self._try_build(agent.session.name)
+                    self.emit("ready", **self.info())
+                else:
+                    _profiles(self.agent).reload()
+                    self._apply_duo()
+            except Exception:  # noqa: BLE001 - the first error is the one to show
+                pass
+            raise RequestError(str(exc)) from exc
+        for name in removed:
+            self._models.pop(name, None)
+            self._picked.pop(name, None)
+        self._models.clear()
+        self._picked.clear()
+        self._emit_status()
         return self.m_models_setup()
 
     def m_models_flow_save(self, name: str, steps: list, previous: str | None = None, activate: bool = False) -> dict:
