@@ -57,6 +57,11 @@
       // the server takes without listing): the picker must still show, and tick, what is in use.
       if (list.current && !list.loading && !list.models.some((m) => m.id === list.current))
         talks.unshift({ id: list.current, unlisted: !list.error }); // can't say it isn't listed if the list didn't come
+      // The model in use first, as in Settings › Models: seen without scrolling.
+      if (!q) {
+        const at = talks.findIndex((m) => m.id === list.current);
+        if (at > 0) talks.unshift(...talks.splice(at, 1));
+      }
       const rows = (q ? talks.filter((m) => m.id.toLowerCase().includes(q)) : talks).slice(0, 200);
       const custom = typed && !list.loading && !list.closed && !list.models.some((m) => m.id === typed) && typed !== list.current ? typed : null;
       return { ...list, rows, custom };
