@@ -12,6 +12,16 @@ All notable changes to this project are documented here. Format loosely follows
   every message goes through its steps, one after another, each in its own copy of the project;
   the last step answers. Saved in `~/.quark/config.json` (`flows`, `active_flow`).
 
+### Fixed
+- Settings › Providers: Quark started as `--provider openai --base-url http://localhost:11434/v1`
+  is the same provider as Ollama at that address. Adding Ollama again no longer makes a second
+  one (a copy made before is shown as one), and a model of it chosen for the worker, the expert
+  or a flow step no longer fails with "Missing API key for provider 'openai'".
+- Choosing a model that can't start leaves the settings as they were, instead of half saved.
+- A flow step given a model of the main provider keeps it when the main model changes later.
+- Settings pages with long titles on a phone: the back button gives way (its word is cut, or only
+  the arrow is left) instead of running into the title; provider icons are bigger.
+
 ### Changed
 - Settings › Models redone: choose how Quark works (one model, worker + expert, or a flow) and
   pick each role's model from the real lists of all your providers, with a search box. Settings ›

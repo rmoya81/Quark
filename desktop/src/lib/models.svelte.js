@@ -38,6 +38,7 @@ export async function change(method, params, done) {
       localStorage.removeItem(CHOICE_KEY);
     } catch {}
     models.data = result;
+    if (typeof done === "function") done = done(result);
     if (done) toast(done);
     return result;
   } catch (err) {

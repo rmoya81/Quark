@@ -682,6 +682,7 @@
   "mdl.serverName": "Nombre para reconocerlo",
   "mdl.addIt": "Añadir",
   "mdl.added": "{name} añadido",
+  "mdl.alreadyThere": "{name} ya estaba en la lista: no se añade otra vez",
   "flow.title": "Flujo",
   "flow.yours": "Tus flujos",
   "flow.new": "Nuevo flujo",

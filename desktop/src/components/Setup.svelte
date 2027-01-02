@@ -208,11 +208,11 @@
 <div class="setup" data-tauri-drag-region>
   <div class="bar" data-tauri-drag-region>
     {#if MODEL_PAGES.includes(page) && parentOf(page) !== "home"}
-      <button type="button" class="back" onclick={back}><span class="flip"><Icon name="chevron" size={18} /></span>{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</button>
+      <span class="left"><button type="button" class="back" onclick={back} aria-label={t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</span></button></span>
     {:else if page !== "home" && !firstRun}
-      <button type="button" class="back" onclick={back}><span class="flip"><Icon name="chevron" size={18} /></span>{t("side.settings")}</button>
+      <span class="left"><button type="button" class="back" onclick={back} aria-label={t("side.settings")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("side.settings")}</span></button></span>
     {:else if app.info?.ready}
-      <button type="button" class="back" onclick={closeSetup}><span class="flip"><Icon name="chevron" size={18} /></span>{t("setup.chat")}</button>
+      <span class="left"><button type="button" class="back" onclick={closeSetup} aria-label={t("setup.chat")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("setup.chat")}</span></button></span>
     {:else}
       <span></span>
     {/if}
@@ -404,7 +404,10 @@
     top: 0;
     z-index: 5;
     display: grid;
-    grid-template-columns: 1fr auto 1fr;
+    /* The title stays centred; the back button gives way to it: its word is cut, or only the
+       arrow is left when there is no room (long titles, large text on a phone). */
+    grid-template-columns: minmax(48px, 1fr) minmax(0, auto) minmax(0, 1fr);
+    gap: 4px;
     align-items: center;
     height: 52px;
     padding: 0 8px;
@@ -416,6 +419,23 @@
     font-weight: var(--fw-strong);
     text-align: center;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .left {
+    min-width: 0;
+    container-type: inline-size;
+  }
+  .blabel {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  @container (max-width: 96px) {
+    .blabel {
+      display: none;
+    }
   }
   .back {
     justify-self: start;
@@ -430,7 +450,8 @@
     color: var(--accent-fg);
     font-size: var(--fs-md);
     font-weight: var(--fw-medium);
-    min-width: 0;
+    min-width: 44px;
+    max-width: 100%;
     overflow: hidden;
     white-space: nowrap;
   }

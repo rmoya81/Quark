@@ -166,7 +166,12 @@ def build_profile_provider(name: str, spec: dict, extra: dict | None = None) -> 
         try:
             key = config.resolve_api_key(provider_name, key)
         except RuntimeError as exc:
-            raise ProfileError(f'Profile "{name}": {exc}') from None
+            # "openai" at another address (Ollama, a local server) needs no OpenAI key: a profile
+            # made from `quark web --provider openai --base-url …` runs without one.
+            base = (spec.get("base_url") or "").lower()
+            if not (provider_name == "openai" and base and "api.openai.com" not in base):
+                raise ProfileError(f'Profile "{name}": {exc}') from None
+            key = config.OPTIONAL_KEY_PLACEHOLDER
     provider = get_provider(
         provider_name,
         api_key=key,

@@ -102,6 +102,15 @@ def save_flow(name: str, steps: list, previous: str | None = None) -> dict:
     if name != previous and name in flows:
         raise FlowError(f"There is already a flow called '{name}'.")
     clean = clean_steps(steps, set(load_profiles(saved)) | {MAIN_PROFILE})
+    # A step given a model of main's provider keeps it, and its provider, when main changes later.
+    if any(step["profile"] == MAIN_PROFILE and step.get("model") for step in clean):
+        from .profile_setup import profile_for
+
+        for step in clean:
+            if step["profile"] == MAIN_PROFILE and step.get("model"):
+                step["profile"] = profile_for(MAIN_PROFILE, step["model"], saved, main_ok=False)
+                saved = config.load_saved_config()
+                flows = dict(load_flows(saved))
     if previous and previous != name:
         flows.pop(previous, None)
         if saved.get("active_flow") == previous:

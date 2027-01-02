@@ -187,3 +187,64 @@ def test_until_settings_win_the_menu_shows_what_the_flags_run_and_saving_keeps_i
     data = saved()
     assert data["model"] == "glm-5.3-flash:cloud" and data["base_url"] == BASE["base_url"] and "context_window" not in data
     assert server._flag_main() is None
+
+
+def test_openai_started_with_ollamas_address_is_the_same_provider_as_ollama(monkeypatch):
+    """Rubén's PC: `quark web --provider openai --base-url http://localhost:11434/v1`, no OpenAI
+    key. Ollama added again in Settings is the same place, and its models run without a key."""
+    from quark.routing import build_profile_provider, load_profiles
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    main = {"provider": "openai", "model": "glm-5.3-flash:cloud", "base_url": "http://localhost:11434/v1"}
+    write_config({**main, "profiles": {
+        # What 0.17.10's menu left behind: Ollama added twice, and a profile that can't start.
+        "ollama": {"provider": "ollama", "base_url": "http://127.0.0.1:11434/v1/", "model": "glm-5.4:cloud"},
+        "deepseek-v4.1-flash": {"provider": "openai", "base_url": "http://localhost:11434/v1", "model": "deepseek-v4.1-flash:cloud"},
+    }})
+    groups = profile_setup.list_connections()
+    assert len(groups) == 1 and groups[0]["provider"] == "ollama"
+    assert groups[0]["profiles"] == ["main", "ollama", "deepseek-v4.1-flash"]
+    # Adding it again gives back the one there is.
+    assert profile_setup.add_connection({"provider": "ollama", "base_url": "http://localhost:11434/v1"}) == "main"
+    assert set(saved()["profiles"]) == {"ollama", "deepseek-v4.1-flash"}
+    # A model of it for another role: an Ollama profile, which starts with no key.
+    made = profile_setup.profile_for("main", "kimi-k3:cloud")
+    assert saved()["profiles"][made]["provider"] == "ollama"
+    specs = load_profiles()
+    for name in (made, "deepseek-v4.1-flash"):
+        provider = build_profile_provider(name, specs[name])
+        assert provider.model == specs[name]["model"]
+    # A real OpenAI profile still asks for its key.
+    with pytest.raises(ProfileError):
+        build_profile_provider("gpt", {"provider": "openai", "model": "gpt-5"})
+
+
+def test_a_local_server_started_as_openai_is_the_local_server_added_in_settings(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    write_config({"provider": "openai", "model": "qwen", "base_url": "http://0.0.0.0:8080/v1"})
+    assert profile_setup.add_connection({"provider": "custom", "base_url": "http://localhost:8080/v1"}) == "main"
+    assert profile_setup.list_connections()[0]["provider"] == "custom"
+
+
+def test_a_model_that_cant_start_leaves_the_settings_as_they_were(tmp_path, monkeypatch):
+    from test_server import call, make_server
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    write_config({**BASE, "profiles": {**BASE["profiles"], "claude": {"provider": "anthropic", "model": "claude-x"}}})
+    before = saved()
+    server, out, _ = make_server(tmp_path, monkeypatch, [])
+    reply = call(server, out, "models.role", role="worker", source="claude", model="claude-y")
+    assert "Missing API key" in reply["error"]["message"]
+    assert saved() == before
+
+
+def test_a_flow_step_with_a_model_of_mains_provider_keeps_it_when_main_changes():
+    write_config(BASE)
+    flows.save_flow("Mixto", [
+        {"name": "A", "profile": "main", "model": "kimi-k3:cloud"},
+        {"name": "B", "profile": "main"},
+    ])
+    steps = saved()["flows"]["Mixto"]["steps"]
+    pinned = steps[0]["profile"]
+    assert pinned != "main" and steps[1]["profile"] == "main"
+    assert saved()["profiles"][pinned] == {"provider": "ollama", "base_url": BASE["base_url"], "model": "kimi-k3:cloud"}

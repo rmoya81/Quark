@@ -81,14 +81,24 @@
     return step ? { conn: connectionOf(step.profile || "main")?.id, model: stepModel(step) } : null;
   });
 
+  let inUse = $derived.by(() => {
+    const ids = new Set();
+    if (!data) return ids;
+    for (const r of Object.values(data.roles ?? {})) if (r?.model) ids.add(r.model);
+    for (const f of data.flows ?? []) for (const s of f.steps ?? []) ids.add(stepModel(s));
+    return ids;
+  });
+
   let sections = $derived.by(() => {
     if (!data) return [];
     const q = query.trim().toLowerCase();
     return data.connections.map((c) => {
       const list = models.lists[c.id] ?? { loading: true, models: [] };
       let rows = list.models.map((m) => m.id).filter((id) => q || !NOT_CHAT.test(id));
-      // Models saved for this provider (a server that doesn't list them) are offered too.
-      for (const id of c.models) if (id && !rows.includes(id)) rows.unshift(id);
+      // Models saved for this provider are offered too when the server doesn't list them, but
+      // only the ones in use when it does (no leftovers of a provider added twice).
+      const listed = !list.loading && !list.error && list.models.length > 0;
+      for (const id of c.models) if (id && !rows.includes(id) && (!listed || inUse.has(id))) rows.unshift(id);
       if (q) rows = rows.filter((id) => id.toLowerCase().includes(q) || modelName(id).toLowerCase().includes(q));
       const typed = query.trim();
       const custom = typed && !list.loading && !list.closed && !rows.includes(typed) ? typed : null;
@@ -172,7 +182,7 @@
     const result = await change(
       "models.connection.add",
       { spec: { ...spec(), name: add.name.trim() || (p.name === "custom" ? serverName(add.url, true).toLowerCase().replace(/[^a-z0-9_.-]/g, "-") : p.name) }, api_key: add.key.trim() || null },
-      t("mdl.added", { name: providerName(p.name) }),
+      (r) => t(r.existed ? "mdl.alreadyThere" : "mdl.added", { name: providerName(p.name) }),
     );
     if (!result) return;
     models.lists = {};
@@ -606,13 +616,13 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 30px;
-    height: 30px;
-    border-radius: var(--r-sm);
+    width: 42px;
+    height: 42px;
+    border-radius: var(--radius);
     background: var(--tint);
     color: #fff;
     font-weight: var(--fw-strong);
-    font-size: var(--fs-sm);
+    font-size: var(--fs-lg);
   }
   .tile.big {
     width: 40px;
@@ -620,21 +630,21 @@
     border-radius: var(--radius);
   }
   .mark.small {
-    width: 20px;
-    height: 20px;
-    font-size: var(--fs-xs);
-    border-radius: 6px;
+    width: 28px;
+    height: 28px;
+    font-size: var(--fs-sm);
+    border-radius: 8px;
   }
   .stack {
     display: flex;
   }
   .stack .mark {
-    width: 26px;
-    height: 26px;
+    width: 32px;
+    height: 32px;
     margin-left: -6px;
     border: 2px solid var(--bg-elev);
     border-radius: 50%;
-    font-size: var(--fs-xs);
+    font-size: var(--fs-sm);
   }
   .stack .mark:first-child {
     margin-left: 0;
