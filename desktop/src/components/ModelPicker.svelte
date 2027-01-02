@@ -66,9 +66,15 @@
     ...shown.flatMap((list) => list.rows.map((m) => ({ key: `${list.role}/${m.id}`, id: m.id, list }))),
     ...shown.filter((list) => list.custom).map((list) => ({ key: `${list.role}//`, id: list.custom, list })),
   ]);
+  // Opened from one of the duo's chips: start on that model (the expert's chip lands on the expert).
+  const role = typeof app.modelPicker === "string" ? app.modelPicker : null;
+  const inUse = (o) => o.id === o.list.current && (!role || o.list.role === role);
   let at = $derived(
-    index === null ? (query.trim() ? 0 : Math.max(0, options.findIndex((o) => o.id === o.list.current))) : Math.min(index, options.length - 1)
+    index === null ? (query.trim() ? 0 : Math.max(0, options.findIndex(inUse))) : Math.min(index, options.length - 1)
   );
+  // On a phone the keyboard highlight only shows once you type or move: at first the models in use
+  // are the only marked rows, all marked the same way.
+  let moved = $derived(!app.narrow || index !== null || !!query.trim());
   let selected = $derived(options[at]?.key);
   let hovered = null;
   const hover = (key) => {
@@ -79,7 +85,13 @@
   // Keep the selected row in sight when it moved by itself or with the arrows, not the mouse.
   let items;
   $effect(() => {
-    if (selected !== hovered) tick().then(() => items?.querySelector(".sel")?.scrollIntoView({ block: "nearest" }));
+    if (selected !== hovered)
+      tick().then(() => {
+        const row = items?.querySelector(`[data-key="${CSS.escape(selected ?? "")}"]`);
+        // The chosen role's section from its heading, so you see whose list it is.
+        const from = index === null && !query.trim() && role ? row?.closest(".group") : null;
+        (from ?? row)?.scrollIntoView({ block: from ? "start" : "nearest" });
+      });
     hovered = null;
   });
 
@@ -138,8 +150,15 @@
     {/if}
     <div class="items" bind:this={items}>
       {#each shown as list (list.role)}
-        {#if list.profile && (list.role || shown.length > 1)}
-          <div class="list-head">{#if list.role}<b>{t(`mp.role.${list.role}`)}</b>{/if} {list.profile} · {list.provider}</div>
+        <div class="group" class:duo={!!list.role} data-role={list.role}>
+        {#if list.role}
+          <!-- Same icons as the home card's chips: worker = bot, expert = brain. -->
+          <div class="group-head">
+            <span class="gicon"><Icon name={list.role === "Expert" ? "brain" : "bot"} size={18} /></span>
+            <span class="gtext"><b>{t(`mp.role.${list.role}`)}</b><span>{list.profile} · {list.provider}</span></span>
+          </div>
+        {:else if list.profile && shown.length > 1}
+          <div class="list-head">{list.profile} · {list.provider}</div>
         {/if}
         {#if list.error}
           <p class="note">{t("mp.cantList", { profile: list.profile, error: list.error })}</p>
@@ -148,7 +167,8 @@
         {/if}
         {#each list.rows as m (m.id)}
           {@const key = `${list.role}/${m.id}`}
-          <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(m.id, list)}>
+          <button class="item" class:sel={key === selected && moved} class:now={m.id === list.current} data-key={key}
+            onmouseenter={() => hover(key)} onclick={() => pick(m.id, list)} aria-current={m.id === list.current ? "true" : undefined}>
             {#if m.unlisted}
               <span class="two"><span class="id" title={m.id}>{modelName(m.id)}</span><span class="why">{t("mp.unlisted")}</span></span>
             {:else}
@@ -161,10 +181,11 @@
         {:else}
           {#if !list.loading && !list.error && list.closed}<p class="note">{t("mp.noSuch", { profile: list.profile })}</p>{/if}
         {/each}
+        </div>
       {/each}
       {#each shown.filter((l) => l.custom) as list (list.role)}
         {@const key = `${list.role}//`}
-        <button class="item" class:sel={key === selected} onmouseenter={() => hover(key)} onclick={() => pick(list.custom, list)}>
+        <button class="item" class:sel={key === selected && moved} data-key={key} onmouseenter={() => hover(key)} onclick={() => pick(list.custom, list)}>
           {t("mp.use")} <span class="id">{list.custom}</span>{#if list.role}<span class="ctx">{t(`mp.as.${list.role}`, { profile: list.profile })}</span>{/if}
         </button>
       {/each}
@@ -272,6 +293,61 @@
     background: transparent;
     color: var(--text-2);
     text-align: left;
+  }
+  /* The duo: each role in its own block, headed by its icon and name. */
+  .group.duo {
+    border: 1px solid var(--border);
+    border-radius: var(--r-xl);
+    background: color-mix(in srgb, var(--text) 3%, transparent);
+    padding: 4px 4px 6px;
+  }
+  .group.duo + .group.duo {
+    margin-top: 10px;
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 8px 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+  }
+  .gicon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-fg);
+  }
+  .gtext {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .gtext b {
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-strong);
+    color: var(--text);
+  }
+  .gtext span {
+    font-size: var(--fs-xs);
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The model in use, in every list alike. */
+  .item.now .id {
+    font-weight: var(--fw-medium);
+  }
+  .item.now {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--text);
+    font-weight: var(--fw-medium);
   }
   .item.sel {
     background: var(--accent-soft);
