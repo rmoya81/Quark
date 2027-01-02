@@ -23,6 +23,9 @@ All notable changes to this project are documented here. Format loosely follows
   the only one left says to add another first.
 - The model chooser shows the model in use at the top, keeps the search box clear of the rows
   scrolling under it, and marks a saved model the server doesn't list.
+- Deleting the flow in use goes back to how Quark worked before it (one model, or worker +
+  expert) and says so; removing a provider in use can be cancelled; the chat's model picker
+  also puts the model in use first.
 - quark web in Spanish or Catalan: "Model changed…" and its notes (context window, images), the
   duo summary, and a flow's own notes (a step failed, stopped, no files changed) were in English.
   A flow's reply no longer repeats the message as "Flow \"name\": …".

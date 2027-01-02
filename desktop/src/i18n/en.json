@@ -729,5 +729,7 @@
   "mdl.onlyOne": "{name} is your only provider and Quark needs one. Add another before removing it.",
   "mdl.replaced": "{name} removed. {model} is used now.",
   "mdl.inUseNow": "In use",
-  "mdl.and": "and"
+  "mdl.and": "and",
+  "flow.deletedBack": "Flow “{name}” deleted. Quark works as before: {way}.",
+  "mdl.keepIt": "Cancel: keep {name}"
 }
