@@ -1659,6 +1659,132 @@ class Server:
         self._emit_status()
         return {**self.m_models_setup(), "back_to": back_to}
 
+    # -- Ollama's catalog: its cloud models and the ones to download (Settings › Models)
+
+    def _ollama_of(self, profile: str | None) -> str:
+        """The address of the Ollama that profile `profile` talks to."""
+        from .profile_setup import server_of
+
+        provider = self._provider_of(profile)
+        url = getattr(provider, "base_url", "") or ""
+        kind = server_of({"provider": getattr(provider, "name", ""), "base_url": url})[0]
+        if kind != "ollama" and not getattr(provider, "is_ollama", False):
+            raise RequestError("That provider isn't Ollama.")
+        return url
+
+    @staticmethod
+    def _ollama_installed(url: str) -> set[str]:
+        import httpx
+
+        from .ollama_catalog import api_root
+
+        try:
+            response = httpx.get(f"{api_root(url)}/api/tags", timeout=httpx.Timeout(5))
+            response.raise_for_status()
+            names = set()
+            for m in response.json().get("models", []):
+                for name in (m.get("name"), m.get("model")):
+                    if name:
+                        names.add(name)
+                        if name.endswith(":latest"):
+                            names.add(name[: -len(":latest")])
+            return names
+        except (httpx.HTTPError, ValueError):
+            return set()
+
+    def m_models_ollama_cloud(self, profile: str | None = None) -> Callable[[], dict]:
+        """Ollama's cloud models, by the names this Ollama runs them under."""
+        from .ollama_catalog import CatalogError, cloud_models
+
+        url = self._ollama_of(profile)
+
+        def ask() -> dict:
+            try:
+                models = cloud_models()
+            except CatalogError as exc:
+                return {"models": [], "error": str(exc)}
+            installed = self._ollama_installed(url)
+            return {"models": [{**m, "installed": m["id"] in installed} for m in models]}
+
+        return ask
+
+    def m_models_ollama_library(self, profile: str | None = None, query: str = "", page: int = 1) -> Callable[[], dict]:
+        """A page of the models ollama.com has to download (only ones that can use tools)."""
+        from .ollama_catalog import CatalogError, library
+
+        url = self._ollama_of(profile)
+
+        def ask() -> dict:
+            try:
+                found = library(str(query or ""), max(1, int(page or 1)))
+            except CatalogError as exc:
+                return {"models": [], "more": False, "page": page, "error": str(exc)}
+            installed = {n.partition(":")[0] for n in self._ollama_installed(url)}
+            for m in found["models"]:
+                m["installed"] = m["family"] in installed
+            return found
+
+        return ask
+
+    def m_models_ollama_tags(self, family: str, profile: str | None = None) -> Callable[[], dict]:
+        """The variants of one model, with their download sizes and which are on this Ollama."""
+        from .ollama_catalog import PULLS, CatalogError, tags
+
+        url = self._ollama_of(profile)
+
+        def ask() -> dict:
+            try:
+                found = tags(family)
+            except CatalogError as exc:
+                return {"tags": [], "error": str(exc)}
+            installed = self._ollama_installed(url)
+            running = {j["model"]: j for j in PULLS.list(url)}
+            return {"tags": [{**t, "installed": t["id"] in installed, "pull": running.get(t["id"])} for t in found]}
+
+        return ask
+
+    def m_models_ollama_pull(self, model: str, profile: str | None = None) -> dict:
+        """Downloads `model` to this Ollama: only ever asked for by the person, from Settings."""
+        import re
+
+        from .ollama_catalog import PULLS
+
+        url = self._ollama_of(profile)
+        if not re.fullmatch(r"[A-Za-z0-9._/-]+(:[A-Za-z0-9._-]+)?", model or ""):
+            raise RequestError("That isn't a model name.")
+        return PULLS.start(url, model)
+
+    def m_models_ollama_pulls(self, profile: str | None = None) -> dict:
+        from .ollama_catalog import PULLS
+
+        return {"pulls": PULLS.list(self._ollama_of(profile))}
+
+    def m_models_ollama_cancel(self, model: str, profile: str | None = None) -> dict:
+        from .ollama_catalog import PULLS
+
+        url = self._ollama_of(profile)
+        PULLS.cancel(url, model)
+        return {"pulls": PULLS.list(url)}
+
+    def m_models_ollama_signed_in(self, model: str, profile: str | None = None) -> Callable[[], dict]:
+        """Before a cloud model is chosen: this Ollama is signed in to ollama.com and knows it.
+        Not signed in: `signin_url`, the link Ollama gives to connect it from any browser."""
+        from .ollama_catalog import CatalogError, SignInNeeded, ensure_cloud
+
+        url = self._ollama_of(profile)
+
+        def ask() -> dict:
+            try:
+                ensure_cloud(url, model)
+            except SignInNeeded as exc:
+                return {"ok": False, "error": str(exc), "signin_url": exc.url}
+            except CatalogError as exc:
+                return {"ok": False, "error": str(exc)}
+            self._models.pop(profile, None)
+            return {"ok": True}
+
+        return ask
+
     def m_sessions(self) -> dict:
         agent = self._require_agent()
         return {"current": agent.session.name, "nodes": Session.tree(agent.session.directory)}
@@ -2044,6 +2170,13 @@ class Server:
         "models.connection.edit": m_models_connection_edit,
         "models.flow.save": m_models_flow_save,
         "models.flow.remove": m_models_flow_remove,
+        "models.ollama.cloud": m_models_ollama_cloud,
+        "models.ollama.library": m_models_ollama_library,
+        "models.ollama.tags": m_models_ollama_tags,
+        "models.ollama.pull": m_models_ollama_pull,
+        "models.ollama.pulls": m_models_ollama_pulls,
+        "models.ollama.cancel": m_models_ollama_cancel,
+        "models.ollama.signed_in": m_models_ollama_signed_in,
         "sessions": m_sessions,
         "search": m_search,
         "open_session": m_open_session,

@@ -3,7 +3,7 @@
   import Logo from "./Logo.svelte";
   import Icon from "./Icon.svelte";
   import Models from "./Models.svelte";
-  import { models, loadModels, connectionName } from "../lib/models.svelte.js";
+  import { models, ol, loadModels, connectionName } from "../lib/models.svelte.js";
   import Permissions from "./Permissions.svelte";
   import { core } from "../lib/core.js";
   import { t, i18n, LANGUAGES, setLanguage, serverText } from "../lib/i18n.svelte.js";
@@ -90,14 +90,16 @@
   if (!firstRun) loadModels();
   const TITLES = { model: "setup.model", provider: "setup.provider", tools: "setup.tools", shell: "setup.shellCommands", lang: "setup.language",
     theme: "setup.theme", perms: "perm.title", about: "setup.about", models: "mdl.title", providers: "mdl.providers",
-    addProvider: "mdl.addProvider", editProvider: "mdl.editProvider", templates: "flow.new", flow: "flow.title" };
+    addProvider: "mdl.addProvider", editProvider: "mdl.editProvider", templates: "flow.new", flow: "flow.title", ollama: "ol.more" };
   // Settings › Models has pages of its own; Back goes to the one it came from.
-  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "editProvider", "templates", "flow"];
+  const MODEL_PAGES = ["models", "providers", "choose", "addProvider", "editProvider", "templates", "flow", "ollama", "ollamaModel"];
   function parentOf(name) {
     if (name === "choose") return models.choosing?.kind === "step" ? "flow" : models.choosing?.from || "models";
     if (name === "addProvider") return models.choosing ? "choose" : "providers";
     if (name === "editProvider") return models.editing?.from || "providers";
     if (name === "templates" || name === "flow") return "models";
+    if (name === "ollama") return models.choosing ? "choose" : "providers";
+    if (name === "ollamaModel") return "ollama";
     return "home";
   }
   // The back button shows its word only when the whole word fits; a cut word («Prove…») reads
@@ -115,6 +117,10 @@
     return { update: () => queueMicrotask(check), destroy: () => watch.disconnect() };
   }
 
+  function backLabel(name) {
+    const to = parentOf(name);
+    return { choose: "mdl.back", flow: "flow.title", providers: "mdl.providers", ollama: "ol.toDownload" }[to] ?? "mdl.title";
+  }
   function back() {
     if (!MODEL_PAGES.includes(page)) return cancel();
     const to = parentOf(page);
@@ -130,6 +136,7 @@
       return c ? t(`mdl.role.${c.role}`) : t("setup.model");
     }
     if (page === "flow") return models.draft?.isNew ? t("flow.new") : t("flow.title");
+    if (page === "ollamaModel") return ol.family?.family || "Ollama";
     return t(TITLES[page]);
   }
   // What the Models row says: the one model, "Worker + expert", or the flow in use.
@@ -225,7 +232,7 @@
 <div class="setup" data-tauri-drag-region>
   <div class="bar" data-tauri-drag-region>
     {#if MODEL_PAGES.includes(page) && parentOf(page) !== "home"}
-      <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={back} aria-label={t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t(parentOf(page) === "choose" ? "mdl.back" : parentOf(page) === "flow" ? "flow.title" : parentOf(page) === "providers" ? "mdl.providers" : "mdl.title")}</span></button></span>
+      <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={back} aria-label={t(backLabel(page))}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t(backLabel(page))}</span></button></span>
     {:else if page !== "home" && !firstRun}
       <span class="left"><button type="button" class="back" use:wholeLabel={page} onclick={back} aria-label={t("side.settings")}><span class="flip"><Icon name="chevron" size={20} /></span><span class="blabel">{t("side.settings")}</span></button></span>
     {:else if app.info?.ready}

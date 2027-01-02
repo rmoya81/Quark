@@ -9,7 +9,7 @@
   import { providerLogo } from "../lib/providerLogos.js";
   import { t, serverText } from "../lib/i18n.svelte.js";
   import {
-    models, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
+    models, ol, loadModels, change, loadList, connectionOf, connectionName, stepModel, templates, newDraft, editDraft,
   } from "../lib/models.svelte.js";
 
   let { page, go } = $props();
@@ -141,6 +141,154 @@
     // The duo needs its two models: after the worker, the expert if it isn't chosen yet.
     models.choosing = null;
     go("models");
+  }
+
+
+  // -- Ollama's catalog: its cloud models and the ones to download, beyond what's installed
+
+  let pollTimer = null;
+
+  function openOllama(c) {
+    if (ol.conn?.id !== c.id) Object.assign(ol, { cloud: null, lib: null, query: "", family: null, tags: null, pulls: {} });
+    ol.conn = c;
+    ol.signin = null;
+    go("ollama");
+    loadOllama();
+  }
+  function loadOllama() {
+    if (!ol.conn) return;
+    if (ol.tab === "cloud" && !ol.cloud) {
+      ol.cloud = { loading: true, models: [] };
+      core.request("models.ollama.cloud", { profile: ol.conn.id })
+        .then((r) => (ol.cloud = { loading: false, models: r.models || [], error: r.error }))
+        .catch((e) => (ol.cloud = { loading: false, models: [], error: e.message }));
+    }
+    if (ol.tab === "download" && !ol.lib) searchLibrary();
+  }
+  let searchTimer = null;
+  function searchLibrary(page = 1) {
+    const query = ol.query.trim();
+    const keep = page > 1 ? ol.lib?.models ?? [] : [];
+    ol.lib = { loading: true, models: keep, more: false, page, query };
+    core.request("models.ollama.library", { profile: ol.conn.id, query, page })
+      .then((r) => {
+        if (ol.lib?.query !== query) return; // typed on since
+        ol.lib = { loading: false, models: [...keep, ...(r.models || [])], more: r.more, page, query, error: r.error };
+      })
+      .catch((e) => (ol.lib = { loading: false, models: keep, more: false, page, query, error: e.message }));
+  }
+  function typed() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => searchLibrary(1), 350);
+  }
+  function setTab(tab) {
+    ol.tab = tab;
+    loadOllama();
+  }
+  function openFamily(m) {
+    ol.family = m;
+    ol.all = false;
+    go("ollamaModel");
+    loadTags();
+  }
+  function loadTags() {
+    ol.tags = { loading: true, tags: [] };
+    core.request("models.ollama.tags", { profile: ol.conn.id, family: ol.family.family })
+      .then((r) => {
+        ol.tags = { loading: false, tags: r.tags || [], error: r.error };
+        for (const tg of ol.tags.tags) if (tg.pull) ol.pulls[tg.id] = tg.pull;
+        watchPulls();
+      })
+      .catch((e) => (ol.tags = { loading: false, tags: [], error: e.message }));
+  }
+  // The usual variants (sizes, "latest"): the quantizations and Mac-only builds on request.
+  const PLAIN_TAG = /^(latest|e?\d+(\.\d+)?[bm](-a\d+(\.\d+)?b)?)$/i;
+  let shownTags = $derived.by(() => {
+    let all = (ol.tags?.tags ?? []).filter((tg) => !tg.cloud);
+    // "latest" is another variant under a second name: that one is marked as Ollama's pick.
+    const latest = all.find((tg) => tg.tag === "latest");
+    const same = latest?.digest && all.find((tg) => tg !== latest && tg.digest === latest.digest);
+    if (same) {
+      all = all.filter((tg) => tg !== latest).map((tg) => (tg === same ? { ...tg, recommended: true, installed: tg.installed || latest.installed } : tg));
+    }
+    const plain = all.filter((tg) => PLAIN_TAG.test(tg.tag));
+    return { rows: ol.all || plain.length === 0 ? all : plain, hidden: all.length - plain.length };
+  });
+  let cloudTags = $derived((ol.tags?.tags ?? []).filter((tg) => tg.cloud));
+
+  const gb = (tg) => (tg.size ? tg.size.replace(/(\d)\.(\d)/g, (_, a, b) => (app.lang === "en" ? `${a}.${b}` : `${a},${b}`)).replace(/(\d)([KMGT]B)/g, "$1 $2").replace(/ [KMGT]B - /, "–") : "");
+  function count(n) {
+    if (n == null) return "";
+    if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)} k`;
+    return String(n);
+  }
+
+  async function download(tg) {
+    const ok = await confirmAction(t("ol.confirm", { model: tg.id, size: gb(tg) || "?" }), t("ol.download"));
+    if (!ok) return;
+    try {
+      ol.pulls[tg.id] = await core.request("models.ollama.pull", { profile: ol.conn.id, model: tg.id });
+      watchPulls();
+    } catch (err) {
+      toast(serverText(err.message), "error");
+    }
+  }
+  async function cancelPull(tg) {
+    try {
+      const r = await core.request("models.ollama.cancel", { profile: ol.conn.id, model: tg.id });
+      for (const j of r.pulls || []) ol.pulls[j.model] = j;
+    } catch {}
+  }
+  function watchPulls() {
+    if (pollTimer) return;
+    const running = () => Object.values(ol.pulls).some((j) => j.state === "running");
+    if (!running()) return;
+    pollTimer = setInterval(async () => {
+      if (!ol.conn) return;
+      try {
+        const r = await core.request("models.ollama.pulls", { profile: ol.conn.id });
+        for (const j of r.pulls || []) {
+          const before = ol.pulls[j.model]?.state;
+          ol.pulls[j.model] = j;
+          if (before === "running" && j.state === "done") {
+            toast(t("ol.downloaded", { model: j.model }));
+            const tg = ol.tags?.tags.find((x) => x.id === j.model);
+            if (tg) tg.installed = true;
+            delete models.lists[ol.conn.id];
+          } else if (before === "running" && j.state === "failed") toast(serverText(j.error || ""), "error");
+        }
+      } catch {}
+      if (!running()) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }, 1000);
+  }
+  $effect(() => () => pollTimer && clearInterval(pollTimer));
+  const USAGE = { low: 1, medium: 2, high: 3, "very high": 4, "extra high": 4 };
+  const percent = (j) => (j?.total ? Math.floor((100 * j.completed) / j.total) : 0);
+
+  // Chosen from the catalog: for the role or step the chooser was opened for.
+  async function useOllama(id, cloud) {
+    if (!models.choosing) return toast(t("ol.chooseFromModels"));
+    if (cloud) {
+      ol.signin = { checking: id };
+      let r;
+      try {
+        r = await core.request("models.ollama.signed_in", { profile: ol.conn.id, model: id });
+      } catch (err) {
+        r = { ok: false, error: err.message };
+      }
+      if (!r.ok) {
+        ol.signin = { model: id, error: r.error, url: r.signin_url };
+        requestAnimationFrame(() => document.querySelector(".signin")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+        return;
+      }
+      ol.signin = null;
+    }
+    delete models.lists[ol.conn.id];
+    await pick(ol.conn, id);
   }
 
 
@@ -452,9 +600,139 @@
       {#if !s.rows.length && !s.custom && !s.list.loading}
         <p class="empty">{s.list.error ? serverText(s.list.error) : query.trim() ? t("mdl.noMatch") : t("mdl.noList")}</p>
       {/if}
+      {#if s.c.provider === "ollama" && models.choosing?.kind !== "replace"}
+        <button type="button" class="row add more" onclick={() => openOllama(s.c)}>
+          <span class="text"><span class="label">{t("ol.more")}</span><small>{t("ol.moreText")}</small></span>
+          <span class="chev"><Icon name="chevron" size={18} /></span>
+        </button>
+      {/if}
     </div>
   {/each}
   <button type="button" class="btn ghost wide" onclick={() => go("addProvider")}><Icon name="plus" size={16} /> {t("mdl.addProvider")}</button>
+
+{:else if page === "ollama" && ol.conn}
+  <div class="seg" role="tablist" aria-label={t("ol.more")}>
+    <button type="button" role="tab" aria-selected={ol.tab === "cloud"} class:on={ol.tab === "cloud"} onclick={() => setTab("cloud")}><Icon name="cloud" size={16} /> {t("ol.cloud")}</button>
+    <button type="button" role="tab" aria-selected={ol.tab === "download"} class:on={ol.tab === "download"} onclick={() => setTab("download")}><Icon name="download" size={16} /> {t("ol.toDownload")}</button>
+  </div>
+  {#if ol.tab === "cloud"}
+    <p class="foot top">{t("ol.cloudLead")}</p>
+    {#if ol.signin?.error}
+      <div class="replace signin">
+        <p>{serverText(ol.signin.error)}</p>
+        {#if ol.signin.url}<a class="btn primary wide" href={ol.signin.url} target="_blank" rel="noopener noreferrer">{t("ol.signIn")}</a>{/if}
+        <button type="button" class="btn ghost wide" onclick={() => useOllama(ol.signin.model, true)}>{t("ol.tryAgain")}</button>
+      </div>
+    {/if}
+    <div class="group">
+      {#if !ol.cloud || ol.cloud.loading}
+        <p class="empty">{t("common.loading")}</p>
+      {:else if ol.cloud.error}
+        <p class="empty">{serverText(ol.cloud.error)}</p>
+      {:else}
+        {#each ol.cloud.models as m (m.id)}
+          {@const on = chosen?.conn === ol.conn.id && chosen?.model === m.id}
+          <button type="button" class="row choice" class:on onclick={() => useOllama(m.id, true)} disabled={models.saving || !!ol.signin?.checking || !m.tools}>
+            <span class="text">
+              <span class="label">{modelName(m.id)}{#if m.installed}<span class="tag">{t("ol.added")}</span>{/if}</span>
+              {#if m.description}<small class="desc">{m.description}</small>{/if}
+              <small class="facts">{#if m.usage}<span class="cost" title={t(`ol.usage.${m.usage}`)}>{#each [1, 2, 3, 4] as n}<b class:off={n > USAGE[m.usage]}>$</b>{/each}</span>{/if}{#if m.context}<span>{t("ol.context", { n: m.context })}</span>{/if}{#if m.images}<span>{t("ol.images")}</span>{/if}{#if !m.tools}<span>{t("ol.noTools")}</span>{/if}<span class="mono">{m.id}</span></small>
+            </span>
+            <span class="tick">{#if ol.signin?.checking === m.id}…{:else if on}<Icon name="check" size={18} stroke={2.4} />{/if}</span>
+          </button>
+        {/each}
+      {/if}
+    </div>
+  {:else}
+    <div class="searchbar">
+      <div class="search">
+        <Icon name="search" size={16} />
+        <input bind:value={ol.query} oninput={typed} placeholder={t("ol.search")} aria-label={t("ol.search")} spellcheck="false" autocomplete="off" />
+      </div>
+    </div>
+    <p class="foot top">{t("ol.downloadLead")}</p>
+    <div class="group">
+      {#each ol.lib?.models ?? [] as m (m.family)}
+        <button type="button" class="row" onclick={() => openFamily(m)}>
+          <span class="text">
+            <span class="label">{m.family}{#if m.installed}<span class="tag">{t("ol.installed")}</span>{/if}</span>
+            {#if m.description}<small class="desc">{m.description}</small>{/if}
+            <small class="facts">{#each m.sizes as z}<span class="chip">{z}</span>{/each}{#if m.downloads}<span>{t("ol.downloads", { n: count(m.downloads) })}</span>{/if}</small>
+          </span>
+          <span class="chev"><Icon name="chevron" size={18} /></span>
+        </button>
+      {/each}
+      {#if ol.lib?.loading}
+        <p class="empty">{t("common.loading")}</p>
+      {:else if ol.lib?.error}
+        <p class="empty">{serverText(ol.lib.error)}</p>
+      {:else if ol.lib && !ol.lib.models.length}
+        <p class="empty">{t("mdl.noMatch")}</p>
+      {/if}
+    </div>
+    {#if ol.lib?.more && !ol.lib.loading}
+      <button type="button" class="btn ghost wide" onclick={() => searchLibrary(ol.lib.page + 1)}>{t("ol.moreResults")}</button>
+    {/if}
+  {/if}
+  <p class="foot">{t("ol.source")} <a href="https://ollama.com/search" target="_blank" rel="noopener noreferrer">ollama.com</a></p>
+
+{:else if page === "ollamaModel" && ol.family}
+  {@const f = ol.family}
+  {#if f.description}<p class="foot top">{f.description}</p>{/if}
+  <h2 class="sect"><span>{t("ol.variants")}</span></h2>
+  <div class="group">
+    {#if !ol.tags || ol.tags.loading}
+      <p class="empty">{t("common.loading")}</p>
+    {:else if ol.tags.error}
+      <p class="empty">{serverText(ol.tags.error)}</p>
+    {:else}
+      {#each shownTags.rows as tg (tg.id)}
+        {@const job = ol.pulls[tg.id]}
+        {@const on = chosen?.conn === ol.conn.id && (chosen?.model === tg.id || (tg.tag === "latest" && chosen?.model === f.family))}
+        <div class="row variant" class:on>
+          <span class="text">
+            <span class="label"><b>{tg.tag}</b>{#if tg.recommended}<span class="tag">{t("ol.recommended")}</span>{/if}{#if tg.installed || job?.state === "done"}<span class="tag">{t("ol.installed")}</span>{/if}</span>
+            <small class="facts">{#if tg.size}<span>{gb(tg)}</span>{/if}{#if tg.context}<span>{t("ol.context", { n: tg.context })}</span>{/if}{#if tg.images}<span>{t("ol.images")}</span>{/if}</small>
+            {#if job?.state === "running"}
+              <div class="dlbar" role="progressbar" aria-valuenow={percent(job)} aria-valuemin="0" aria-valuemax="100"><div class="fill" style:width="{percent(job)}%"></div></div>
+              <small>{job.total ? t("ol.progress", { n: percent(job) }) : t("ol.preparing")}</small>
+            {:else if job?.state === "failed"}
+              <small class="note">{serverText(job.error || "")}</small>
+            {/if}
+          </span>
+          {#if tg.installed || job?.state === "done"}
+            <button type="button" class="btn small" class:primary={!on} onclick={() => useOllama(tg.id, false)} disabled={models.saving || on}>{on ? t("ol.inUse") : t("ol.use")}</button>
+          {:else if job?.state === "running"}
+            <button type="button" class="btn small ghost" onclick={() => cancelPull(tg)}>{t("common.cancel")}</button>
+          {:else}
+            <button type="button" class="btn small" onclick={() => download(tg)}><Icon name="download" size={15} /> {t("ol.download")}</button>
+          {/if}
+        </div>
+      {/each}
+      {#if !shownTags.rows.length}<p class="empty">{t("ol.noVariants")}</p>{/if}
+    {/if}
+  </div>
+  {#if shownTags.hidden > 0 && !ol.all}
+    <button type="button" class="btn ghost wide" onclick={() => (ol.all = true)}>{t("ol.allVariants", { n: shownTags.hidden })}</button>
+  {/if}
+  {#if cloudTags.length}
+    <h2 class="sect"><span>{t("ol.alsoCloud")}</span></h2>
+    <div class="group">
+      {#each cloudTags as tg (tg.id)}
+        <button type="button" class="row" onclick={() => useOllama(tg.id, true)} disabled={models.saving}>
+          <span class="text"><span class="label">{tg.id}</span><small>{t("ol.noSpace")}</small></span>
+          <span class="chev"><Icon name="cloud" size={18} /></span>
+        </button>
+      {/each}
+    </div>
+    {#if ol.signin?.error}
+      <div class="replace signin">
+        <p>{serverText(ol.signin.error)}</p>
+        {#if ol.signin.url}<a class="btn primary wide" href={ol.signin.url} target="_blank" rel="noopener noreferrer">{t("ol.signIn")}</a>{/if}
+      </div>
+    {/if}
+  {/if}
+  <p class="foot">{t("ol.downloadWhere")} <a href={`https://ollama.com/library/${f.family}`} target="_blank" rel="noopener noreferrer">ollama.com/library/{f.family}</a></p>
 
 {:else if page === "providers"}
   <div class="group">
@@ -1353,5 +1631,97 @@
     color: var(--danger);
     background: none;
     border: 0;
+  }
+  /* Ollama's catalog */
+  .seg {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--bg-elev);
+  }
+  .seg button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 42px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--muted);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+  }
+  .seg button.on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .foot.top {
+    margin: 12px 4px 10px;
+  }
+  .row .desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .row .facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 10px;
+    align-items: center;
+  }
+  .chip {
+    display: inline-block;
+    padding: 0 7px;
+    border-radius: var(--r-full);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: var(--fs-xs);
+    line-height: 1.6;
+  }
+  .row.variant.on {
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+  .btn.small {
+    flex: none;
+    min-height: 38px;
+    padding: 0 14px;
+    gap: 6px;
+  }
+  .dlbar {
+    display: block;
+    width: 100%;
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 3px;
+    background: color-mix(in srgb, var(--text) 14%, transparent);
+    overflow: hidden;
+  }
+  .dlbar .fill {
+    display: block;
+    height: 6px;
+    background: var(--accent);
+    transition: width 0.4s var(--ease);
+  }
+  .cost b {
+    font-weight: var(--fw-strong);
+    color: var(--text);
+  }
+  .cost b.off {
+    color: var(--border);
+  }
+  .signin {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .signin .btn {
+    text-align: center;
+    text-decoration: none;
   }
 </style>

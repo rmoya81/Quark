@@ -1,0 +1,656 @@
+
+<!doctype html>
+<html class="h-full overflow-y-scroll">
+  <body
+    class="
+      antialiased
+      bg-white
+      min-h-screen
+      w-full
+      m-0
+      flex
+      flex-col
+    "
+    hx-on:keydown="
+      if (event.target.tagName === 'INPUT' || event.target.tagName === 'TEXTAREA') {
+        // Ignore key events in input fields.
+        return;
+      }
+      if ((event.metaKey && event.key === 'k') || event.key === '/') {
+        const sp = htmx.find('#search') || htmx.find('#form-input') || htmx.find('#filter');
+        if (sp) {
+          event.preventDefault();
+          sp.focus();
+        }
+      }
+    "
+  >
+<header class="group/header sticky top-0 z-40 flex h-header shrink-0 items-center gap-6 whitespace-nowrap bg-white px-5 text-lg leading-6 text-black sm:px-8 md:max-lg:gap-4 lg:max-xl:has-[#search]:gap-4">
+  <a href="/" aria-label="Ollama home" class="flex-none"><img src="/public/ollama_new_year.png" alt="Ollama" width="52" height="52" class="relative -top-1 -ml-[7px] -mr-2 size-13 max-w-none" /></a>
+  <nav aria-label="Main navigation" class="ml-3 hidden items-center gap-7 md:flex md:max-lg:gap-5 max-[50rem]:ml-0 max-[50rem]:gap-4! max-lg:group-has-[#search]/header:hidden">
+    <details name="nav-menu" class="group relative">
+      <summary class="inline-flex cursor-pointer list-none items-center gap-2 underline-offset-4 hover:underline [&::-webkit-details-marker]:hidden">
+        Meet Ollama
+      </summary>
+      <div class="absolute -left-3 top-8 flex min-w-48 flex-col rounded-2xl border border-warm-ink/15 bg-white p-2 shadow-menu">
+        <a href="/use-cases/coding" class="rounded-lg px-2.5 py-2 text-warm-ink hover:bg-warm-soft">Ollama for Coding</a>
+        <a href="/use-cases/security" class="rounded-lg px-2.5 py-2 text-warm-ink hover:bg-warm-soft">Ollama for Security</a>
+      </div>
+    </details>
+  <a href="https://docs.ollama.com" class="underline-offset-4 hover:underline">Docs</a>
+  <a href="/search" class="underline-offset-4 hover:underline">Models</a>
+  <a href="/pricing" class="underline-offset-4 hover:underline">Pricing</a>
+  </nav>
+  <div class="flex min-w-0 flex-1 justify-center whitespace-normal"></div>
+  <a href="https://github.com/ollama/ollama" class="hidden items-center gap-1.5 text-[17px] lg:inline-flex max-xl:group-has-[#search]/header:hidden">
+    <span class="sr-only">Ollama on GitHub</span>
+    <span>192.2K</span> <span class="sr-only">stars</span>
+  </a>
+    <a href="/signin" class="hidden underline-offset-4 hover:underline md:inline max-lg:group-has-[#search]/header:hidden">Sign in</a>
+    <div class="hidden items-center gap-2.5 md:flex max-lg:group-has-[#search]/header:hidden">
+      <a href="/contact-sales" aria-label="Talk to us about Ollama Enterprise" class="inline-flex h-10 items-center rounded-full px-4 text-[15px] font-medium text-neutral-900 ring-1 ring-inset ring-black/15 hover:ring-black/30">Talk to us</a>
+      <a href="/download" aria-label="Download Ollama" class="inline-flex h-10 items-center rounded-full bg-neutral-900 px-4 text-[15px] font-medium text-white hover:bg-black hover:text-white">Download</a>
+    </div>
+  <div class="flex items-center md:hidden max-lg:group-has-[#search]/header:flex">
+    <input
+      type="checkbox"
+      id="menu"
+      aria-label="Toggle menu"
+      class="peer sr-only"
+      onchange="if (!this.checked) document.getElementById('mobile-meet-ollama').open = false"
+    />
+    <label for="menu" aria-label="Open menu" class="block cursor-pointer peer-checked:hidden peer-focus-visible:outline-2">
+    </label>
+    <label for="menu" aria-label="Close menu" class="fixed right-5 top-5 z-50 hidden cursor-pointer peer-checked:block peer-focus-visible:outline-2 sm:right-8">
+    </label>
+    <div class="fixed inset-0 z-40 hidden overflow-y-auto bg-white peer-checked:block">
+      <nav aria-label="Mobile navigation" class="flex flex-col gap-5 whitespace-normal px-5 pb-8 pt-[5.5rem] text-3xl underline-offset-4 sm:px-8 [&_:is(a,input)]:hover:underline [&_:is(a,input)]:focus-visible:underline [&_:is(a,input)]:active:underline">
+        <details id="mobile-meet-ollama" class="group">
+          <summary class="flex cursor-pointer list-none items-center justify-between hover:underline focus-visible:underline [&::-webkit-details-marker]:hidden">
+            Meet Ollama
+          </summary>
+          <div class="mt-4 flex flex-col gap-4 pl-4 text-2xl">
+            <a href="/use-cases/coding">Ollama for Coding</a>
+            <a href="/use-cases/security">Ollama for Security</a>
+          </div>
+        </details>
+  <a href="https://docs.ollama.com" class="underline-offset-4 hover:underline">Docs</a>
+  <a href="/search" class="underline-offset-4 hover:underline">Models</a>
+  <a href="/pricing" class="underline-offset-4 hover:underline">Pricing</a>
+          <a href="/signin">Sign in</a>
+          <a href="/contact-sales" aria-label="Talk to us about Ollama Enterprise">Talk to us</a>
+          <a href="/download" aria-label="Download Ollama">Download</a>
+      </nav>
+    </div>
+  </div>
+</header>
+<main class="w-full px-5 pb-16 text-ink sm:px-6">
+  <form
+    class="mx-auto max-w-[44rem] xl:grid xl:max-w-none xl:grid-cols-[minmax(0,1fr)_minmax(0,44rem)_minmax(23.25rem,1fr)] xl:grid-rows-[auto_1fr]"
+    hx-get="/search"
+    hx-target="#searchresults"
+    hx-trigger="submit, keyup changed delay:100ms from:[name=q], search"
+    hx-include="[name=q], [name=c], [name=o], [name=s]"
+    hx-replace-url="true"
+    hx-on:change="
+      const size = this.querySelector('[name=s]');
+      if (this.querySelector('[value=cloud]:checked')) size.value = '';
+      document.getElementById('filters-count').textContent = [...this.querySelectorAll('input[name=c]:checked')].filter(i => i.value).length + (size.value ? 1 : 0) || '';
+    "
+  >
+    <input type="checkbox" id="filters-toggle" class="peer sr-only">
+    <div class="flex h-[5.75rem] items-center gap-1.5 xl:col-start-2 xl:row-start-1">
+      <h1 class="sr-only">Models</h1>
+      <div class="flex h-[3.25rem] min-w-0 flex-1 items-center rounded-full bg-fill pr-1.5 text-muted">
+        <label for="form-input" class="flex h-full min-w-0 flex-1 cursor-text items-center gap-3 pl-[1.125rem]">
+          <input
+            id="form-input"
+            name="q"
+            type="search"
+            value=""
+            class="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-base text-ink placeholder:text-muted focus:outline-hidden focus:ring-0"
+            placeholder="Search models"
+            aria-label="Search models"
+            autofocus
+            autocomplete="off"
+            spellcheck="false"
+          />
+        </label>
+<div id="search-sort-control" class="relative flex-none">
+<label id="search-sort-native" class="relative flex h-10 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-body font-medium text-secondary hover:bg-hover hover:text-ink has-[:focus-visible]:bg-hover max-sm:px-2.5">
+  <select id="search-sort" hx-get="/search" name="o" aria-label="Sort" class="cursor-pointer appearance-none border-0 bg-transparent bg-none p-0 text-body font-medium text-current [field-sizing:content] focus:outline-hidden focus:ring-0 max-sm:absolute max-sm:inset-0 max-sm:opacity-0">
+    <option value="popular" >Popular</option>
+    <option value="newest" >Newest</option>
+    <option value="name" >Name</option>
+    <option value="price" >Price</option>
+    <option value="context" >Context</option>
+  </select>
+</label>
+<button hidden id="search-sort-button" type="button" tabindex="0" aria-label="Sort: Popular" aria-haspopup="menu" aria-expanded="false" aria-controls="search-sort-menu" class="flex h-10 items-center gap-1.5 rounded-full px-3.5 text-body font-medium text-secondary hover:bg-hover hover:text-ink aria-expanded:bg-hover max-sm:px-2.5">
+  <span id="search-sort-label" class="hidden sm:inline">Popular</span>
+</button>
+<div hidden id="search-sort-menu" role="menu" aria-label="Sort models" class="absolute right-0 top-full z-50 mt-1 w-44 rounded-2xl border border-line bg-white p-1.5 shadow-lg">
+  <button type="button" role="menuitemradio" aria-checked="true" data-value="popular" tabindex="-1" class="group flex min-h-10 w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-ui text-secondary hover:bg-hover focus:bg-hover">
+    <span>Popular</span>
+  </button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-value="newest" tabindex="-1" class="group flex min-h-10 w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-ui text-secondary hover:bg-hover focus:bg-hover">
+    <span>Newest</span>
+  </button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-value="name" tabindex="-1" class="group flex min-h-10 w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-ui text-secondary hover:bg-hover focus:bg-hover">
+    <span>Name</span>
+  </button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-value="price" tabindex="-1" class="group flex min-h-10 w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-ui text-secondary hover:bg-hover focus:bg-hover">
+    <span>Price</span>
+  </button>
+  <button type="button" role="menuitemradio" aria-checked="false" data-value="context" tabindex="-1" class="group flex min-h-10 w-full items-center justify-between gap-4 rounded-xl px-3 py-2 text-left text-ui text-secondary hover:bg-hover focus:bg-hover">
+    <span>Context</span>
+  </button>
+</div>
+</div>
+      </div>
+      <label for="filters-toggle" aria-label="Filters" class="relative grid size-11 flex-none cursor-pointer select-none place-items-center rounded-full hover:bg-hover xl:hidden">
+        <span id="filters-count" class="absolute right-0 top-0 grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-ink px-1 text-[0.6875rem] font-semibold tabular-nums text-white empty:hidden">1</span>
+      </label>
+    </div>
+    <div class="group mb-6 hidden peer-checked:block xl:sticky xl:top-header xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:mb-0 xl:ml-[2.75rem] xl:block xl:max-h-[calc(100vh-var(--spacing-header))] xl:w-[20.5rem] xl:self-start xl:overflow-y-auto xl:px-1 xl:pb-8 xl:pt-[1.625rem] xl:[scrollbar-width:none]">
+<h2 class="sr-only">Filters</h2>
+<div class="flex flex-col gap-8">
+  <fieldset>
+    <legend class="sr-only">Where</legend>
+    <div class="group/where relative isolate grid h-10 grid-cols-3">
+      <span aria-hidden="true" class="absolute inset-y-0 left-0 -z-10 w-1/3 rounded-full border border-black/25 bg-white transition-transform duration-300 ease-[cubic-bezier(0.2,0,0,1)] group-has-[[value=local]:checked]/where:translate-x-full group-has-[[value=cloud]:checked]/where:translate-x-[200%]"></span>
+      <label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-full text-body font-semibold text-muted transition-colors hover:text-ink has-[:checked]:text-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="radio" name="c" value=""  class="sr-only">Any</label>
+      <label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-full text-body font-semibold text-muted transition-colors hover:text-ink has-[:checked]:text-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="radio" name="c" value="local"  class="sr-only">Local</label>
+      <label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-full text-body font-semibold text-muted transition-colors hover:text-ink has-[:checked]:text-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="radio" name="c" value="cloud" checked class="sr-only">Cloud</label>
+    </div>
+  </fieldset>
+  <fieldset>
+    <legend class="mb-3 text-body font-medium">Capabilities</legend>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex h-10 cursor-pointer items-center gap-2.5 rounded-full border-[0.5px] border-outline pl-3.5 pr-4 text-body font-medium hover:bg-hover has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:checked]:hover:bg-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="checkbox" name="c" value="tools"  class="sr-only">Tools
+      </label>
+      <label class="flex h-10 cursor-pointer items-center gap-2.5 rounded-full border-[0.5px] border-outline pl-3.5 pr-4 text-body font-medium hover:bg-hover has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:checked]:hover:bg-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="checkbox" name="c" value="thinking"  class="sr-only">Thinking
+      </label>
+      <label class="flex h-10 cursor-pointer items-center gap-2.5 rounded-full border-[0.5px] border-outline pl-3.5 pr-4 text-body font-medium hover:bg-hover has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:checked]:hover:bg-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="checkbox" name="c" value="vision"  class="sr-only">Vision
+      </label>
+      <label class="flex h-10 cursor-pointer items-center gap-2.5 rounded-full border-[0.5px] border-outline pl-3.5 pr-4 text-body font-medium hover:bg-hover has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:checked]:hover:bg-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="checkbox" name="c" value="embedding"  class="sr-only">Embedding
+      </label>
+      <label class="flex h-10 cursor-pointer items-center gap-2.5 rounded-full border-[0.5px] border-outline pl-3.5 pr-4 text-body font-medium hover:bg-hover has-[:checked]:border-ink has-[:checked]:bg-ink has-[:checked]:text-white has-[:checked]:hover:bg-ink has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-black/10">
+        <input hx-get="/search" type="checkbox" name="c" value="decision"  class="sr-only">Decision
+      </label>
+    </div>
+  </fieldset>
+  <fieldset class="group-has-[[value=cloud]:checked]:hidden">
+    <legend class="mb-3 text-body font-medium">Download size</legend>
+    <select id="search-size" hx-get="/search" name="s" aria-label="Download size" class="h-10 w-full cursor-pointer rounded-full border-[0.5px] border-outline bg-white bg-[position:right_1rem_center] pl-4 pr-10 text-body font-medium focus:border-black/30 focus:ring-0">
+      <option value="" selected>Any size</option>
+      <option value="8" >Up to 8 GB</option>
+      <option value="16" >Up to 16 GB</option>
+      <option value="32" >Up to 32 GB</option>
+      <option value="64" >Up to 64 GB</option>
+      <option value="over64" >Over 64 GB</option>
+    </select>
+  </fieldset>
+</div>
+      <button type="button" id="filters-done" class="mt-8 h-10 w-full rounded-full bg-ink text-body font-medium text-white xl:hidden" hx-on:click="document.getElementById('filters-toggle').checked = false; document.getElementById('searchresults').scrollIntoView()">Show 20+ models</button>
+    </div>
+    <div
+      id="searchresults"
+      class="min-w-0 scroll-mt-24 xl:col-start-2 xl:row-start-2"
+      hx-on::after-swap="
+        const count = this.querySelector('[data-result-count]');
+        const total = Number(count.dataset.resultCount);
+        document.getElementById('filters-done').textContent = 'Show ' + total.toLocaleString('en-US') + (count.dataset.hasMore === 'true' ? '+' : '') + (total === 1 ? ' model' : ' models');
+        const title = this.querySelector('[data-seo=title]');
+        const description = this.querySelector('[data-seo=description]');
+        if (title) {
+          document.title = title.textContent;
+        }
+        if (title && description) {
+          document.querySelector('meta[property=\'og:title\']').setAttribute('content', title.textContent);
+          document.querySelector('meta[property=\'og:description\']').setAttribute('content', description.textContent);
+          document.querySelector('meta[property=\'twitter:title\']').setAttribute('content', title.textContent);
+          document.querySelector('meta[property=\'twitter:description\']').setAttribute('content', description.textContent);
+          document.querySelector('meta[name=\'description\']').setAttribute('content', description.textContent);
+        }
+      "
+    >
+<div hidden data-seo="title">Cloud models · Ollama</div>
+<div hidden data-seo="description">Cloud models on Ollama.</div>
+<div hidden data-result-count="20" data-has-more="true"></div>
+<ul role="list" class="overflow-hidden rounded-3xl border-[0.5px] border-line">
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/deepseek-v4.1-flash" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="deepseek-v4.1-flash">
+        <span >deepseek-v4.1-flash</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 14, 2026">2w</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Designed for greater capability, faster inference, higher throughput, and scaling to larger models.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/glm-5.3" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="glm-5.3">
+        <span >glm-5.3</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated August 28, 2026">4mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Z.ai&#39;s flagship model and the most capable open-weights model for coding, with major gains on long-horizon agentic tasks.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/glm-5.3-flash" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="glm-5.3-flash">
+        <span >glm-5.3-flash</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated August 26, 2026">4mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Z.ai&#39;s first natively multimodal model, approaching Claude Opus 4.8 on coding and agentic benchmarks with just 18B active parameters.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/clef-2" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="clef-2">
+        <span >clef-2</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 17, 2026">2w</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">decision</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Cloudflare&#39;s multimodal decision model that turns text, JSON and images into choices, yes/no probabilities and scores.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >64K</span></span>
+      <span class="font-semibold sm:mr-1" title="Low usage"><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/kimi-k3.2-flash" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="kimi-k3.2-flash">
+        <span >kimi-k3.2-flash</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 22, 2026">1w</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Kimi K3.2 Flash is a fast, cost-efficient multimodal reasoning model from Moonshot AI, and the first Flash tier in the Kimi family. </p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/glm-5.4" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="glm-5.4">
+        <span >glm-5.4</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 1, 2026">1mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">GLM-5.4 is Z.ai’s new flagship model built on a Loop Transformer architecture.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/clef" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="clef">
+        <span >clef</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 14, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">decision</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Clef is a 27B multimodal model created by Cloudflare that turns a state and a schema of typed questions into decisions.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1" title="230,379 downloads"><span >230.4K</span></span>
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1"><span >9 tags</span></span>
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >64K</span></span>
+      <span class="font-semibold sm:mr-1" title="Low usage"><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">27b</span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/nemotron-3.5-super" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="nemotron-3.5-super">
+        <span >nemotron-3.5-super</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 21, 2026">1w</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Nemotron 3.5 Super is NVIDIA’s vision-language model for coding, reasoning, tool use, and document understanding</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1" title="159,440 downloads"><span >159.4K</span></span>
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1"><span >10 tags</span></span>
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >256K</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">120b</span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/beam" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="beam">
+        <span >beam</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 16, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Beam is an open model by Reflection designed to deliver strong performance for areas such as agentic tool use, coding and general reasoning with an emphasis on token efficient usage.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Low usage"><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/kimi-k3.1-pro" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="kimi-k3.1-pro">
+        <span >kimi-k3.1-pro</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated November 4, 2026">1mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Kimi K3.1 Pro is an open-weight, natively multimodal agentic model and our most capable 3T-class model to date, with a 1M-token context window and major gains in coding, 3D creation, financial research, and factual accuracy.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Extra High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/minimax-m3.1-flash" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="minimax-m3.1-flash">
+        <span >minimax-m3.1-flash</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 19, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">As a next-generation Flash model, M3.1 Flash delivers a generational leap in agentic tasks, coding, Computer Use and cybersecurity, while making online inference nearly three times faster and reducing usage costs by 70%.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >976K</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/inkling-2-small" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="inkling-2-small">
+        <span >inkling-2-small</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 19, 2026">2w</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">594B Mixture-of-Experts model (17B active) with image input and up to 1M tokens of context, built for agentic coding and knowledge work.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/kimi-k3" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="kimi-k3">
+        <span >kimi-k3</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated July 27, 2026">5mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Kimi K3 is an open-weight, native multimodal agentic model and our most capable model to date.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Extra High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/ergo" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="ergo">
+        <span >ergo</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated December 1, 2026">1mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Amazon&#39;s frontier open-weights model for software engineering and agentic workflows.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/mistral-large-4" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="mistral-large-4">
+        <span >mistral-large-4</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 6, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Mistral Large 4 is Mistral&#39;s open-weight, general-purpose multimodal model. Its granular Mixture-of-Experts design activates 52B of 1.05T total parameters, with a 1.6B vision encoder handling images.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/hy4" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="hy4">
+        <span >hy4</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated November 19, 2026">1mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Tencent&#39;s flagship 770B open-weight model for coding, office work and research, with a 1M-token context and image and video understanding.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/muse-spark-open" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="muse-spark-open">
+        <span >muse-spark-open</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 15, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Muse Spark Open is a natively multimodal model with 816B total parameters (42B active) and a 1M-token context window. Built for coding and agentic work, it excels at long-horizon tasks, complex software engineering, and multi-step reasoning.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/mimo-v2.6-flash" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="mimo-v2.6-flash">
+        <span >mimo-v2.6-flash</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated September 22, 2026">3mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Xiaomi&#39;s efficiency-balanced MiMo-V2.6 checkpoint, with 309B total parameters, 15B active, omnimodal input, and a 1M token context.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="Medium usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/mimo-v2.6-pro" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="mimo-v2.6-pro">
+        <span >mimo-v2.6-pro</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated September 22, 2026">3mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Xiaomi&#39;s flagship MiMo-V2.6 checkpoint, with 1.02T total parameters, 42B active, omnimodal input, and a 1M token context.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >1M</span></span>
+      <span class="font-semibold sm:mr-1" title="High usage"><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-ink">$</span><span  class="text-neutral-300">$</span></span>
+    </div>
+  </a>
+</li>
+<li  class="border-t-[0.5px] border-line first:border-t-0">
+  <a href="/library/gemma4" class="group grid grid-cols-1 gap-x-4 px-4 py-6 sm:grid-cols-[minmax(0,1fr)_auto] md:px-7">
+    <div class="flex min-w-0 items-baseline gap-2.5">
+      <h2 class="min-w-0 truncate text-xl font-medium leading-7 underline-offset-4 group-hover:underline" title="gemma4">
+        <span >gemma4</span>
+      </h2>
+      <span class="flex-none text-[15px] tabular-nums text-muted" title="Updated October 12, 2026">2mo</span>
+    </div>
+    <div class="order-last mt-3 flex flex-wrap items-center gap-2 text-[13px] leading-5 sm:order-none sm:mt-0 sm:max-w-[20rem] sm:justify-end sm:self-center"><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">vision</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">tools</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">thinking</span><span  class="inline-flex items-center rounded-md bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-600 sm:text-[13px]">audio</span>
+      <span  class="inline-flex items-center rounded-md bg-cyan-50 px-2 py-0.5 text-xs font-medium text-cyan-500 sm:text-[13px]">cloud</span>
+    </div>
+    <p class="mt-1 line-clamp-2 text-[15px] leading-6 text-black sm:col-span-2">Gemma 4 models are designed to deliver frontier-level performance at each size. They are well-suited for reasoning, agentic workflows, coding, and multimodal understanding.</p>
+    <div class="mt-3 flex flex-wrap items-center gap-2 text-sm text-black/60 sm:col-span-2 [&_svg]:size-[15px]">
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1" title="33,196,932 downloads"><span >33.2M</span></span>
+      <span class="inline-flex items-center gap-1.5 tabular-nums text-ink sm:mr-1"><span >51 tags</span></span>
+      <span class="inline-flex items-center gap-1.5 text-ink sm:mr-1" title="Context window"><span >256K</span></span>
+      <span class="font-semibold sm:mr-1" title="Low usage"><span  class="text-ink">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span><span  class="text-neutral-300">$</span></span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">e2b</span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">e4b</span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">12b</span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">26b</span>
+      <span  class="inline-flex items-center rounded-md bg-[#ddf4ff] px-2 py-0.5 text-xs font-medium text-blue-600 sm:text-[13px]">31b</span>
+    </div>
+  </a>
+</li>
+<li
+  hx-get="/search?page=2"
+  hx-trigger="revealed"
+  hx-swap="outerHTML"
+  hx-target="this"
+  hx-include="[name=c], [name=o], [name=s]"
+  hx-replace-url="false"
+></li>
+</ul>
+    </div>
+  </form>
+</main>
+<footer class="mt-auto underline-offset-4">
+  <div class="flex flex-col items-center justify-center px-4 py-4 md:flex-row md:justify-between md:px-6 md:py-3.5 lg:px-gutter">
+    <div class="order-2 mt-2 text-sm text-neutral-500 md:order-1 md:mt-0 md:text-xs">&copy; 2027 Ollama</div>
+    <ul data-footer-links class="order-1 flex flex-wrap items-center justify-center text-sm text-neutral-500 md:order-2 md:gap-x-6 md:text-xs">
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="/blog" class="hover:underline">Blog</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="https://docs.ollama.com" class="hover:underline">Docs</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="https://github.com/ollama/ollama" class="hover:underline">GitHub</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="https://discord.com/invite/ollama" class="hover:underline">Discord</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="https://twitter.com/ollama" class="hover:underline">X (Twitter)</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="/support" class="hover:underline">Support</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="/contact-sales" class="hover:underline">Talk to us</a>
+      </li>
+      <li class="mx-2 my-1 md:hidden">
+        <a href="https://lu.ma/ollama" class="hover:underline">Meetups</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="https://jobs.ashbyhq.com/ollama" class="hover:underline">Careers</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="/privacy" class="hover:underline">Privacy</a>
+      </li>
+      <li class="mx-2 my-1 md:mx-0 md:my-0">
+        <a href="/terms" class="hover:underline">Terms</a>
+      </li>
+    </ul>
+  </div>
+</footer>
+    <span class="hidden" id="end_of_template"></span>
+  </body>
+</html>

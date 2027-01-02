@@ -20,6 +20,10 @@ export const models = $state({
   editing: null,
 });
 
+// Ollama's catalog (Settings › Models › More Ollama models): the Ollama it is for, the open tab,
+// what ollama.com listed, the model whose variants are shown, and the downloads being followed.
+export const ol = $state({ conn: null, tab: "cloud", cloud: null, lib: null, query: "", family: null, tags: null, all: false, signin: null, pulls: {} });
+
 export async function loadModels() {
   try {
     models.data = await core.request("models.setup");

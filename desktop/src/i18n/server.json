@@ -1178,5 +1178,60 @@
   "Another provider already uses that address",
   "Ya hay otro proveedor con esa dirección",
   "Ja hi ha un altre proveïdor amb aquesta adreça"
+ ],
+ [
+  "This Ollama isn't signed in to ollama.com: run `ollama signin` on the computer Ollama runs on, or open the link to connect it.",
+  "Este Ollama no tiene iniciada tu cuenta de ollama.com: ejecuta `ollama signin` en el ordenador donde está Ollama, o abre el enlace para conectarlo.",
+  "Aquest Ollama no té iniciat el teu compte d'ollama.com: executa `ollama signin` a l'ordinador on hi ha Ollama, o obre l'enllaç per connectar-lo."
+ ],
+ [
+  "This Ollama isn't signed in to ollama.com: run `ollama signin` on the computer Ollama runs on.",
+  "Este Ollama no tiene iniciada tu cuenta de ollama.com: ejecuta `ollama signin` en el ordenador donde está Ollama.",
+  "Aquest Ollama no té iniciat el teu compte d'ollama.com: executa `ollama signin` a l'ordinador on hi ha Ollama."
+ ],
+ [
+  "This Ollama isn't signed in to ollama.com: run `ollama signin` on the computer Ollama runs on, then try again.",
+  "Este Ollama no tiene iniciada tu cuenta de ollama.com: ejecuta `ollama signin` en el ordenador donde está Ollama y vuelve a probar.",
+  "Aquest Ollama no té iniciat el teu compte d'ollama.com: executa `ollama signin` a l'ordinador on hi ha Ollama i torna-ho a provar."
+ ],
+ [
+  "Cloud models are turned off in this Ollama (OLLAMA_NO_CLOUD or its settings).",
+  "Este Ollama tiene desactivados los modelos en la nube (OLLAMA_NO_CLOUD o sus ajustes).",
+  "Aquest Ollama té desactivats els models al núvol (OLLAMA_NO_CLOUD o la seva configuració)."
+ ],
+ [
+  "ollama.com didn't answer ({1}). Check this computer's internet connection.",
+  "ollama.com no ha respondido ({1}). Comprueba la conexión a internet de este ordenador.",
+  "ollama.com no ha respost ({1}). Comprova la connexió a internet d'aquest ordinador."
+ ],
+ [
+  "ollama.com doesn't have that model ({1}).",
+  "ollama.com no tiene ese modelo ({1}).",
+  "ollama.com no té aquest model ({1})."
+ ],
+ [
+  "Ollama at {1} didn't answer ({2}).",
+  "Ollama en {1} no ha respondido ({2}).",
+  "Ollama a {1} no ha respost ({2})."
+ ],
+ [
+  "Lost the connection to Ollama at {1} ({2}).",
+  "Se perdió la conexión con Ollama en {1} ({2}).",
+  "S'ha perdut la connexió amb Ollama a {1} ({2})."
+ ],
+ [
+  "Ollama stopped before finishing.",
+  "Ollama se paró antes de terminar.",
+  "Ollama s'ha aturat abans d'acabar."
+ ],
+ [
+  "That provider isn't Ollama.",
+  "Ese proveedor no es Ollama.",
+  "Aquest proveïdor no és Ollama."
+ ],
+ [
+  "That isn't a model name.",
+  "Eso no es un nombre de modelo.",
+  "Això no és un nom de model."
  ]
 ]
