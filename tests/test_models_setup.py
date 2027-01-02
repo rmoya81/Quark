@@ -292,3 +292,12 @@ def test_deleting_the_flow_in_use_goes_back_to_the_way_before_it(tmp_path, monke
     reply = call(server, out, "models.flow.remove", 2, name="F")
     assert reply["result"]["back_to"] == "duo" and reply["result"]["way"] == "duo"
     assert saved()["duo"]["enabled"] is True and "way_before_flow" not in saved()
+
+
+def test_a_local_server_added_in_settings_keeps_the_name_given_to_it():
+    write_config({"provider": "ollama", "model": "m", "base_url": "http://localhost:11434/v1"})
+    name = profile_setup.add_connection({"provider": "custom", "base_url": "http://127.0.0.1:8081/v1", "name": "casa"})
+    assert name == "casa"
+    assert saved()["profiles"]["casa"]["base_url"] == "http://127.0.0.1:8081/v1"
+    # Without a name it is named after its provider.
+    assert profile_setup.add_connection({"provider": "custom", "base_url": "http://127.0.0.1:8082/v1"}) == "custom"

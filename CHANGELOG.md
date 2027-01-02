@@ -13,6 +13,8 @@ All notable changes to this project are documented here. Format loosely follows
   the last step answers. Saved in `~/.quark/config.json` (`flows`, `active_flow`).
 
 ### Fixed
+
+- A local server added in Settings › Providers lost the name given to it (it was saved as «custom»).
 - Settings › Providers: Quark started as `--provider openai --base-url http://localhost:11434/v1`
   is the same provider as Ollama at that address. Adding Ollama again no longer makes a second
   one (a copy made before is shown as one), and a model of it chosen for the worker, the expert
@@ -35,6 +37,7 @@ All notable changes to this project are documented here. Format loosely follows
 
 ### Changed
 - Settings › Models and › Providers show each provider's own logo, bundled with Quark, and a server icon for a local server. Sources, licenses and brand terms: `THIRD-PARTY-NOTICES.md`.
+- Add provider: the providers you use are shown big on top (tap one to test it or give it a new key), then every provider as a big logo to add one more, without the key notes. The back button shows only its arrow when its word doesn't fit whole.
 - Settings › Models redone: choose how Quark works (one model, worker + expert, or a flow) and
   pick each role's model from the real lists of all your providers, with a search box. Settings ›
   Providers lists the providers in use with their state, and adds or removes them. "Model
